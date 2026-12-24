@@ -2,15 +2,16 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-doc-frontmatter.el lisp/etaf-doc-span.el lisp/etaf-doc-components.el
+SOURCES = lisp/etaf-doc-frontmatter.el lisp/etaf-doc-span.el lisp/etaf-doc-theme.el lisp/etaf-doc-components.el
 SOURCES += lisp/etaf-doc-markdown-syntax.el lisp/etaf-doc-markdown-inline.el lisp/etaf-doc-markdown-parse.el
 SOURCES += lisp/etaf-doc-highlight-lex.el lisp/etaf-doc-highlight.el
 SOURCES += lisp/etaf-doc-markdown-inline-view.el lisp/etaf-doc-markdown-code.el lisp/etaf-doc-markdown-table.el lisp/etaf-doc-markdown.el
-SOURCES += lisp/etaf-doc-theme.el lisp/etaf-doc-cache.el lisp/etaf-doc-qrcode.el lisp/etaf-doc-typeset.el
-SOURCES += lisp/etaf-doc-assets.el lisp/etaf-doc-protocol.el lisp/etaf-doc-widgets.el
+SOURCES += lisp/etaf-doc-cache.el lisp/etaf-doc-qrcode.el lisp/etaf-doc-typeset.el lisp/etaf-doc-typeset-figure.el
+SOURCES += lisp/etaf-doc-assets.el lisp/etaf-doc-protocol.el lisp/etaf-doc-registry.el lisp/etaf-doc-widgets.el
 SOURCES += lisp/etaf-doc-ctx.el lisp/etaf-doc-table.el lisp/etaf-doc-outline.el lisp/etaf-doc-live.el
 SOURCES += lisp/etaf-doc-nodes-layout.el lisp/etaf-doc-nodes-collections.el lisp/etaf-doc-nodes-interactive.el
 SOURCES += lisp/etaf-doc-widgets-viz.el lisp/etaf-doc-widgets-live.el
+SOURCES += lisp/etaf-doc-catalog-base.el lisp/etaf-doc-catalog-containers.el lisp/etaf-doc-catalog-widgets.el lisp/etaf-doc-catalog.el
 SOURCES += etaf-doc.el
 
 .PHONY: all compile load check clean native-build native-clean structure-check setup-hooks acceptance api-check test

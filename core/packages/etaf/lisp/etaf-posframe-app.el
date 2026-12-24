@@ -8,6 +8,7 @@
 ;; floating application sessions (including `etaf-app' manifest binding).
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-app)

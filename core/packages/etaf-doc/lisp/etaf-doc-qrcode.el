@@ -16,7 +16,7 @@
 (require 'etaf-doc-cache)
 
 (defconst etaf-doc-qrcode--default-directory
-  (expand-file-name "qrcode/" etaf-doc-cache--default-root)
+  (etaf-doc-cache-directory 'qrcode)
   "Default directory holding cached QR code PNG images.")
 
 (defvar etaf-doc-qrcode--running (make-hash-table :test #'equal)
@@ -31,7 +31,7 @@
 DIRECTORY defaults to `~/.cache/etaf-doc/qrcode/'."
   (when (and (stringp text) (not (string-blank-p text)))
     (expand-file-name (concat (secure-hash 'sha1 text) ".png")
-                      (or directory etaf-doc-qrcode--default-directory))))
+                      (or directory (etaf-doc-cache-directory 'qrcode)))))
 
 (defun etaf-doc-qrcode--write-async (text file directory done)
   "Draw TEXT's QR PNG into FILE asynchronously via `etaf-process-run'.
@@ -53,7 +53,9 @@ Calls DONE with non-nil when FILE was written, or nil on failure."
                (etaf-doc-cache-prune-directory directory)
                (setq ok t))
            (when (file-exists-p temporary)
-             (ignore-errors (delete-file temporary))))
+             (condition-case _
+                 (delete-file temporary)
+               (file-error nil))))
          (funcall done ok))))))
 
 (defun etaf-doc-qrcode-request-texts (texts on-ready &optional directory)
@@ -61,7 +63,7 @@ Calls DONE with non-nil when FILE was written, or nil on failure."
 Invokes ON-READY with no arguments whenever a new PNG finishes writing.
 DIRECTORY defaults to `~/.cache/etaf-doc/qrcode/'."
   (when (etaf-doc-qrcode-available-p)
-    (let ((dir (or directory etaf-doc-qrcode--default-directory)))
+    (let ((dir (or directory (etaf-doc-cache-directory 'qrcode))))
       (dolist (text (delete-dups (copy-sequence texts)))
         (when-let* ((file (etaf-doc-qrcode-file text dir))
                     ((not (file-exists-p file)))

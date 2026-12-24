@@ -11,11 +11,13 @@
 ;; stderr capture, effect-scope disposal, and a synchronous helper.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'json)
 (require 'subr-x)
 (require 'etaf-reactive)
+(require 'etaf-process)
 
 (cl-defstruct (etaf-cli-service (:constructor etaf-cli-service--make)
                                 (:copier nil))
@@ -26,7 +28,7 @@
 (cl-defstruct (etaf-cli-service--entry (:constructor etaf-cli-service--entry-make)
                                        (:copier nil))
   "One in-flight CLI invocation tracked by an `etaf-cli-service'."
-  id key command process stdout stderr timer deferred
+  id key command job deferred
   on-success on-error (settled nil))
 
 (defun etaf-cli-service--candidate-dirs (file)
@@ -142,10 +144,14 @@ default timeout.  DECODE-FN decodes stdout text; nil uses UTF-8 JSON."
         (file-name-as-directory (expand-file-name dir))
       default-directory)))
 
+(defun etaf-cli-service--resolve-extra-env (service)
+  "Return extra \"NAME=VALUE\" override strings configured for SERVICE."
+  (let ((raw (etaf-cli-service-env service)))
+    (if (functionp raw) (funcall raw) raw)))
+
 (defun etaf-cli-service--resolve-env (service)
   "Return `process-environment' with SERVICE's overrides prepended."
-  (let* ((raw (etaf-cli-service-env service))
-         (extra (if (functionp raw) (funcall raw) raw)))
+  (let ((extra (etaf-cli-service--resolve-extra-env service)))
     (if extra (append extra process-environment) process-environment)))
 
 (defun etaf-cli-service--default-decode (text)
@@ -168,17 +174,6 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
         (list :ok t :value (funcall decoder stdout))
       (error (list :ok nil :message (error-message-string err))))))
 
-(defun etaf-cli-service--kill-streams (entry)
-  "Delete stderr pipe if live and kill ENTRY's stdout and stderr buffers."
-  (dolist (buf (list (etaf-cli-service--entry-stderr entry)
-                     (etaf-cli-service--entry-stdout entry)))
-    (when (buffer-live-p buf)
-      (when-let* ((pipe (get-buffer-process buf)))
-        (when (process-live-p pipe)
-          (delete-process pipe)))
-      (let ((kill-buffer-query-functions nil))
-        (kill-buffer buf)))))
-
 (defun etaf-cli-service--buffer-text (buffer)
   "Return BUFFER's complete text, or empty string when dead."
   (if (buffer-live-p buffer)
@@ -187,16 +182,13 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
     ""))
 
 (defun etaf-cli-service--detach (service entry)
-  "Remove ENTRY from SERVICE tracking tables and cancel its timers."
+  "Remove ENTRY from SERVICE tracking tables and cancel any deferred timer."
   (let ((id (etaf-cli-service--entry-id entry))
         (key (etaf-cli-service--entry-key entry))
         (by-key (etaf-cli-service-by-key service)))
     (remhash id (etaf-cli-service-in-flight service))
     (when (and key (eql (gethash key by-key) id))
       (remhash key by-key)))
-  (when-let* ((timer (etaf-cli-service--entry-timer entry)))
-    (cancel-timer timer)
-    (setf (etaf-cli-service--entry-timer entry) nil))
   (when-let* ((deferred (etaf-cli-service--entry-deferred entry)))
     (cancel-timer deferred)
     (setf (etaf-cli-service--entry-deferred entry) nil)))
@@ -211,14 +203,14 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
                (setf (etaf-cli-service--entry-deferred entry) nil)
                (when (and fn (not (etaf-cli-service-disposed service)))
                  (funcall fn payload)))))
-    (when fn (funcall fn payload))))
+    (when (and fn (not (etaf-cli-service-disposed service)))
+      (funcall fn payload))))
 
 (defun etaf-cli-service--deliver-error (service entry err-plist)
   "Settle ENTRY as error with ERR-PLIST and invoke `:on-error' once."
   (unless (etaf-cli-service--entry-settled entry)
     (setf (etaf-cli-service--entry-settled entry) t)
     (etaf-cli-service--detach service entry)
-    (etaf-cli-service--kill-streams entry)
     (etaf-cli-service--invoke-later
      service entry (etaf-cli-service--entry-on-error entry) err-plist)))
 
@@ -227,7 +219,6 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
   (unless (etaf-cli-service--entry-settled entry)
     (setf (etaf-cli-service--entry-settled entry) t)
     (etaf-cli-service--detach service entry)
-    (etaf-cli-service--kill-streams entry)
     (etaf-cli-service--invoke-later
      service entry (etaf-cli-service--entry-on-success entry) value)))
 
@@ -251,62 +242,37 @@ Return `(:ok t :value VAL :exit 0 :stderr STDERR)' or an error plist."
       (list :ok nil :status status :exit exit :message msg
             :stderr stderr :stdout stdout :data data :command cmd))))
 
-(defun etaf-cli-service--settle (service entry process)
-  "Drain finished PROCESS streams and settle ENTRY."
-  (unless (etaf-cli-service--entry-settled entry)
-    (let ((stderr-buf (etaf-cli-service--entry-stderr entry)))
-      (while (accept-process-output process 0))
-      (let ((pipe (and (buffer-live-p stderr-buf)
-                       (get-buffer-process stderr-buf))))
-        (while (and pipe (accept-process-output pipe 0))))
-      (unless (etaf-cli-service--entry-settled entry)
-        (let* ((stdout (etaf-cli-service--buffer-text
-                        (etaf-cli-service--entry-stdout entry)))
-               (stderr (etaf-cli-service--buffer-text stderr-buf))
-               (cmd (etaf-cli-service--entry-command entry))
-               (res (etaf-cli-service--build-exit-result
-                     service (process-status process) (process-exit-status process)
-                     stdout stderr cmd)))
-          (if (plist-get res :ok)
-              (etaf-cli-service--deliver-success service entry (plist-get res :value))
-            (etaf-cli-service--deliver-error service entry res)))))))
-
-(defun etaf-cli-service--expire (service entry timeout)
-  "Abort timed-out ENTRY after TIMEOUT seconds and report error."
-  (unless (etaf-cli-service--entry-settled entry)
-    (let* ((proc (etaf-cli-service--entry-process entry))
-           (stderr (etaf-cli-service--buffer-text
-                    (etaf-cli-service--entry-stderr entry)))
-           (err-plist
-            (list :ok nil
-                  :status 'timeout
-                  :timeout timeout
-                  :message (format "%s timed out after %ss"
-                                   (etaf-cli-service-name service) timeout)
-                  :stderr stderr
-                  :command (etaf-cli-service--entry-command entry))))
-      (setf (etaf-cli-service--entry-settled entry) t)
-      (etaf-cli-service--detach service entry)
-      (when (and proc (process-live-p proc))
-        (delete-process proc))
-      (etaf-cli-service--kill-streams entry)
-      (etaf-cli-service--invoke-later
-       service entry (etaf-cli-service--entry-on-error entry) err-plist))))
+(defun etaf-cli-service--translate-job-result (service cmd eff-timeout result)
+  "Convert `etaf-process-run' RESULT plist for SERVICE, CMD and EFF-TIMEOUT."
+  (let ((status (plist-get result :status))
+        (stderr (or (plist-get result :stderr) "")))
+    (pcase status
+      ('timeout
+       (list :ok nil :status 'timeout :timeout eff-timeout
+             :message (or (plist-get result :message)
+                          (format "%s timed out after %ss"
+                                  (etaf-cli-service-name service) eff-timeout))
+             :stderr stderr :command cmd))
+      ('failed
+       (list :ok nil :status 'failed
+             :message (or (plist-get result :message) "Subprocess failed")
+             :stderr stderr :command cmd))
+      (_
+       (etaf-cli-service--build-exit-result
+        service status (plist-get result :exit)
+        (or (plist-get result :output) "") stderr cmd)))))
 
 (defun etaf-cli-service--cancel-entry (service entry)
-  "Silently cancel ENTRY, killing its process, timers and stream buffers."
+  "Silently cancel ENTRY and stop its underlying `etaf-process' job."
   (unless (etaf-cli-service--entry-settled entry)
     (setf (etaf-cli-service--entry-settled entry) t)
     (etaf-cli-service--detach service entry)
-    (let ((proc (etaf-cli-service--entry-process entry)))
-      (when (and proc (process-live-p proc))
-        (delete-process proc)))
-    (etaf-cli-service--kill-streams entry)
+    (when-let* ((job (etaf-cli-service--entry-job entry)))
+      (etaf-process-cancel job))
     t))
 
 (defun etaf-cli-service--schedule-failure (service entry message)
   "Schedule async spawn-failure delivery of MESSAGE for ENTRY."
-  (etaf-cli-service--kill-streams entry)
   (let ((err-plist (list :ok nil :status 'failed :message message
                          :stderr "" :command (etaf-cli-service--entry-command entry))))
     (setf (etaf-cli-service--entry-deferred entry)
@@ -344,36 +310,29 @@ Return an opaque call id."
          service entry "CLI service has been disposed")
       (condition-case err
           (let* ((cmd (etaf-cli-service--build-command service args))
-                 (default-directory (etaf-cli-service--resolve-cwd service))
-                 (process-environment (etaf-cli-service--resolve-env service))
-                 (out-buf (generate-new-buffer (format " *%s stdout*" name) t))
-                 (err-buf (generate-new-buffer (format " *%s stderr*" name) t)))
+                 (cwd (etaf-cli-service--resolve-cwd service))
+                 (extra-env (etaf-cli-service--resolve-extra-env service)))
             (setf (etaf-cli-service--entry-command entry) cmd
-                  (etaf-cli-service--entry-stdout entry) out-buf
-                  (etaf-cli-service--entry-stderr entry) err-buf)
-            (let ((proc (make-process
-                         :name name
-                         :buffer out-buf
-                         :stderr err-buf
-                         :command cmd
-                         :connection-type 'pipe
-                         :noquery t
-                         :coding '(utf-8-unix . utf-8-unix)
-                         :sentinel (lambda (p _event)
-                                     (when (memq (process-status p)
-                                                 '(exit signal failed))
-                                       (etaf-cli-service--settle service entry p))))))
-              (setf (etaf-cli-service--entry-process entry) proc)
-              (when-let* ((pipe (get-buffer-process err-buf)))
-                (set-process-sentinel pipe #'ignore))
-              (when input
-                (process-send-string proc input)
-                (process-send-eof proc))
-              (when eff-timeout
-                (setf (etaf-cli-service--entry-timer entry)
-                      (run-at-time eff-timeout nil
-                                   #'etaf-cli-service--expire
-                                   service entry eff-timeout)))))
+                  (etaf-cli-service--entry-job entry)
+                  (etaf-process-run
+                   cmd
+                   :name name
+                   :directory cwd
+                   :environment extra-env
+                   :timeout eff-timeout
+                   :input input
+                   :coding '(utf-8-unix . utf-8-unix)
+                   :detached t
+                   :callback
+                   (lambda (result)
+                     (unless (etaf-cli-service--entry-settled entry)
+                       (let ((res (etaf-cli-service--translate-job-result
+                                   service cmd eff-timeout result)))
+                         (if (plist-get res :ok)
+                             (etaf-cli-service--deliver-success
+                              service entry (plist-get res :value))
+                           (etaf-cli-service--deliver-error
+                            service entry res))))))))
         (error
          (etaf-cli-service--schedule-failure
           service entry (error-message-string err)))))
@@ -452,65 +411,37 @@ Safe to call repeatedly and from `etaf-on-scope-dispose'."
 
 (defun etaf-cli-service--sync-with-timeout (service cmd input timeout)
   "Run CMD synchronously up to TIMEOUT seconds with optional INPUT."
-  (let* ((name (etaf-cli-service-name service))
-         (default-directory (etaf-cli-service--resolve-cwd service))
-         (process-environment (etaf-cli-service--resolve-env service))
-         (out-buf (generate-new-buffer (format " *%s sync stdout*" name) t))
-         (err-buf (generate-new-buffer (format " *%s sync stderr*" name) t))
-         (proc nil)
-         (done nil)
-         (timed-out nil)
-         (deadline (+ (float-time) timeout)))
+  (let* ((settled nil)
+         (raw-result nil)
+         (deadline (+ (float-time) timeout 1.0))
+         (job (etaf-process-run
+               cmd
+               :name (etaf-cli-service-name service)
+               :directory (etaf-cli-service--resolve-cwd service)
+               :environment (etaf-cli-service--resolve-extra-env service)
+               :timeout timeout
+               :input input
+               :coding '(utf-8-unix . utf-8-unix)
+               :detached t
+               :callback (lambda (res)
+                           (setq raw-result res settled t)))))
     (unwind-protect
-        (condition-case err
-            (progn
-              (setq proc (make-process
-                          :name name
-                          :buffer out-buf
-                          :stderr err-buf
-                          :command cmd
-                          :connection-type 'pipe
-                          :noquery t
-                          :coding '(utf-8-unix . utf-8-unix)
-                          :sentinel (lambda (p _ev)
-                                      (when (memq (process-status p)
-                                                  '(exit signal failed))
-                                        (setq done t)))))
-              (when-let* ((pipe (get-buffer-process err-buf)))
-                (set-process-sentinel pipe #'ignore))
-              (when input
-                (process-send-string proc input)
-                (process-send-eof proc))
-              (while (and (not done) (< (float-time) deadline))
-                (accept-process-output proc 0.02))
-              (if (not done)
-                  (progn
-                    (setq timed-out t)
-                    (when (process-live-p proc) (delete-process proc))
-                    (list :ok nil
-                          :status 'timeout
-                          :timeout timeout
-                          :message (format "%s timed out after %ss" name timeout)
-                          :stderr (etaf-cli-service--buffer-text err-buf)
-                          :command cmd))
-                (while (accept-process-output proc 0))
-                (let ((pipe (get-buffer-process err-buf)))
-                  (while (and pipe (accept-process-output pipe 0))))
-                (etaf-cli-service--build-exit-result
-                 service (process-status proc) (process-exit-status proc)
-                 (etaf-cli-service--buffer-text out-buf)
-                 (etaf-cli-service--buffer-text err-buf)
-                 cmd)))
-          (error
-           (list :ok nil :status 'failed
-                 :message (error-message-string err) :stderr "" :command cmd)))
-      (when (and proc (not timed-out) (process-live-p proc))
-        (delete-process proc))
-      (dolist (buf (list err-buf out-buf))
-        (when (buffer-live-p buf)
-          (when-let* ((pipe (get-buffer-process buf)))
-            (when (process-live-p pipe) (delete-process pipe)))
-          (let ((kill-buffer-query-functions nil)) (kill-buffer buf)))))))
+        (progn
+          (while (and (not settled) (< (float-time) deadline))
+            (accept-process-output nil 0.02))
+          (if settled
+              (etaf-cli-service--translate-job-result
+               service cmd timeout raw-result)
+            (etaf-process-cancel job)
+            (list :ok nil
+                  :status 'timeout
+                  :timeout timeout
+                  :message (format "%s timed out after %ss"
+                                   (etaf-cli-service-name service) timeout)
+                  :stderr ""
+                  :command cmd)))
+      (when (etaf-process-live-p job)
+        (etaf-process-cancel job)))))
 
 ;;;###autoload
 (cl-defun etaf-cli-service-call-sync (service &key args input timeout)

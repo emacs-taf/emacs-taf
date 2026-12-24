@@ -14,5 +14,7 @@
 | `lisp/etaf-doc-typeset.el` | Shared QuickJS (`etaf-doc-typeset-native`) worker for Mermaid and MathJax SVGs |
 | `lisp/etaf-doc-assets.el` | Workspace confinement, language inference, bounded source slicing, Emacs symbol introspection, directory tree walking, async Git/Jujutsu log and diff |
 | `lisp/etaf-doc-protocol.el` | Unified document node schema declarations, attribute type conversion/validation, `:extends`/`:replace`/`:shipped` registration, sorted directory loading |
+| `lisp/etaf-doc-registry.el` | Parameterized document node registry, CSS/Lisp selector cascade (`tag`, `.class`, `#id`, `[attr=val]`), validation and introspection |
+| `lisp/etaf-doc-catalog.el` | Standard shared container and living-document widget catalog installer (`etaf-doc-install-standard-catalog`) |
 | `lisp/etaf-doc-components.el` | MDX-style `:components` widget block registry (`etaf-doc-widget-components`, `etaf-doc-register-widget-component`), icon glyph table and shared headless fallbacks |
 | `lisp/etaf-doc-widgets.el` | Shared editorial widgets (`leaf-button`, `pill`, `status-badge`, `notice`, `progress-bars`, `line-chart`, `source-card`) |

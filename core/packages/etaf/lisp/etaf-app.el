@@ -17,6 +17,7 @@
 ;; refits through `ebox-display-change-functions'.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)

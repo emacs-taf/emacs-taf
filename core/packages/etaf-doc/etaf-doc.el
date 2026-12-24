@@ -89,13 +89,24 @@
 ;; Views is wrapped in one column, so callers own one node per block.
 ;;
 ;; Function: etaf-doc-markdown-view-blocks (blocks env &optional tight)
+;;;###autoload (autoload 'etaf-doc-markdown-view-blocks "etaf-doc" nil nil)
 ;; Return the list of Views for BLOCKS in document order, or nil for empty input.
 ;; Consecutive blocks are separated by one blank line unless TIGHT is non-nil.
 ;; The list carries no container, so callers wrap it for scrolling, selection
 ;; or per-block references; a renderer that also wants the document's
 ;; footnote definitions appends the Views of `:footnotes' itself.
 ;;
-;; The rendering environment is a plist.  `:palette' is required: an alist of
+;; Function: etaf-doc-markdown-render (source env &optional flavor tight)
+;;;###autoload (autoload 'etaf-doc-markdown-render "etaf-doc" nil nil)
+;; Parse and render Markdown SOURCE in ENV as one ETAF View, or nil.
+;; SOURCE may be a Markdown string, a parsed document plist from
+;; `etaf-doc-markdown-parse', or a list of block plists.  ENV may be a
+;; rendering environment plist (`:palette' accepts both
+;; `etaf-dual-theme-palette' plists and legacy alists) or a palette directly.
+;;
+;; The rendering environment is a plist.  `:palette' is required: either an
+;; `etaf-dual-theme-palette' plist (`:canvas'/`:surface-0', `:ink-1', `:ink-2',
+;; `:surface-1', `:border'/`:border-1', `:accent', etc.) or a legacy alist of
 ;; semantic color keys (`:ink', `:muted', `:faint', `:heading', `:accent',
 ;; `:accent-soft', `:panel', `:code-bg' (optional; inline code and code
 ;; blocks use it when present and fall back to `:panel'), `:border',
@@ -214,6 +225,15 @@
 ;; Signaled for an unknown dialect, a missing palette and unknown palette
 ;; keys; catch this condition with condition-case.
 ;;
+;; Function: etaf-doc-cache-directory (&optional subdir)
+;;;###autoload (autoload 'etaf-doc-cache-directory "etaf-doc" nil nil)
+;; Return the unified `~/.cache/etaf-doc/' root or SUBDIR directory path.
+;; SUBDIR may be a symbol or string (`images', `qrcode', `typeset', `diagrams').
+;;
+;; Function: etaf-doc-cache-schedule-refresh (session on-refresh &optional pending-key delay timer-key)
+;;;###autoload (autoload 'etaf-doc-cache-schedule-refresh "etaf-doc" nil nil)
+;; Coalesce async asset repaint of plist SESSION onto a single 0.12s timer.
+;;
 ;; Function: etaf-doc-cache-prune-directory (directory &optional max-bytes max-files)
 ;; Schedule lazy idle LRU pruning of DIRECTORY to stay under MAX-BYTES and MAX-FILES.
 ;; Coalesces repeated calls per DIRECTORY so cache writes never stall rendering.
@@ -281,11 +301,49 @@
 ;; Function: etaf-doc-typeset-tint-svg (svg ink &optional page-bg)
 ;; Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG.
 ;;
+;; Function: etaf-doc-typeset-failed-p (key &optional ttl)
+;;;###autoload (autoload 'etaf-doc-typeset-failed-p "etaf-doc" nil nil)
+;; Return failure message when KEY failed within TTL seconds (default 120), else nil.
+;;
+;; Function: etaf-doc-typeset-record-failure (key &optional message)
+;;;###autoload (autoload 'etaf-doc-typeset-record-failure "etaf-doc" nil nil)
+;; Record failure MESSAGE for typeset cache KEY with current timestamp.
+;;
+;; Function: etaf-doc-typeset-clear-failed (&optional key)
+;;;###autoload (autoload 'etaf-doc-typeset-clear-failed "etaf-doc" nil nil)
+;; Clear failed typeset entry KEY, or clear all failed entries when KEY is nil.
+;;
+;; Function: etaf-doc-typeset-page-colors (palette &optional background)
+;;;###autoload (autoload 'etaf-doc-typeset-page-colors "etaf-doc" nil nil)
+;; Extract the 12 `#rrggbb' page color roles (`:ink', `:panel', `:panel2',
+;; `:border', `:muted', `:quote', `:accent', `:ok', `:warn', `:important',
+;; `:danger', `:page') from PALETTE (alist, dual-theme plist, or ENV).
+;;
+;; Function: etaf-doc-typeset-external-available-p (kind)
+;;;###autoload (autoload 'etaf-doc-typeset-external-available-p "etaf-doc" nil nil)
+;; Return non-nil when external diagram engine KIND (`dot', `graphviz', `plantuml') is installed.
+;;
+;; Function: etaf-doc-typeset-request-external (key kind source palette &optional cache-dir on-done on-error options)
+;;;###autoload (autoload 'etaf-doc-typeset-request-external "etaf-doc" nil nil)
+;; Run `dot'/`graphviz' or `plantuml' asynchronously to SVG and write CACHE-DIR/KEY.svg.
+;;
+;; Function: etaf-doc-typeset-figure-view (kind path &optional options)
+;;;###autoload (autoload 'etaf-doc-typeset-figure-view "etaf-doc" nil nil)
+;; Render a cached formula or diagram SVG PATH of KIND as an ETAF View.
+;;
 ;; Function: etaf-doc-typeset-write-svg (cache-dir key svg)
 ;; Sanitize and atomically write SVG to CACHE-DIR/KEY.svg, returning its path.
 ;;
 ;; Variable: etaf-doc-theme-palettes
 ;; Curated reading palettes (dark, light, sepia) shared across document apps.
+;;
+;; Function: etaf-doc-theme-color (palette key &optional fallback)
+;;;###autoload (autoload 'etaf-doc-theme-color "etaf-doc" nil nil)
+;; Return semantic color KEY from PALETTE (dual-theme plist or alist), or FALLBACK.
+;;
+;; Function: etaf-doc-theme-palette (palette)
+;;;###autoload (autoload 'etaf-doc-theme-palette "etaf-doc" nil nil)
+;; Normalize PALETTE (dual-theme plist or legacy alist) into a document alist.
 ;;
 ;; Function: etaf-doc-theme-hex-color (color)
 ;; Return COLOR as #rrggbb, or COLOR unchanged when it does not resolve.
@@ -340,6 +398,10 @@
 ;; Function: etaf-doc-assets-git-diff-async (dir on-done &optional options)
 ;; Run Git or Jujutsu diff asynchronously for DIR's workspace and invoke ON-DONE.
 ;;
+;; Function: etaf-doc-assets-run-command (dir command on-state &optional options)
+;;;###autoload (autoload 'etaf-doc-assets-run-command "etaf-doc" nil nil)
+;; Confirm and execute L2 Runbook shell COMMAND in sandboxed workspace DIR.
+;;
 ;; Function: etaf-doc-protocol-convert (type value)
 ;; Convert VALUE to document attribute TYPE, or return nil when incompatible.
 ;;
@@ -357,6 +419,70 @@
 ;;
 ;; Function: etaf-doc-protocol-load-directory (directory &optional label)
 ;; Load every .el file in DIRECTORY in sorted filename order.
+;;
+;; Function: etaf-doc-registry-create (&rest options)
+;;;###autoload (autoload 'etaf-doc-registry-create "etaf-doc" nil nil)
+;; Create a parameterized `etaf-doc-registry' from keyword OPTIONS.
+;;
+;; Function: etaf-doc-registry-define (registry type &rest args)
+;;;###autoload (autoload 'etaf-doc-registry-define "etaf-doc" nil nil)
+;; Register or update node TYPE in REGISTRY using keyword ARGS.
+;;
+;; Function: etaf-doc-registry-undefine (registry type)
+;;;###autoload (autoload 'etaf-doc-registry-undefine "etaf-doc" nil nil)
+;; Restore shipped TYPE or remove user TYPE and its style rules from REGISTRY.
+;;
+;; Function: etaf-doc-registry-get (registry type-or-name)
+;;;###autoload (autoload 'etaf-doc-registry-get "etaf-doc" nil nil)
+;; Return definition plist for symbol or string TYPE-OR-NAME in REGISTRY.
+;;
+;; Function: etaf-doc-registry-find-by-name (registry name)
+;;;###autoload (autoload 'etaf-doc-registry-find-by-name "etaf-doc" nil nil)
+;; Return (TYPE . DEFINITION) in REGISTRY matching document NAME, or nil.
+;;
+;; Function: etaf-doc-registry-list (registry)
+;;;###autoload (autoload 'etaf-doc-registry-list "etaf-doc" nil nil)
+;; Return sorted list of registered node type symbols in REGISTRY.
+;;
+;; Function: etaf-doc-registry-revision (registry)
+;;;###autoload (autoload 'etaf-doc-registry-revision "etaf-doc" nil nil)
+;; Return the monotonic integer revision counter of REGISTRY.
+;;
+;; Function: etaf-doc-registry-styles (registry)
+;;;###autoload (autoload 'etaf-doc-registry-styles "etaf-doc" nil nil)
+;; Return ordered (SELECTOR (KEY VAL) ...) style rules of REGISTRY.
+;;
+;; Function: etaf-doc-registry-derived-attributes (registry type)
+;;;###autoload (autoload 'etaf-doc-registry-derived-attributes "etaf-doc" nil nil)
+;; Return TYPE's derived attribute names (non-keyword symbols) in REGISTRY.
+;;
+;; Function: etaf-doc-registry-set-attr (registry selector rules)
+;;;###autoload (autoload 'etaf-doc-registry-set-attr "etaf-doc" nil nil)
+;; Install style RULES for SELECTOR (`tag', `.class', `#id', `[attr=val]', or list) in REGISTRY.
+;;
+;; Function: etaf-doc-registry-clear-attrs (registry &optional selector)
+;;;###autoload (autoload 'etaf-doc-registry-clear-attrs "etaf-doc" nil nil)
+;; Clear all style rules in REGISTRY, or only rules matching SELECTOR.
+;;
+;; Function: etaf-doc-registry-set-view (registry type function &rest args)
+;;;###autoload (autoload 'etaf-doc-registry-set-view "etaf-doc" nil nil)
+;; Set or restore paint FUNCTION on node TYPE in REGISTRY.
+;;
+;; Function: etaf-doc-registry-resolve-attr (registry node key &optional parent-node)
+;;;###autoload (autoload 'etaf-doc-registry-resolve-attr "etaf-doc" nil nil)
+;; Resolve final value of attribute KEY on NODE through REGISTRY's cascade.
+;;
+;; Function: etaf-doc-registry-resolve-attrs (registry node &optional parent-node)
+;;;###autoload (autoload 'etaf-doc-registry-resolve-attrs "etaf-doc" nil nil)
+;; Resolve all declared, derived, and rule attributes on NODE as a fresh plist.
+;;
+;; Function: etaf-doc-registry-validate (registry node &optional parent-node format)
+;;;###autoload (autoload 'etaf-doc-registry-validate "etaf-doc" nil nil)
+;; Validate NODE against REGISTRY and optional PARENT-NODE; return nil when valid.
+;;
+;; Function: etaf-doc-registry-describe (registry &optional type)
+;;;###autoload (autoload 'etaf-doc-registry-describe "etaf-doc" nil nil)
+;; Return REGISTRY (or single node TYPE) formatted as readable inspection text.
 ;;
 ;; Variable: etaf-doc-widget-components
 ;; Alist mapping symbolic widget component names (`tabs', `edge-tabs',
@@ -614,6 +740,10 @@
 ;; Function: etaf-doc-node-link-card-view (ctx &optional opts)
 ;; Render clickable link-card View in CTX.
 ;;
+;; Function: etaf-doc-node-image-card-view (ctx &optional opts)
+;;;###autoload (autoload 'etaf-doc-node-image-card-view "etaf-doc" nil nil)
+;; Render image-card showcase View in CTX.
+;;
 ;; Function: etaf-doc-node-qrcode-view (ctx &optional opts)
 ;; Render centered qrcode View in CTX.
 ;;
@@ -667,6 +797,13 @@
 ;;
 ;; Function: etaf-doc-widget-run-view (ctx spec)
 ;; Render explicit-gate Runbook run card in CTX from SPEC.
+;;
+;; Variable: etaf-doc-standard-catalog-types
+;; Ordered list of standard shared container and living-doc widget schemas.
+;;
+;; Function: etaf-doc-install-standard-catalog (registry &rest hooks)
+;;;###autoload (autoload 'etaf-doc-install-standard-catalog "etaf-doc" nil nil)
+;; Install all standard shared container and living-doc schemas into REGISTRY.
 
 ;;; Code:
 
@@ -692,6 +829,7 @@
 (require 'etaf)
 (require 'etaf-doc-frontmatter)
 (require 'etaf-doc-span)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-components)
 (require 'etaf-doc-markdown-syntax)
 (require 'etaf-doc-markdown-inline)
@@ -702,12 +840,13 @@
 (require 'etaf-doc-markdown-code)
 (require 'etaf-doc-markdown-table)
 (require 'etaf-doc-markdown)
-(require 'etaf-doc-theme)
 (require 'etaf-doc-cache)
 (require 'etaf-doc-qrcode)
 (require 'etaf-doc-typeset)
+(require 'etaf-doc-typeset-figure)
 (require 'etaf-doc-assets)
 (require 'etaf-doc-protocol)
+(require 'etaf-doc-registry)
 (require 'etaf-doc-widgets)
 (require 'etaf-doc-ctx)
 (require 'etaf-doc-table)
@@ -718,6 +857,10 @@
 (require 'etaf-doc-nodes-interactive)
 (require 'etaf-doc-widgets-viz)
 (require 'etaf-doc-widgets-live)
+(require 'etaf-doc-catalog-base)
+(require 'etaf-doc-catalog-containers)
+(require 'etaf-doc-catalog-widgets)
+(require 'etaf-doc-catalog)
 
 (provide 'etaf-doc)
 ;;; etaf-doc.el ends here

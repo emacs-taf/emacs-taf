@@ -9,6 +9,7 @@
 ;; transactional rollback journaling for retained segment edits.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -64,6 +65,8 @@
   buffer mounted-p input-finisher
   (instances (make-hash-table :test #'eql))
   (extensions (make-hash-table :test #'eq))
+  host-ids key-hosts key-state key-cache-sig (key-ext-rev 0) key-sync-guard
+  keymap active-renderer viewport-ref display-ref
   root wrapper mounted-root root-dirty overlay-entries
   (hosts (make-hash-table :test #'equal))
   (nodes (make-hash-table :test #'eq))
@@ -78,7 +81,17 @@
     (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
   (unless (and (symbolp key) key)
     (signal 'wrong-type-argument (list 'symbolp key)))
-  (gethash key (etaf-runtime-extensions runtime)))
+  (pcase key
+    ('host-ids (etaf-runtime-host-ids runtime))
+    ('key-hosts (etaf-runtime-key-hosts runtime))
+    ('key-state (etaf-runtime-key-state runtime))
+    ('key-cache-sig (etaf-runtime-key-cache-sig runtime))
+    ('key-ext-rev (etaf-runtime-key-ext-rev runtime))
+    ('keymap (etaf-runtime-keymap runtime))
+    ('active-renderer (etaf-runtime-active-renderer runtime))
+    ('viewport-ref (etaf-runtime-viewport-ref runtime))
+    ('display-ref (etaf-runtime-display-ref runtime))
+    (_ (gethash key (etaf-runtime-extensions runtime)))))
 
 ;;;###autoload
 (defun etaf-runtime-ext-put (runtime key value)
@@ -87,7 +100,17 @@
     (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
   (unless (and (symbolp key) key)
     (signal 'wrong-type-argument (list 'symbolp key)))
-  (puthash key value (etaf-runtime-extensions runtime)))
+  (pcase key
+    ('host-ids (setf (etaf-runtime-host-ids runtime) value))
+    ('key-hosts (setf (etaf-runtime-key-hosts runtime) value))
+    ('key-state (setf (etaf-runtime-key-state runtime) value))
+    ('key-cache-sig (setf (etaf-runtime-key-cache-sig runtime) value))
+    ('key-ext-rev (setf (etaf-runtime-key-ext-rev runtime) value))
+    ('keymap (setf (etaf-runtime-keymap runtime) value))
+    ('active-renderer (setf (etaf-runtime-active-renderer runtime) value))
+    ('viewport-ref (setf (etaf-runtime-viewport-ref runtime) value))
+    ('display-ref (setf (etaf-runtime-display-ref runtime) value))
+    (_ (puthash key value (etaf-runtime-extensions runtime)))))
 
 ;;;###autoload
 (defun etaf-runtime-ext-rem (runtime key)
@@ -96,13 +119,23 @@
     (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
   (unless (and (symbolp key) key)
     (signal 'wrong-type-argument (list 'symbolp key)))
-  (remhash key (etaf-runtime-extensions runtime)))
+  (pcase key
+    ('host-ids (setf (etaf-runtime-host-ids runtime) nil))
+    ('key-hosts (setf (etaf-runtime-key-hosts runtime) nil))
+    ('key-state (setf (etaf-runtime-key-state runtime) nil))
+    ('key-cache-sig (setf (etaf-runtime-key-cache-sig runtime) nil))
+    ('key-ext-rev (setf (etaf-runtime-key-ext-rev runtime) 0) nil)
+    ('keymap (setf (etaf-runtime-keymap runtime) nil))
+    ('active-renderer (setf (etaf-runtime-active-renderer runtime) nil))
+    ('viewport-ref (setf (etaf-runtime-viewport-ref runtime) nil))
+    ('display-ref (setf (etaf-runtime-display-ref runtime) nil))
+    (_ (remhash key (etaf-runtime-extensions runtime)))))
 
 (defun etaf--runtime-ext-table (runtime key &optional test)
-  "Return or lazily allocate hash table KEY in RUNTIME's extensions."
-  (let ((exts (etaf-runtime-extensions runtime)))
-    (or (gethash key exts)
-        (puthash key (make-hash-table :test (or test #'equal)) exts))))
+  "Return or lazily allocate hash table KEY on RUNTIME."
+  (or (etaf-runtime-ext-get runtime key)
+      (etaf-runtime-ext-put runtime key
+                            (make-hash-table :test (or test #'equal)))))
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."
@@ -370,14 +403,14 @@ refits and application commits.")
 (add-hook 'ebox-after-flush-functions #'etaf--forward-ebox-after-flush)
 
 (defun etaf--run-runtime-hooks (hook runtime &rest args)
-  "Run HOOK functions with RUNTIME and ARGS, ignoring individual observer errors."
+  "Run HOOK functions with RUNTIME and ARGS, logging observer errors."
   (when (and hook (symbol-value hook))
     (dolist (fn (copy-sequence (symbol-value hook)))
       (when (functionp fn)
-        (condition-case nil
+        (condition-case err
             (etaf--with-runtime-frame runtime
               (apply fn runtime args))
-          (error nil))))))
+          (error (etaf--warn-error 'runtime-hook err)))))))
 
 (defun etaf-current-runtime ()
   "Return the dynamically active Runtime, or nil outside a Runtime."
@@ -610,7 +643,9 @@ Return `(IN-LIS . LIS-LEN)' where IN-LIS is a boolean vector of length M."
         (etaf-reactive-effect-stop effect t))
       (dolist (state (etaf--txn-installs txn))
         (when-let* ((cleanup (cddr state)))
-          (ignore-errors (etaf-untracked (funcall cleanup)))))
+          (condition-case err
+              (etaf-untracked (funcall cleanup))
+            (error (etaf--warn-error 'txn-rollback err)))))
       (dolist (inst (etaf--txn-instances txn))
         (when-let* ((scope (etaf--instance-scope inst)))
           (etaf-scope-stop scope)))
@@ -676,12 +711,7 @@ when setup ran, while this source follows later inputs."
       (etaf--component-definition-error
        "Component %S has no declared prop %S"
        (etaf--component-spec-name (etaf--instance-spec inst)) name))
-    (or (cdr (assq key (etaf--instance-prop-sources inst)))
-        (let* ((cell (aref (etaf--instance-cells inst) (1+ index)))
-               (source (etaf-computed (lambda () (etaf-value cell))
-                                      :name name)))
-          (push (cons key source) (etaf--instance-prop-sources inst))
-          source))))
+    (aref (etaf--instance-cells inst) (1+ index))))
 
 ;;;###autoload
 (defun etaf-local-ref (name)

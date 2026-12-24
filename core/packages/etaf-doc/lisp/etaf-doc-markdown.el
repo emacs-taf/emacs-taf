@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-markdown-parse)
 (require 'etaf-doc-highlight)
 (require 'etaf-doc-span)
@@ -606,6 +607,43 @@
         (dolist (view views)
           (when view (push view nodes)))))
     (nreverse nodes)))
+
+(defun etaf-doc-markdown--normalize-render-env (env features)
+  "Normalize ENV (render env plist or direct palette) and attach FEATURES."
+  (let ((norm (cond
+               ((and (consp env) (consp (car env)))
+                (list :palette env))
+               ((and (consp env) (keywordp (car env))
+                     (not (plist-member env :palette))
+                     (or (etaf-doc-theme--dual-p env)
+                         (plist-member env :ink)))
+                (list :palette env))
+               (t (copy-sequence env)))))
+    (if (and features (not (plist-member norm :features)))
+        (plist-put norm :features features)
+      norm)))
+
+(defun etaf-doc-markdown-render (source env &optional flavor tight)
+  "Parse and render Markdown SOURCE in ENV as one ETAF View, or nil.
+SOURCE may be a Markdown string, a parsed document plist from
+`etaf-doc-markdown-parse', or a list of block plists.  ENV is a rendering
+environment plist (`:palette' accepts both `etaf-dual-theme-palette' plists
+and legacy alists) or a palette directly.  Optional FLAVOR selects the
+Markdown dialect when SOURCE is a string; TIGHT suppresses blank spacer lines."
+  (let* ((doc (cond
+               ((stringp source) (etaf-doc-markdown-parse source flavor))
+               ((and (consp source) (keywordp (car source))
+                     (plist-member source :children))
+                source)
+               (t nil)))
+         (blocks (if doc (plist-get doc :children) source))
+         (features (and doc (plist-get doc :features)))
+         (render-env (etaf-doc-markdown--normalize-render-env env features))
+         (views (etaf-doc-markdown-view-blocks blocks render-env tight)))
+    (cond
+     ((null views) nil)
+     ((null (cdr views)) (car views))
+     (t (etaf-node 'column (list :width 'stretch :item-gap '(lh 0)) views)))))
 
 (provide 'etaf-doc-markdown)
 ;;; etaf-doc-markdown.el ends here

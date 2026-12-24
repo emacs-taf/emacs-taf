@@ -9,6 +9,7 @@
 ;; `:on-*' callbacks remain the simpler choice for one-off interaction.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-reactive)
@@ -18,6 +19,15 @@
 
 (defvar etaf-behavior--resize-bindings-function nil
   "Function `(EDGES)' registered by `etaf-keys' returning resize bindings.")
+
+(defvar etaf-behavior--ensure-keys-function nil
+  "Optional zero-argument loader ensuring key binding helpers are loaded.")
+
+(defun etaf-behavior--ensure-keys ()
+  "Load drag/resize key binding helpers on demand when needed."
+  (when (and (null etaf-behavior--move-bindings-function)
+             (functionp etaf-behavior--ensure-keys-function))
+    (funcall etaf-behavior--ensure-keys-function)))
 
 (define-error 'etaf-behavior-error "Invalid ETAF Behavior")
 
@@ -229,6 +239,7 @@ ref for the selected axis is an error."
                 (cons ":on-end" on-end)
                 (cons ":on-cancel" on-cancel)))
     (etaf--geometry-callback ":delta" delta)
+    (etaf-behavior--ensure-keys)
     (let (origin)
       (apply #'etaf-behavior-create
              'draggable
@@ -270,21 +281,9 @@ ref for the selected axis is an error."
     (&key x y width height edges min-width max-width min-height max-height
           delta on-start on-resize on-end on-cancel)
   "Return a reusable Behavior that resizes caller-owned geometry refs.
-
-WIDTH and HEIGHT are writable `etaf-ref' objects containing numeric logical
-sizes.  X and Y are optional writable coordinate refs required by left and top
-edges.  EDGES is one symbol or a list containing left, right, top and bottom;
-it defaults to right and bottom.  A left/top resize keeps
-the opposite edge fixed by moving X/Y as the size changes.  Optional minimum
-and maximum bounds are numeric and are applied before refs are published.
-
-The caller maps the logical refs to Ebox size properties.  DELTA optionally
-converts the Ebox gesture to the caller's units and receives the gesture plist.
-Ebox owns the gesture loop and ETAF's normal reactive publication performs the
-incremental render.  ON-START, ON-RESIZE,
-ON-END and ON-CANCEL receive the original gesture plist; resize and end run
-after the refs are updated.  Cancellation leaves the last accepted geometry
-unchanged."
+WIDTH/HEIGHT (and X/Y for left/top EDGES, default `(right bottom)') are
+writable `etaf-ref' values clamped to optional MIN/MAX bounds; DELTA converts
+Ebox gesture deltas and ON-START/ON-RESIZE/ON-END/ON-CANCEL observe phases."
   (let* ((edges (cond ((null edges) (list 'right 'bottom))
                            ((symbolp edges) (list edges))
                            (t edges)))
@@ -322,6 +321,7 @@ unchanged."
                 (cons ":on-end" on-end)
                 (cons ":on-cancel" on-cancel)))
     (etaf--geometry-callback ":delta" delta)
+    (etaf-behavior--ensure-keys)
     (let (origin)
       (apply #'etaf-behavior-create
              'resizable

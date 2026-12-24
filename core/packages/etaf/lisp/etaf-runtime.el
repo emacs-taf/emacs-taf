@@ -13,8 +13,8 @@
 
 ;;; Code:
 
-(require 'cl-lib)
-(require 'subr-x)
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
+(require 'cl-lib) (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
 (require 'etaf-context)
@@ -32,14 +32,15 @@
 (defvar etaf--renderers (make-hash-table :test #'eq)
   "Registered renderer drivers keyed by symbol name.")
 
+(defvar etaf--renderer-autoloaded nil
+  "Built-in renderer names whose lazy provider has already been loaded.")
+
+(defvar etaf--renderer-loader-function nil
+  "Optional function `(NAME)' planted by `etaf' to lazy-load built-in renderers.")
+
 ;;;###autoload
 (defun etaf-register-renderer (name driver)
-  "Register or unregister renderer DRIVER plist under symbol NAME.
-When DRIVER is nil, remove NAME from the registry.  Supported plist keys are
-`:available-p' (BUFFER -> bool), `:auto-p' (bool, eligible for `auto'),
-`:init' (RUNTIME BUFFER -> Ebox paint-target plist or nil), `:commit'
-\(RUNTIME), `:flush' (RUNTIME) and `:unmount' (RUNTIME BUFFER).
-Return DRIVER."
+  "Register or unregister renderer DRIVER plist under symbol NAME."
   (unless (and (symbolp name) name (not (eq name t)) (not (keywordp name)))
     (signal 'wrong-type-argument (list 'symbolp name)))
   (when (and driver
@@ -53,7 +54,13 @@ Return DRIVER."
 ;;;###autoload
 (defun etaf-renderer (name)
   "Return the registered renderer driver plist for symbol NAME, or nil."
-  (and (symbolp name) (gethash name etaf--renderers)))
+  (when (symbolp name)
+    (or (gethash name etaf--renderers)
+        (when (and (functionp etaf--renderer-loader-function)
+                   (not (memq name etaf--renderer-autoloaded)))
+          (push name etaf--renderer-autoloaded)
+          (funcall etaf--renderer-loader-function name)
+          (gethash name etaf--renderers)))))
 
 (defun etaf--resolve-renderer-driver (renderer buffer)
   "Resolve mount RENDERER option for BUFFER to an available driver plist, or nil."
@@ -332,7 +339,9 @@ only work committed before it remains."
 (defun etaf--runtime-buffer-killed ()
   "Unmount the Runtime of the buffer being killed."
   (when-let* ((runtime (gethash (current-buffer) etaf--runtimes)))
-    (ignore-errors (etaf--runtime-unmount-now runtime))))
+    (condition-case err
+        (etaf--runtime-unmount-now runtime)
+      (error (etaf--warn-error 'kill-buffer-unmount err)))))
 
 ;;;###autoload
 (defun etaf-runtime-mount (buffer-or-name view &optional options)
@@ -458,7 +467,7 @@ See `etaf-runtime-mount'."
               (etaf-runtime-updated-instances runtime) nil)
         (clrhash (etaf-runtime-hosts runtime))
         (clrhash (etaf-runtime-nodes runtime))
-        (when-let* ((hids (etaf-runtime-ext-get runtime 'host-ids)))
+        (when-let* ((hids (etaf-runtime-host-ids runtime)))
           (clrhash hids))
         (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations)))
           (clrhash pres))
@@ -484,10 +493,23 @@ See `etaf-runtime-mount'."
               (funcall etaf--keys-uninstall-function runtime))
             (when (etaf-runtime-observer runtime)
               (ebox-buffer-set-observer buffer nil))
-            (ebox-unmount-buffer buffer)
+            (when (ebox-buffer-mount buffer)
+              (ebox-unmount-buffer buffer))
             (when-let* ((unmount-fn (and driver (plist-get driver :unmount))))
               (when (functionp unmount-fn)
-                (ignore-errors (funcall unmount-fn runtime buffer))))))
+                (condition-case err
+                    (funcall unmount-fn runtime buffer)
+                  (error (etaf--warn-error 'renderer-unmount err)))))))
+        (setf (etaf-runtime-host-ids runtime) nil
+              (etaf-runtime-key-hosts runtime) nil
+              (etaf-runtime-key-state runtime) nil
+              (etaf-runtime-key-cache-sig runtime) nil
+              (etaf-runtime-key-ext-rev runtime) 0
+              (etaf-runtime-key-sync-guard runtime) nil
+              (etaf-runtime-keymap runtime) nil
+              (etaf-runtime-active-renderer runtime) nil
+              (etaf-runtime-viewport-ref runtime) nil
+              (etaf-runtime-display-ref runtime) nil)
         (clrhash (etaf-runtime-extensions runtime)))))
   runtime)
 
@@ -879,10 +901,10 @@ reruns after it changes."
          (viewport (or (ebox-mount-viewport buffer)
                        (let ((fixed (etaf-runtime-ext-get runtime 'fixed-viewport)))
                          (ebox-viewport-measure buffer (car fixed) (cdr fixed)))))
-         (cell (or (etaf-runtime-ext-get runtime 'viewport-ref)
-                   (etaf-runtime-ext-put runtime 'viewport-ref
-                                         (etaf--ref-create :value viewport :test #'equal
-                                                           :name "viewport")))))
+         (cell (or (etaf-runtime-viewport-ref runtime)
+                   (setf (etaf-runtime-viewport-ref runtime)
+                         (etaf--ref-create :value viewport :test #'equal
+                                           :name "viewport")))))
     (etaf-value cell)
     viewport))
 
@@ -904,7 +926,7 @@ Runtime signals `etaf-runtime-error'."
 (defun etaf--runtime-viewport-changed (buffer)
   "Publish BUFFER's new viewport to readers of its Runtime's viewport."
   (when-let* ((runtime (etaf-runtime-for-buffer buffer))
-              (cell (etaf-runtime-ext-get runtime 'viewport-ref)))
+              (cell (etaf-runtime-viewport-ref runtime)))
     (let ((etaf--in-viewport-prepare t))
       (etaf-set-value cell (ebox-mount-viewport buffer)))))
 
@@ -945,29 +967,7 @@ FORMAT is `rgb24', `rgba32', `png', or file-backed `rgb24-file',
 
 ;;;###autoload
 (defun etaf-display-capabilities (&optional frame-or-runtime)
-  "Return unified display capability facts for FRAME-OR-RUNTIME as a fresh plist.
-When FRAME-OR-RUNTIME is a mounted `etaf-runtime' (or omitted while rendering
-inside a mounted Runtime or ETAF buffer), the read is reactive to display
-changes and resolves the frame showing that buffer.  When FRAME-OR-RUNTIME is
-a frame, inspects that frame directly without requiring a mounted Runtime.
-
-Returned keys:
-  :tier          One of `gpu' (T3 native GPU), `graphic' (T2 GUI buffer),
-                 `kitty' (T1 pixel terminal: Kitty/Ghostty/iTerm2 3.6+),
-                 or `tty' (T0 cell terminal / batch).
-  :graphic       Non-nil on a graphical Emacs frame.
-  :gpu           Non-nil when hardware `egfx' GPU rendering is available.
-  :kitty         Non-nil when Kitty Unicode-placeholder pixel graphics work.
-  :pixels        Non-nil when crisp pixel images can display (GUI or Kitty).
-  :pixel-stream  Non-nil when real-time pixel frames can stream (`gpu',
-                 `graphic' with PNG, or `kitty').
-  :svg           Non-nil when native SVG rendering is available.
-  :child-frame   Non-nil when floating OS child frames are supported.
-  :cell-width    Positive logical pixel width of one character cell.
-  :cell-height   Positive logical pixel height of one text row.
-  :ascent        Image baseline ascent percentage.
-  :density       Device pixels per logical pixel (Retina scale factor).
-  :local         Non-nil when local filesystem transfers are available."
+  "Return unified display capability facts for FRAME-OR-RUNTIME as a fresh plist."
   (let* ((runtime (cond
                    ((etaf-runtime-p frame-or-runtime)
                     (etaf-runtime-require-mounted frame-or-runtime))
@@ -988,7 +988,7 @@ Returned keys:
          (graphic (and (frame-live-p frame) (display-graphic-p frame) t))
          (gpu (and graphic
                    (let ((orig-buf (and buffer (buffer-live-p buffer) buffer))
-                         (drv (etaf-renderer 'gpu)))
+                         (drv (gethash 'gpu etaf--renderers)))
                      (cond
                       ((and drv (functionp (plist-get drv :available-p)))
                        (funcall (plist-get drv :available-p) orig-buf))
@@ -1059,10 +1059,10 @@ A reactive read reruns after settled buffer text scaling, even with a fixed
 viewport.  Image producers can repartition rows without remounting state."
   (let* ((runtime (etaf-runtime-require-mounted runtime))
          (metrics (ebox-display-metrics (etaf-runtime-buffer runtime)))
-         (cell (or (etaf-runtime-ext-get runtime 'display-ref)
-                   (etaf-runtime-ext-put runtime 'display-ref
-                                         (etaf--ref-create :value metrics :test #'equal
-                                                           :name "display-metrics")))))
+         (cell (or (etaf-runtime-display-ref runtime)
+                   (setf (etaf-runtime-display-ref runtime)
+                         (etaf--ref-create :value metrics :test #'equal
+                                           :name "display-metrics")))))
     (etaf-value cell)
     (copy-sequence metrics)))
 
@@ -1070,7 +1070,7 @@ viewport.  Image producers can repartition rows without remounting state."
   "Publish BUFFER's settled display metrics and viewport in one batch."
   (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
     (etaf-batch
-      (when-let* ((cell (etaf-runtime-ext-get runtime 'display-ref)))
+      (when-let* ((cell (etaf-runtime-display-ref runtime)))
         (etaf-set-value cell (ebox-display-metrics buffer)))
       (etaf--runtime-viewport-changed buffer))))
 

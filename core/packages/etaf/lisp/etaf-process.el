@@ -25,6 +25,7 @@
 ;; stderr line means is decided by the caller that reads the result.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -36,10 +37,13 @@
   name process timer deferred stdout stderr callback output settled)
 
 (defun etaf-process--kill-streams (job)
-  "Kill JOB's stream buffers."
-  (dolist (buffer (list (etaf-process--job-stdout job)
-                        (etaf-process--job-stderr job)))
+  "Delete any live stderr pipe and kill JOB's stream buffers."
+  (dolist (buffer (list (etaf-process--job-stderr job)
+                        (etaf-process--job-stdout job)))
     (when (buffer-live-p buffer)
+      (when-let* ((pipe (get-buffer-process buffer)))
+        (when (process-live-p pipe)
+          (delete-process pipe)))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer buffer)))))
 
@@ -106,18 +110,24 @@ event-loop turn so CALLBACK never runs inside a render or tracking pass."
 
 (defun etaf-process--expire (job timeout)
   "Settle JOB as timed out after TIMEOUT seconds and stop its process."
-  (let ((process (etaf-process--job-process job)))
-    (etaf-process--deliver
-     job (list :status 'timeout
-               :message (format "%s timed out after %ss"
-                                (etaf-process--job-name job) timeout)
-               :stderr (etaf-process--text (etaf-process--job-stderr job))))
-    (when (process-live-p process)
-      (delete-process process))))
+  (unless (etaf-process--job-settled job)
+    (let ((process (etaf-process--job-process job))
+          (stderr-text (etaf-process--text (etaf-process--job-stderr job))))
+      (when (processp process)
+        (set-process-sentinel process nil)
+        (when (process-live-p process)
+          (delete-process process)))
+      (etaf-process--kill-streams job)
+      (etaf-process--deliver
+       job (list :status 'timeout
+                 :message (format "%s timed out after %ss"
+                                  (etaf-process--job-name job) timeout)
+                 :stderr stderr-text)))))
 
 ;;;###autoload
 (cl-defun etaf-process-run (command &key callback timeout environment directory
-                                    (output 'string) (coding 'utf-8-unix) name)
+                                    (output 'string) (coding 'utf-8-unix) name
+                                    input detached)
   "Run COMMAND, a list of a program and its arguments, and return a job.
 CALLBACK receives one result plist when the job settles, never before this
 function returns and never after `etaf-process-cancel':
@@ -131,13 +141,17 @@ function returns and never after `etaf-process-cancel':
 TIMEOUT, in seconds, stops the process and settles the job as `timeout'.
 ENVIRONMENT is a list of \"NAME=VALUE\" strings that override
 `process-environment'; DIRECTORY is the working directory.  CODING decodes
-both streams.  NAME labels the process, by default after the program."
+both streams.  NAME labels the process, by default after the program.
+INPUT, when non-nil, is a string written to stdin followed by EOF.  Unless
+DETACHED is non-nil, an active `etaf-effect-scope' cancels the job on disposal."
   (unless (and (consp command) (cl-every #'stringp command))
     (signal 'wrong-type-argument (list 'list-of-strings command)))
   (unless (memq output '(string json))
     (signal 'wrong-type-argument (list '(member string json) output)))
   (unless (or (null timeout) (and (numberp timeout) (> timeout 0)))
     (signal 'wrong-type-argument (list '(or null (number > 0)) timeout)))
+  (when (and input (not (stringp input)))
+    (signal 'wrong-type-argument (list 'stringp input)))
   (let* ((name (or name (file-name-nondirectory (car command))))
          (job (etaf-process--job-create
                :name name :callback callback :output output
@@ -147,8 +161,9 @@ both streams.  NAME labels the process, by default after the program."
         (let ((default-directory (if directory
                                      (file-name-as-directory (expand-file-name directory))
                                    default-directory))
-              (process-environment (append environment process-environment)))
-          (setf (etaf-process--job-process job)
+              (process-environment (append environment process-environment))
+              proc)
+          (setq proc
                 (make-process
                  :name name
                  :buffer (etaf-process--job-stdout job)
@@ -160,8 +175,12 @@ both streams.  NAME labels the process, by default after the program."
                  :sentinel (lambda (process _event)
                              (when (memq (process-status process) '(exit signal failed))
                                (etaf-process--settle job process)))))
+          (setf (etaf-process--job-process job) proc)
           (when-let* ((pipe (get-buffer-process (etaf-process--job-stderr job))))
             (set-process-sentinel pipe #'ignore))
+          (when input
+            (process-send-string proc input)
+            (process-send-eof proc))
           (when timeout
             (setf (etaf-process--job-timer job)
                   (run-at-time timeout nil #'etaf-process--expire job timeout))))
@@ -171,6 +190,8 @@ both streams.  NAME labels the process, by default after the program."
          (setf (etaf-process--job-timer job)
                (run-at-time 0 nil #'etaf-process--deliver job
                             (list :status 'failed :message message))))))
+    (when (and (not detached) (etaf-current-effect-scope))
+      (etaf-on-scope-dispose (lambda () (etaf-process-cancel job))))
     job))
 
 ;;;###autoload
@@ -185,9 +206,11 @@ Return non-nil when JOB had not settled yet."
       (cancel-timer deferred)
       (setf (etaf-process--job-deferred job) nil))
     (let ((process (etaf-process--job-process job)))
-      (if (process-live-p process)
-          (delete-process process)
-        (etaf-process--kill-streams job)))
+      (when (processp process)
+        (set-process-sentinel process nil)
+        (when (process-live-p process)
+          (delete-process process))))
+    (etaf-process--kill-streams job)
     t))
 
 ;;;###autoload

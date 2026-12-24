@@ -13,6 +13,7 @@
 ;; custom properties.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'color)
@@ -20,12 +21,8 @@
 (require 'etaf-context)
 (require 'etaf-color)
 
-(defvar etaf-host-theme--epoch
-  (etaf-ref 0 :name 'etaf-host-theme-epoch)
-  "Reactive counter bumped when Emacs enables or disables a theme.")
-
 (defvar etaf-host-theme--epoch-counter 0
-  "Monotonic integer mirroring `etaf-host-theme--epoch' without tracking.")
+  "Monotonic integer bumped synchronously when an Emacs theme switches.")
 
 (defvar etaf-host-theme--cache (make-hash-table :test #'equal)
   "Bounded cache mapping (SIGNATURE . OPTIONS) to derived palette plists.")
@@ -75,17 +72,12 @@
     (:track . --etaf-track))
   "Mapping from semantic palette keys to `--etaf-*' ECSS custom properties.")
 
-(defun etaf-host-theme--on-theme-change (&rest _)
-  "Clear cached palettes and notify reactive theme consumers."
+(defun etaf-host-theme--on-theme-change ()
+  "Clear cached palettes when an Emacs theme is enabled or disabled."
   (clrhash etaf-host-theme--cache)
-  (when (etaf-ref-p etaf-host-theme--epoch)
-    (ignore-errors
-      (etaf-batch
-       (setf (etaf-value etaf-host-theme--epoch)
-             (cl-incf etaf-host-theme--epoch-counter))))))
+  (cl-incf etaf-host-theme--epoch-counter))
 
-(add-hook 'enable-theme-functions #'etaf-host-theme--on-theme-change)
-(add-hook 'disable-theme-functions #'etaf-host-theme--on-theme-change)
+(setq etaf--on-theme-switch-function #'etaf-host-theme--on-theme-change)
 
 ;;; Color normalization & OKLab / OKLCH math
 
@@ -518,10 +510,10 @@ OPTIONS is a keyword plist:
          (mode (pcase raw-mode
                  ('auto
                   (etaf-theme-current-mode)
-                  (etaf-value etaf-host-theme--epoch)
                   'auto)
                  ('appearance
-                  (etaf-value etaf-host-theme--epoch)
+                  (etaf--ensure-theme-hooks)
+                  (etaf-value etaf--theme-generation)
                   (etaf-appearance))
                  ((or 'dark 'light) raw-mode)
                  (_ (signal 'wrong-type-argument

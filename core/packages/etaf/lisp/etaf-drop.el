@@ -16,6 +16,7 @@
 ;; blend to the same impression of translucency in either palette.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)

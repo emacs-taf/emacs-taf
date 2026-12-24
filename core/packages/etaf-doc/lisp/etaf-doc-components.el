@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 
 (defvar etaf-doc-widget-components nil
   "Alist mapping symbolic widget component names to custom renderers.
@@ -112,9 +113,7 @@ Functions are called with `(PROPS CHILDREN CTX)'; component symbols construct
 
 (defun etaf-doc-components--palette-val (palette key fallback)
   "Look up KEY in PALETTE (alist or plist), returning FALLBACK when absent."
-  (or (and (consp palette) (consp (car palette)) (cdr (assq key palette)))
-      (and (consp palette) (keywordp (car palette)) (plist-get palette key))
-      fallback))
+  (etaf-doc-theme-color palette key fallback))
 
 (defun etaf-doc-components-divider (&optional label env)
   "Return a horizontal divider View, checking `divider' registry first."

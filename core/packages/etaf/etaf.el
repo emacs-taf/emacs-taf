@@ -27,7 +27,7 @@
 ;; docstrings remain beside their definitions.  The ETAF Reference Manual contains workflows.
 ;;
 ;; Function: etaf-activate (&optional runtime)
-;;;###autoload (autoload 'etaf-activate "etaf" nil t)
+;;;###autoload (autoload 'etaf-activate "lisp/etaf-events" nil t)
 ;; Dispatch `press' for the focused Host, or the interaction boundary at point.
 ;;
 ;; RUNTIME is the mounted Runtime to activate, or nil for the current buffer.
@@ -72,7 +72,7 @@
 ;; `etaf-context-error' before anything is provided.
 ;;
 ;; Function: etaf-behavior-context-info (context)
-;;;###autoload (autoload 'etaf-behavior-context-info "etaf" nil nil)
+;;;###autoload (autoload 'etaf-behavior-context-info "lisp/etaf-behavior" nil nil)
 ;; Return CONTEXT's installation facts as a fresh plist.
 ;; CONTEXT comes from `etaf-current-behavior-context` during an installer.
 ;; Keys are :runtime (the owning Runtime), :host-ref (the effective Host reference)
@@ -85,7 +85,7 @@
 ;; Invalid CONTEXT signals `etaf-behavior-error`.
 ;;
 ;; Function: etaf-behavior-create (name &rest attributes)
-;;;###autoload (autoload 'etaf-behavior-create "etaf" nil nil)
+;;;###autoload (autoload 'etaf-behavior-create "lisp/etaf-behavior" nil nil)
 ;; Create a Behavior spec named NAME from keyword ATTRIBUTES.
 ;;
 ;; The reserved `:install' attribute is an optional zero-argument installer that
@@ -187,7 +187,7 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-current-behavior-context ()
-;;;###autoload (autoload 'etaf-current-behavior-context "etaf" nil nil)
+;;;###autoload (autoload 'etaf-current-behavior-context "lisp/etaf-behavior" nil nil)
 ;; Return the Behavior context active during an installer, or nil.
 ;;
 ;; Function: etaf-current-prop (name)
@@ -210,7 +210,7 @@
 ;; Values follow etaf-current-slot ownership and lifecycle constraints.
 ;;
 ;; Macro: etaf-define-behavior (name arguments &rest body)
-;;;###autoload (autoload 'etaf-define-behavior "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-define-behavior "lisp/etaf-behavior" nil nil 'macro)
 ;; Define ordinary Behavior constructor NAME with ARGUMENTS and BODY.
 ;;
 ;; The constructor must return `etaf-behavior-create' data.  This is a function
@@ -301,7 +301,7 @@
 ;; retains the consumer's scope. Inline declarations remain separate cascade input.
 ;;
 ;; Function: etaf-call-with-input (reader)
-;;;###autoload (autoload 'etaf-call-with-input "etaf" nil nil)
+;;;###autoload (autoload 'etaf-call-with-input "lisp/etaf-events" nil nil)
 ;; Run zero-argument native input READER from the current Host event callback.
 ;; Ebox restores logical focus and checks that the same mounted Host remains
 ;; visible and enabled; invalidation signals a subtype of quit. Return the
@@ -310,7 +310,7 @@
 ;; owns its minibuffer or separate buffer; it must not edit the rendered surface.
 ;;
 ;; Function: etaf-dispatch-event (runtime host-ref kind &optional payload (payload-p nil))
-;;;###autoload (autoload 'etaf-dispatch-event "etaf" nil nil)
+;;;###autoload (autoload 'etaf-dispatch-event "lisp/etaf-events" nil nil)
 ;; Dispatch KIND for HOST-REF through mounted RUNTIME.
 ;; Native Hosts support :on-press activation and :on-drag gestures. ON-DRAG
 ;; receives the gesture plist documented by `ebox-keymap-create' :drag, once
@@ -353,7 +353,7 @@
 ;; otherwise call the local callback with no arguments.
 ;;
 ;; Function: etaf-drag-step (runtime host-ref columns rows)
-;;;###autoload (autoload 'etaf-drag-step "etaf" nil nil)
+;;;###autoload (autoload 'etaf-drag-step "lisp/etaf-keys-workspace" nil nil)
 ;; Drag HOST-REF in mounted RUNTIME (nil: current) by COLUMNS and ROWS from the
 ;; keyboard and return HOST-REF.  Dispatch one `start' and one `end' gesture to
 ;; its :on-drag with a pixel delta of COLUMNS character widths and ROWS line
@@ -362,7 +362,7 @@
 ;; t.  Non-numeric steps or a missing Host signal etaf-event-error.
 ;;
 ;; Function: etaf-event-target-within-p (host-ref)
-;;;###autoload (autoload 'etaf-event-target-within-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-event-target-within-p "lisp/etaf-events" nil nil)
 ;; Return non-nil when the current event's target is HOST-REF or inside it.
 ;; Call from an event callback.  In an ancestor `:on-press-capture' callback the
 ;; target is the Host whose press callback ran; in any other callback it is the
@@ -372,7 +372,7 @@
 ;; `etaf-event-error'.
 ;;
 ;; Function: etaf-event-pointer-p ()
-;;;###autoload (autoload 'etaf-event-pointer-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-event-pointer-p "lisp/etaf-events" nil nil)
 ;; Return non-nil when the current event came from a pointer button: a press
 ;; activated by a mouse or trackpad click.  Keyboard activation (RET or SPC)
 ;; returns nil.  Click-only policies, such as dismissing a modal when its
@@ -386,7 +386,7 @@
 ;; DETACHED is non-nil, the caller must use `etaf-scope-stop` for cleanup.
 ;;
 ;; Function: etaf-error-boundary-run (function handler &key name)
-;;;###autoload (autoload 'etaf-error-boundary-run "etaf" nil nil)
+;;;###autoload (autoload 'etaf-error-boundary-run "lisp/etaf-error-boundary" nil nil)
 ;; Run FUNCTION and handle its signaled error with HANDLER.
 ;;
 ;; HANDLER receives the raw condition object and its return value becomes the
@@ -409,7 +409,7 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Macro: etaf-define-keymap (name &rest body)
-;;;###autoload (autoload 'etaf-define-keymap "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-define-keymap "lisp/etaf-keys-core" nil nil 'macro)
 ;; Define static native Emacs keymap NAME with single-source help metadata.
 ;; Leading `:parent', `:group' and `:doc' keywords configure inheritance and the
 ;; section heading shown in `etaf-help'; remaining `(KEY COMMAND [LABEL])'
@@ -420,15 +420,15 @@
 ;; zero letters or digits against application or pane keymaps.
 ;;
 ;; Function: etaf-focus (&optional runtime host-ref)
-;;;###autoload (autoload 'etaf-focus "etaf" nil t)
+;;;###autoload (autoload 'etaf-focus "lisp/etaf-events" nil t)
 ;; Move focus to HOST-REF in mounted RUNTIME and move point to its position.
 ;;
 ;; Function: etaf-keymap-reserved-events (keymap)
-;;;###autoload (autoload 'etaf-keymap-reserved-events "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keymap-reserved-events "lisp/etaf-keys-core" nil nil)
 ;; Return reserved interrupt events (`[escape]', `[?\C-g]') bound in KEYMAP.
 ;;
 ;; Function: etaf-direction (direction &optional runtime)
-;;;###autoload (autoload 'etaf-direction "etaf" nil t)
+;;;###autoload (autoload 'etaf-direction "lisp/etaf-keys-workspace" nil t)
 ;; Move DIRECTION (`up', `down', `left' or `right') in mounted RUNTIME.
 ;;
 ;; Variable: etaf-key-standard-actions
@@ -460,33 +460,33 @@
 ;; Abnormal hook run with `(RUNTIME)' when entering `navigation' state.
 ;;
 ;; Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
-;;;###autoload (autoload 'etaf-transient-begin "etaf" nil nil)
+;;;###autoload (autoload 'etaf-transient-begin "lisp/etaf-keys-workspace" nil nil)
 ;; Install a transient keymap with unified `Escape' and `C-g' cancellation.
 ;;
 ;; Function: etaf-focus-next (&optional runtime)
-;;;###autoload (autoload 'etaf-focus-next "etaf" nil t)
+;;;###autoload (autoload 'etaf-focus-next "lisp/etaf-events" nil t)
 ;; Focus the next visible Host in mounted RUNTIME.
 ;;
 ;; Function: etaf-focus-previous (&optional runtime)
-;;;###autoload (autoload 'etaf-focus-previous "etaf" nil t)
+;;;###autoload (autoload 'etaf-focus-previous "lisp/etaf-events" nil t)
 ;; Focus the previous visible Host in mounted RUNTIME.
 ;;
 ;; Function: etaf-focus-within (runtime host-ref &optional count)
-;;;###autoload (autoload 'etaf-focus-within "etaf" nil nil)
+;;;###autoload (autoload 'etaf-focus-within "lisp/etaf-events" nil nil)
 ;; Navigate inside HOST-REF's committed subtree in RUNTIME.
 ;;
 ;; Function: etaf-focusable (&rest attributes)
-;;;###autoload (autoload 'etaf-focusable "etaf" nil nil)
+;;;###autoload (autoload 'etaf-focusable "lisp/etaf-behavior" nil nil)
 ;; Return a focusable Behavior from ATTRIBUTES.
 ;;
 ;; Function: etaf-focused-host-ref (&optional runtime)
-;;;###autoload (autoload 'etaf-focused-host-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-focused-host-ref "lisp/etaf-events" nil nil)
 ;; Return Ebox's current focus Host reference in mounted RUNTIME.
 ;;
 ;;
 ;;
 ;; Function: etaf-input-begin (runtime host-ref &rest options)
-;;;###autoload (autoload 'etaf-input-begin "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-begin "lisp/etaf-events" nil nil)
 ;; Start native editing of a mounted text Host's value; return a session.
 ;; Typed keys edit the value with ordinary Emacs commands, undo and input
 ;; methods while the Host keeps its layout, padding and borders and shows
@@ -496,25 +496,25 @@
 ;; Host, Runtime and single-session rules are errors.
 ;;
 ;; Function: etaf-input-text (session)
-;;;###autoload (autoload 'etaf-input-text "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-text "lisp/etaf-events" nil nil)
 ;; Return a session's current property-free value, or nil once it ended.
 ;;
 ;; Function: etaf-input-end (session)
-;;;###autoload (autoload 'etaf-input-end "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-end "lisp/etaf-events" nil nil)
 ;; End a session and return its value; the Host keeps displaying it.
 ;;
 ;; Function: etaf-input-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-input-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-active-p "lisp/etaf-events" nil nil)
 ;; Return a mounted Runtime's active input session, or nil.
 ;;
 ;; Function: etaf-input-move-direction (direction &optional runtime)
-;;;###autoload (autoload 'etaf-input-move-direction "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-move-direction "lisp/etaf-events" nil nil)
 ;; Move the active input session caret in DIRECTION (`left', `right', `up' or
 ;; `down') in mounted RUNTIME.  Return `moved', `boundary', or nil without an
 ;; active session.
 ;;
 ;; Function: etaf-passthrough-begin (runtime host-ref &rest options)
-;;;###autoload (autoload 'etaf-passthrough-begin "etaf" nil nil)
+;;;###autoload (autoload 'etaf-passthrough-begin "lisp/etaf-events" nil nil)
 ;; Start a raw key passthrough session on mounted HOST-REF in RUNTIME.
 ;; OPTIONS are `ebox-passthrough-begin''s `:keymap' (required), `:on-leave' and
 ;; `:on-end'.  While active, ETAF scoped and framework-reserved keys yield to
@@ -522,15 +522,15 @@
 ;; `ebox-input-error' on invalid options or an existing session.
 ;;
 ;; Function: etaf-passthrough-end (session)
-;;;###autoload (autoload 'etaf-passthrough-end "etaf" nil nil)
+;;;###autoload (autoload 'etaf-passthrough-end "lisp/etaf-events" nil nil)
 ;; End passthrough SESSION and return t, or nil when already ended.
 ;;
 ;; Function: etaf-passthrough-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-passthrough-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-passthrough-active-p "lisp/etaf-events" nil nil)
 ;; Return a mounted Runtime's active passthrough session, or nil.
 ;;
 ;; Function: etaf-input-edit-command-add (command)
-;;;###autoload (autoload 'etaf-input-edit-command-add "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-edit-command-add "lisp/etaf-events" nil nil)
 ;; Add COMMAND to the commands that edit a native input session's text.
 ;; A command in this list that is bound in a session keymap edits the session
 ;; value; other session bindings run in the mounted buffer.  A value that is
@@ -538,19 +538,19 @@
 ;; list.
 ;;
 ;; Function: etaf-input-edit-command-remove (command)
-;;;###autoload (autoload 'etaf-input-edit-command-remove "etaf" nil nil)
+;;;###autoload (autoload 'etaf-input-edit-command-remove "lisp/etaf-events" nil nil)
 ;; Remove COMMAND from the native input session's text-editing commands.
 ;; Return the updated list.
 ;;
 ;; Function: etaf-host-ref-bounds (runtime host-ref)
-;;;###autoload (autoload 'etaf-host-ref-bounds "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-bounds "lisp/etaf-events" nil nil)
 ;; Return live Ebox bounds for HOST-REF in mounted RUNTIME.
 ;; The (START . END) span runs from the Host's first visible painted cell to
 ;; the end of its last painted row.  A `:visibility hidden' Host in flow
 ;; reports its blank slot; the result is nil when the Host owns no cells.
 ;;
 ;; Function: etaf-host-ref-at (runtime &optional position predicate)
-;;;###autoload (autoload 'etaf-host-ref-at "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-at "lisp/etaf-events" nil nil)
 ;; Return the explicit `:ref' of the innermost Host painted at POSITION
 ;; (default point) in mounted RUNTIME, walking outwards to enclosing Hosts.
 ;; PREDICATE, when non-nil, selects the first reference it accepts, so a list
@@ -567,7 +567,7 @@
 ;; cursor at all should pass `:cursor nil' to `etaf-app-open'.
 ;;
 ;; Function: etaf-host-ref-size (runtime host-ref)
-;;;###autoload (autoload 'etaf-host-ref-size "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-size "lisp/etaf-events" nil nil)
 ;; Return the committed painted border-box size as (WIDTH-PIXELS . HEIGHT-ROWS).
 ;; RUNTIME must be mounted. Margins and neighbouring columns are excluded;
 ;; clipping reduces the result, and absent or wholly hidden Hosts return nil.
@@ -575,34 +575,39 @@
 ;; not intended for per-frame polling.
 ;;
 ;; Function: etaf-host-ref-position (runtime host-ref)
-;;;###autoload (autoload 'etaf-host-ref-position "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-position "lisp/etaf-events" nil nil)
 ;; Return the first live Ebox position for HOST-REF in RUNTIME.
 ;;
+;; Function: etaf-host-ref-live-p (runtime ref)
+;;;###autoload (autoload 'etaf-host-ref-live-p "lisp/etaf-host-bridge" nil nil)
+;; Total non-throwing predicate returning non-nil iff RUNTIME is a live
+;; mounted `etaf-runtime' and REF resolves to a currently mounted Host node.
+;;
 ;; Function: etaf-scroll-offset (runtime host-ref)
-;;;###autoload (autoload 'etaf-scroll-offset "etaf" nil nil)
+;;;###autoload (autoload 'etaf-scroll-offset "lisp/etaf-events" nil nil)
 ;; Return the scroll offset in lines of a Host with `:overflow scroll'.
 ;; RUNTIME must be mounted; an unknown HOST-REF signals an error.
 ;;
 ;; Function: etaf-scroll-to (runtime host-ref offset)
-;;;###autoload (autoload 'etaf-scroll-to "etaf" nil nil)
+;;;###autoload (autoload 'etaf-scroll-to "lisp/etaf-events" nil nil)
 ;; Scroll a Host to OFFSET lines, `start' or `end'; return the clamped offset.
 ;; Combine `end' with the `:scroll-anchor end' style for chat and log views:
 ;; the Host then starts at and follows its last line until the user scrolls
 ;; away, and scrolling back to the end pins it again.
 ;;
 ;; Function: etaf-scroll-by (runtime host-ref delta)
-;;;###autoload (autoload 'etaf-scroll-by "etaf" nil nil)
+;;;###autoload (autoload 'etaf-scroll-by "lisp/etaf-events" nil nil)
 ;; Scroll a Host by DELTA lines (negative scrolls up); return the new offset.
 ;;
 ;; Function: etaf-scroll-viewport (runtime delta)
-;;;###autoload (autoload 'etaf-scroll-viewport "etaf" nil nil)
+;;;###autoload (autoload 'etaf-scroll-viewport "lisp/etaf-events" nil nil)
 ;; Scroll the active reading viewport in mounted RUNTIME by DELTA lines
 ;; (negative scrolls up): scrolls any enclosing scrollable Host at point first,
 ;; then falls back to scrolling the window displaying RUNTIME's buffer.
 ;; Return DELTA.
 ;;
 ;; Function: etaf-scroll-into-view (runtime host-ref &optional align)
-;;;###autoload (autoload 'etaf-scroll-into-view "etaf" nil nil)
+;;;###autoload (autoload 'etaf-scroll-into-view "lisp/etaf-events" nil nil)
 ;; Scroll every scrolling Host around HOST-REF by the least distance that
 ;; shows it, for example a keyboard-selected row; return HOST-REF.  ALIGN
 ;; `start' or `end' puts the Host's top on a scroller's first line or its
@@ -619,7 +624,7 @@
 ;; can be distinguished from a missing dependency.
 ;;
 ;; Function: etaf-mount (buffer-or-name view &optional options)
-;;;###autoload (autoload 'etaf-mount "etaf" nil nil)
+;;;###autoload (autoload 'etaf-mount "lisp/etaf-runtime" nil nil)
 ;; Mount normalized VIEW into BUFFER-OR-NAME and return its buffer.
 ;; The mounted buffer preserves Emacs's native cursor across pointer clicks
 ;; and keyboard motion by default (`etaf-cursor-follows-input-modality' is nil,
@@ -746,35 +751,35 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-on-mounted (callback)
-;;;###autoload (autoload 'etaf-on-mounted "etaf" nil nil)
+;;;###autoload (autoload 'etaf-on-mounted "lisp/etaf-txn" nil nil)
 ;; Run CALLBACK after the current Component is first published.
 ;;
 ;; Function: etaf-on-unmounted (callback)
-;;;###autoload (autoload 'etaf-on-unmounted "etaf" nil nil)
+;;;###autoload (autoload 'etaf-on-unmounted "lisp/etaf-txn" nil nil)
 ;; Run CALLBACK when the current Component is disposed.
 ;;
 ;; Function: etaf-on-updated (callback)
-;;;###autoload (autoload 'etaf-on-updated "etaf" nil nil)
+;;;###autoload (autoload 'etaf-on-updated "lisp/etaf-txn" nil nil)
 ;; Run CALLBACK after the current Component participates in an update.
 ;;
 ;; Function: etaf-performance-call-operation (runtime kind label function)
-;;;###autoload (autoload 'etaf-performance-call-operation "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-call-operation "lisp/etaf-performance" nil nil)
 ;; Call FUNCTION as KIND and LABEL through RUNTIME's operation boundary.
 ;;
 ;; Function: etaf-performance-clear ()
-;;;###autoload (autoload 'etaf-performance-clear "etaf" nil t)
+;;;###autoload (autoload 'etaf-performance-clear "lisp/etaf-performance" nil t)
 ;; Clear completed and unfinished performance records.
 ;;
 ;; Function: etaf-performance-copy-report ()
-;;;###autoload (autoload 'etaf-performance-copy-report "etaf" nil t)
+;;;###autoload (autoload 'etaf-performance-copy-report "lisp/etaf-performance" nil t)
 ;; Copy all retained performance records to the kill ring.
 ;;
 ;; Function: etaf-performance-environment-data ()
-;;;###autoload (autoload 'etaf-performance-environment-data "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-environment-data "lisp/etaf-performance" nil nil)
 ;; Return the environment snapshot used to interpret latency records.
 ;;
 ;; Function: etaf-performance-export (file)
-;;;###autoload (autoload 'etaf-performance-export "etaf" nil t)
+;;;###autoload (autoload 'etaf-performance-export "lisp/etaf-performance" nil t)
 ;; Export all retained performance records to FILE.
 ;;
 ;; When called interactively, suggest a timestamped `.eld' file.  Refuse to
@@ -784,7 +789,7 @@
 ;; Maximum completed operations retained by the recorder.
 ;;
 ;; Function: etaf-performance-mode (&optional arg)
-;;;###autoload (autoload 'etaf-performance-mode "etaf" nil t)
+;;;###autoload (autoload 'etaf-performance-mode "lisp/etaf-performance" nil t)
 ;; Record operations for the Runtime mounted in the current buffer.
 ;;
 ;; This is a minor mode.  If called interactively, toggle the
@@ -802,67 +807,67 @@
 ;; disabled.
 ;;
 ;; Function: etaf-performance-operation-buffer-name (x)
-;;;###autoload (autoload 'etaf-performance-operation-buffer-name "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-buffer-name "lisp/etaf-performance" nil nil)
 ;; Return the buffer name recorded for performance operation X.
 ;;
 ;; Function: etaf-performance-operation-elapsed (x)
-;;;###autoload (autoload 'etaf-performance-operation-elapsed "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-elapsed "lisp/etaf-performance" nil nil)
 ;; Access slot "elapsed" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-gc-count (x)
-;;;###autoload (autoload 'etaf-performance-operation-gc-count "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-gc-count "lisp/etaf-performance" nil nil)
 ;; Access slot "gc-count" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-gc-elapsed (x)
-;;;###autoload (autoload 'etaf-performance-operation-gc-elapsed "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-gc-elapsed "lisp/etaf-performance" nil nil)
 ;; Access slot "gc-elapsed" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-id (x)
-;;;###autoload (autoload 'etaf-performance-operation-id "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-id "lisp/etaf-performance" nil nil)
 ;; Access slot "id" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-kind (x)
-;;;###autoload (autoload 'etaf-performance-operation-kind "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-kind "lisp/etaf-performance" nil nil)
 ;; Access slot "kind" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-label (x)
-;;;###autoload (autoload 'etaf-performance-operation-label "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-label "lisp/etaf-performance" nil nil)
 ;; Access slot "label" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-p (x)
-;;;###autoload (autoload 'etaf-performance-operation-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-p "lisp/etaf-performance" nil nil)
 ;;
 ;;
 ;; Function: etaf-performance-operation-runtime-id (x)
-;;;###autoload (autoload 'etaf-performance-operation-runtime-id "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-runtime-id "lisp/etaf-performance" nil nil)
 ;; Access slot "runtime-id" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-stage-summary (operation)
-;;;###autoload (autoload 'etaf-performance-operation-stage-summary "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-stage-summary "lisp/etaf-performance" nil nil)
 ;; Summarize flat provider stages in OPERATION by category.
 ;;
 ;; Each result contains `:category', `:count', and `:duration-ms'.  Provider
 ;; durations may overlap and are therefore never presented as exclusive time.
 ;;
 ;; Function: etaf-performance-operation-stages (x)
-;;;###autoload (autoload 'etaf-performance-operation-stages "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-stages "lisp/etaf-performance" nil nil)
 ;; Access slot "stages" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-operation-status (x)
-;;;###autoload (autoload 'etaf-performance-operation-status "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-operation-status "lisp/etaf-performance" nil nil)
 ;; Access slot "status" of `etaf-performance-operation' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-records (&optional runtime-id)
-;;;###autoload (autoload 'etaf-performance-records "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-records "lisp/etaf-performance" nil nil)
 ;; Return newest-first immutable snapshots of completed records.
 ;; When RUNTIME-ID is non-nil, select only that integer observer report identity,
 ;; as exposed by `etaf-performance-operation-runtime-id'.  This also selects
@@ -870,7 +875,7 @@
 ;; RUNTIME-ID selects all retained records.
 ;;
 ;; Function: etaf-performance-report-data (&optional (records (etaf-performance-records)))
-;;;###autoload (autoload 'etaf-performance-report-data "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-report-data "lisp/etaf-performance" nil nil)
 ;; Return a detached portable report for completed RECORDS. Omitted RECORDS
 ;; selects retained records; explicit nil selects none. The versioned plist
 ;; includes :format-version, :environment, :summary and :operations. Operations
@@ -880,63 +885,63 @@
 ;; install observers, change the Runtime or invoke recorded application code.
 ;;
 ;; Function: etaf-performance-show ()
-;;;###autoload (autoload 'etaf-performance-show "etaf" nil t)
+;;;###autoload (autoload 'etaf-performance-show "lisp/etaf-performance" nil t)
 ;; Show retained ETAF operations and stages in a tabulated panel.
 ;;
 ;; Function: etaf-performance-stage-category (x)
-;;;###autoload (autoload 'etaf-performance-stage-category "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-category "lisp/etaf-performance" nil nil)
 ;; Access slot "category" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-stage-duration (x)
-;;;###autoload (autoload 'etaf-performance-stage-duration "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-duration "lisp/etaf-performance" nil nil)
 ;; Access slot "duration" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-stage-metadata (x)
-;;;###autoload (autoload 'etaf-performance-stage-metadata "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-metadata "lisp/etaf-performance" nil nil)
 ;; Access slot "metadata" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-stage-name (x)
-;;;###autoload (autoload 'etaf-performance-stage-name "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-name "lisp/etaf-performance" nil nil)
 ;; Access slot "name" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-stage-provider (x)
-;;;###autoload (autoload 'etaf-performance-stage-provider "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-provider "lisp/etaf-performance" nil nil)
 ;; Access slot "provider" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-stage-status (x)
-;;;###autoload (autoload 'etaf-performance-stage-status "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stage-status "lisp/etaf-performance" nil nil)
 ;; Access slot "status" of `etaf-performance-stage' struct X.
 ;;
 ;;
 ;; Function: etaf-performance-start (runtime)
-;;;###autoload (autoload 'etaf-performance-start "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-start "lisp/etaf-performance" nil nil)
 ;; Attach the recorder to mounted RUNTIME and return RUNTIME.
 ;;
 ;; Attachment is idempotent for this recorder.  A Runtime already owned by a
 ;;   different observer is rejected rather than replaced.
 ;;
 ;; Function: etaf-performance-stop (runtime)
-;;;###autoload (autoload 'etaf-performance-stop "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-stop "lisp/etaf-performance" nil nil)
 ;; Detach this recorder from RUNTIME and return RUNTIME.
 ;;
 ;; If another observer replaced the recorder sink, leave that observer intact.
 ;;
 ;; Function: etaf-performance-summary (&optional (records (etaf-performance-records)))
-;;;###autoload (autoload 'etaf-performance-summary "etaf" nil nil)
+;;;###autoload (autoload 'etaf-performance-summary "lisp/etaf-performance" nil nil)
 ;; Summarize completed RECORDS by operation kind and label.
 ;; Omitted RECORDS selects all retained records; explicit nil selects none.
 ;;
 ;; Macro: etaf-performance-with-operation ((runtime kind label) &rest body)
-;;;###autoload (autoload 'etaf-performance-with-operation "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-performance-with-operation "lisp/etaf-performance" nil nil 'macro)
 ;; Evaluate BODY through RUNTIME's canonical operation boundary.
 ;;
 ;; Function: etaf-local-ref (name)
-;;;###autoload (autoload 'etaf-local-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-local-ref "lisp/etaf-txn" nil nil)
 ;; During Component setup, obtain a stable opaque Host reference for NAME,
 ;; a non-nil symbol or string. Equal names share a handle only within one
 ;; retained instance. Pass it to :ref and Host query, focus or event APIs;
@@ -947,7 +952,7 @@
 ;; `etaf-component-definition-error`.
 ;;
 ;; Function: etaf-prop (name)
-;;;###autoload (autoload 'etaf-prop "etaf" nil nil)
+;;;###autoload (autoload 'etaf-prop "lisp/etaf-txn" nil nil)
 ;; Return the current Component's stable read-only reactive input NAME.
 ;; Call during setup, then read with `etaf-value` in computed getters or watches.
 ;; NAME is a declared prop name or keyword; defaults are included. Plain prop
@@ -977,7 +982,7 @@
 ;;
 ;;
 ;; Function: etaf-refit (&optional runtime window)
-;;;###autoload (autoload 'etaf-refit "etaf" nil nil)
+;;;###autoload (autoload 'etaf-refit "lisp/etaf-runtime" nil nil)
 ;; Refit a mounted Runtime to the display window's current viewport size.
 ;; RUNTIME defaults to the Runtime of the current buffer, and WINDOW to the
 ;; window showing that buffer.  The width is the renderer's display-safe window
@@ -990,7 +995,7 @@
 ;; window manager displayed it.
 ;;
 ;; Function: etaf-render (view)
-;;;###autoload (autoload 'etaf-render "etaf" nil nil)
+;;;###autoload (autoload 'etaf-render "lisp/etaf-runtime" nil nil)
 ;; Lower normalized VIEW to one atomic canonical Ebox input.
 ;; Host class/id, non-nil role and explicitly supplied aria-* attributes reach
 ;; Ebox selector subjects. ARIA nil remains a present nil attribute; comparison
@@ -1012,11 +1017,11 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-runtime-buffer (x)
-;;;###autoload (autoload 'etaf-runtime-buffer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-buffer "lisp/etaf-txn" nil nil)
 ;; Access slot "buffer" of `etaf-runtime' struct X.
 ;;
 ;; Function: etaf-current-runtime ()
-;;;###autoload (autoload 'etaf-current-runtime "etaf" nil nil)
+;;;###autoload (autoload 'etaf-current-runtime "lisp/etaf-txn" nil nil)
 ;; Return the Runtime that owns the current setup, lifecycle, or event
 ;; callback, or nil outside a Runtime operation.  Lifecycle code that needs
 ;; the mounted buffer must use `(etaf-runtime-buffer
@@ -1029,7 +1034,7 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-runtime-flush (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-flush "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-flush "lisp/etaf-runtime" nil nil)
 ;; Settle mounted RUNTIME's pending reactive work and return its revision.
 ;; Work that a failed update discarded is retried with it.
 ;; Inside `etaf-call-with-batch' or a running commit the pending work stays
@@ -1037,7 +1042,7 @@
 ;; RUNTIME defaults to the Runtime of the current buffer.
 ;;
 ;; Function: etaf-runtime-revision (runtime)
-;;;###autoload (autoload 'etaf-runtime-revision "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-revision "lisp/etaf-txn" nil nil)
 ;; Return RUNTIME's committed revision, an integer that increases once for
 ;; every commit that changed its buffer (ordinary reactive work, Host content
 ;; or geometry updates, and `etaf-runtime-refit' or `etaf-refit' calls that
@@ -1045,7 +1050,7 @@
 ;; to observe that a change was published.
 ;;
 ;; Function: etaf-runtime-update-report (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-update-report "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-report "lisp/etaf-runtime" nil nil)
 ;; Return the last buffer update report of mounted RUNTIME, or nil.
 ;; The plist is the engine's flush report for the last commit: its strategy,
 ;; the edited range count, the line count, the ranges and the flush counter.
@@ -1053,7 +1058,7 @@
 ;; Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-set-input-finisher (runtime finisher)
-;;;###autoload (autoload 'etaf-runtime-set-input-finisher "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-input-finisher "lisp/etaf-runtime" nil nil)
 ;; Set mounted RUNTIME's native input session finisher to FINISHER or nil.
 ;; The catalog's in-place text input registers a function while its session
 ;; is open; the framework runs it before a `press' dispatches to a Host
@@ -1064,36 +1069,36 @@
 ;; it.  A non-mounted Runtime or a non-function FINISHER signals an error.
 ;;
 ;; Function: etaf-runtime-input-finisher (x)
-;;;###autoload (autoload 'etaf-runtime-input-finisher "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-input-finisher "lisp/etaf-txn" nil nil)
 ;; Access slot "input-finisher" of `etaf-runtime' struct X.
 ;;
 ;; Function: etaf-runtime-for-buffer (buffer-or-name)
-;;;###autoload (autoload 'etaf-runtime-for-buffer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-for-buffer "lisp/etaf-txn" nil nil)
 ;; Return the live Runtime mounted in BUFFER-OR-NAME, or nil.
 ;;
 ;; Function: etaf-runtime-handler-entries (runtime)
-;;;###autoload (autoload 'etaf-runtime-handler-entries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-handler-entries "lisp/etaf-host-bridge" nil nil)
 ;; Return committed handler contribution entries for RUNTIME.
 ;;
 ;; Function: etaf-runtime-host-ancestries (runtime host-refs)
-;;;###autoload (autoload 'etaf-runtime-host-ancestries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-ancestries "lisp/etaf-host-bridge" nil nil)
 ;; Return committed semantic ancestries for HOST-REFS in RUNTIME.
 ;; The result is a hash table mapping each found reference to its lineage list
 ;; (REF PARENT-REF ... ROOT-REF).  Missing references are absent.  Callers use
 ;; it for overlapping hit tests; the lookup walks the retained Host parents.
 ;;
 ;; Function: etaf-runtime-host-props-entries (runtime)
-;;;###autoload (autoload 'etaf-runtime-host-props-entries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-props-entries "lisp/etaf-host-bridge" nil nil)
 ;; Return committed Host contribution entries for RUNTIME.
 ;;
 ;; Function: etaf-runtime-host-props-for (runtime host-ref)
-;;;###autoload (autoload 'etaf-runtime-host-props-for "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-props-for "lisp/etaf-host-bridge" nil nil)
 ;; Return committed semantic Host props for HOST-REF in RUNTIME.
 ;; The plist spine is fresh; contained values preserve identity and are
 ;; read-only. Later geometry publication does not replace fields in this copy.
 ;;
 ;; Function: etaf-runtime-update-host-content (runtime host-ref content)
-;;;###autoload (autoload 'etaf-runtime-update-host-content "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-content "lisp/etaf-host-bridge" nil nil)
 ;; Replace HOST-REF's published content with CONTENT in mounted RUNTIME.
 ;;
 ;; This is the content half of the retained Host display boundary, next to
@@ -1115,7 +1120,7 @@
 ;; signal the same public error without changing the published content.
 ;;
 ;; Function: etaf-runtime-update-host-contents (runtime updates)
-;;;###autoload (autoload 'etaf-runtime-update-host-contents "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-contents "lisp/etaf-host-bridge" nil nil)
 ;; Replace several HOST-REF contents in one retained Ebox publication.
 ;;
 ;; UPDATES is an alist of committed Host references to replacement strings or
@@ -1127,7 +1132,7 @@
 ;; partial update.
 ;;
 ;; Function: etaf-runtime-update-host-geometry (runtime host-ref &rest geometry)
-;;;###autoload (autoload 'etaf-runtime-update-host-geometry "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-geometry "lisp/etaf-host-bridge" nil nil)
 ;; Set HOST-REF's position, size or layer properties in mounted RUNTIME.
 ;; GEOMETRY is a plist of style properties such as :left, :top, :width,
 ;; :height and :z-index.  Only the Host's relayout boundary is laid out and
@@ -1140,7 +1145,7 @@
 ;; `etaf-runtime-error' without a partial update.
 ;;
 ;; Function: etaf-runtime-update-host-geometries (runtime updates)
-;;;###autoload (autoload 'etaf-runtime-update-host-geometries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-geometries "lisp/etaf-host-bridge" nil nil)
 ;; Apply several HOST-REF/GEOMETRY pairs in one retained Ebox publication.
 ;; UPDATES is an alist whose keys are committed Host references and whose values
 ;; are geometry plists.  All targets validate before the batch starts and the
@@ -1178,20 +1183,20 @@
 ;; changes in a mounted Runtime.  Individual observer errors are isolated.
 ;;
 ;; Function: etaf-runtime-meta (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-meta "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-meta "lisp/etaf-presentation" nil nil)
 ;; Return a detached copy of mounted RUNTIME's resolved metadata plist, or nil.
 ;; RUNTIME defaults to the active or current-buffer Runtime.  An unmounted
 ;; Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-set-meta (runtime meta)
-;;;###autoload (autoload 'etaf-runtime-set-meta "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-meta "lisp/etaf-presentation" nil nil)
 ;; Set mounted RUNTIME's metadata plist to META and return the resolved plist.
 ;; META is nil or a proper plist whose values may be static data, `etaf-ref',
 ;; `etaf-computed' or zero-argument functions.  Reactive updates notify
 ;; `etaf-runtime-meta-change-functions'.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-host-tree (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-host-tree "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-tree "lisp/etaf-presentation" nil nil)
 ;; Return the committed application Host tree of mounted RUNTIME as read-only data.
 ;; RUNTIME defaults to the active or current-buffer Runtime.  Each node is a
 ;; plist with `:id', `:ref', `:tag', `:text', `:props', `:geometry' and
@@ -1201,7 +1206,7 @@
 ;; An unmounted Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-host-geometries (runtime host-ids)
-;;;###autoload (autoload 'etaf-runtime-host-geometries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-geometries "lisp/etaf-presentation" nil nil)
 ;; Return live geometry and visibility for integer HOST-IDS in mounted RUNTIME.
 ;; Returns an alist of `(HOST-ID . PLIST)' entries holding `:x', `:y', `:width',
 ;; `:height', `:clip-top', `:clip-bottom' and `:visible-p'.  `:y' reflects all
@@ -1210,35 +1215,35 @@
 ;; non-list HOST-IDS signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-trigger-host-press (runtime host-id)
-;;;###autoload (autoload 'etaf-runtime-trigger-host-press "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-trigger-host-press "lisp/etaf-presentation" nil nil)
 ;; Dispatch an enabled `press' event on committed integer HOST-ID in RUNTIME.
 ;; Return non-nil when dispatched, or nil when HOST-ID is absent or carries no
 ;; enabled `:on-press' handler.  An unmounted Runtime or non-integer HOST-ID
 ;; signals `etaf-runtime-error'.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-focus-host (runtime host-id)
-;;;###autoload (autoload 'etaf-runtime-focus-host "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-focus-host "lisp/etaf-presentation" nil nil)
 ;; Move logical focus to committed integer HOST-ID in mounted RUNTIME.
 ;; Return non-nil when focused, or nil when absent or ineligible.  An unmounted
 ;; Runtime or non-integer HOST-ID signals `etaf-runtime-error'.  Forbidden
 ;; during rendering.
 ;;
 ;; Function: etaf-runtime-scroll-host-into-view (runtime host-id &optional align)
-;;;###autoload (autoload 'etaf-runtime-scroll-host-into-view "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-scroll-host-into-view "lisp/etaf-presentation" nil nil)
 ;; Scroll enclosing scrollers (and displaying Emacs window when needed) in
 ;; mounted RUNTIME so committed integer HOST-ID is visible.  ALIGN is nil,
 ;; `start' or `end'.  Return non-nil when HOST-ID was live.  Invalid arguments
 ;; signal `etaf-runtime-error'.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-host-text-offset-at (runtime &optional position)
-;;;###autoload (autoload 'etaf-runtime-host-text-offset-at "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-text-offset-at "lisp/etaf-presentation" nil nil)
 ;; Return text Host offset and active region info at POSITION in RUNTIME, or
 ;; nil when POSITION (default point) is not on a text Host.  Returns a plist
 ;; `(:id HOST-ID :offset CHAR-OFFSET :text TEXT :region REGION)'.  An unmounted
 ;; Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-set-overlay (runtime key view &optional origin)
-;;;###autoload (autoload 'etaf-runtime-set-overlay "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-overlay "lisp/etaf-presentation" nil nil)
 ;; Mount, patch in place, or clear named root-layer overlay KEY with VIEW in
 ;; mounted RUNTIME without remounting application Components or firing
 ;; `etaf-runtime-after-commit-functions'.  KEY is a non-nil symbol; nil VIEW
@@ -1246,12 +1251,12 @@
 ;; non-nil when changed.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-clear-overlay (runtime &optional key)
-;;;###autoload (autoload 'etaf-runtime-clear-overlay "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-clear-overlay "lisp/etaf-presentation" nil nil)
 ;; Remove named root-layer overlay KEY (or all overlays when KEY is nil) in
 ;; mounted RUNTIME and return the number removed.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-set-key-layer (runtime key entries &optional label priority)
-;;;###autoload (autoload 'etaf-runtime-set-key-layer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-key-layer "lisp/etaf-keys" nil nil)
 ;; Register or replace extension key layer KEY on mounted RUNTIME.  ENTRIES is
 ;; a list of `(KEY-DESC COMMAND [LABEL])' items; nil removes KEY.  Resolved
 ;; strictly below Host `:keys' and framework defaults, outside local/modal
@@ -1259,18 +1264,18 @@
 ;; descriptions.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-clear-key-layer (runtime &optional key)
-;;;###autoload (autoload 'etaf-runtime-clear-key-layer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-clear-key-layer "lisp/etaf-keys" nil nil)
 ;; Remove extension key layer KEY (or all when nil) from mounted RUNTIME and
 ;; return the count removed.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-set-dismiss-handler (runtime handler)
-;;;###autoload (autoload 'etaf-runtime-set-dismiss-handler "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-dismiss-handler "lisp/etaf-keys" nil nil)
 ;; Set mounted RUNTIME's fallback Escape dismiss HANDLER (function or nil).
 ;; Inner Host `:on-dismiss' callbacks and scope boundaries still take priority;
 ;; native `C-g' stays unbound.
 ;;
 ;; Function: etaf-runtime-set-host-presentation (runtime host-id key spec)
-;;;###autoload (autoload 'etaf-runtime-set-host-presentation "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-host-presentation "lisp/etaf-presentation" nil nil)
 ;; Attach or update keyed presentation SPEC owned by non-nil symbol KEY on
 ;; integer HOST-ID in mounted RUNTIME.  SPEC is nil (clear KEY on HOST-ID) or a
 ;; plist with `:mode' (`decorate', `override', `companion-inside',
@@ -1282,7 +1287,7 @@
 ;; was live and updated, or nil when absent.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-set-host-presentations (runtime key updates)
-;;;###autoload (autoload 'etaf-runtime-set-host-presentations "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-host-presentations "lisp/etaf-presentation" nil nil)
 ;; Apply a list of `(HOST-ID . SPEC)' presentation UPDATES owned by KEY in
 ;; mounted RUNTIME in one atomic Ebox flush without firing
 ;; `etaf-runtime-after-commit-functions'.  Multiple keys coexist on the same
@@ -1291,19 +1296,19 @@
 ;; during rendering.
 ;;
 ;; Function: etaf-runtime-clear-presentations (runtime &optional key)
-;;;###autoload (autoload 'etaf-runtime-clear-presentations "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-clear-presentations "lisp/etaf-presentation" nil nil)
 ;; Remove attached presentations in mounted RUNTIME in one Ebox flush.  When
 ;; KEY is non-nil, clear only entries owned by KEY while keeping other owners
 ;; intact; otherwise clear all and restore every Host.  Return the number of
 ;; Hosts updated.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-list ()
-;;;###autoload (autoload 'etaf-runtime-list "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-list "lisp/etaf-inspect" nil nil)
 ;; Return a list of all currently mounted live ETAF Runtimes ordered by mount
 ;; identity.
 ;;
 ;; Function: etaf-runtime-inspect-tree (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-inspect-tree "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-inspect-tree "lisp/etaf-inspect" nil nil)
 ;; Return mounted RUNTIME's unified Component and Host tree as read-only data.
 ;; RUNTIME defaults to the active or current-buffer Runtime.  Each node carries
 ;; `:kind' (`component' or `host'), `:id', metadata and `:children'; transient
@@ -1311,56 +1316,56 @@
 ;; signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-host-id-at (runtime &optional position)
-;;;###autoload (autoload 'etaf-runtime-host-id-at "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-id-at "lisp/etaf-inspect" nil nil)
 ;; Return `(INNERMOST-HOST-ID ... ROOT-HOST-ID)' at POSITION in mounted RUNTIME,
 ;; or nil when no Host covers POSITION (default point).  Presentation companion
 ;; nodes resolve to their owning application Host.  An unmounted Runtime signals
 ;; `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-inspect-host (runtime host-id)
-;;;###autoload (autoload 'etaf-runtime-inspect-host "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-inspect-host "lisp/etaf-inspect" nil nil)
 ;; Return detailed read-only inspection snapshot for integer HOST-ID in mounted
 ;; RUNTIME, or nil when absent.  Computes box metrics, on-demand ECSS cascade
 ;; provenance and exact painted row spans without mutating buffers or caches.
 ;; Invalid arguments or an unmounted Runtime signal `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-inspect-component (runtime instance-id)
-;;;###autoload (autoload 'etaf-runtime-inspect-component "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-inspect-component "lisp/etaf-inspect" nil nil)
 ;; Return detailed read-only snapshot for integer Component INSTANCE-ID in
 ;; mounted RUNTIME, or nil when absent.  Includes props, named bindings with
 ;; reactive metadata, Context bindings, local refs and render count.  Invalid
 ;; arguments or an unmounted Runtime signal `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-set-component-binding (runtime instance-id binding-name new-value)
-;;;###autoload (autoload 'etaf-runtime-set-component-binding "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-component-binding "lisp/etaf-inspect" nil nil)
 ;; Write NEW-VALUE to writable `etaf-ref' BINDING-NAME of Component INSTANCE-ID
 ;; in mounted RUNTIME and return t.  Signals `etaf-runtime-error' when RUNTIME
 ;; is unmounted, INSTANCE-ID or BINDING-NAME is unknown, or the binding is not a
 ;; writable `etaf-ref'.  Forbidden during rendering.
 ;;
 ;; Function: etaf-runtime-inspect-focus (runtime)
-;;;###autoload (autoload 'etaf-runtime-inspect-focus "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-inspect-focus "lisp/etaf-inspect" nil nil)
 ;; Return detached focus, region and effective key-scope diagnostics for mounted
 ;; RUNTIME.  An unmounted Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-commit-summary (runtime)
-;;;###autoload (autoload 'etaf-runtime-commit-summary "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-commit-summary "lisp/etaf-inspect" nil nil)
 ;; Return a lightweight summary plist of mounted RUNTIME's latest commit with
 ;; `:rev', `:new-instances', `:updated-instances', `:retired-instances' and
 ;; `:update-report'.  An unmounted Runtime signals `etaf-runtime-error'.
 ;;
 ;; Function: etaf-runtime-instances (x)
-;;;###autoload (autoload 'etaf-runtime-instances "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-instances "lisp/etaf-txn" nil nil)
 ;; Access slot "instances" of `etaf-runtime' struct X.
 ;;
 ;;
 ;; Function: etaf-runtime-mounted-p (x)
-;;;###autoload (autoload 'etaf-runtime-mounted-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-mounted-p "lisp/etaf-txn" nil nil)
 ;; Access slot "mounted-p" of `etaf-runtime' struct X.
 ;;
 ;;
 ;; Function: etaf-runtime-refit (runtime viewport-width &optional viewport-height)
-;;;###autoload (autoload 'etaf-runtime-refit "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-refit "lisp/etaf-runtime" nil nil)
 ;; Refit mounted RUNTIME to VIEWPORT-WIDTH pixels and VIEWPORT-HEIGHT lines.
 ;; A fixed dimension replaces window-size tracking for that dimension; a nil
 ;; dimension follows the displaying window, so an application that needs a
@@ -1375,7 +1380,7 @@
 ;; `wrong-type-argument'.
 ;;
 ;; Function: etaf-runtime-viewport (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-viewport "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-viewport "lisp/etaf-runtime" nil nil)
 ;; Return mounted RUNTIME's canvas viewport as (WIDTH . HEIGHT).
 ;; WIDTH is pixels and HEIGHT is lines; the value matches the renderer's
 ;; display-safe window size and follows `etaf-runtime-refit', including the
@@ -1386,34 +1391,34 @@
 ;; fixed-grid content such as images and video to the window.
 ;;
 ;; Function: etaf-image-kitty-available-p (&optional frame)
-;;;###autoload (autoload 'etaf-image-kitty-available-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-image-kitty-available-p "lisp/etaf-runtime" nil nil)
 ;; Return a capability plist (:cell-width :cell-height :local) when FRAME
 ;; supports Kitty terminal graphics, or nil otherwise.  Applications sizing
 ;; `image' Hosts on compliant text terminals use `:cell-width' and
 ;; `:cell-height' to preserve aspect ratio without depending on Ebox directly.
 ;;
 ;; Function: etaf-image-kitty-stream-create (columns rows &optional frame)
-;;;###autoload (autoload 'etaf-image-kitty-stream-create "etaf" nil nil)
+;;;###autoload (autoload 'etaf-image-kitty-stream-create "lisp/etaf-runtime" nil nil)
 ;; Create a Kitty virtual placement stream for COLUMNS by ROWS cells on FRAME,
 ;; returning an opaque stream handle or nil when Kitty terminal graphics are
 ;; unavailable.
 ;;
 ;; Function: etaf-image-kitty-stream-grid (stream)
-;;;###autoload (autoload 'etaf-image-kitty-stream-grid "etaf" nil nil)
+;;;###autoload (autoload 'etaf-image-kitty-stream-grid "lisp/etaf-runtime" nil nil)
 ;; Return an owned Unicode placeholder grid string for Kitty STREAM.
 ;;
 ;; Function: etaf-image-kitty-stream-present (stream bytes width height &optional format)
-;;;###autoload (autoload 'etaf-image-kitty-stream-present "etaf" nil nil)
+;;;###autoload (autoload 'etaf-image-kitty-stream-present "lisp/etaf-runtime" nil nil)
 ;; Present one frame of BYTES (WIDTH by HEIGHT, optional FORMAT `rgb24',
 ;; `rgba32', `png', or file-backed `rgb24-file', `rgba32-file', `png-file')
 ;; into Kitty STREAM in place without modifying Emacs buffers.
 ;;
 ;; Function: etaf-image-kitty-stream-destroy (stream)
-;;;###autoload (autoload 'etaf-image-kitty-stream-destroy "etaf" nil nil)
+;;;###autoload (autoload 'etaf-image-kitty-stream-destroy "lisp/etaf-runtime" nil nil)
 ;; Destroy Kitty STREAM and release its image resources on its terminal.
 ;;
 ;; Function: etaf-display-capabilities (&optional frame-or-runtime)
-;;;###autoload (autoload 'etaf-display-capabilities "etaf" nil nil)
+;;;###autoload (autoload 'etaf-display-capabilities "lisp/etaf-runtime" nil nil)
 ;; Return unified display capability facts for FRAME-OR-RUNTIME as a fresh
 ;; plist (`:tier', `:graphic', `:gpu', `:kitty', `:pixels', `:pixel-stream',
 ;; `:svg', `:child-frame', `:cell-width', `:cell-height', `:ascent',
@@ -1421,7 +1426,7 @@
 ;; Runtime, and usable outside a Runtime by falling back to the selected frame.
 ;;
 ;; Function: etaf-display-metrics (&optional runtime)
-;;;###autoload (autoload 'etaf-display-metrics "etaf" nil nil)
+;;;###autoload (autoload 'etaf-display-metrics "lisp/etaf-runtime" nil nil)
 ;; Return a fresh plist with RUNTIME's effective default-face :char-width,
 ;; :line-height (positive pixels) and :ascent (image baseline percentage).
 ;; RUNTIME defaults to the current Component or buffer Runtime; an unmounted
@@ -1432,7 +1437,7 @@
 ;; without resetting application state.
 ;;
 ;; Function: etaf-runtime-window-viewport (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-window-viewport "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-window-viewport "lisp/etaf-runtime" nil nil)
 ;; Return RUNTIME's display-window viewport as (WIDTH . HEIGHT).
 ;; WIDTH is the width the window offers to a mounted tree: pixels on a
 ;; graphical frame, character cells on a text terminal.  HEIGHT is its body
@@ -1461,6 +1466,18 @@
 ;; Return FUNCTION. Cleanup runs once, in reverse registration order, after
 ;; child Scopes and effects stop. A missing or stopped Scope signals an error.
 ;; Cleanup errors are collected by `etaf-scope-stop` without aborting teardown.
+;;
+;; Function: etaf-scoped-timer (delay repeat function &rest args)
+;;;###autoload (autoload 'etaf-scoped-timer "etaf" nil nil)
+;; Create a timer via `run-at-time' and bind its cancellation to the active
+;; Effect Scope when `(etaf-current-effect-scope)' is non-nil.  Returns the
+;; timer object.
+;;
+;; Function: etaf-scoped-hook (hook function &optional depth local-buffer)
+;;;###autoload (autoload 'etaf-scoped-hook "etaf" nil nil)
+;; Add FUNCTION to HOOK (globally, or buffer-locally in LOCAL-BUFFER when
+;; non-nil, checking `buffer-live-p' on teardown) and register automatic
+;; `remove-hook' on the active Effect Scope.  Returns a removal closure.
 ;;
 ;; Function: etaf-set-value (source new-value)
 ;;;###autoload (autoload 'etaf-set-value "etaf" nil nil)
@@ -1524,7 +1541,7 @@
 ;; Return SURFACE's ordered alist of (MODE . LABEL), or nil.
 ;;
 ;; Function: etaf-string-pixel-width (string)
-;;;###autoload (autoload 'etaf-string-pixel-width "etaf" nil nil)
+;;;###autoload (autoload 'etaf-string-pixel-width "lisp/etaf-measure" nil nil)
 ;; Return the display pixel width of STRING's first line.
 ;; The measure honors STRING's `face' and `display' properties, so styled text
 ;; and plain text can measure differently.  A newline ends the measurement and
@@ -1579,14 +1596,14 @@
 ;; Return non-nil when VALUE is a deferred ETAF Theme token.
 ;;
 ;; Function: etaf-toggleable (&rest attributes)
-;;;###autoload (autoload 'etaf-toggleable "etaf" nil nil)
+;;;###autoload (autoload 'etaf-toggleable "lisp/etaf-behavior" nil nil)
 ;; Return a Behavior converting ATTRIBUTES into a toggleable press action.
 ;;
 ;; `:value' and `:on-change' configure the action; all other attributes remain
 ;; part of the returned Behavior.
 ;;
 ;; Function: etaf-draggable-controlled (read on-change &key axis delta on-start on-move on-end on-cancel)
-;;;###autoload (autoload 'etaf-draggable-controlled "etaf" nil nil)
+;;;###autoload (autoload 'etaf-draggable-controlled "lisp/etaf-controlled-behavior" nil nil)
 ;; Return a controlled drag Behavior for aggregate geometry state.  READ returns
 ;; a plist with :x/:y facts; ON-CHANGE receives the next detached plist.  AXIS
 ;; selects x, y or both.  DELTA converts Ebox pixel movement to caller units.
@@ -1596,7 +1613,7 @@
 ;; cannot carry an active gesture across a parent projection.
 ;;
 ;; Function: etaf-resizable-controlled (read on-change &key edges min-width max-width min-height max-height delta on-start on-resize on-end on-cancel)
-;;;###autoload (autoload 'etaf-resizable-controlled "etaf" nil nil)
+;;;###autoload (autoload 'etaf-resizable-controlled "lisp/etaf-controlled-behavior" nil nil)
 ;; Return a controlled resize Behavior for aggregate :x/:y/:width/:height
 ;; state.  EDGES defaults to right and bottom; READ supplies the current
 ;; numeric geometry and ON-CHANGE receives the next detached geometry plist.
@@ -1606,7 +1623,7 @@
 ;; render-created closure intentionally starts a fresh Behavior lifecycle.
 ;;
 ;; Function: etaf-draggable (&key x y axis delta on-start on-move on-end on-cancel)
-;;;###autoload (autoload 'etaf-draggable "etaf" nil nil)
+;;;###autoload (autoload 'etaf-draggable "lisp/etaf-behavior" nil nil)
 ;; Return a Behavior that moves caller-owned numeric coordinate refs from Ebox
 ;; drag deltas.  X and Y must be writable `etaf-ref' values for the selected
 ;; AXIS (nil infers x, y, or both).  Each move and end writes the refs through
@@ -1618,7 +1635,7 @@
 ;; `etaf-draggable-controlled' binds the same keys.
 ;;
 ;; Function: etaf-resizable (&key x y width height edges min-width max-width min-height max-height delta on-start on-resize on-end on-cancel)
-;;;###autoload (autoload 'etaf-resizable "etaf" nil nil)
+;;;###autoload (autoload 'etaf-resizable "lisp/etaf-behavior" nil nil)
 ;; Return a Behavior that resizes caller-owned numeric geometry refs from Ebox
 ;; drag deltas.  EDGES defaults to right and bottom; left/top also update X/Y
 ;; so the opposite edge stays fixed.  WIDTH/HEIGHT and required coordinate refs
@@ -1632,7 +1649,7 @@
 ;; :on-drag handlers all receive every gesture.
 ;;
 ;; Function: etaf-transient-space-borrowed-p (window committed-rows)
-;;;###autoload (autoload 'etaf-transient-space-borrowed-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-transient-space-borrowed-p "lisp/etaf-runtime" nil nil)
 ;; Return non-nil when transient UI borrows lines from WINDOW.
 ;; COMMITTED-ROWS is the body height WINDOW's caller last laid out for.  The
 ;; minibuffer and the echo area keep one body line at rest; while one of them
@@ -1649,7 +1666,7 @@
 ;; viewport for the same borrow.
 ;;
 ;; Function: etaf-unmount (&optional runtime)
-;;;###autoload (autoload 'etaf-unmount "etaf" nil nil)
+;;;###autoload (autoload 'etaf-unmount "lisp/etaf-runtime" nil nil)
 ;; Unmount RUNTIME, defaulting to the active or `current-buffer' Runtime.
 ;;
 ;; Function: etaf-value (source)
@@ -1668,17 +1685,24 @@
 ;; reactive tracking and event batching apply; there is no implicit deep copy.
 ;;
 ;; Function: etaf-host-ref-row-spans (runtime host-ref)
-;;;###autoload (autoload 'etaf-host-ref-row-spans "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-row-spans "lisp/etaf-host-bridge" nil nil)
 ;; Return the committed Ebox `(ROW BEG END)' row spans of HOST-REF in mounted
 ;; RUNTIME, or nil when HOST-REF is absent or not laid out.
 ;;
 ;; Function: etaf-host-ref-geometry (runtime host-ref)
-;;;###autoload (autoload 'etaf-host-ref-geometry "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-ref-geometry "lisp/etaf-host-bridge" nil nil)
 ;; Return the committed layout geometry plist (`:x', `:y', `:width', `:height')
 ;; of HOST-REF in mounted RUNTIME, or nil when absent or not laid out.
 ;;
+;; Function: etaf-host-surface-rect (runtime ref &optional window)
+;;;###autoload (autoload 'etaf-host-surface-rect "lisp/etaf-viewport" nil nil)
+;; Return unified frame-relative surface geometry plist for Host REF across
+;; both text-buffer and GPU mounts: `(:frame F :window W :buffer B :x X :y Y
+;; :width W :height H :clip (CX CY CW CH) :visible BOOL :occluded BOOL)', or
+;; nil when RUNTIME or REF is not live.
+;;
 ;; Function: etaf-runtime-overlay-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-overlay-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-overlay-active-p "lisp/etaf-host-bridge" nil nil)
 ;; Return non-nil when RUNTIME (default current mounted Runtime) has an active
 ;; root surface or named root overlay.
 ;;
@@ -1724,26 +1748,26 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-canvas-cell (&optional runtime)
-;;;###autoload (autoload 'etaf-canvas-cell "etaf" nil nil)
+;;;###autoload (autoload 'etaf-canvas-cell "lisp/etaf-viewport" nil nil)
 ;; Return the cell the canvas draws as (CHAR-WIDTH . LINE-HEIGHT) pixels.
 ;; A canvas resolves `ch' and `lh' with this cell, so a layout that turns
 ;; pixels into cells divides by it rather than by the frame's face.
 ;;
 ;; Function: etaf-canvas-columns (&optional runtime)
-;;;###autoload (autoload 'etaf-canvas-columns "etaf" nil nil)
+;;;###autoload (autoload 'etaf-canvas-columns "lisp/etaf-viewport" nil nil)
 ;; Return how many whole cells wide RUNTIME's canvas viewport is.
 ;; A reactive read: a render that fits its layout this way reruns when the
 ;; viewport or the cell changes.
 ;;
 ;; Function: etaf-fit-columns (available preferred minimum &optional gap)
-;;;###autoload (autoload 'etaf-fit-columns "etaf" nil nil)
+;;;###autoload (autoload 'etaf-fit-columns "lisp/etaf-viewport" nil nil)
 ;; Return (:across N :item W :offset O) fitting AVAILABLE canvas cells.
 ;; Items want PREFERRED cells and keep at least MINIMUM, GAP defaults to 3;
 ;; a column is added only while every item keeps its minimum, and OFFSET is
 ;; the cells to leave on one side so the remainder is symmetric.
 ;;
 ;; Function: etaf-viewport ()
-;;;###autoload (autoload 'etaf-viewport "etaf" nil nil)
+;;;###autoload (autoload 'etaf-viewport "lisp/etaf-viewport" nil nil)
 ;; Return the viewport of the current Component subtree as (PIXELS . ROWS).
 ;; PIXELS is the width in pixels and ROWS the height in lines.  Inside an
 ;; `etaf-viewport-region' the value is that region's committed size; elsewhere
@@ -1782,7 +1806,7 @@
 ;; Evaluate BODY without collecting reactive dependencies on the active observer.
 ;;
 ;; Function: etaf-keymap-define-entries (map name group parent entries)
-;;;###autoload (autoload 'etaf-keymap-define-entries "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keymap-define-entries "lisp/etaf-keys-core" nil nil)
 ;; Populate sparse keymap MAP in place with ENTRIES and record help metadata
 ;; under NAME and GROUP, optionally inheriting from PARENT.
 ;;
@@ -1823,12 +1847,12 @@
 ;; Reactive reader returning non-nil while any `etaf-start-transition' is pending.
 ;;
 ;; Function: etaf-portal-register-host (target host-function)
-;;;###autoload (autoload 'etaf-portal-register-host "etaf" nil nil)
+;;;###autoload (autoload 'etaf-portal-register-host "lisp/etaf-portal" nil nil)
 ;; Register HOST-FUNCTION as the Portal adapter for symbol TARGET (`child-frame',
 ;; etc.), or unregister when HOST-FUNCTION is nil.
 ;;
 ;; Function: etaf-portal-host (target)
-;;;###autoload (autoload 'etaf-portal-host "etaf" nil nil)
+;;;###autoload (autoload 'etaf-portal-host "lisp/etaf-portal" nil nil)
 ;; Return the registered Portal host adapter for symbol TARGET, or nil.
 ;;
 ;; Component: etaf-portal (&key (target 'in-buffer) (open t) name title width height max-height (z-index 1000) backdrop on-close header-format)
@@ -1862,7 +1886,7 @@
 ;; Return the currently active Effect Scope, or nil outside scoped execution.
 ;;
 ;; Macro: etaf-observer-with-stage ((provider stage &rest metadata) &rest body)
-;;;###autoload (autoload 'etaf-observer-with-stage "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-observer-with-stage "lisp/etaf-observer" nil nil 'macro)
 ;; Execute BODY as an observed PROVIDER STAGE with optional METADATA plist.
 ;; Zero-overhead direct execution when no Runtime observer is active.
 ;;
@@ -1871,60 +1895,60 @@
 ;; Return Theme property KEY from inherited defaults, or DEFAULT.
 ;;
 ;; Function: etaf-runtime-ext-get (runtime key)
-;;;###autoload (autoload 'etaf-runtime-ext-get "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-ext-get "lisp/etaf-txn" nil nil)
 ;; Return the extension value stored under symbol KEY on RUNTIME, or nil.
 ;;
 ;; Function: etaf-runtime-ext-put (runtime key value)
-;;;###autoload (autoload 'etaf-runtime-ext-put "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-ext-put "lisp/etaf-txn" nil nil)
 ;; Store extension VALUE under symbol KEY on RUNTIME and return VALUE.
 ;;
 ;; Function: etaf-runtime-ext-rem (runtime key)
-;;;###autoload (autoload 'etaf-runtime-ext-rem "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-ext-rem "lisp/etaf-txn" nil nil)
 ;; Remove extension entry KEY from RUNTIME and return nil.
 ;;
 ;; Function: etaf-register-renderer (name driver)
-;;;###autoload (autoload 'etaf-register-renderer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-register-renderer "lisp/etaf-runtime" nil nil)
 ;; Register or unregister renderer DRIVER plist under symbol NAME.
 ;; DRIVER keys: `:available-p', `:auto-p', `:init', `:commit', `:flush',
 ;; `:unmount'.  Pass nil DRIVER to unregister.
 ;;
 ;; Function: etaf-renderer (name)
-;;;###autoload (autoload 'etaf-renderer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-renderer "lisp/etaf-runtime" nil nil)
 ;; Return the registered renderer driver plist for symbol NAME, or nil.
 ;;
 ;; Function: etaf-runtime-set-header-line (runtime owner priority format)
-;;;###autoload (autoload 'etaf-runtime-set-header-line "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-set-header-line "lisp/etaf-runtime" nil nil)
 ;; Claim RUNTIME's `header-line-format' for symbol OWNER at integer PRIORITY.
 ;; Higher priority wins (`sticky' = 10, `portal' = 50, `pip' = 90).  Restores
 ;; lower layers or the original buffer `header-line-format' when released.
 ;;
 ;; Function: etaf-runtime-clear-header-line (runtime owner)
-;;;###autoload (autoload 'etaf-runtime-clear-header-line "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-clear-header-line "lisp/etaf-runtime" nil nil)
 ;; Release symbol OWNER's header-line claim on RUNTIME and restore lower layers.
 ;;
 ;; Function: etaf-runtime-require-mounted (&optional runtime)
-;;;###autoload (autoload 'etaf-runtime-require-mounted "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-require-mounted "lisp/etaf-txn" nil nil)
 ;; Return mounted RUNTIME, the active Runtime or the current buffer's Runtime.
 ;; Signals `etaf-runtime-error' when none is mounted.
 ;;
 ;; Function: etaf-runtime-host-node (runtime ref)
-;;;###autoload (autoload 'etaf-runtime-host-node "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-node "lisp/etaf-host-bridge" nil nil)
 ;; Return the committed Ebox node of RUNTIME's Host REF, or nil.
 ;;
 ;; Function: etaf-runtime-node-host-ref (runtime node)
-;;;###autoload (autoload 'etaf-runtime-node-host-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-node-host-ref "lisp/etaf-host-bridge" nil nil)
 ;; Return the reference of RUNTIME's nearest registered Host at or above NODE.
 ;;
 ;; Function: etaf-runtime-handler-for (runtime host-ref)
-;;;###autoload (autoload 'etaf-runtime-handler-for "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-handler-for "lisp/etaf-host-bridge" nil nil)
 ;; Return HOST-REF's event handlers in RUNTIME as ((KIND . FUNCTION) ...).
 ;;
 ;; Function: etaf-runtime-host-ancestor-refs (runtime host-ref)
-;;;###autoload (autoload 'etaf-runtime-host-ancestor-refs "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-host-ancestor-refs "lisp/etaf-host-bridge" nil nil)
 ;; Return the semantic Host references above HOST-REF in RUNTIME, nearest first.
 ;;
 ;; Function: etaf-runtime-sorted-host-refs (runtime table)
-;;;###autoload (autoload 'etaf-runtime-sorted-host-refs "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-sorted-host-refs "lisp/etaf-host-bridge" nil nil)
 ;; Return committed Host refs from index hash TABLE in RUNTIME document order.
 ;;
 ;; Hook: etaf-keys-base-binding-functions
@@ -1955,63 +1979,63 @@
 ;; Abnormal hook returning extra reserved event vectors blocked from extension layers.
 ;;
 ;; Function: etaf-keys-rebuild-base-maps ()
-;;;###autoload (autoload 'etaf-keys-rebuild-base-maps "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-rebuild-base-maps "lisp/etaf-keys-workspace" nil nil)
 ;; Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes.
 ;;
 ;; Function: etaf-keys-sync (runtime &optional force)
-;;;###autoload (autoload 'etaf-keys-sync "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-sync "lisp/etaf-keys" nil nil)
 ;; Synchronize mounted RUNTIME's composed keymap stack.
 ;;
 ;; Function: etaf-keys-bind-fallback (map key command)
-;;;###autoload (autoload 'etaf-keys-bind-fallback "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-bind-fallback "lisp/etaf-keys-workspace" nil nil)
 ;; Bind KEY in MAP to COMMAND only when no lower buffer map claims KEY.
 ;;
 ;; Function: etaf-keys-chain (runtime &optional from)
-;;;###autoload (autoload 'etaf-keys-chain "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-chain "lisp/etaf-keys-core" nil nil)
 ;; Return RUNTIME's active Host ref chain from FROM (or focus/point) outward.
 ;;
 ;; Function: etaf-keys-boundary-p (runtime ref)
-;;;###autoload (autoload 'etaf-keys-boundary-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-boundary-p "lisp/etaf-keys-core" nil nil)
 ;; Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME.
 ;;
 ;; Function: etaf-keys-scope-root (runtime &optional from)
-;;;###autoload (autoload 'etaf-keys-scope-root "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-scope-root "lisp/etaf-keys-core" nil nil)
 ;; Return the Ebox root node of RUNTIME's active keyboard scope from FROM.
 ;;
 ;; Function: etaf-keys-scope-stops (runtime)
-;;;###autoload (autoload 'etaf-keys-scope-stops "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-scope-stops "lisp/etaf-keys-core" nil nil)
 ;; Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope.
 ;;
 ;; Function: etaf-keys-dismiss-ref (runtime chain)
-;;;###autoload (autoload 'etaf-keys-dismiss-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-dismiss-ref "lisp/etaf-keys-core" nil nil)
 ;; Return the nearest enabled Host ref in CHAIN with `:on-dismiss' in RUNTIME.
 ;;
 ;; Function: etaf-keys-run (runtime ref command)
-;;;###autoload (autoload 'etaf-keys-run "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-run "lisp/etaf-keys-core" nil nil)
 ;; Execute COMMAND for Host REF in mounted RUNTIME inside an event batch.
 ;;
 ;; Function: etaf-keys-scope-info (runtime)
-;;;###autoload (autoload 'etaf-keys-scope-info "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-scope-info "lisp/etaf-keys" nil nil)
 ;; Return RUNTIME's active composed keymap scope info plist.
 ;;
 ;; Function: etaf-keys-keymap-metadata (map &optional sym)
-;;;###autoload (autoload 'etaf-keys-keymap-metadata "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-keymap-metadata "lisp/etaf-keys-core" nil nil)
 ;; Return recorded help metadata plist `(:name :group :entries)' for MAP or SYM.
 ;;
 ;; Function: etaf-keys-resolve-binding-key (runtime entry)
-;;;###autoload (autoload 'etaf-keys-resolve-binding-key "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-resolve-binding-key "lisp/etaf-keys-core" nil nil)
 ;; Resolve effective key string or vector for key ENTRY in RUNTIME, or nil.
 ;;
 ;; Function: etaf-keys-reserved-events ()
-;;;###autoload (autoload 'etaf-keys-reserved-events "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-reserved-events "lisp/etaf-keys-core" nil nil)
 ;; Return event vectors reserved against extension key layers and input maps.
 ;;
 ;; Function: etaf-runtime-key-layers (runtime)
-;;;###autoload (autoload 'etaf-runtime-key-layers "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-key-layers "lisp/etaf-keys" nil nil)
 ;; Return registered extension key layers alist on RUNTIME.
 ;;
 ;; Function: etaf-runtime-active-keymap (runtime)
-;;;###autoload (autoload 'etaf-runtime-active-keymap "etaf" nil nil)
+;;;###autoload (autoload 'etaf-runtime-active-keymap "lisp/etaf-keys" nil nil)
 ;; Return RUNTIME's currently composed active keymap, or nil.
 ;;
 ;; Hook: etaf-inspect-value-preview-functions
@@ -2026,7 +2050,7 @@
 ;;
 ;; --- Consolidated from etaf-anim ---
 ;; Function: etaf-transition (source &key (duration 0.2) (easing 'ease-out) (delay 0) name on-complete)
-;;;###autoload (autoload 'etaf-transition "etaf" nil nil)
+;;;###autoload (autoload 'etaf-transition "lisp/etaf-animation" nil nil)
 ;; Return a ref that follows reactive SOURCE over DURATION seconds.
 ;; SOURCE is a ref, computed or zero-argument function as in `etaf-watch'; the
 ;; returned ref starts at SOURCE's current value.  Every later SOURCE change
@@ -2041,7 +2065,7 @@
 ;; inputs signal `etaf-animation-error'.
 ;;
 ;; Function: etaf-spring (source &key stiffness damping mass (precision 0.01) preset name on-complete)
-;;;###autoload (autoload 'etaf-spring "etaf" nil nil)
+;;;###autoload (autoload 'etaf-spring "lisp/etaf-animation" nil nil)
 ;; Return a ref that follows reactive SOURCE with damped spring physics.
 ;; Unlike `etaf-transition', changing SOURCE mid-flight preserves the current
 ;; velocity so rapid retargeting carries natural momentum.  PRESET names a
@@ -2052,7 +2076,7 @@
 ;; `etaf-animation-error' validation follow `etaf-transition'.
 ;;
 ;; Function: etaf-animation-frames (frames &key (interval 0.1) (loop t) name on-complete)
-;;;###autoload (autoload 'etaf-animation-frames "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-frames "lisp/etaf-animation" nil nil)
 ;; Return a ref cycling through FRAMES every INTERVAL seconds.
 ;; FRAMES is a nonempty list or vector shown in order; LOOP nil stops on the
 ;; last frame and runs ON-COMPLETE.  Read the returned ref with `etaf-value'
@@ -2060,7 +2084,7 @@
 ;; validation follow `etaf-transition'.
 ;;
 ;; Function: etaf-animation-tick (callback &key (interval 0) name)
-;;;###autoload (autoload 'etaf-animation-tick "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-tick "lisp/etaf-animation" nil nil)
 ;; Subscribe CALLBACK (DT ELAPSED) to the shared clock and return an elapsed
 ;; ref.  INTERVAL is a nonnegative minimum spacing in animation seconds between
 ;; invocations; zero runs on every tick.  The returned ref holds elapsed
@@ -2068,7 +2092,7 @@
 ;; and `etaf-animation-active-p'.  Scope ownership follows `etaf-transition'.
 ;;
 ;; Function: etaf-animation-timeline (steps &key loop name on-complete)
-;;;###autoload (autoload 'etaf-animation-timeline "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-timeline "lisp/etaf-animation" nil nil)
 ;; Run declarative STEPS on the shared clock and return its step-index ref.
 ;; STEPS is a nonempty list of step plists: `(:delay SECONDS)', `(:call FN)',
 ;; `(:run FN :duration SECONDS [:easing EASING])' and `(:parallel STEP-LIST)'.
@@ -2079,14 +2103,14 @@
 ;; `etaf-transition'.
 ;;
 ;; Function: etaf-animation-stop (source)
-;;;###autoload (autoload 'etaf-animation-stop "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-stop "lisp/etaf-animation" nil nil)
 ;; Stop animating SOURCE, a ref returned by `etaf-transition', `etaf-spring',
 ;; `etaf-animation-frames', `etaf-animation-tick' or `etaf-animation-timeline', and keep
 ;; its value where it is.  Later writes to a transition or spring target no
 ;; longer animate it.  A non-animated SOURCE signals `etaf-animation-error'.
 ;;
 ;; Function: etaf-animation-finish (source)
-;;;###autoload (autoload 'etaf-animation-finish "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-finish "lisp/etaf-animation" nil nil)
 ;; Stop animating SOURCE by applying its final value now.
 ;; A transition or spring applies its current target and runs its completion
 ;; callback when running; a running timeline finishes its remaining steps in
@@ -2094,12 +2118,12 @@
 ;; current value.
 ;;
 ;; Function: etaf-animation-active-p (source)
-;;;###autoload (autoload 'etaf-animation-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-active-p "lisp/etaf-animation" nil nil)
 ;; Return non-nil while SOURCE's animation is subscribed to the shared clock.
 ;; A resting transition or spring and an unknown source return nil.
 ;;
 ;; Function: etaf-animation-interpolate (from to progress)
-;;;###autoload (autoload 'etaf-animation-interpolate "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-interpolate "lisp/etaf-animation" nil nil)
 ;; Return the value at PROGRESS (0 to 1) between FROM and TO.
 ;; PROGRESS 1 returns TO unchanged.  Numbers convert arithmetically, color
 ;; strings blend in `etaf-animation-color-space', and equal-length lists or
@@ -2108,7 +2132,7 @@
 ;; `etaf-animation-interpolators' run first.
 ;;
 ;; Function: etaf-animation-quantize (value step)
-;;;###autoload (autoload 'etaf-animation-quantize "etaf" nil nil)
+;;;###autoload (autoload 'etaf-animation-quantize "lisp/etaf-animation" nil nil)
 ;; Snap numeric elements of VALUE to multiples of positive STEP.
 ;; Lists and vectors quantize element-wise while non-numbers stay unchanged,
 ;; preventing fine-grained face or image cache churn.  Non-positive STEP
@@ -2187,7 +2211,7 @@
 ;; timeout never certifies rollback of external writes.
 ;;
 ;; Function: etaf-async (start)
-;;;###autoload (autoload 'etaf-async "etaf" nil nil)
+;;;###autoload (autoload 'etaf-async "lisp/etaf-async" nil nil)
 ;; Describe a lazy asynchronous loader using START.
 ;; Return this value from a Data source operation.  START receives RESOLVE and
 ;; REJECT functions and may return a zero-argument cancel function.  It starts
@@ -2198,8 +2222,8 @@
 ;; not a standalone promise.  Native timers and processes may call completion
 ;; functions later on the Emacs thread.
 ;;
-;; Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name)
-;;;###autoload (autoload 'etaf-process-run "etaf" nil nil)
+;; Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name input detached)
+;;;###autoload (autoload 'etaf-process-run "lisp/etaf-process" nil nil)
 ;; Run COMMAND, a list of a program and its arguments, without blocking and
 ;; return a job.  CALLBACK receives one result plist when the job settles:
 ;; :status is `exit', `signal', `timeout' or `failed' (the program could not
@@ -2219,66 +2243,66 @@
 ;; `etaf-process-cancel'.  Long-lived interactive processes are out of scope.
 ;;
 ;; Function: etaf-process-cancel (job)
-;;;###autoload (autoload 'etaf-process-cancel "etaf" nil nil)
+;;;###autoload (autoload 'etaf-process-cancel "lisp/etaf-process" nil nil)
 ;; Stop JOB from `etaf-process-run' without running its callback; return
 ;; non-nil when JOB had not settled yet.  Its process is deleted.
 ;;
 ;; Function: etaf-process-live-p (job)
-;;;###autoload (autoload 'etaf-process-live-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-process-live-p "lisp/etaf-process" nil nil)
 ;; Return non-nil while JOB has neither settled nor been cancelled.
 ;;
 ;; Function: etaf-cli-service-package-root (feature marker-file &optional load-file)
-;;;###autoload (autoload 'etaf-cli-service-package-root "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-package-root "lisp/etaf-cli-service" nil nil)
 ;; Resolve the root directory of FEATURE containing MARKER-FILE, handling
 ;; native-compiled `.eln' files, LOAD-FILE, `locate-library', `package-alist',
 ;; and `buffer-file-name'.
 ;;
 ;; Function: etaf-cli-service-create (&key name program args-fn cwd env timeout-seconds decode-fn)
-;;;###autoload (autoload 'etaf-cli-service-create "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-create "lisp/etaf-cli-service" nil nil)
 ;; Create a reusable asynchronous JSON-CLI service handle with per-key
 ;; superseding cancellation, built-in timeouts, UTF-8 JSON decoding (or custom
 ;; DECODE-FN), stderr capture, and automatic `etaf-on-scope-dispose' binding when
 ;; called inside an active ETAF effect scope.
 ;;
 ;; Function: etaf-cli-service-p (x)
-;;;###autoload (autoload 'etaf-cli-service-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-p "lisp/etaf-cli-service" nil nil)
 ;; Return non-nil when X is an `etaf-cli-service' handle.
 ;;
 ;; Function: etaf-cli-service-call (service &key args key input timeout on-success on-error)
-;;;###autoload (autoload 'etaf-cli-service-call "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-call "lisp/etaf-cli-service" nil nil)
 ;; Run CLI SERVICE asynchronously with ARGS.  A non-nil KEY cancels any prior
 ;; in-flight invocation for that KEY before starting.  INPUT writes UTF-8 text
 ;; to stdin; TIMEOUT overrides SERVICE's default timeout; ON-SUCCESS receives
 ;; decoded stdout and ON-ERROR receives a structured failure plist.
 ;;
 ;; Function: etaf-cli-service-cancel (service &optional key)
-;;;###autoload (autoload 'etaf-cli-service-cancel "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-cancel "lisp/etaf-cli-service" nil nil)
 ;; Cancel in-flight request matching KEY (or call id) on SERVICE, or every
 ;; request when KEY is nil.  Return the number of cancelled requests.
 ;;
 ;; Function: etaf-cli-service-cancel-all (service)
-;;;###autoload (autoload 'etaf-cli-service-cancel-all "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-cancel-all "lisp/etaf-cli-service" nil nil)
 ;; Cancel every in-flight request on SERVICE and return the cancelled count.
 ;;
 ;; Function: etaf-cli-service-dispose (service)
-;;;###autoload (autoload 'etaf-cli-service-dispose "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-dispose "lisp/etaf-cli-service" nil nil)
 ;; Dispose SERVICE, cancelling all in-flight processes and timers cleanly.
 ;; Safe to call repeatedly and from `etaf-on-scope-dispose'.
 ;;
 ;; Function: etaf-cli-service-call-sync (service &key args input timeout)
-;;;###autoload (autoload 'etaf-cli-service-call-sync "etaf" nil nil)
+;;;###autoload (autoload 'etaf-cli-service-call-sync "lisp/etaf-cli-service" nil nil)
 ;; Run CLI SERVICE synchronously with ARGS and optional INPUT and TIMEOUT.
 ;; Return `(:ok t :value DECODED :exit 0 :stderr TEXT)' or an error plist.
 ;;
 ;; Function: etaf-data-cancel (controller)
-;;;###autoload (autoload 'etaf-data-cancel "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-cancel "lisp/etaf-data-controller" nil nil)
 ;; Cancel CONTROLLER's pending request without stopping it; return CONTROLLER.
 ;; Loaded items remain available.  A cancelled write has unknown external
 ;; certainty unless its provider already reported a committed result; cancelling
 ;; its subsequent refresh never changes that known result.
 ;;
 ;; Function: etaf-data-controller (source &key query (page 1) (page-size 20) selection auto-load name item-key owner-scope initial-result timeout)
-;;;###autoload (autoload 'etaf-data-controller "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-controller "lisp/etaf-data-controller" nil nil)
 ;; Create a reactive Data Controller for SOURCE.
 ;;
 ;; QUERY, PAGE, PAGE-SIZE, result ITEMS, TOTAL, STATUS, ERROR, and SELECTION are
@@ -2297,7 +2321,7 @@
 ;; completion without undoing external writes.
 ;;
 ;; Function: etaf-data-error (controller)
-;;;###autoload (autoload 'etaf-data-error "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-error "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's observable error ref; read its value with `etaf-value`.
 ;; The value is nil without a captured failure, otherwise condition data.
 ;; The controller owns this ref; consumers observe it and do not write it.
@@ -2308,18 +2332,18 @@
 ;; same-named reader function to inspect a controller's captured failure.
 ;;
 ;; Function: etaf-data-item-identity (controller item)
-;;;###autoload (autoload 'etaf-data-item-identity "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-item-identity "lisp/etaf-data-controller" nil nil)
 ;; Return ITEM's stable selection identity in CONTROLLER.
 ;;
 ;; The identity comes from the Controller's explicit `:item-key', then from its
 ;; source capability, and otherwise is ITEM itself.
 ;;
 ;; Function: etaf-data-items (controller)
-;;;###autoload (autoload 'etaf-data-items "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-items "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's loaded items ref.
 ;;
 ;; Function: etaf-data-load (controller)
-;;;###autoload (autoload 'etaf-data-load "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-load "lisp/etaf-data-controller" nil nil)
 ;; Start CONTROLLER's source load; return the synchronous result or nil pending.
 ;; Loading before first success uses `loading'; later reads use `refreshing' and
 ;; retain items.  Completion publishes `success', `error' or `cancelled'.
@@ -2329,7 +2353,7 @@
 ;; external certainty; it does not imply rollback.
 ;;
 ;; Function: etaf-data-memory-source (items &key id-key name)
-;;;###autoload (autoload 'etaf-data-memory-source "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-memory-source "lisp/etaf-data-source" nil nil)
 ;; Create an in-memory Data source over ITEMS.
 ;;
 ;; ID-KEY identifies records for `replace', `update', and `delete' mutations,
@@ -2340,7 +2364,7 @@
 ;; and `reset'.
 ;;
 ;; Function: etaf-data-mutate (controller operation payload)
-;;;###autoload (autoload 'etaf-data-mutate "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-mutate "lisp/etaf-data-controller" nil nil)
 ;; Run source OPERATION with PAYLOAD and then reconcile its result.
 ;; Synchronous writes return their result.  An asynchronous write returns nil
 ;; while pending; inspect status and mutation outcome after completion.  A second
@@ -2348,7 +2372,7 @@
 ;; an unclassified external failure never implies that the write was rolled back.
 ;;
 ;; Function: etaf-data-mutate-many (controller operations)
-;;;###autoload (autoload 'etaf-data-mutate-many "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-mutate-many "lisp/etaf-data-controller" nil nil)
 ;; Apply OPERATIONS to CONTROLLER's source and reconcile once.
 ;; OPERATIONS is a non-empty list of (OPERATION PAYLOAD) pairs applied in order.
 ;; A source with the optional `:mutate-batch' capability applies the whole list
@@ -2361,7 +2385,7 @@
 ;; re-signaled after publication.
 ;;
 ;; Function: etaf-data-mutation-outcome (controller)
-;;;###autoload (autoload 'etaf-data-mutation-outcome "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-mutation-outcome "lisp/etaf-data-controller" nil nil)
 ;; Return a copy of CONTROLLER's latest mutation outcome envelope.
 ;;
 ;; The envelope contains `:certainty' (`committed', `rolled-back', or
@@ -2374,34 +2398,34 @@
 ;; no mutation has started.  Stopped Controllers reject access.
 ;;
 ;; Function: etaf-data-next-page (controller)
-;;;###autoload (autoload 'etaf-data-next-page "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-next-page "lisp/etaf-data-controller" nil nil)
 ;; Move CONTROLLER to the next page and return the new page.
 ;;
 ;; Function: etaf-data-page (controller)
-;;;###autoload (autoload 'etaf-data-page "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-page "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's page ref.
 ;;
 ;; Function: etaf-data-page-size (controller)
-;;;###autoload (autoload 'etaf-data-page-size "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-page-size "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's page-size ref.
 ;;
 ;; Function: etaf-data-previous-page (controller)
-;;;###autoload (autoload 'etaf-data-previous-page "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-previous-page "lisp/etaf-data-controller" nil nil)
 ;; Move CONTROLLER to the previous page and return the new page.
 ;;
 ;; Function: etaf-data-query (controller)
-;;;###autoload (autoload 'etaf-data-query "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-query "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's query ref.
 ;;
 ;; Function: etaf-data-reconciliation-state (controller)
-;;;###autoload (autoload 'etaf-data-reconciliation-state "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-reconciliation-state "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's current reconciliation state symbol, if any.
 ;; A committed mutation starts `reconciliation-pending'; its refresh ends in
 ;; `reconciled' or `reconciliation-error'.  Other outcomes report
 ;; `rolled-back' or `external-unknown'.  No mutation yet returns nil.
 ;;
 ;; Function: etaf-data-retry-reconciliation (controller)
-;;;###autoload (autoload 'etaf-data-retry-reconciliation "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-retry-reconciliation "lisp/etaf-data-controller" nil nil)
 ;; Reload a committed mutation without replaying its source mutation.
 ;;
 ;; The operation is allowed only for a committed outcome whose reconciliation
@@ -2412,24 +2436,24 @@
 ;; to distinguish completion.  No automatic write retry is performed.
 ;;
 ;; Function: etaf-data-reload (controller)
-;;;###autoload (autoload 'etaf-data-reload "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-reload "lisp/etaf-data-controller" nil nil)
 ;; Reload CONTROLLER; return the synchronous result or nil while pending.
 ;;
 ;; Function: etaf-data-select (controller identity &optional (selected-p t))
-;;;###autoload (autoload 'etaf-data-select "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-select "lisp/etaf-data-controller" nil nil)
 ;; Select or deselect IDENTITY in CONTROLLER.
 ;;
 ;; When SELECTED-P is nil, remove IDENTITY from the selection.
 ;;
 ;; Function: etaf-data-select-one (controller identity)
-;;;###autoload (autoload 'etaf-data-select-one "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-select-one "lisp/etaf-data-controller" nil nil)
 ;; Replace CONTROLLER selection with the single IDENTITY.
 ;;
 ;; Use this explicit single-selection operation for tables and list views.  The
 ;; existing `etaf-data-select' API remains additive for multi-select controls.
 ;;
 ;; Function: etaf-data-selected-item (controller &optional item-key)
-;;;###autoload (autoload 'etaf-data-selected-item "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-selected-item "lisp/etaf-data-controller" nil nil)
 ;; Return the loaded item matching CONTROLLER's first selected identity.
 ;;
 ;; ITEM-KEY overrides the function supplied to `etaf-data-controller'.  When no
@@ -2437,7 +2461,7 @@
 ;; when the selection or current page has no matching item.
 ;;
 ;; Function: etaf-data-selected-ref (controller identity)
-;;;###autoload (autoload 'etaf-data-selected-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-selected-ref "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's stable boolean selection ref for IDENTITY.
 ;;
 ;; The returned ref changes only when IDENTITY enters or leaves the controller's
@@ -2446,23 +2470,23 @@
 ;; the public `etaf-data-selection' ref directly are both reflected.
 ;;
 ;; Function: etaf-data-selection (controller)
-;;;###autoload (autoload 'etaf-data-selection "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-selection "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's selected identity list ref.
 ;;
 ;; Function: etaf-data-set-page (controller page)
-;;;###autoload (autoload 'etaf-data-set-page "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-set-page "lisp/etaf-data-controller" nil nil)
 ;; Set CONTROLLER page to PAGE and return PAGE.
 ;;
 ;; Function: etaf-data-set-page-size (controller page-size)
-;;;###autoload (autoload 'etaf-data-set-page-size "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-set-page-size "lisp/etaf-data-controller" nil nil)
 ;; Set CONTROLLER page size to PAGE-SIZE and return PAGE-SIZE.
 ;;
 ;; Function: etaf-data-set-query (controller query)
-;;;###autoload (autoload 'etaf-data-set-query "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-set-query "lisp/etaf-data-controller" nil nil)
 ;; Set CONTROLLER query to QUERY and return QUERY.
 ;;
 ;; Function: etaf-data-source (&rest capabilities)
-;;;###autoload (autoload 'etaf-data-source "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-source "lisp/etaf-data-source" nil nil)
 ;; Create a Data source from callable CAPABILITIES.
 ;;
 ;; CAPABILITIES is a plist.  `:load' is required and receives QUERY, PAGE, and
@@ -2485,7 +2509,7 @@
 ;; independent Controllers.
 ;;
 ;; Function: etaf-data-source-capabilities (source)
-;;;###autoload (autoload 'etaf-data-source-capabilities "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-source-capabilities "lisp/etaf-data-source" nil nil)
 ;; Return a fresh plist of SOURCE's supported :load, :mutate, :mutate-batch,
 ;; :dispose, :item-key, :provider and :name entries when present.
 ;; Callbacks
@@ -2497,7 +2521,7 @@
 ;; no ownership. Invalid sources signal wrong-type-argument.
 ;;
 ;; Function: etaf-data-source-load-page (source &optional query page page-size)
-;;;###autoload (autoload 'etaf-data-source-load-page "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-source-load-page "lisp/etaf-data-source" nil nil)
 ;; Load and normalize one SOURCE page without creating a Controller.
 ;; QUERY is passed through unchanged.  PAGE and PAGE-SIZE default to 1 and 20.
 ;; This public preparation boundary performs no reactive publication; callers may
@@ -2506,7 +2530,7 @@
 ;; `etaf-async-error' without starting its work.
 ;;
 ;; Function: etaf-data-status (controller)
-;;;###autoload (autoload 'etaf-data-status "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-status "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's status ref.
 ;;
 ;; The status is idle, loading, refreshing, success, error or cancelled.
@@ -2514,7 +2538,7 @@
 ;; Previous items remain readable until a successful load replaces them.
 ;;
 ;; Function: etaf-data-stop (controller)
-;;;###autoload (autoload 'etaf-data-stop "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-stop "lisp/etaf-data-controller" nil nil)
 ;; Stop CONTROLLER, dispose its Scope, and return cleanup errors.
 ;;
 ;; Error: etaf-data-stopped-error
@@ -2522,11 +2546,11 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-data-total (controller)
-;;;###autoload (autoload 'etaf-data-total "etaf" nil nil)
+;;;###autoload (autoload 'etaf-data-total "lisp/etaf-data-controller" nil nil)
 ;; Return CONTROLLER's total matching item count ref.
 ;;
 ;; Function: etaf-list-cache-create (&key interval grace max-backoff stop-codes)
-;;;###autoload (autoload 'etaf-list-cache-create "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-create "lisp/etaf-list-cache" nil nil)
 ;; Return a list cache with INTERVAL seconds of freshness and GRACE seconds.
 ;; A session keeps one cache and stores each list under its own key together
 ;; with the time it arrived, so a list can be shown at once and compared with a
@@ -2538,7 +2562,7 @@
 ;; succeeds.
 ;;
 ;; Function: etaf-list-cache-put (cache key rows total &key version at)
-;;;###autoload (autoload 'etaf-list-cache-put "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-put "lisp/etaf-list-cache" nil nil)
 ;; Cache ROWS and TOTAL under KEY and return the stored entry.
 ;; The entry records its arrival time, which is what the staleness rule and the
 ;; background refresh order read; the backend reply stays the source of truth.
@@ -2548,59 +2572,59 @@
 ;; Omitting AT records the current time. Invalid AT leaves the cache unchanged.
 ;;
 ;; Function: etaf-list-cache-version (cache key)
-;;;###autoload (autoload 'etaf-list-cache-version "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-version "lisp/etaf-list-cache" nil nil)
 ;; Return KEY's stored version token, or nil.
 ;;
 ;; Function: etaf-list-cache-touch (cache key &optional version)
-;;;###autoload (autoload 'etaf-list-cache-touch "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-touch "lisp/etaf-list-cache" nil nil)
 ;; Mark KEY's entry as just checked without replacing its rows.
 ;; A backend that answers that nothing changed for a conditional request
 ;; reports it here, so the entry is fresh again and no repaint happens.
 ;;
 ;; Function: etaf-list-cache-note-success (cache)
-;;;###autoload (autoload 'etaf-list-cache-note-success "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-note-success "lisp/etaf-list-cache" nil nil)
 ;; Record that a load succeeded: clear the failure backoff and any pause.
 ;;
 ;; Function: etaf-list-cache-note-failure (cache &optional code)
-;;;###autoload (autoload 'etaf-list-cache-note-failure "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-note-failure "lisp/etaf-list-cache" nil nil)
 ;; Record that a load failed with error CODE and throttle the retries.
 ;; An unknown CODE backs the next attempt off; a stop-code (auth, blocked)
 ;; pauses background refreshes until a load succeeds.
 ;;
 ;; Function: etaf-list-cache-blocked-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-blocked-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-blocked-p "lisp/etaf-list-cache" nil nil)
 ;; Return non-nil when CACHE paused background refreshes until a load succeeds.
 ;;
 ;; Function: etaf-list-cache-retry-at (cache)
-;;;###autoload (autoload 'etaf-list-cache-retry-at "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-retry-at "lisp/etaf-list-cache" nil nil)
 ;; Return the time before which CACHE starts no background refresh, or nil.
 ;;
 ;; Function: etaf-list-cache-entry (cache key)
-;;;###autoload (autoload 'etaf-list-cache-entry "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-entry "lisp/etaf-list-cache" nil nil)
 ;; Return KEY's cached entry (:rows :total :at), or nil.
 ;;
 ;; Function: etaf-list-cache-rows (cache key)
-;;;###autoload (autoload 'etaf-list-cache-rows "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-rows "lisp/etaf-list-cache" nil nil)
 ;; Return KEY's cached rows, or nil.
 ;;
 ;; Function: etaf-list-cache-total (cache key)
-;;;###autoload (autoload 'etaf-list-cache-total "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-total "lisp/etaf-list-cache" nil nil)
 ;; Return KEY's cached total, or 0.
 ;;
 ;; Function: etaf-list-cache-stale-p (cache key &optional now interval)
-;;;###autoload (autoload 'etaf-list-cache-stale-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-stale-p "lisp/etaf-list-cache" nil nil)
 ;; Return non-nil when KEY's entry is older than INTERVAL seconds.
 ;; NOW defaults to the current time and INTERVAL to the cache's own interval;
 ;; a key without an entry is missing rather than stale.
 ;;
 ;; Function: etaf-list-cache-unchanged-p (cache key rows total)
-;;;###autoload (autoload 'etaf-list-cache-unchanged-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-unchanged-p "lisp/etaf-list-cache" nil nil)
 ;; Return non-nil when ROWS and TOTAL equal what KEY already holds.
 ;; A caller uses this to leave the page untouched when a background reply did
 ;; not change anything.
 ;;
 ;; Function: etaf-list-cache-next (cache keys &optional now interval)
-;;;###autoload (autoload 'etaf-list-cache-next "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-next "lisp/etaf-list-cache" nil nil)
 ;; Return the KEY that a background refresh should load next, or nil.
 ;; KEYS is the caller's ordered list of candidates; the stalest stale entry
 ;; comes first, and when every entry is fresh the first KEY without an entry is
@@ -2608,32 +2632,32 @@
 ;; KEY is fresh and cached, so one refresh runs at a time.
 ;;
 ;; Function: etaf-list-cache-start (cache)
-;;;###autoload (autoload 'etaf-list-cache-start "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-start "lisp/etaf-list-cache" nil nil)
 ;; Start CACHE: begin its grace period and allow background refreshes.
 ;; A caller that already runs its own timer starts the cache once and then asks
 ;; `etaf-list-cache-next' what to load.
 ;;
 ;; Function: etaf-list-cache-arm (cache function &key interval)
-;;;###autoload (autoload 'etaf-list-cache-arm "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-arm "lisp/etaf-list-cache" nil nil)
 ;; Arm CACHE to call FUNCTION every INTERVAL seconds until disarmed.
 ;; Uses INTERVAL, or the cache's own interval.  Arming again replaces the
 ;; previous timer and restarts the grace period; FUNCTION takes no arguments
 ;; and usually loads the key `etaf-list-cache-next' returns.
 ;;
 ;; Function: etaf-list-cache-armed-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-armed-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-armed-p "lisp/etaf-list-cache" nil nil)
 ;; Return non-nil when CACHE has a background refresh timer armed.
 ;;
 ;; Function: etaf-list-cache-busy-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-busy-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-busy-p "lisp/etaf-list-cache" nil nil)
 ;; Return non-nil when CACHE has a background refresh in flight.
 ;;
 ;; Function: etaf-list-cache-set-busy (cache busy)
-;;;###autoload (autoload 'etaf-list-cache-set-busy "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-set-busy "lisp/etaf-list-cache" nil nil)
 ;; Record that CACHE has, or has not, a background refresh in flight.
 ;;
 ;; Function: etaf-list-cache-disarm (cache)
-;;;###autoload (autoload 'etaf-list-cache-disarm "etaf" nil nil)
+;;;###autoload (autoload 'etaf-list-cache-disarm "lisp/etaf-list-cache" nil nil)
 ;; Stop CACHE's background refresh and clear its busy marker.
 ;; Call it when the owning session is disposed; a disarmed cache reports no
 ;; background work even after its entries grow old.
@@ -2642,65 +2666,65 @@
 ;; Invalid ETAF Store operation; parent is `etaf-reactive-error'.
 ;;
 ;; Function: etaf-store-create (initial-state &key name)
-;;;###autoload (autoload 'etaf-store-create "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-create "lisp/etaf-store" nil nil)
 ;; Create a path-level fine-grained reactive store from keyword plist INITIAL-STATE.
 ;; NAME optionally labels diagnostics.  Updating one nested path notifies only
 ;; observers of that path, its ancestors, and its descendants.
 ;;
 ;; Function: etaf-store-p (x)
-;;;###autoload (autoload 'etaf-store-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-p "lisp/etaf-store" nil nil)
 ;; Return non-nil when X is an `etaf-store'.
 ;;
 ;; Function: etaf-store-get (store &rest path)
-;;;###autoload (autoload 'etaf-store-get "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-get "lisp/etaf-store" nil nil)
 ;; Read value at keyword PATH in STORE and subscribe only to that path.
 ;; PATH may be keyword arguments (`:user :name') or a keyword list (`(:user :name)').
 ;;
 ;; Function: etaf-store-set (store path value)
-;;;###autoload (autoload 'etaf-store-set "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-set "lisp/etaf-store" nil nil)
 ;; Set keyword PATH in STORE to VALUE, notifying only affected path subscribers.
 ;; Unchanged values under `equal' perform no notifications.  Return VALUE.
 ;;
 ;; Function: etaf-store-update (store path function &rest arguments)
-;;;###autoload (autoload 'etaf-store-update "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-update "lisp/etaf-store" nil nil)
 ;; Replace PATH in STORE with FUNCTION applied to its current value and ARGUMENTS.
 ;;
 ;; Function: etaf-store-patch (store &rest pairs)
-;;;###autoload (autoload 'etaf-store-patch "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-patch "lisp/etaf-store" nil nil)
 ;; Apply alternating PATH VALUE PAIRS to STORE inside one reactive batch.
 ;;
 ;; Function: etaf-store-select (store path &optional projector)
-;;;###autoload (autoload 'etaf-store-select "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-select "lisp/etaf-store" nil nil)
 ;; Return a scoped `etaf-computed' reading PATH in STORE (optionally mapped
 ;; through PROJECTOR) comparing results with `equal'.
 ;;
 ;; Function: etaf-store-snapshot (store)
-;;;###autoload (autoload 'etaf-store-snapshot "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-snapshot "lisp/etaf-store" nil nil)
 ;; Return an untracked deep copy of STORE's current root plist.
 ;;
 ;; Function: etaf-store-reset (store &optional new-state)
-;;;###autoload (autoload 'etaf-store-reset "etaf" nil nil)
+;;;###autoload (autoload 'etaf-store-reset "lisp/etaf-store" nil nil)
 ;; Reset STORE to NEW-STATE (or its initial state) inside one reactive batch,
 ;; notifying only paths whose values actually changed.
 ;;
 ;;
 ;; --- Consolidated from etaf-db ---
 ;; Function: etaf-db-available-p ()
-;;;###autoload (autoload 'etaf-db-available-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-available-p "lisp/etaf-db-conn" nil nil)
 ;; Return non-nil when this Emacs build provides native SQLite support.
 ;;
 ;; Function: etaf-db-close (db-or-path)
-;;;###autoload (autoload 'etaf-db-close "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-close "lisp/etaf-db-conn" nil nil)
 ;; Close any pooled SQLite connection associated with DB-OR-PATH (a v2 handle,
 ;; a v1 database descriptor, or a file path string) and return non-nil if closed.
 ;;
 ;; Function: etaf-db-close-all ()
-;;;###autoload (autoload 'etaf-db-close-all "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-close-all "lisp/etaf-db-conn" nil nil)
 ;; Close every pooled SQLite connection (file-backed and `:memory:') and clear
 ;; the pool.  Return the number of connections closed.
 ;;
 ;; Function: etaf-db-column (id sql-name &key (type 'any) nullable primary)
-;;;###autoload (autoload 'etaf-db-column "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-column "lisp/etaf-db-store" nil nil)
 ;; Declare a SQLite column with semantic ID and physical SQL-NAME.
 ;;
 ;; TYPE is one of `integer', `real', `text', `blob', or `any'.  NULLABLE allows
@@ -2713,22 +2737,22 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-db-count (db table &key where)
-;;;###autoload (autoload 'etaf-db-count "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-count "lisp/etaf-db-query" nil nil)
 ;; Return the integer count of rows in TABLE on DB matching optional WHERE AST.
 ;;
 ;; Function: etaf-db-database (file table)
-;;;###autoload (autoload 'etaf-db-database "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-database "lisp/etaf-db-store" nil nil)
 ;; Describe SQLite FILE using typed TABLE metadata.
 ;;
 ;; Function: etaf-db-define-schema (name &key (version 1) tables migrations)
-;;;###autoload (autoload 'etaf-db-define-schema "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-define-schema "lisp/etaf-db-schema" nil nil)
 ;; Define and register a multi-table SQLite schema named NAME with integer
 ;; VERSION (`PRAGMA user_version'), declarative TABLES (columns, composite
 ;; primary keys, secondary indexes, and `:fts' FTS5 specs), and ordered
 ;; MIGRATIONS run inside a transaction when upgrading existing databases.
 ;;
 ;; Function: etaf-db-delete (db table &key where)
-;;;###autoload (autoload 'etaf-db-delete "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-delete "lisp/etaf-db-query" nil nil)
 ;; Delete rows from TABLE on DB matching optional WHERE AST and return the
 ;; affected row count.
 ;;
@@ -2737,57 +2761,57 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-db-exec (db sql &optional params)
-;;;###autoload (autoload 'etaf-db-exec "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-exec "lisp/etaf-db-query" nil nil)
 ;; Execute a parameterized SQL statement with optional PARAMS list on DB's
 ;; pooled connection and return the affected row count.
 ;;
 ;; Function: etaf-db-fts-rebuild (db table)
-;;;###autoload (autoload 'etaf-db-fts-rebuild "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-fts-rebuild "lisp/etaf-db-query" nil nil)
 ;; Rebuild TABLE's declared FTS5 virtual table index from current table rows.
 ;;
 ;; Function: etaf-db-fts-search (db table query &key where columns limit offset literal snippet-column)
-;;;###autoload (autoload 'etaf-db-fts-search "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-fts-search "lisp/etaf-db-query" nil nil)
 ;; Run an FTS5 full-text search on TABLE's declared `:fts' index for QUERY,
 ;; ranked by `bm25'.  Returns row plists including `:_rank' and optional
 ;; `:_snippet' when SNIPPET-COLUMN is given.  Pass `:literal t' to quote tokens.
 ;;
 ;; Function: etaf-db-handle-file (db)
-;;;###autoload (autoload 'etaf-db-handle-file "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-handle-file "lisp/etaf-db-conn" nil nil)
 ;; Return the canonical file path string or `:memory:' for v2 handle DB.
 ;;
 ;; Function: etaf-db-handle-p (object)
-;;;###autoload (autoload 'etaf-db-handle-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-handle-p "lisp/etaf-db-conn" nil nil)
 ;; Return non-nil when OBJECT is an `etaf-db' v2 database handle.
 ;;
 ;; Function: etaf-db-initialize (database)
-;;;###autoload (autoload 'etaf-db-initialize "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-initialize "lisp/etaf-db-store" nil nil)
 ;; Create DATABASE's table if it does not exist and return DATABASE.
 ;; When the table already exists, columns the descriptor has gained are added
 ;; in place as long as they are nullable; a missing primary or declared
 ;; non-nullable column signals `etaf-db-schema-error'.
 ;;
 ;; Function: etaf-db-insert (db table row)
-;;;###autoload (autoload 'etaf-db-insert "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-insert "lisp/etaf-db-query" nil nil)
 ;; Insert ROW (plist, alist, or hash table) into TABLE on DB and return the
 ;; affected row count.
 ;;
 ;; Function: etaf-db-open (file &optional schema)
-;;;###autoload (autoload 'etaf-db-open "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-open "lisp/etaf-db-schema" nil nil)
 ;; Open or reuse a pooled WAL SQLite connection for FILE (file path or
 ;; `:memory:'), configure safe PRAGMAs (`busy_timeout=5000', `journal_mode=WAL',
 ;; `synchronous=NORMAL', `foreign_keys=ON'), initialize/migrate optional SCHEMA,
 ;; and return an `etaf-db' v2 handle.
 ;;
 ;; Function: etaf-db-open-p (db-or-path)
-;;;###autoload (autoload 'etaf-db-open-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-open-p "lisp/etaf-db-conn" nil nil)
 ;; Return non-nil when DB-OR-PATH currently has an open pooled connection.
 ;;
 ;; Function: etaf-db-pool-size ()
-;;;###autoload (autoload 'etaf-db-pool-size "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-pool-size "lisp/etaf-db-conn" nil nil)
 ;; Return the number of open SQLite connections currently held in the pool.
 ;;
 ;; Function: etaf-db-query-raw (db sql &optional params)
-;;;###autoload (autoload 'etaf-db-query-raw "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-query-raw "lisp/etaf-db-query" nil nil)
 ;; Execute a parameterized SQL query with optional PARAMS list on DB's pooled
 ;; connection and return raw result rows as a list of lists.
 ;;
@@ -2796,22 +2820,22 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-db-schema-version (db)
-;;;###autoload (autoload 'etaf-db-schema-version "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-schema-version "lisp/etaf-db-schema" nil nil)
 ;; Return the integer `PRAGMA user_version' currently stored in DB.
 ;;
 ;; Function: etaf-db-select (db table &key where columns order-by limit offset group-by distinct)
-;;;###autoload (autoload 'etaf-db-select "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-select "lisp/etaf-db-query" nil nil)
 ;; Select rows from TABLE on DB as a list of semantic plists.  Supports
 ;; structured `:where' AST (`=', `!=', `<', `<=', `>', `>=', `in', `between',
 ;; `like', `is-null', `not-null', `and', `or', `not'), `:columns', `:order-by',
 ;; `:limit', `:offset', `:group-by', and `:distinct'.
 ;;
 ;; Function: etaf-db-select-one (db table &key where columns order-by)
-;;;###autoload (autoload 'etaf-db-select-one "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-select-one "lisp/etaf-db-query" nil nil)
 ;; Select the first row from TABLE on DB matching WHERE as a plist, or nil.
 ;;
 ;; Function: etaf-db-source (database)
-;;;###autoload (autoload 'etaf-db-source "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-source "lisp/etaf-db-store" nil nil)
 ;; Return an `etaf-data-source' backed by v1 single-table DATABASE.
 ;;
 ;; The source accepts equality plist/alist queries and supports `insert',
@@ -2830,16 +2854,16 @@
 ;; of reactive state and lifecycle.
 ;;
 ;; Function: etaf-db-table (id columns &optional primary-key)
-;;;###autoload (autoload 'etaf-db-table "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-table "lisp/etaf-db-store" nil nil)
 ;; Declare table ID from COLUMNS and optional PRIMARY-KEY semantic ID; without
 ;; it the table has no identity, and the mutations that need one are rejected.
 ;;
 ;; Function: etaf-db-table-columns (db table)
-;;;###autoload (autoload 'etaf-db-table-columns "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-table-columns "lisp/etaf-db-schema" nil nil)
 ;; Return the list of existing physical column names of TABLE in DB, or nil.
 ;;
 ;; Function: etaf-db-table-source (db table)
-;;;###autoload (autoload 'etaf-db-table-source "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-table-source "lisp/etaf-db-store" nil nil)
 ;; Return an `etaf-data-source' over TABLE in v2 pooled handle DB.
 ;;
 ;; Error: etaf-db-unavailable
@@ -2847,32 +2871,32 @@
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
 ;; Function: etaf-db-update (db table row &key where)
-;;;###autoload (autoload 'etaf-db-update "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-update "lisp/etaf-db-query" nil nil)
 ;; Update declared columns from ROW in TABLE on DB matching WHERE (or ROW's
 ;; primary key when WHERE is nil) and return the affected row count.
 ;;
 ;; Function: etaf-db-upsert (db table row &key conflict-columns)
-;;;###autoload (autoload 'etaf-db-upsert "etaf" nil nil)
+;;;###autoload (autoload 'etaf-db-upsert "lisp/etaf-db-query" nil nil)
 ;; Insert ROW into TABLE on DB or update existing row on primary-key conflict
 ;; (single or composite) or CONFLICT-COLUMNS, returning the affected row count.
 ;;
 ;; Macro: etaf-db-with-transaction (db &rest body)
-;;;###autoload (autoload 'etaf-db-with-transaction "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-db-with-transaction "lisp/etaf-db-query" nil nil 'macro)
 ;; Execute BODY inside a SQLite transaction on DB with nested `SAVEPOINT'
 ;; support, committing/releasing on normal exit and rolling back on error/quit.
 ;;
 ;;
 ;; --- Consolidated from etaf-gpu ---
 ;; Function: etaf-gpu-available-p (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-gpu-available-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-gpu-available-p "lisp/etaf-gpu-backend" nil nil)
 ;; Return non-nil when hardware GPU rendering is available for BUFFER-OR-NAME.
 ;;
 ;; Function: etaf-gpu-info (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-gpu-info "etaf" nil nil)
+;;;###autoload (autoload 'etaf-gpu-info "lisp/etaf-gpu-backend" nil nil)
 ;; Return a diagnostic plist for BUFFER-OR-NAME's active GPU renderer, or nil.
 ;;
 ;; Function: etaf-gpu-host-pixel-bounds (runtime host-ref &optional pixel-width pixel-height)
-;;;###autoload (autoload 'etaf-gpu-host-pixel-bounds "etaf" nil nil)
+;;;###autoload (autoload 'etaf-gpu-host-pixel-bounds "lisp/etaf-gpu-backend" nil nil)
 ;; Return frame-relative pixel bounds plist for HOST-REF in GPU RUNTIME, or nil.
 ;; Returns nil when RUNTIME is not actively using the exclusive GPU renderer or
 ;; has no visible window.  Optional PIXEL-WIDTH and PIXEL-HEIGHT override the
@@ -2882,28 +2906,28 @@
 ;;
 ;; --- Headless Host Primitives (Color, Theme, Editor, Field, Canvas, SVG, Grids, Drop) ---
 ;; Function: etaf-color-hex (color)
-;;;###autoload (autoload 'etaf-color-hex "etaf" nil nil)
+;;;###autoload (autoload 'etaf-color-hex "lisp/etaf-color" nil nil)
 ;; Return COLOR as `#RRGGBB', or nil when Emacs cannot resolve it.
 ;;
 ;; Function: etaf-color-luminance (color)
-;;;###autoload (autoload 'etaf-color-luminance "etaf" nil nil)
+;;;###autoload (autoload 'etaf-color-luminance "lisp/etaf-color" nil nil)
 ;; Return the WCAG linearized relative luminance of COLOR, or nil when unresolved.
 ;;
 ;; Function: etaf-state-hover-shift (color)
-;;;###autoload (autoload 'etaf-state-hover-shift "etaf" nil nil)
+;;;###autoload (autoload 'etaf-state-hover-shift "lisp/etaf-color" nil nil)
 ;; Return COLOR shifted for a tonal or ghost control's hover fill.
 ;;
 ;; Function: etaf-state-hover-deepen (color)
-;;;###autoload (autoload 'etaf-state-hover-deepen "etaf" nil nil)
+;;;###autoload (autoload 'etaf-state-hover-deepen "lisp/etaf-color" nil nil)
 ;; Return COLOR shifted for a filled control's hover fill.
 ;;
 ;; Function: etaf-style-border (value &optional width)
-;;;###autoload (autoload 'etaf-style-border "etaf" nil nil)
+;;;###autoload (autoload 'etaf-style-border "lisp/etaf-color" nil nil)
 ;; Return canonical border VALUE from a semantic ETAF Theme value.
 ;; Optional WIDTH is the border thickness in pixels (default 1).
 ;;
 ;; Function: etaf-color-mix (from to amount)
-;;;###autoload (autoload 'etaf-color-mix "etaf" nil nil)
+;;;###autoload (autoload 'etaf-color-mix "lisp/etaf-color" nil nil)
 ;; Return FROM mixed AMOUNT of the way toward TO, both #RRGGBB strings.
 ;; AMOUNT is a fraction between 0 and 1.  A colour written in any other
 ;; spelling is returned unchanged, so a Theme that names a colour stays
@@ -2911,14 +2935,14 @@
 ;; from the frame's own colours instead of carrying a second palette.
 ;;
 ;; Function: etaf-color-contrast (from to)
-;;;###autoload (autoload 'etaf-color-contrast "etaf" nil nil)
+;;;###autoload (autoload 'etaf-color-contrast "lisp/etaf-color" nil nil)
 ;; Return the WCAG contrast ratio between FROM and TO, from 1 to 21.  Both
 ;; are #RRGGBB strings; a colour in any other spelling answers 0, which reads
 ;; as a colour nobody measured.  Applications use it to check a derived
 ;; hover, selected or code colour against the surface it is painted on.
 ;;
 ;; Function: etaf-color-legible (color background &optional ratio)
-;;;###autoload (autoload 'etaf-color-legible "etaf" nil nil)
+;;;###autoload (autoload 'etaf-color-legible "lisp/etaf-color" nil nil)
 ;; Return COLOR made readable on BACKGROUND, keeping its hue.  COLOR is mixed
 ;; toward black on a light surface and toward white on a dark one until it
 ;; reaches RATIO (default 4.5, the WCAG AA ratio for body text).  A colour
@@ -2928,7 +2952,7 @@
 ;; own surface.
 ;;
 ;; Function: etaf-theme-tokens (palette)
-;;;###autoload (autoload 'etaf-theme-tokens "etaf" nil nil)
+;;;###autoload (autoload 'etaf-theme-tokens "lisp/etaf-color" nil nil)
 ;; Return the catalog's color Theme tokens for application PALETTE, a plist
 ;; of #RRGGBB roles: `:bg' and `:fg' are required; `:panel', `:track',
 ;; `:border', `:muted', `:dim', `:accent', `:accent-fg', `:accent-soft' and
@@ -2940,7 +2964,7 @@
 ;; missing `:bg' or `:fg' signals `wrong-type-argument'.
 ;;
 ;; Function: etaf-host-theme-palette (&rest options)
-;;;###autoload (autoload 'etaf-host-theme-palette "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-theme-palette "lisp/etaf-host-theme" nil nil)
 ;; Return a semantic color palette plist derived from the active Emacs frame
 ;; faces or explicit curated seeds.  OPTIONS accepts `:mode' (`auto',
 ;; `appearance', `dark' or `light'), `:frame', `:curated', `:calm-dark',
@@ -2953,20 +2977,20 @@
 ;; invalidation.
 ;;
 ;; Function: etaf-host-theme-tokens (&rest options)
-;;;###autoload (autoload 'etaf-host-theme-tokens "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-theme-tokens "lisp/etaf-host-theme" nil nil)
 ;; Return a complete catalog Theme token plist built from
 ;; `etaf-host-theme-palette' and projected through `etaf-theme-tokens'.
 ;; Accepts all palette OPTIONS plus `:palette' (reuse a precomputed palette)
 ;; and `:overrides' (a Theme plist prepended so application keys win).
 ;;
 ;; Function: etaf-host-theme-css-vars (&rest options)
-;;;###autoload (autoload 'etaf-host-theme-css-vars "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-theme-css-vars "lisp/etaf-host-theme" nil nil)
 ;; Return an ECSS `--etaf-*' custom-property declaration plist derived from
 ;; `etaf-host-theme-palette' (or a precomputed `:palette'), suitable for
 ;; `ecss-compute-style' `:declarations' or root Component `:styles' rules.
 ;;
 ;; Function: etaf-host-theme-ref (&rest options)
-;;;###autoload (autoload 'etaf-host-theme-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-host-theme-ref "lisp/etaf-host-theme" nil nil)
 ;; Return a reactive `etaf-computed' holding host-adaptive Theme tokens from
 ;; `etaf-host-theme-tokens'.  Accepts `:mode-ref' (reactive mode source),
 ;; `:transform' (function of `(palette tokens)' returning the final Theme
@@ -2992,59 +3016,64 @@
 ;; AA contrast guarantees.
 ;;
 ;; Function: etaf-theme-families ()
-;;;###autoload (autoload 'etaf-theme-families "etaf" nil nil)
+;;;###autoload (autoload 'etaf-theme-families "lisp/etaf-dual-theme" nil nil)
 ;; Return the ordered alist of available dual-theme families (18 built-in
 ;; Light/Dark pairs, user `etaf-custom-themes', and `native') with display
 ;; metadata `(:label :light-label :dark-label :custom-p)'.
 ;;
 ;; Function: etaf-register-theme (family &rest spec)
-;;;###autoload (autoload 'etaf-register-theme "etaf" nil nil)
+;;;###autoload (autoload 'etaf-register-theme "lisp/etaf-dual-theme" nil nil)
 ;; Register or update a paired Light/Dark theme FAMILY with plist SPEC
 ;; (`:label', `:light', `:dark'), validate color seeds, and repaint live views.
 ;;
 ;; Function: etaf-dual-theme-set (&rest args)
-;;;###autoload (autoload 'etaf-dual-theme-set "etaf" nil nil)
+;;;###autoload (autoload 'etaf-dual-theme-set "lisp/etaf-dual-theme" nil nil)
 ;; Update `:family' (`etaf-theme-family') and/or `:appearance'
 ;; (`etaf-theme-appearance') in one reactive batch and return `(FAMILY . APPEARANCE)'.
 ;;
 ;; Function: etaf-register-app-theme (app &rest props)
-;;;###autoload (autoload 'etaf-register-app-theme "etaf" nil nil)
+;;;###autoload (autoload 'etaf-register-app-theme "lisp/etaf-dual-theme" nil nil)
 ;; Provision or update unified per-application `<app>-theme' configuration for
 ;; APP (`:default', `:group', `:title', `:derive', `:variable'), hooked
 ;; automatically to `etaf-app-register-functions'.  Returns `<app>-theme'.
 ;;
 ;; Macro: etaf-define-app-theme (app &rest props)
-;;;###autoload (autoload 'etaf-define-app-theme "etaf" nil nil 'macro)
+;;;###autoload (autoload 'etaf-define-app-theme "lisp/etaf-dual-theme" nil nil 'macro)
 ;; Declare compile-time `(defvar <app>-theme)' and register APP's unified
-;; per-application theme option and `:derive' hook via `etaf-register-app-theme'.
+;; per-application theme option via `etaf-register-app-theme'.  Supports both
+;; keyword PROPS and positional `(APP DEFAULT-FAMILY [DOCSTRING] &rest PROPS)',
+;; plus optional `:generate-helpers', `:prefix', `:family-spec',
+;; `:token-overrides', `:error-symbol' and `:mode-var' generating
+;; `<prefix>-palette', `<prefix>-color', `<prefix>-theme-defaults' and
+;; `<prefix>-theme'.
 ;;
 ;; Function: etaf-app-theme-variable (app)
-;;;###autoload (autoload 'etaf-app-theme-variable "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-theme-variable "lisp/etaf-dual-theme" nil nil)
 ;; Return the Custom theme variable symbol for APP, provisioning it if needed.
 ;;
 ;; Function: etaf-app-theme-spec (app &optional override)
-;;;###autoload (autoload 'etaf-app-theme-spec "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-theme-spec "lisp/etaf-dual-theme" nil nil)
 ;; Resolve `(FAMILY . APPEARANCE)' for APP from its `<app>-theme' user option,
 ;; optional runtime OVERRIDE, and global `etaf-theme-family' / appearance.
 ;;
 ;; Function: etaf-set-app-theme (app value)
-;;;###autoload (autoload 'etaf-set-app-theme "etaf" nil nil)
+;;;###autoload (autoload 'etaf-set-app-theme "lisp/etaf-dual-theme" nil nil)
 ;; Update APP's `<app>-theme' option to VALUE (`inherit', family symbol,
 ;; `auto'/`light'/`dark'/`sepia', or `(:family ... :appearance ...)') reactively.
 ;;
 ;; Function: etaf-select-theme (&optional app)
-;;;###autoload (autoload 'etaf-select-theme "etaf" nil t)
+;;;###autoload (autoload 'etaf-select-theme "lisp/etaf-dual-theme" nil t)
 ;; Interactively switch global `etaf-theme-family' / appearance or the
 ;; current application's `<app>-theme' (detected automatically via `etaf-app-id').
 ;;
 ;; Function: etaf-dual-theme-palette (&rest options)
-;;;###autoload (autoload 'etaf-dual-theme-palette "etaf" nil nil)
+;;;###autoload (autoload 'etaf-dual-theme-palette "lisp/etaf-dual-theme" nil nil)
 ;; Return the complete 35+ role semantic palette plist for `:app' or explicit
 ;; `:family' / `:appearance', merging two-tier `:derive' domain tokens with
 ;; explicit seed precedence and reactive host/frame appearance tracking.
 ;;
 ;; Function: etaf-dual-theme-ref (&rest options)
-;;;###autoload (autoload 'etaf-dual-theme-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-dual-theme-ref "lisp/etaf-dual-theme" nil nil)
 ;; Return a reactive `etaf-computed' holding catalog Theme tokens from
 ;; `etaf-dual-theme-palette', accepting `:app', `:derive', `:family-ref',
 ;; `:appearance-ref', `:family', `:appearance', `:frame', `:overrides',
@@ -3138,7 +3167,7 @@
 ;;                 :row-text read-row) for a long scrolling surface.
 ;;
 ;; Function: etaf-editor-mode (&optional arg)
-;;;###autoload (autoload 'etaf-editor-mode "etaf" nil t)
+;;;###autoload (autoload 'etaf-editor-mode "lisp/etaf-editor" nil t)
 ;; Enable or disable native editing behavior in a caller-owned UI buffer.
 ;; The mode preserves text, the major-mode keymap, undo, selection and CAPF.
 ;; It owns an empty hint and edit observation, not window layout or transport.
@@ -3147,7 +3176,7 @@
 ;; This behavior is not yet a layout-mounted Input/Textarea Component.
 ;;
 ;; Function: etaf-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
-;;;###autoload (autoload 'etaf-editor-configure "etaf" nil nil)
+;;;###autoload (autoload 'etaf-editor-configure "lisp/etaf-editor" nil nil)
 ;; Configure the current editor's hint string, face and edit observer.
 ;; Enable etaf-editor-mode first. Omitted fields retain existing values;
 ;; explicit nil ON-CHANGE detaches it. The observer receives the buffer after
@@ -3155,12 +3184,12 @@
 ;; Configuration and point movement produce no edit notifications.
 ;;
 ;; Function: etaf-editor-value (&optional buffer)
-;;;###autoload (autoload 'etaf-editor-value "etaf" nil nil)
+;;;###autoload (autoload 'etaf-editor-value "lisp/etaf-editor" nil nil)
 ;; Return a detached, property-free, widened text value without changing edit
 ;; state. BUFFER defaults to current and must have the editor behavior enabled.
 ;;
 ;; Function: etaf-editor-replace (buffer text &optional expected-tick)
-;;;###autoload (autoload 'etaf-editor-replace "etaf" nil nil)
+;;;###autoload (autoload 'etaf-editor-replace "lisp/etaf-editor" nil nil)
 ;; Replace native editor text, preserving markers where possible and making
 ;; one undoable replacement. Return t if accepted; nil on a stale optional
 ;; buffer-chars-modified-tick. Equal text changes nothing and emits no callback.
@@ -3170,7 +3199,7 @@
 ;; text intact. Native hooks still run, and this mode observes the final value.
 ;;
 ;; Function: etaf-text-input-begin (runtime ref)
-;;;###autoload (autoload 'etaf-text-input-begin "etaf" nil nil)
+;;;###autoload (autoload 'etaf-text-input-begin "lisp/etaf-field" nil nil)
 ;; Begin native editing of mounted text input REF in RUNTIME and return it, or
 ;; nil when REF is unknown, disabled, read-only or already editing. Activation
 ;; calls this from the field's own callback; call it directly to focus a
@@ -3178,7 +3207,7 @@
 ;; previous one, keeping its text. Other publications continue while editing.
 ;;
 ;; Function: etaf-text-input-end (&optional how)
-;;;###autoload (autoload 'etaf-text-input-end "etaf" nil nil)
+;;;###autoload (autoload 'etaf-text-input-end "lisp/etaf-field" nil nil)
 ;; Finish the active text input and return its user text, or nil when none is
 ;; active. HOW nil submits: the text stays the value and :on-submit receives
 ;; it. HOW `blur' leaves the field keeping its text, without callbacks. Any
@@ -3187,7 +3216,7 @@
 ;; is released even when a callback signals; the signal then propagates.
 ;;
 ;; Function: etaf-text-input-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-text-input-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-text-input-active-p "lisp/etaf-field" nil nil)
 ;; Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults
 ;; to the active field's Runtime, so the query works from any buffer.
 ;;
@@ -3265,43 +3294,43 @@
 ;; so nothing moves again when the pointer lets go.
 ;;
 ;; Function: etaf-svg-rect (x y width height &rest attributes)
-;;;###autoload (autoload 'etaf-svg-rect "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-rect "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for a rectangle at X/Y with positive WIDTH and HEIGHT.
 ;; ATTRIBUTES accept :rx, :ry, :transform and the shared paint family
 ;; :fill, :stroke, :stroke-width, :stroke-linecap, :stroke-linejoin,
 ;; :stroke-dasharray and :opacity.
 ;;
 ;; Function: etaf-svg-circle (cx cy radius &rest attributes)
-;;;###autoload (autoload 'etaf-svg-circle "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-circle "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for a circle centred at CX/CY with positive RADIUS.
 ;; ATTRIBUTES accept :transform and the shared paint family :fill, :stroke,
 ;; :stroke-width, :stroke-linecap, :stroke-linejoin, :stroke-dasharray and
 ;; :opacity.
 ;;
 ;; Function: etaf-svg-line (x1 y1 x2 y2 &rest attributes)
-;;;###autoload (autoload 'etaf-svg-line "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-line "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for a line from X1/Y1 to X2/Y2. ATTRIBUTES accept
 ;; :stroke, :stroke-width, :stroke-linecap, :stroke-linejoin,
 ;; :stroke-dasharray and :opacity.
 ;;
 ;; Function: etaf-svg-path (d &rest attributes)
-;;;###autoload (autoload 'etaf-svg-path "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-path "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for path data D, a nonempty string. ATTRIBUTES accept
 ;; :fill :stroke :stroke-width :stroke-linecap :stroke-linejoin
 ;; :stroke-dasharray :opacity.
 ;;
 ;; Function: etaf-svg-text (x y text &rest attributes)
-;;;###autoload (autoload 'etaf-svg-text "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-text "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for single-line TEXT anchored at X/Y; its content is XML
 ;; escaped. ATTRIBUTES accept :font-family :font-size :font-weight
 ;; :text-anchor :dominant-baseline :fill :stroke :stroke-width :opacity.
 ;;
 ;; Function: etaf-svg-group (children &rest attributes)
-;;;###autoload (autoload 'etaf-svg-group "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-group "lisp/etaf-svg" nil nil)
 ;; Return SVG markup for group CHILDREN sharing ATTRIBUTES.
 ;;
 ;; Function: etaf-svg-image (body width height viewbox &optional preserve-aspect-ratio)
-;;;###autoload (autoload 'etaf-svg-image "etaf" nil nil)
+;;;###autoload (autoload 'etaf-svg-image "lisp/etaf-svg" nil nil)
 ;; Return an (image :type svg :data STRING) descriptor showing scene BODY in a
 ;; WIDTH by HEIGHT pixel box over viewbox (X Y WIDTH HEIGHT). Callers compose
 ;; BODY from the element helpers above and pass the result to an image source
@@ -3344,7 +3373,7 @@
 ;;
 ;; --- Application Shell (Lifecycle, Registry, Panes, Activities, Palette, Jump, Help) ---
 ;; Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
-;;;###autoload (autoload 'etaf-app-open "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-open "lisp/etaf-app" nil nil)
 ;; Open VIEW as the application buffer NAME and return the buffer.
 ;; Optional APP names the registered application symbol (stored for
 ;; `etaf-app-id' and merged into `:meta' as `:app' when omitted there).
@@ -3383,7 +3412,7 @@
 ;; Declare keys with the root Host's `:keys'.
 ;;
 ;; Function: etaf-app-close (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-close "etaf" nil t)
+;;;###autoload (autoload 'etaf-app-close "lisp/etaf-app" nil t)
 ;; Close the application in BUFFER-OR-NAME, by default the current buffer.
 ;; Run its close function, unmount its View and kill the buffer; return t.
 ;; A buffer without an open application signals `user-error'.  A close
@@ -3391,20 +3420,20 @@
 ;; directly reports that error as a message instead.
 ;;
 ;; Function: etaf-app-state (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-state "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-state "lisp/etaf-app" nil nil)
 ;; Return the STATE given to `etaf-app-open' for the open application in
 ;; BUFFER-OR-NAME (default the current buffer), or nil.  Commands use it to
 ;; find their application from the buffer they run in; the close function
 ;; still sees it.
 ;;
 ;; Function: etaf-app-buffer (name)
-;;;###autoload (autoload 'etaf-app-buffer "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-buffer "lisp/etaf-app" nil nil)
 ;; Return the buffer of the open application NAME, or nil.  An entry command
 ;; that should reselect an open application instead of reopening it checks
 ;; this first.
 ;;
 ;; Function: etaf-app-id (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-id "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-id "lisp/etaf-app" nil nil)
 ;; Return the application ID symbol of the open application in BUFFER-OR-NAME
 ;; (default the current buffer), or nil when unbound.
 ;;
@@ -3414,7 +3443,7 @@
 ;; `etaf-ui' to provision per-application theme options automatically.
 ;;
 ;; Function: etaf-app-register (id &rest spec)
-;;;###autoload (autoload 'etaf-app-register "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-register "lisp/etaf-app" nil nil)
 ;; Register or update ETAF application manifest ID from keyword plist SPEC.
 ;; Validates `:title' (required), optional `:feature', `:icon', `:category',
 ;; `:description', `:hosts' (subset of `buffer', `desktop', `panel', `pip'),
@@ -3426,33 +3455,33 @@
 ;; specs; runs `etaf-app-register-functions' and returns a detached copy.
 ;;
 ;; Function: etaf-app-unregister (id)
-;;;###autoload (autoload 'etaf-app-unregister "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-unregister "lisp/etaf-app" nil nil)
 ;; Remove registered ETAF application ID from the registry and return t if it
 ;; existed, or nil otherwise.
 ;;
 ;; Function: etaf-app-get (id)
-;;;###autoload (autoload 'etaf-app-get "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-get "lisp/etaf-app" nil nil)
 ;; Return a detached manifest plist for registered application ID, or nil.
 ;;
 ;; Function: etaf-app-list (&optional host category)
-;;;###autoload (autoload 'etaf-app-list "etaf" nil nil)
+;;;###autoload (autoload 'etaf-app-list "lisp/etaf-app" nil nil)
 ;; Return detached manifests of registered ETAF applications sorted by ID,
 ;; optionally filtered by HOST (`buffer', `desktop', `panel' or `pip') and/or
 ;; CATEGORY (`media', `reading', `productivity', `communication', `game',
 ;; `system', `utility' or `other').
 ;;
 ;; Function: etaf-help (&optional runtime)
-;;;###autoload (autoload 'etaf-help "etaf" nil t)
+;;;###autoload (autoload 'etaf-help "lisp/etaf-help" nil t)
 ;; Open read-only keyboard help as a modal inside RUNTIME's existing buffer.
 ;; Reflects the active composed keymap stack and restores focus and scroll
 ;; position on `Escape' or `C-g'.
 ;;
 ;; Function: etaf-help-close (&optional runtime)
-;;;###autoload (autoload 'etaf-help-close "etaf" nil t)
+;;;###autoload (autoload 'etaf-help-close "lisp/etaf-help" nil t)
 ;; Close RUNTIME's help and restore its surviving focus and window start.
 ;;
 ;; Function: etaf-help-data (&optional runtime)
-;;;###autoload (autoload 'etaf-help-data "etaf" nil nil)
+;;;###autoload (autoload 'etaf-help-data "lisp/etaf-help" nil nil)
 ;; Return a defensive read-only snapshot reflected from RUNTIME's keymap stack.
 ;;
 ;; Variable: etaf-help-view-function
@@ -3460,33 +3489,33 @@
 ;; modal help View.
 ;;
 ;; Function: etaf-palette (&optional runtime)
-;;;###autoload (autoload 'etaf-palette "etaf" nil t)
+;;;###autoload (autoload 'etaf-palette "lisp/etaf-keys-palette" nil t)
 ;; Choose and run an active keymap command, pane jump, extension action or
 ;; control of mounted RUNTIME by name.
 ;;
 ;; Function: etaf-action-menu (title actions &optional runtime target-ref)
-;;;###autoload (autoload 'etaf-action-menu "etaf" nil nil)
+;;;###autoload (autoload 'etaf-action-menu "lisp/etaf-keys-palette" nil nil)
 ;; Open a compact single-key mnemonic action menu with TITLE and ACTIONS
 ;; (`(KEY LABEL COMMAND [:danger BOOL])' entries).
 ;;
 ;; Function: etaf-action-menu-close (&optional runtime)
-;;;###autoload (autoload 'etaf-action-menu-close "etaf" nil t)
+;;;###autoload (autoload 'etaf-action-menu-close "lisp/etaf-keys-palette" nil t)
 ;; Close any active `etaf-action-menu' on RUNTIME.
 ;;
 ;; Function: etaf-active-pane (&optional runtime)
-;;;###autoload (autoload 'etaf-active-pane "etaf" nil nil)
+;;;###autoload (autoload 'etaf-active-pane "lisp/etaf-pane" nil nil)
 ;; Return the active `:pane' `:id' symbol in mounted RUNTIME, or nil.
 ;;
 ;; Function: etaf-pane-focus (pane-id &optional runtime)
-;;;###autoload (autoload 'etaf-pane-focus "etaf" nil t)
+;;;###autoload (autoload 'etaf-pane-focus "lisp/etaf-pane" nil t)
 ;; Focus PANE-ID's effective entry in mounted RUNTIME and return its Host ref.
 ;;
 ;; Function: etaf-pane-next (&optional runtime)
-;;;###autoload (autoload 'etaf-pane-next "etaf" nil t)
+;;;###autoload (autoload 'etaf-pane-next "lisp/etaf-pane" nil t)
 ;; Cycle focus to the next visible workspace `:pane' in mounted RUNTIME.
 ;;
 ;; Function: etaf-pane-previous (&optional runtime)
-;;;###autoload (autoload 'etaf-pane-previous "etaf" nil t)
+;;;###autoload (autoload 'etaf-pane-previous "lisp/etaf-pane" nil t)
 ;; Cycle focus to the previous visible workspace `:pane' in mounted RUNTIME.
 ;;
 ;; Variable: etaf-key-help-open
@@ -3508,55 +3537,55 @@
 ;; Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.
 ;;
 ;; Function: etaf-item-actions-open (host-ref &optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-open "etaf" nil nil)
+;;;###autoload (autoload 'etaf-item-actions-open "lisp/etaf-keys-palette" nil nil)
 ;; Compatibility entry forwarding `:item-actions' on HOST-REF to `etaf-action-menu'.
 ;;
 ;; Function: etaf-item-actions-open-current (&optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-open-current "etaf" nil t)
+;;;###autoload (autoload 'etaf-item-actions-open-current "lisp/etaf-keys-palette" nil t)
 ;; Compatibility entry opening `:item-actions' on the nearest focused Host.
 ;;
 ;; Function: etaf-item-actions-close (&optional runtime restore-focus)
-;;;###autoload (autoload 'etaf-item-actions-close "etaf" nil nil)
+;;;###autoload (autoload 'etaf-item-actions-close "lisp/etaf-keys-palette" nil nil)
 ;; Compatibility entry closing any active item action menu on RUNTIME.
 ;;
 ;; Function: etaf-item-actions-active-target (&optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-active-target "etaf" nil nil)
+;;;###autoload (autoload 'etaf-item-actions-active-target "lisp/etaf-keys-palette" nil nil)
 ;; Compatibility entry returning the active action-menu target Host ref.
 ;;
 ;; Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-trigger "etaf" nil nil)
+;;;###autoload (autoload 'etaf-item-actions-trigger "lisp/etaf-keys-palette" nil nil)
 ;; Compatibility entry triggering KEY-OR-DIGIT in RUNTIME's active action menu.
 ;;
 ;; Function: etaf-quick-jump (&optional pane-only runtime)
-;;;###autoload (autoload 'etaf-quick-jump "etaf" nil t)
+;;;###autoload (autoload 'etaf-quick-jump "lisp/etaf-jump" nil t)
 ;; Show prefix-free quick-jump hints on visible controls in mounted RUNTIME.
 ;;
 ;; Function: etaf-quick-jump-input (keys &optional runtime)
-;;;###autoload (autoload 'etaf-quick-jump-input "etaf" nil nil)
+;;;###autoload (autoload 'etaf-quick-jump-input "lisp/etaf-jump" nil nil)
 ;; Feed hint letter string KEYS into RUNTIME's active quick-jump session.
 ;;
 ;; Function: etaf-quick-jump-cancel (&optional runtime)
-;;;###autoload (autoload 'etaf-quick-jump-cancel "etaf" nil t)
+;;;###autoload (autoload 'etaf-quick-jump-cancel "lisp/etaf-jump" nil t)
 ;; Cancel any active quick-jump hint overlay on mounted RUNTIME.
 ;;
 ;; Function: etaf-caret-toggle (&optional runtime)
-;;;###autoload (autoload 'etaf-caret-toggle "etaf" nil t)
+;;;###autoload (autoload 'etaf-caret-toggle "lisp/etaf-jump" nil t)
 ;; Toggle pure-keyboard caret reading and text-selection mode on RUNTIME.
 ;;
 ;; Function: etaf-caret-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-caret-active-p "etaf" nil nil)
+;;;###autoload (autoload 'etaf-caret-active-p "lisp/etaf-jump" nil nil)
 ;; Return non-nil while keyboard caret selection mode is active on RUNTIME.
 ;;
 ;; Function: etaf-keys-effective-bindings (&optional runtime)
-;;;###autoload (autoload 'etaf-keys-effective-bindings "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-effective-bindings "lisp/etaf-keys-palette" nil nil)
 ;; Return the reflected effective binding table for mounted RUNTIME.
 ;;
 ;; Function: etaf-keys-check-conflict (key &optional runtime)
-;;;###autoload (autoload 'etaf-keys-check-conflict "etaf" nil nil)
+;;;###autoload (autoload 'etaf-keys-check-conflict "lisp/etaf-keys-palette" nil nil)
 ;; Check whether KEY conflicts with reserved interrupts or RUNTIME's active maps.
 ;;
 ;; Function: etaf-activity-publish (id plist)
-;;;###autoload (autoload 'etaf-activity-publish "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-publish "lisp/etaf-activity" nil nil)
 ;; Publish or update live cross-application activity ID from PLIST.
 ;; ID is a non-nil symbol, nonempty string or cons cell compared with `equal'.
 ;; PLIST carries `:title' (required nonempty string) and optional `:app',
@@ -3568,27 +3597,27 @@
 ;; `etaf-runtime-error' on invalid arguments.
 ;;
 ;; Function: etaf-activity-remove (id)
-;;;###autoload (autoload 'etaf-activity-remove "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-remove "lisp/etaf-activity" nil nil)
 ;; Remove live cross-application activity ID and return non-nil if it existed.
 ;;
 ;; Function: etaf-activity-get (id)
-;;;###autoload (autoload 'etaf-activity-get "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-get "lisp/etaf-activity" nil nil)
 ;; Return a detached copy of live cross-application activity ID, or nil.
 ;;
 ;; Function: etaf-activity-list (&optional kind)
-;;;###autoload (autoload 'etaf-activity-list "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-list "lisp/etaf-activity" nil nil)
 ;; Return ordered detached snapshots of live activities, optionally for KIND.
 ;; Active activities precede paused and idle ones; ties break by descending
 ;; `:priority' and newest `:updated-at'.  Signals `etaf-runtime-error' on an
 ;; unknown KIND.
 ;;
 ;; Function: etaf-activity-ref ()
-;;;###autoload (autoload 'etaf-activity-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-ref "lisp/etaf-activity" nil nil)
 ;; Return the shared reactive ref holding ordered live activity snapshots.
 ;; Shells subscribe to this ref instead of polling applications.
 ;;
 ;; Function: etaf-activity-invoke (id action-id)
-;;;###autoload (autoload 'etaf-activity-invoke "etaf" nil nil)
+;;;###autoload (autoload 'etaf-activity-invoke "lisp/etaf-activity" nil nil)
 ;; Invoke ACTION-ID (or `open') declared on live activity ID.
 ;; Signals `etaf-runtime-error' when ID or ACTION-ID is not registered.
 ;;
@@ -3598,7 +3627,7 @@
 ;; Individual observer errors are isolated.
 ;;
 ;; Function: etaf-notify (title &key id app detail (variant 'info) (ttl 5.0) group actions)
-;;;###autoload (autoload 'etaf-notify "etaf" nil nil)
+;;;###autoload (autoload 'etaf-notify "lisp/etaf-activity" nil nil)
 ;; Publish notification TITLE to ETAF shell consumers and return a detached entry.
 ;; VARIANT is `info', `success', `warning' or `danger'; TTL is nonnegative
 ;; seconds (0 disables auto-collapse).  When GROUP matches an existing entry,
@@ -3606,19 +3635,19 @@
 ;; when `etaf-notify-functions' has no observers.
 ;;
 ;; Function: etaf-notify-dismiss (&optional id)
-;;;###autoload (autoload 'etaf-notify-dismiss "etaf" nil nil)
+;;;###autoload (autoload 'etaf-notify-dismiss "lisp/etaf-activity" nil nil)
 ;; Dismiss notification ID (or the newest entry when nil) and return remaining list.
 ;;
 ;; Function: etaf-notify-clear ()
-;;;###autoload (autoload 'etaf-notify-clear "etaf" nil nil)
+;;;###autoload (autoload 'etaf-notify-clear "lisp/etaf-activity" nil nil)
 ;; Clear all stored ETAF notifications and return nil.
 ;;
 ;; Function: etaf-notify-list ()
-;;;###autoload (autoload 'etaf-notify-list "etaf" nil nil)
+;;;###autoload (autoload 'etaf-notify-list "lisp/etaf-activity" nil nil)
 ;; Return detached list of stored ETAF notifications, newest first.
 ;;
 ;; Function: etaf-notify-ref ()
-;;;###autoload (autoload 'etaf-notify-ref "etaf" nil nil)
+;;;###autoload (autoload 'etaf-notify-ref "lisp/etaf-activity" nil nil)
 ;; Return the shared reactive ref holding stored ETAF notifications.
 ;;
 ;; Hook: etaf-notify-functions
@@ -3646,7 +3675,7 @@
 ;;
 ;; --- Child-Frame Portal Host (Floating Panels & Modals) ---
 ;; Function: etaf-posframe-show (view &rest options)
-;;;###autoload (autoload 'etaf-posframe-show "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-show "lisp/etaf-posframe-panel" nil nil)
 ;; Show VIEW in a floating panel and return the panel.  VIEW is a View or a
 ;; zero-argument function returning one; it is mounted fresh for this panel and
 ;; receives its own Runtime.  The panel follows the current buffer at call time.
@@ -3730,7 +3759,7 @@
 ;; deletes the frame before the error is re-signaled.
 ;;
 ;; Function: etaf-posframe-reshape (panel &rest options)
-;;;###autoload (autoload 'etaf-posframe-reshape "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-reshape "lisp/etaf-posframe-panel" nil nil)
 ;; Update a live PANEL in place without recreating its frame or unmounting its
 ;; View.  OPTIONS accepts `:width', `:height', `:at', `:theme', `:border',
 ;; `:fill-height' and `:focus-on-open'.  Resizes, re-lays out and re-anchors
@@ -3738,37 +3767,37 @@
 ;; Return PANEL when live, or nil.
 ;;
 ;; Function: etaf-posframe-focus (panel)
-;;;###autoload (autoload 'etaf-posframe-focus "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-focus "lisp/etaf-posframe-panel" nil nil)
 ;; Give input focus to a live focusable PANEL, remembering the parent frame so
 ;; hiding or unfocusing returns focus cleanly.  Return PANEL when focused.
 ;;
 ;; Function: etaf-posframe-unfocus (panel)
-;;;###autoload (autoload 'etaf-posframe-unfocus "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-unfocus "lisp/etaf-posframe-panel" nil nil)
 ;; Return input focus from a live PANEL back to its remembered host frame
 ;; without hiding PANEL.  Return non-nil when focus was restored.
 ;;
 ;; Function: etaf-posframe-drag (panel &optional on-done)
-;;;###autoload (autoload 'etaf-posframe-drag "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-drag "lisp/etaf-posframe-layout" nil nil)
 ;; Drag a live PANEL interactively with the mouse pointer, keeping it clamped
 ;; inside its parent frame.  Works on headerless panels without `:title'.  Only
 ;; a real drag pins the moved position and calls ON-DONE with `(X Y PANEL)'.
 ;;
 ;; Function: etaf-posframe-hide (&optional panel)
-;;;###autoload (autoload 'etaf-posframe-hide "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-hide "lisp/etaf-posframe-panel" nil t)
 ;; Hide PANEL and release its Runtime, timer and frame.  PANEL defaults to the
 ;; newest panel of the current buffer, which is what the panel's own keys call.
 ;; Other panels stay open.  Return non-nil when a live panel was hidden.  Safe
 ;; to call repeatedly.
 ;;
 ;; Function: etaf-posframe-toggle (view &rest options)
-;;;###autoload (autoload 'etaf-posframe-toggle "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-toggle "lisp/etaf-posframe-panel" nil nil)
 ;; Hide the panel of the same `:key', or show VIEW with OPTIONS.  Without `:key'
 ;; this is the newest panel of the current buffer.  Return the new panel, or nil
 ;; when it hid one.  This is the entry for a key binding that opens and closes
 ;; the same panel without touching the others.
 ;;
 ;; Function: etaf-posframe-refresh (&optional panel)
-;;;###autoload (autoload 'etaf-posframe-refresh "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-refresh "lisp/etaf-posframe-layout" nil t)
 ;; Schedule PANEL to re-lay out at its frame width and fit the frame to the
 ;; rendered content.  PANEL defaults to the current buffer's panel.  A frame
 ;; resized from outside becomes the panel width, so the View reflows and the
@@ -3778,7 +3807,7 @@
 ;; changes size.  Return non-nil when PANEL is live.
 ;;
 ;; Function: etaf-posframe-register-app (id &rest options)
-;;;###autoload (autoload 'etaf-posframe-register-app "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-register-app "lisp/etaf-posframe-app" nil nil)
 ;; Register an ETAF application as a floating panel, so callers open it with one
 ;; call instead of writing their own command.  ID is a symbol naming the
 ;; application.  OPTIONS is a plist:
@@ -3803,7 +3832,7 @@
 ;; panel opens, so an invalid panel option signals from `etaf-posframe-app'.
 ;;
 ;; Function: etaf-posframe-bind-app (id &optional shortcut &rest overrides)
-;;;###autoload (autoload 'etaf-posframe-bind-app "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-bind-app "lisp/etaf-posframe-app" nil nil)
 ;; Register application ID from ETAF's `etaf-app-get' registry as a floating
 ;; panel without repeating `:title', `:create', `:view', `:on-stop' or `:panel'
 ;; defaults.  Optional SHORTCUT binds a key in `etaf-posframe-app-map'; keyword
@@ -3812,33 +3841,33 @@
 ;; no `:session'.  Return ID.
 ;;
 ;; Function: etaf-posframe-bind-apps (specs)
-;;;###autoload (autoload 'etaf-posframe-bind-apps "etaf" nil nil)
+;;;###autoload (autoload 'etaf-posframe-bind-apps "lisp/etaf-posframe-app" nil nil)
 ;; Bind multiple applications from ETAF's `etaf-app' registry in one call.
 ;; Each item in SPECS is `ID', `(ID . SHORTCUT)' or `(ID SHORTCUT . OVERRIDES)'.
 ;; Entries whose ID is not currently registered or declares no `:session' are
 ;; skipped cleanly.  Return the list of bound application IDs.
 ;;
 ;; Function: etaf-posframe-app-quit (id)
-;;;###autoload (autoload 'etaf-posframe-app-quit "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-app-quit "lisp/etaf-posframe-app" nil t)
 ;; Stop application ID: hide its panel, call its `:on-stop' with the session and
 ;; drop the session, so a `:keep-alive' app really exits.
 ;;
 ;; Function: etaf-posframe-app (id)
-;;;###autoload (autoload 'etaf-posframe-app "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-app "lisp/etaf-posframe-app" nil t)
 ;; Open ID's panel, or close it when it is already open.  Interactively with no
 ;; ID it prompts among the registered applications.  Opening mounts the whole
 ;; application, so a repeat within `etaf-posframe-app-repeat-delay' seconds is
 ;; ignored.
 ;;
 ;; Function: etaf-posframe-cycle ()
-;;;###autoload (autoload 'etaf-posframe-cycle "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-cycle "lisp/etaf-posframe-app" nil t)
 ;; Move input focus to the next open panel, and from the last one back to the
 ;; frame it belongs to.  With no panel focused this focuses the most recent
 ;; panel.  Bind it to a key to walk between the open applications and the
 ;; buffer behind them.
 ;;
 ;; Function: etaf-posframe-app-prefix ()
-;;;###autoload (autoload 'etaf-posframe-app-prefix "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-app-prefix "lisp/etaf-posframe-app" nil t)
 ;; Read one key and open the registered application bound to it.  Bind this once,
 ;; for example to (kbd "C-c p"), and every registration's `:shortcut' works without
 ;; the caller rebuilding a keymap.  The same prefix carries the panel controls:
@@ -3849,7 +3878,7 @@
 ;; there takes neither the keyboard nor the mouse.
 ;;
 ;; Function: etaf-posframe-move (direction &optional steps panel)
-;;;###autoload (autoload 'etaf-posframe-move "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-move "lisp/etaf-posframe-app" nil t)
 ;; Move PANEL STEPS cells in DIRECTION (`left', `right', `up' or `down'; STEPS
 ;; defaults to `etaf-posframe-move-step', 3) and keep that place through later
 ;; refreshes.  PANEL defaults to the panel of the selected frame, else the most
@@ -3857,14 +3886,14 @@
 ;; `etaf-posframe-error' when no live panel is available.
 ;;
 ;; Function: etaf-posframe-resize (axis &optional steps panel)
-;;;###autoload (autoload 'etaf-posframe-resize "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-resize "lisp/etaf-posframe-app" nil t)
 ;; Change PANEL's size by STEPS cells along AXIS (`wider', `narrower', `taller'
 ;; or `shorter'; STEPS defaults to `etaf-posframe-resize-step', 1).  The new
 ;; width and row budget survive later refreshes because the size becomes the
 ;; panel's `:fill-height' budget.  PANEL defaults as for `etaf-posframe-move'.
 ;;
 ;; Function: etaf-posframe-send-key (&optional panel)
-;;;###autoload (autoload 'etaf-posframe-send-key "etaf" nil t)
+;;;###autoload (autoload 'etaf-posframe-send-key "lisp/etaf-posframe-app" nil t)
 ;; Read one key sequence and run it with PANEL's buffer current.  This reaches
 ;; the panel's own keys from an ordinary buffer, which is the only route a text
 ;; terminal has.  A key the View declares runs there; a control that needs the
@@ -3980,6 +4009,9 @@
 ;;
 
 ;;; Code:
+(defvar etaf--loading nil
+  "Non-nil while `etaf.el' is loading Tier-1 or Tier-2 modules.")
+
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -4000,67 +4032,632 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-view)
-(require 'etaf-measure)
-(require 'etaf-compiler)
-(require 'etaf-component)
-(require 'etaf-reactive)
-(require 'etaf-observer)
-(require 'etaf-context)
-(require 'etaf-runtime)
-(require 'etaf-error-boundary)
-(require 'etaf-portal)
-(require 'etaf-behavior)
-(require 'etaf-controlled-behavior)
-(require 'etaf-events)
-(require 'etaf-keys)
-(require 'etaf-performance)
-(require 'etaf-viewport)
-(require 'etaf-inspect)
+;;;; Tier 1: Reactive Kernel, View DSL, Compiler, Components, Context & Behaviors
 
-(require 'etaf-animation)
-(require 'etaf-async)
-(require 'etaf-data-source)
-(require 'etaf-data-controller)
-(require 'etaf-store)
-(require 'etaf-process)
-(require 'etaf-cli-service)
-(require 'etaf-list-cache)
-(require 'etaf-db-conn)
-(require 'etaf-db-schema)
-(require 'etaf-db-query)
-(require 'etaf-db-store)
-(require 'etaf-gpu-backend)
+(let ((etaf--loading t))
+  (require 'etaf-view)
+  (require 'etaf-compiler)
+  (require 'etaf-component)
+  (require 'etaf-reactive)
+  (require 'etaf-context))
 
-(require 'etaf-color)
-(require 'etaf-host-theme)
-(require 'etaf-editor)
-(require 'etaf-field)
-(require 'etaf-canvas)
-(require 'etaf-svg)
-(require 'etaf-tile-grid)
-(require 'etaf-svg-stage)
-(require 'etaf-text-grid)
-(require 'etaf-drop)
+;;;; Tier 2: Cohesive Retained Runtime, Keymap Stack, Panes & Viewport (On Demand)
 
-(require 'etaf-app)
-(require 'etaf-dual-theme)
-(require 'etaf-pane)
-(require 'etaf-activity)
-(require 'etaf-keys-palette)
-(require 'etaf-jump)
-(require 'etaf-help)
-(require 'etaf-shell-key-help)
+(defvar etaf--tier2-loaded nil
+  "Non-nil once Tier-2 Runtime and Keymap modules have been loaded.")
 
-(require 'etaf-posframe-options)
-(require 'etaf-posframe-pool)
-(require 'etaf-posframe-chrome)
-(require 'etaf-posframe-layout)
-(require 'etaf-posframe-panel)
-(require 'etaf-posframe-app)
-(require 'etaf-posframe-modal)
+(defun etaf--ensure-tier2 ()
+  "Load Tier-2 Runtime, Reconciler, Keymap, Pane and Viewport modules once."
+  (unless etaf--tier2-loaded
+    (setq etaf--tier2-loaded t)
+    (let ((etaf--loading t))
+      (require 'etaf-observer)
+      (require 'etaf-behavior)
+      (require 'etaf-measure)
+      (require 'etaf-txn)
+      (require 'etaf-host-bridge)
+      (require 'etaf-reconcile)
+      (require 'etaf-presentation)
+      (require 'etaf-runtime)
+      (require 'etaf-error-boundary)
+      (require 'etaf-events)
+      (require 'etaf-keys-core)
+      (require 'etaf-keys-workspace)
+      (require 'etaf-keys)
+      (require 'etaf-pane)
+      (require 'etaf-viewport))))
 
-(etaf-keys-rebuild-base-maps)
+(with-eval-after-load 'etaf-txn (etaf--ensure-tier2))
+(with-eval-after-load 'etaf-keys-core (etaf--ensure-tier2))
+(with-eval-after-load 'etaf-measure (etaf--ensure-tier2))
+(with-eval-after-load 'etaf-behavior
+  (setq etaf-behavior--ensure-keys-function #'etaf--ensure-tier2))
+
+;;;; Tier 2 & Tier 3: Error Conditions, Public Option Variables & Lazy Subsystems
+
+(define-error 'etaf-observer-error "Invalid ETAF observer operation")
+(define-error 'etaf-behavior-error "Invalid ETAF Behavior")
+(define-error 'etaf-runtime-error "ETAF runtime error")
+(define-error 'etaf-renderer-error "ETAF rendering error")
+(define-error 'etaf-event-error "Invalid ETAF Event")
+(define-error 'etaf-animation-error "Invalid ETAF animation operation")
+(define-error 'etaf-async-error "Invalid ETAF asynchronous operation"
+  'etaf-reactive-error)
+(define-error 'etaf-async-timeout "ETAF asynchronous operation timed out"
+  'etaf-async-error)
+(define-error 'etaf-async-cancelled "ETAF asynchronous operation was cancelled"
+  'etaf-async-error)
+(define-error 'etaf-data-error "Invalid ETAF data operation")
+(define-error 'etaf-data-stopped-error "ETAF data controller has been stopped"
+  'etaf-data-error)
+(define-error 'etaf-store-error "Invalid ETAF Store operation"
+  'etaf-reactive-error)
+(define-error 'etaf-db-error "Invalid ETAF DB operation")
+(define-error 'etaf-db-schema-error "Invalid ETAF DB schema" 'etaf-db-error)
+(define-error 'etaf-db-unavailable "SQLite is unavailable" 'etaf-db-error)
+(define-error 'etaf-db-commit-unknown "SQLite commit outcome is unknown"
+  'etaf-db-error)
+(define-error 'etaf-svg-error "Invalid SVG scene input")
+(define-error 'etaf-posframe-error "ETAF panel error")
+
+;; Lazy Component stubs (auto-loaded on first compile or instantiation)
+(etaf--register-lazy-component 'etaf-error-boundary 'etaf-error-boundary)
+(etaf--register-lazy-component 'etaf-viewport-region 'etaf-viewport)
+(etaf--register-lazy-component 'etaf-portal 'etaf-portal)
+(etaf--register-lazy-component 'etaf-tile-grid 'etaf-tile-grid)
+(etaf--register-lazy-component 'etaf-svg-stage 'etaf-svg-stage)
+(etaf--register-lazy-component 'etaf-text-grid 'etaf-text-grid)
+(etaf--register-lazy-component 'etaf-text-input 'etaf-field)
+(etaf--register-lazy-component 'etaf-drop-zone 'etaf-drop)
+(etaf--register-lazy-component 'etaf-canvas 'etaf-canvas)
+(etaf--register-lazy-component 'etaf-key-help 'etaf-shell-key-help)
+
+;; Lazy function and macro autoloads
+(autoload 'etaf-event-kind "etaf-events" nil nil)
+(autoload 'etaf-runtime-mount "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-unmount "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-set-observer "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-compare-and-set-observer "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-call-operation "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-event-begin "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-event-end "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-p "etaf-txn" nil nil)
+(autoload 'etaf-data-selected-p "etaf-data-controller" nil nil)
+(autoload 'etaf-data-source-p "etaf-data-source" nil nil)
+(autoload 'etaf-performance-report-string "etaf-performance" nil nil)
+(autoload 'etaf-posframe-app-record "etaf-posframe-app" nil nil)
+(autoload 'etaf-activate "etaf-events" nil t)
+(autoload 'etaf-behavior-context-info "etaf-behavior" nil nil)
+(autoload 'etaf-behavior-create "etaf-behavior" nil nil)
+(autoload 'etaf-current-behavior-context "etaf-behavior" nil nil)
+(autoload 'etaf-define-behavior "etaf-behavior" nil nil 'macro)
+(autoload 'etaf-call-with-input "etaf-events" nil nil)
+(autoload 'etaf-dispatch-event "etaf-events" nil nil)
+(autoload 'etaf-drag-step "etaf-keys-workspace" nil nil)
+(autoload 'etaf-event-target-within-p "etaf-events" nil nil)
+(autoload 'etaf-event-pointer-p "etaf-events" nil nil)
+(autoload 'etaf-error-boundary-run "etaf-error-boundary" nil nil)
+(autoload 'etaf-define-keymap "etaf-keys-core" nil nil 'macro)
+(autoload 'etaf-focus "etaf-events" nil t)
+(autoload 'etaf-keymap-reserved-events "etaf-keys-core" nil nil)
+(autoload 'etaf-direction "etaf-keys-workspace" nil t)
+(autoload 'etaf-transient-begin "etaf-keys-workspace" nil nil)
+(autoload 'etaf-focus-next "etaf-events" nil t)
+(autoload 'etaf-focus-previous "etaf-events" nil t)
+(autoload 'etaf-focus-within "etaf-events" nil nil)
+(autoload 'etaf-focusable "etaf-behavior" nil nil)
+(autoload 'etaf-focused-host-ref "etaf-events" nil nil)
+(autoload 'etaf-input-begin "etaf-events" nil nil)
+(autoload 'etaf-input-text "etaf-events" nil nil)
+(autoload 'etaf-input-end "etaf-events" nil nil)
+(autoload 'etaf-input-active-p "etaf-events" nil nil)
+(autoload 'etaf-input-move-direction "etaf-events" nil nil)
+(autoload 'etaf-passthrough-begin "etaf-events" nil nil)
+(autoload 'etaf-passthrough-end "etaf-events" nil nil)
+(autoload 'etaf-passthrough-active-p "etaf-events" nil nil)
+(autoload 'etaf-input-edit-command-add "etaf-events" nil nil)
+(autoload 'etaf-input-edit-command-remove "etaf-events" nil nil)
+(autoload 'etaf-host-ref-bounds "etaf-events" nil nil)
+(autoload 'etaf-host-ref-at "etaf-events" nil nil)
+(autoload 'etaf-host-ref-size "etaf-events" nil nil)
+(autoload 'etaf-host-ref-position "etaf-events" nil nil)
+(autoload 'etaf-host-ref-live-p "etaf-host-bridge" nil nil)
+(autoload 'etaf-scroll-offset "etaf-events" nil nil)
+(autoload 'etaf-scroll-to "etaf-events" nil nil)
+(autoload 'etaf-scroll-by "etaf-events" nil nil)
+(autoload 'etaf-scroll-viewport "etaf-events" nil nil)
+(autoload 'etaf-scroll-into-view "etaf-events" nil nil)
+(autoload 'etaf-mount "etaf-runtime" nil nil)
+(autoload 'etaf-on-mounted "etaf-txn" nil nil)
+(autoload 'etaf-on-unmounted "etaf-txn" nil nil)
+(autoload 'etaf-on-updated "etaf-txn" nil nil)
+(autoload 'etaf-performance-call-operation "etaf-performance" nil nil)
+(autoload 'etaf-performance-clear "etaf-performance" nil t)
+(autoload 'etaf-performance-copy-report "etaf-performance" nil t)
+(autoload 'etaf-performance-environment-data "etaf-performance" nil nil)
+(autoload 'etaf-performance-export "etaf-performance" nil t)
+(autoload 'etaf-performance-mode "etaf-performance" nil t)
+(autoload 'etaf-performance-operation-buffer-name "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-elapsed "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-gc-count "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-gc-elapsed "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-id "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-kind "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-label "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-p "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-runtime-id "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-stage-summary "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-stages "etaf-performance" nil nil)
+(autoload 'etaf-performance-operation-status "etaf-performance" nil nil)
+(autoload 'etaf-performance-records "etaf-performance" nil nil)
+(autoload 'etaf-performance-report-data "etaf-performance" nil nil)
+(autoload 'etaf-performance-show "etaf-performance" nil t)
+(autoload 'etaf-performance-stage-category "etaf-performance" nil nil)
+(autoload 'etaf-performance-stage-duration "etaf-performance" nil nil)
+(autoload 'etaf-performance-stage-metadata "etaf-performance" nil nil)
+(autoload 'etaf-performance-stage-name "etaf-performance" nil nil)
+(autoload 'etaf-performance-stage-provider "etaf-performance" nil nil)
+(autoload 'etaf-performance-stage-status "etaf-performance" nil nil)
+(autoload 'etaf-performance-start "etaf-performance" nil nil)
+(autoload 'etaf-performance-stop "etaf-performance" nil nil)
+(autoload 'etaf-performance-summary "etaf-performance" nil nil)
+(autoload 'etaf-performance-with-operation "etaf-performance" nil nil 'macro)
+(autoload 'etaf-local-ref "etaf-txn" nil nil)
+(autoload 'etaf-prop "etaf-txn" nil nil)
+(autoload 'etaf-refit "etaf-runtime" nil nil)
+(autoload 'etaf-render "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-buffer "etaf-txn" nil nil)
+(autoload 'etaf-current-runtime "etaf-txn" nil nil)
+(autoload 'etaf-runtime-flush "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-revision "etaf-txn" nil nil)
+(autoload 'etaf-runtime-update-report "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-set-input-finisher "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-input-finisher "etaf-txn" nil nil)
+(autoload 'etaf-runtime-for-buffer "etaf-txn" nil nil)
+(autoload 'etaf-runtime-handler-entries "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-host-ancestries "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-host-props-entries "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-host-props-for "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-update-host-content "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-update-host-contents "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-update-host-geometry "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-update-host-geometries "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-meta "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-set-meta "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-host-tree "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-host-geometries "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-trigger-host-press "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-focus-host "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-scroll-host-into-view "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-host-text-offset-at "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-set-overlay "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-clear-overlay "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-set-key-layer "etaf-keys" nil nil)
+(autoload 'etaf-runtime-clear-key-layer "etaf-keys" nil nil)
+(autoload 'etaf-runtime-set-dismiss-handler "etaf-keys" nil nil)
+(autoload 'etaf-runtime-set-host-presentation "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-set-host-presentations "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-clear-presentations "etaf-presentation" nil nil)
+(autoload 'etaf-runtime-list "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-inspect-tree "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-host-id-at "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-inspect-host "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-inspect-component "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-set-component-binding "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-inspect-focus "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-commit-summary "etaf-inspect" nil nil)
+(autoload 'etaf-runtime-instances "etaf-txn" nil nil)
+(autoload 'etaf-runtime-mounted-p "etaf-txn" nil nil)
+(autoload 'etaf-runtime-refit "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-viewport "etaf-runtime" nil nil)
+(autoload 'etaf-image-kitty-available-p "etaf-runtime" nil nil)
+(autoload 'etaf-image-kitty-stream-create "etaf-runtime" nil nil)
+(autoload 'etaf-image-kitty-stream-grid "etaf-runtime" nil nil)
+(autoload 'etaf-image-kitty-stream-present "etaf-runtime" nil nil)
+(autoload 'etaf-image-kitty-stream-destroy "etaf-runtime" nil nil)
+(autoload 'etaf-display-capabilities "etaf-runtime" nil nil)
+(autoload 'etaf-display-metrics "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-window-viewport "etaf-runtime" nil nil)
+(autoload 'etaf-string-pixel-width "etaf-measure" nil nil)
+(autoload 'etaf-toggleable "etaf-behavior" nil nil)
+(autoload 'etaf-draggable-controlled "etaf-controlled-behavior" nil nil)
+(autoload 'etaf-resizable-controlled "etaf-controlled-behavior" nil nil)
+(autoload 'etaf-draggable "etaf-behavior" nil nil)
+(autoload 'etaf-resizable "etaf-behavior" nil nil)
+(autoload 'etaf-transient-space-borrowed-p "etaf-runtime" nil nil)
+(autoload 'etaf-unmount "etaf-runtime" nil nil)
+(autoload 'etaf-host-ref-row-spans "etaf-host-bridge" nil nil)
+(autoload 'etaf-host-ref-geometry "etaf-host-bridge" nil nil)
+(autoload 'etaf-host-surface-rect "etaf-viewport" nil nil)
+(autoload 'etaf-runtime-overlay-active-p "etaf-host-bridge" nil nil)
+(autoload 'etaf-canvas-cell "etaf-viewport" nil nil)
+(autoload 'etaf-canvas-columns "etaf-viewport" nil nil)
+(autoload 'etaf-fit-columns "etaf-viewport" nil nil)
+(autoload 'etaf-viewport "etaf-viewport" nil nil)
+(autoload 'etaf-keymap-define-entries "etaf-keys-core" nil nil)
+(autoload 'etaf-portal-register-host "etaf-portal" nil nil)
+(autoload 'etaf-portal-host "etaf-portal" nil nil)
+(autoload 'etaf-observer-with-stage "etaf-observer" nil nil 'macro)
+(autoload 'etaf-runtime-ext-get "etaf-txn" nil nil)
+(autoload 'etaf-runtime-ext-put "etaf-txn" nil nil)
+(autoload 'etaf-runtime-ext-rem "etaf-txn" nil nil)
+(autoload 'etaf-register-renderer "etaf-runtime" nil nil)
+(autoload 'etaf-renderer "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-set-header-line "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-clear-header-line "etaf-runtime" nil nil)
+(autoload 'etaf-runtime-require-mounted "etaf-txn" nil nil)
+(autoload 'etaf-runtime-host-node "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-node-host-ref "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-handler-for "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-host-ancestor-refs "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-sorted-host-refs "etaf-host-bridge" nil nil)
+(autoload 'etaf-keys-rebuild-base-maps "etaf-keys-workspace" nil nil)
+(autoload 'etaf-keys-sync "etaf-keys" nil nil)
+(autoload 'etaf-keys-bind-fallback "etaf-keys-workspace" nil nil)
+(autoload 'etaf-keys-chain "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-boundary-p "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-scope-root "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-scope-stops "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-dismiss-ref "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-run "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-scope-info "etaf-keys" nil nil)
+(autoload 'etaf-keys-keymap-metadata "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-resolve-binding-key "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-reserved-events "etaf-keys-core" nil nil)
+(autoload 'etaf-runtime-key-layers "etaf-keys" nil nil)
+(autoload 'etaf-runtime-active-keymap "etaf-keys" nil nil)
+(autoload 'etaf-transition "etaf-animation" nil nil)
+(autoload 'etaf-spring "etaf-animation" nil nil)
+(autoload 'etaf-animation-frames "etaf-animation" nil nil)
+(autoload 'etaf-animation-tick "etaf-animation" nil nil)
+(autoload 'etaf-animation-timeline "etaf-animation" nil nil)
+(autoload 'etaf-animation-stop "etaf-animation" nil nil)
+(autoload 'etaf-animation-finish "etaf-animation" nil nil)
+(autoload 'etaf-animation-active-p "etaf-animation" nil nil)
+(autoload 'etaf-animation-interpolate "etaf-animation" nil nil)
+(autoload 'etaf-animation-quantize "etaf-animation" nil nil)
+(autoload 'etaf-async "etaf-async" nil nil)
+(autoload 'etaf-process-run "etaf-process" nil nil)
+(autoload 'etaf-process-cancel "etaf-process" nil nil)
+(autoload 'etaf-process-live-p "etaf-process" nil nil)
+(autoload 'etaf-cli-service-package-root "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-create "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-p "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-call "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-cancel "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-cancel-all "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-dispose "etaf-cli-service" nil nil)
+(autoload 'etaf-cli-service-call-sync "etaf-cli-service" nil nil)
+(autoload 'etaf-data-cancel "etaf-data-controller" nil nil)
+(autoload 'etaf-data-controller "etaf-data-controller" nil nil)
+(autoload 'etaf-data-error "etaf-data-controller" nil nil)
+(autoload 'etaf-data-item-identity "etaf-data-controller" nil nil)
+(autoload 'etaf-data-items "etaf-data-controller" nil nil)
+(autoload 'etaf-data-load "etaf-data-controller" nil nil)
+(autoload 'etaf-data-memory-source "etaf-data-source" nil nil)
+(autoload 'etaf-data-mutate "etaf-data-controller" nil nil)
+(autoload 'etaf-data-mutate-many "etaf-data-controller" nil nil)
+(autoload 'etaf-data-mutation-outcome "etaf-data-controller" nil nil)
+(autoload 'etaf-data-next-page "etaf-data-controller" nil nil)
+(autoload 'etaf-data-page "etaf-data-controller" nil nil)
+(autoload 'etaf-data-page-size "etaf-data-controller" nil nil)
+(autoload 'etaf-data-previous-page "etaf-data-controller" nil nil)
+(autoload 'etaf-data-query "etaf-data-controller" nil nil)
+(autoload 'etaf-data-reconciliation-state "etaf-data-controller" nil nil)
+(autoload 'etaf-data-retry-reconciliation "etaf-data-controller" nil nil)
+(autoload 'etaf-data-reload "etaf-data-controller" nil nil)
+(autoload 'etaf-data-select "etaf-data-controller" nil nil)
+(autoload 'etaf-data-select-one "etaf-data-controller" nil nil)
+(autoload 'etaf-data-selected-item "etaf-data-controller" nil nil)
+(autoload 'etaf-data-selected-ref "etaf-data-controller" nil nil)
+(autoload 'etaf-data-selection "etaf-data-controller" nil nil)
+(autoload 'etaf-data-set-page "etaf-data-controller" nil nil)
+(autoload 'etaf-data-set-page-size "etaf-data-controller" nil nil)
+(autoload 'etaf-data-set-query "etaf-data-controller" nil nil)
+(autoload 'etaf-data-source "etaf-data-source" nil nil)
+(autoload 'etaf-data-source-capabilities "etaf-data-source" nil nil)
+(autoload 'etaf-data-source-load-page "etaf-data-source" nil nil)
+(autoload 'etaf-data-status "etaf-data-controller" nil nil)
+(autoload 'etaf-data-stop "etaf-data-controller" nil nil)
+(autoload 'etaf-data-total "etaf-data-controller" nil nil)
+(autoload 'etaf-list-cache-create "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-put "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-version "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-touch "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-note-success "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-note-failure "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-blocked-p "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-retry-at "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-entry "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-rows "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-total "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-stale-p "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-unchanged-p "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-next "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-start "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-arm "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-armed-p "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-busy-p "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-set-busy "etaf-list-cache" nil nil)
+(autoload 'etaf-list-cache-disarm "etaf-list-cache" nil nil)
+(autoload 'etaf-store-create "etaf-store" nil nil)
+(autoload 'etaf-store-p "etaf-store" nil nil)
+(autoload 'etaf-store-get "etaf-store" nil nil)
+(autoload 'etaf-store-set "etaf-store" nil nil)
+(autoload 'etaf-store-update "etaf-store" nil nil)
+(autoload 'etaf-store-patch "etaf-store" nil nil)
+(autoload 'etaf-store-select "etaf-store" nil nil)
+(autoload 'etaf-store-snapshot "etaf-store" nil nil)
+(autoload 'etaf-store-reset "etaf-store" nil nil)
+(autoload 'etaf-db-available-p "etaf-db-conn" nil nil)
+(autoload 'etaf-db-close "etaf-db-conn" nil nil)
+(autoload 'etaf-db-close-all "etaf-db-conn" nil nil)
+(autoload 'etaf-db-column "etaf-db-store" nil nil)
+(autoload 'etaf-db-count "etaf-db-query" nil nil)
+(autoload 'etaf-db-database "etaf-db-store" nil nil)
+(autoload 'etaf-db-define-schema "etaf-db-schema" nil nil)
+(autoload 'etaf-db-delete "etaf-db-query" nil nil)
+(autoload 'etaf-db-exec "etaf-db-query" nil nil)
+(autoload 'etaf-db-fts-rebuild "etaf-db-query" nil nil)
+(autoload 'etaf-db-fts-search "etaf-db-query" nil nil)
+(autoload 'etaf-db-handle-file "etaf-db-conn" nil nil)
+(autoload 'etaf-db-handle-p "etaf-db-conn" nil nil)
+(autoload 'etaf-db-initialize "etaf-db-store" nil nil)
+(autoload 'etaf-db-insert "etaf-db-query" nil nil)
+(autoload 'etaf-db-open "etaf-db-schema" nil nil)
+(autoload 'etaf-db-open-p "etaf-db-conn" nil nil)
+(autoload 'etaf-db-pool-size "etaf-db-conn" nil nil)
+(autoload 'etaf-db-query-raw "etaf-db-query" nil nil)
+(autoload 'etaf-db-schema-version "etaf-db-schema" nil nil)
+(autoload 'etaf-db-select "etaf-db-query" nil nil)
+(autoload 'etaf-db-select-one "etaf-db-query" nil nil)
+(autoload 'etaf-db-source "etaf-db-store" nil nil)
+(autoload 'etaf-db-table "etaf-db-store" nil nil)
+(autoload 'etaf-db-table-columns "etaf-db-schema" nil nil)
+(autoload 'etaf-db-table-source "etaf-db-store" nil nil)
+(autoload 'etaf-db-update "etaf-db-query" nil nil)
+(autoload 'etaf-db-upsert "etaf-db-query" nil nil)
+(autoload 'etaf-db-with-transaction "etaf-db-query" nil nil 'macro)
+(autoload 'etaf-gpu-available-p "etaf-gpu-backend" nil nil)
+(autoload 'etaf-gpu-info "etaf-gpu-backend" nil nil)
+(autoload 'etaf-gpu-host-pixel-bounds "etaf-gpu-backend" nil nil)
+(autoload 'etaf-color-hex "etaf-color" nil nil)
+(autoload 'etaf-color-luminance "etaf-color" nil nil)
+(autoload 'etaf-state-hover-shift "etaf-color" nil nil)
+(autoload 'etaf-state-hover-deepen "etaf-color" nil nil)
+(autoload 'etaf-style-border "etaf-color" nil nil)
+(autoload 'etaf-color-mix "etaf-color" nil nil)
+(autoload 'etaf-color-contrast "etaf-color" nil nil)
+(autoload 'etaf-color-legible "etaf-color" nil nil)
+(autoload 'etaf-theme-tokens "etaf-color" nil nil)
+(autoload 'etaf-host-theme-palette "etaf-host-theme" nil nil)
+(autoload 'etaf-host-theme-tokens "etaf-host-theme" nil nil)
+(autoload 'etaf-host-theme-css-vars "etaf-host-theme" nil nil)
+(autoload 'etaf-host-theme-ref "etaf-host-theme" nil nil)
+(autoload 'etaf-theme-families "etaf-dual-theme" nil nil)
+(autoload 'etaf-register-theme "etaf-dual-theme" nil nil)
+(autoload 'etaf-dual-theme-set "etaf-dual-theme" nil nil)
+(autoload 'etaf-register-app-theme "etaf-dual-theme" nil nil)
+(autoload 'etaf-define-app-theme "etaf-dual-theme" nil nil 'macro)
+(autoload 'etaf-app-theme-variable "etaf-dual-theme" nil nil)
+(autoload 'etaf-app-theme-spec "etaf-dual-theme" nil nil)
+(autoload 'etaf-set-app-theme "etaf-dual-theme" nil nil)
+(autoload 'etaf-select-theme "etaf-dual-theme" nil t)
+(autoload 'etaf-dual-theme-palette "etaf-dual-theme" nil nil)
+(autoload 'etaf-dual-theme-ref "etaf-dual-theme" nil nil)
+(autoload 'etaf-editor-mode "etaf-editor" nil t)
+(autoload 'etaf-editor-configure "etaf-editor" nil nil)
+(autoload 'etaf-editor-value "etaf-editor" nil nil)
+(autoload 'etaf-editor-replace "etaf-editor" nil nil)
+(autoload 'etaf-text-input-begin "etaf-field" nil nil)
+(autoload 'etaf-text-input-end "etaf-field" nil nil)
+(autoload 'etaf-text-input-active-p "etaf-field" nil nil)
+(autoload 'etaf-svg-rect "etaf-svg" nil nil)
+(autoload 'etaf-svg-circle "etaf-svg" nil nil)
+(autoload 'etaf-svg-line "etaf-svg" nil nil)
+(autoload 'etaf-svg-path "etaf-svg" nil nil)
+(autoload 'etaf-svg-text "etaf-svg" nil nil)
+(autoload 'etaf-svg-group "etaf-svg" nil nil)
+(autoload 'etaf-svg-image "etaf-svg" nil nil)
+(autoload 'etaf-app-open "etaf-app" nil nil)
+(autoload 'etaf-app-close "etaf-app" nil t)
+(autoload 'etaf-app-state "etaf-app" nil nil)
+(autoload 'etaf-app-buffer "etaf-app" nil nil)
+(autoload 'etaf-app-id "etaf-app" nil nil)
+(autoload 'etaf-app-register "etaf-app" nil nil)
+(autoload 'etaf-app-unregister "etaf-app" nil nil)
+(autoload 'etaf-app-get "etaf-app" nil nil)
+(autoload 'etaf-app-list "etaf-app" nil nil)
+(autoload 'etaf-help "etaf-help" nil t)
+(autoload 'etaf-help-close "etaf-help" nil t)
+(autoload 'etaf-help-data "etaf-help" nil nil)
+(autoload 'etaf-palette "etaf-keys-palette" nil t)
+(autoload 'etaf-action-menu "etaf-keys-palette" nil nil)
+(autoload 'etaf-action-menu-close "etaf-keys-palette" nil t)
+(autoload 'etaf-active-pane "etaf-pane" nil nil)
+(autoload 'etaf-pane-focus "etaf-pane" nil t)
+(autoload 'etaf-pane-next "etaf-pane" nil t)
+(autoload 'etaf-pane-previous "etaf-pane" nil t)
+(autoload 'etaf-item-actions-open "etaf-keys-palette" nil nil)
+(autoload 'etaf-item-actions-open-current "etaf-keys-palette" nil t)
+(autoload 'etaf-item-actions-close "etaf-keys-palette" nil nil)
+(autoload 'etaf-item-actions-active-target "etaf-keys-palette" nil nil)
+(autoload 'etaf-item-actions-trigger "etaf-keys-palette" nil nil)
+(autoload 'etaf-quick-jump "etaf-jump" nil t)
+(autoload 'etaf-quick-jump-input "etaf-jump" nil nil)
+(autoload 'etaf-quick-jump-cancel "etaf-jump" nil t)
+(autoload 'etaf-caret-toggle "etaf-jump" nil t)
+(autoload 'etaf-caret-active-p "etaf-jump" nil nil)
+(autoload 'etaf-keys-effective-bindings "etaf-keys-palette" nil nil)
+(autoload 'etaf-keys-check-conflict "etaf-keys-palette" nil nil)
+(autoload 'etaf-activity-publish "etaf-activity" nil nil)
+(autoload 'etaf-activity-remove "etaf-activity" nil nil)
+(autoload 'etaf-activity-get "etaf-activity" nil nil)
+(autoload 'etaf-activity-list "etaf-activity" nil nil)
+(autoload 'etaf-activity-ref "etaf-activity" nil nil)
+(autoload 'etaf-activity-invoke "etaf-activity" nil nil)
+(autoload 'etaf-notify "etaf-activity" nil nil)
+(autoload 'etaf-notify-dismiss "etaf-activity" nil nil)
+(autoload 'etaf-notify-clear "etaf-activity" nil nil)
+(autoload 'etaf-notify-list "etaf-activity" nil nil)
+(autoload 'etaf-notify-ref "etaf-activity" nil nil)
+(autoload 'etaf-posframe-show "etaf-posframe-panel" nil nil)
+(autoload 'etaf-posframe-reshape "etaf-posframe-panel" nil nil)
+(autoload 'etaf-posframe-focus "etaf-posframe-panel" nil nil)
+(autoload 'etaf-posframe-unfocus "etaf-posframe-panel" nil nil)
+(autoload 'etaf-posframe-drag "etaf-posframe-layout" nil nil)
+(autoload 'etaf-posframe-hide "etaf-posframe-panel" nil t)
+(autoload 'etaf-posframe-toggle "etaf-posframe-panel" nil nil)
+(autoload 'etaf-posframe-refresh "etaf-posframe-layout" nil t)
+(autoload 'etaf-posframe-register-app "etaf-posframe-app" nil nil)
+(autoload 'etaf-posframe-bind-app "etaf-posframe-app" nil nil)
+(autoload 'etaf-posframe-bind-apps "etaf-posframe-app" nil nil)
+(autoload 'etaf-posframe-app-quit "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-app "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-cycle "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-app-prefix "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-move "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-resize "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-send-key "etaf-posframe-app" nil t)
+(autoload 'etaf-posframe-panel-frame "etaf-posframe-layout" nil nil)
+(autoload 'etaf-posframe-live-p "etaf-posframe-options" nil nil)
+(autoload 'etaf-posframe-panels "etaf-posframe-options" nil nil)
+(autoload 'etaf-posframe-theme "etaf-posframe-options" nil nil)
+
+;; Pre-declared public hooks and variables for Tier-2 and Tier-3 subsystems
+(defvar etaf-cursor-follows-input-modality nil)
+(defvar etaf-runtime-mount-functions nil)
+(defvar etaf-runtime-after-commit-functions nil)
+(defvar etaf-runtime-unmount-functions nil)
+(defvar etaf-runtime-after-flush-functions nil)
+(defvar etaf-runtime-meta-change-functions nil)
+(defvar etaf-runtime-focus-change-functions nil)
+(defvar etaf-overlay-sync-functions nil)
+
+(defvar etaf-base-map (make-sparse-keymap))
+(defvar etaf-key-standard-actions
+  '((:refresh . "g")
+    (:theme   . "T")
+    (:search  . "/")
+    (:close   . "q")
+    (:palette . ":")
+    (:actions . ".")))
+(defvar etaf-key-app-overrides nil)
+(defvar etaf-direction-scheme 'arrows)
+(defvar etaf-key-control-directions t)
+(defvar etaf-key-edit-submit "C-c C-c")
+(defvar etaf-key-edit-cancel "C-c C-k")
+(defvar etaf-key-focus-echo t)
+(defvar etaf-key-auto-ascii-on-navigation t)
+(defvar etaf-key-help-open "?")
+(defvar etaf-key-quick-jump "M-f")
+(defvar etaf-key-quick-jump-alphabet "asdfghjklqwertyuiop")
+(defvar etaf-key-caret-toggle "C-c v")
+(defvar etaf-key-palette-open ":")
+(defvar etaf-palette-providers nil)
+(defvar etaf-help-view-function
+  (lambda (data close)
+    (etaf-node 'etaf-key-help (list :data data :on-close close) nil)))
+(defvar etaf-key-navigation-enter-hook nil)
+(defvar etaf-keys-base-binding-functions nil)
+(defvar etaf-keys-pane-provider-function nil)
+(defvar etaf-keys-pane-focus-hook nil)
+(defvar etaf-keys-pane-cycle-function nil)
+(defvar etaf-keys-modal-guard-functions nil)
+(defvar etaf-keys-dismiss-functions nil)
+(defvar etaf-keys-help-active-function nil)
+(defvar etaf-keys-close-function nil)
+(defvar etaf-keys-reserved-event-functions nil)
+
+(defvar etaf-inspect-value-preview-functions nil)
+(defvar etaf-inspect-binding-format-functions nil)
+(defvar etaf-inspect-help-data-function #'etaf-help-data)
+(defvar etaf-app-register-functions nil)
+(defvar etaf-activity-change-functions nil)
+(defvar etaf-notify-functions nil)
+
+(defvar etaf-performance-max-records 200)
+
+(defvar etaf-animation-frame-rate 30)
+(defvar etaf-animation-enabled t)
+(defvar etaf-animation-paused nil)
+(defvar etaf-animation-speed 1.0)
+(defvar etaf-animation-color-space 'rgb)
+(defvar etaf-animation-pause-hidden nil)
+(defvar etaf-animation-spring-presets
+  '((snappy . (:stiffness 320 :damping 28 :mass 1.0))
+    (gentle . (:stiffness 120 :damping 18 :mass 1.0))
+    (bouncy . (:stiffness 260 :damping 12 :mass 1.0))
+    (stiff  . (:stiffness 420 :damping 34 :mass 1.0))))
+(defvar etaf-animation-interpolators nil)
+
+(defun etaf--cubic-bezier-seed (x1 y1 x2 y2)
+  "Return CSS cubic-bezier(X1, Y1, X2, Y2) curve for `etaf-animation-easings'."
+  (lambda (progress)
+    (if (or (<= progress 0) (>= progress 1))
+        progress
+      (let ((low 0.0) (high 1.0) (mid 0.5))
+        (dotimes (_ 24)
+          (setq mid (* 0.5 (+ low high)))
+          (let* ((r (- 1.0 mid))
+                 (x (+ (* 3.0 r r mid x1)
+                       (* 3.0 r mid mid x2)
+                       (* mid mid mid))))
+            (if (< x progress) (setq low mid) (setq high mid))))
+        (let ((r (- 1.0 mid)))
+          (+ (* 3.0 r r mid y1)
+             (* 3.0 r mid mid y2)
+             (* mid mid mid)))))))
+
+(defvar etaf-animation-easings
+  (list (cons 'linear #'identity)
+        (cons 'ease (etaf--cubic-bezier-seed 0.25 0.1 0.25 1.0))
+        (cons 'ease-in (etaf--cubic-bezier-seed 0.42 0.0 1.0 1.0))
+        (cons 'ease-out (etaf--cubic-bezier-seed 0.0 0.0 0.58 1.0))
+        (cons 'ease-in-out (etaf--cubic-bezier-seed 0.42 0.0 0.58 1.0))))
+
+(defvar etaf-theme-family 'paper)
+(defvar etaf-theme-appearance 'auto)
+(defvar etaf-custom-themes nil)
+
+(defvar etaf-posframe-default-width 56)
+(defvar etaf-posframe-default-max-height 30)
+(defvar etaf-posframe-move-step 3)
+(defvar etaf-posframe-resize-step 1)
+(defvar etaf-posframe-dark-shade 0.5)
+(defvar etaf-posframe-dark-surface "#101214")
+(defvar etaf-posframe-surface-lift 0.03)
+(defvar etaf-posframe-focus-follows-mouse nil)
+(defvar etaf-posframe-hide-inactive (not (eq system-type 'windows-nt)))
+(defvar etaf-posframe-border-width 1)
+(defvar etaf-posframe-border-focus-strength 0.60)
+(defvar etaf-posframe-border-hover-strength 0.30)
+(defvar etaf-posframe-app-repeat-delay 0.3)
+(defvar etaf-posframe-apps nil)
+(defvar etaf-posframe-app-map (make-sparse-keymap))
+(defvar etaf-posframe-panel-keys
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "q") #'etaf-posframe-hide)
+    map))
+
+;; Late-bound subsystem loaders
+(with-eval-after-load 'etaf-runtime
+  (setq etaf--renderer-loader-function
+        (lambda (name)
+          (when (memq name '(gpu gpu-mock))
+            (require 'etaf-gpu-backend)))))
+
+(with-eval-after-load 'etaf-portal
+  (setq etaf-portal--host-loader-function
+        (lambda (target)
+          (pcase target
+            ('child-frame (require 'etaf-posframe-modal))
+            ('pip-frame (require 'etaf-posframe-pool))))))
+
+(add-hook 'etaf-app-register-functions
+          (lambda (_id manifest)
+            (when (plist-get manifest :theme)
+              (require 'etaf-dual-theme))))
 
 (defconst etaf--root
   (or (catch 'found
@@ -4088,7 +4685,8 @@
 (defun etaf-animation-example-open ()
   "Mount the animation theatre and return its buffer."
   (interactive)
-  (etaf--load-example "examples/etaf-animation-example" #'etaf-animation-example-open)
+  (etaf--load-example "examples/etaf-animation-example"
+                      #'etaf-animation-example-open)
   (if (called-interactively-p 'interactive)
       (call-interactively #'etaf-animation-example-open)
     (etaf-animation-example-open)))

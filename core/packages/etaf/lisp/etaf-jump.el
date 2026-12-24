@@ -10,6 +10,7 @@
 ;; badges at rest.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -21,29 +22,6 @@
 (require 'etaf-pane)
 
 (defvar ebox-allow-text-selection)
-
-(defun etaf--jump-set-option (symbol value)
-  "Set custom option SYMBOL to VALUE and refresh ETAF base keymaps."
-  (set-default symbol value)
-  (when (fboundp 'etaf-keys-rebuild-base-maps)
-    (etaf-keys-rebuild-base-maps)))
-
-(defcustom etaf-key-quick-jump "M-f"
-  "Fallback key sequence activating on-demand `etaf-quick-jump' hints, or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--jump-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-quick-jump-alphabet "asdfghjklqwertyuiop"
-  "Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes."
-  :type 'string
-  :group 'etaf-keys)
-
-(defcustom etaf-key-caret-toggle "C-c v"
-  "Fallback key sequence toggling `etaf-caret-toggle' copy mode, or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--jump-set-option
-  :group 'etaf-keys)
 
 ;;;; Viewport visibility & prefix-free code generation
 
@@ -745,16 +723,6 @@ With prefix argument PANE-ONLY, restrict labels to the active pane."
   (etaf--jump-stop runtime)
   (etaf--caret-stop runtime))
 
-(defun etaf--jump-bind-base (map _modal-p)
-  "Register quick-jump and caret fallback keys on base keymap MAP."
-  (when (and (stringp etaf-key-quick-jump)
-             (not (string-empty-p etaf-key-quick-jump)))
-    (define-key map (vconcat (kbd etaf-key-quick-jump)) #'etaf-quick-jump))
-  (when (and (stringp etaf-key-caret-toggle)
-             (not (string-empty-p etaf-key-caret-toggle)))
-    (define-key map (vconcat (kbd etaf-key-caret-toggle)) #'etaf-caret-toggle)))
-
-(add-hook 'etaf-keys-base-binding-functions #'etaf--jump-bind-base)
 (add-hook 'etaf-runtime-unmount-functions #'etaf--jump-cleanup)
 
 (provide 'etaf-jump)

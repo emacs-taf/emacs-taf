@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-widgets)
 
 ;;; ---------------------------------------------------------------------------
@@ -144,8 +145,8 @@ OPTS supports `:shrink' (`water-fill' or `proportional'), `:expand'
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-table--palette-color (palette key &optional fallback)
-  "Return KEY from PALETTE (alist or plist), or FALLBACK."
-  (or (cdr (assq key palette)) (plist-get palette key) fallback))
+  "Return KEY from PALETTE (alist or dual-theme plist), or FALLBACK."
+  (etaf-doc-theme-color palette key fallback))
 
 (defun etaf-doc-table--compute-raw-widths (rows columns header-count sortable
                                                 widths-cookie img-min hdr-extra)

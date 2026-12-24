@@ -14,12 +14,14 @@
 ;;   -> Cross-Platform Native GPU SDF + Native Text Atlas + Native Image Compositor.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'color)
 (require 'ebox)
 (require 'etaf-runtime)
+(require 'etaf-viewport)
 
 (declare-function font-info "font.c" (name &optional frame))
 (declare-function egfx-available-p "egfx" (&optional backend frame))
@@ -151,38 +153,32 @@
 Returns nil when RUNTIME is not actively using the exclusive GPU renderer or
 has no visible window.  Optional PIXEL-WIDTH and PIXEL-HEIGHT override the
 measured Host pixel dimensions."
-  (when (and runtime (etaf-runtime-mounted-p runtime))
-    (let* ((buf (etaf-runtime-buffer runtime))
-           (gpu-info (and buf (etaf-gpu-info buf))))
-      (when (and gpu-info (plist-get gpu-info :active))
-        (let* ((win (etaf--gpu-display-window buf))
-               (frame (and win (window-live-p win) (window-frame win))))
-          (when (and win frame (frame-live-p frame) (eq (frame-visible-p frame) t))
-            (when-let* ((geo (etaf-host-ref-geometry runtime host-ref)))
-              (let* ((edges (window-inside-pixel-edges win))
-                     (wl (nth 0 edges))
-                     (wt (nth 1 edges))
-                     (wr (nth 2 edges))
-                     (wb (nth 3 edges))
-                     (clip-w (max 0 (- wr wl)))
-                     (clip-h (max 0 (- wb wt)))
-                     (lh (float (max 1 (or (plist-get gpu-info :line-height) 16))))
-                     (sy (float (or (plist-get gpu-info :scroll-y) 0.0)))
-                     (fx (+ wl (round (plist-get geo :x))))
-                     (fy (+ wt (round (- (* (float (plist-get geo :y)) lh) sy))))
-                     (fw (max 1 (round (or pixel-width (plist-get geo :width) 1))))
-                     (fh (max 1 (round (or pixel-height (* (float (plist-get geo :height)) lh) 1))))
-                     (vx1 (max fx wl))
-                     (vy1 (max fy wt))
-                     (vx2 (min (+ fx fw) wr))
-                     (vy2 (min (+ fy fh) wb))
-                     (in-view (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))))
-                (list :frame frame
-                      :window win
-                      :buffer buf
-                      :x fx :y fy :w fw :h fh
-                      :clip (list wl wt clip-w clip-h)
-                      :visible (and in-view t))))))))))
+  (when (and (etaf-host-ref-live-p runtime host-ref)
+             (plist-get (etaf-gpu-info (etaf-runtime-buffer runtime)) :active))
+    (when-let* ((rect (etaf-host-surface-rect runtime host-ref)))
+      (let* ((clip (plist-get rect :clip))
+             (wl (nth 0 clip))
+             (wt (nth 1 clip))
+             (wr (+ wl (nth 2 clip)))
+             (wb (+ wt (nth 3 clip)))
+             (fx (plist-get rect :x))
+             (fy (plist-get rect :y))
+             (fw (max 1 (round (or pixel-width (plist-get rect :width) 1))))
+             (fh (max 1 (round (or pixel-height (plist-get rect :height) 1))))
+             (vx1 (max fx wl))
+             (vy1 (max fy wt))
+             (vx2 (min (+ fx fw) wr))
+             (vy2 (min (+ fy fh) wb))
+             (in-view (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))))
+        (list :frame (plist-get rect :frame)
+              :window (plist-get rect :window)
+              :buffer (plist-get rect :buffer)
+              :x fx :y fy
+              :width fw :height fh
+              :w fw :h fh
+              :clip clip
+              :visible (and in-view t)
+              :occluded (plist-get rect :occluded))))))
 
 ;;;; Font & Color Helpers
 

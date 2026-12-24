@@ -9,8 +9,8 @@
 
 ;;; Code:
 
-(require 'cl-lib)
-(require 'subr-x)
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
+(require 'cl-lib) (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
 (require 'etaf-view)

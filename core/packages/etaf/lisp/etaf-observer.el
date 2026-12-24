@@ -10,6 +10,7 @@
 ;; active, instrumented stages execute their original body directly.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 

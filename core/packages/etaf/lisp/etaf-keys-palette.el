@@ -14,6 +14,7 @@
 ;;                                      replacing digit-only `1..9' strips.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -25,24 +26,6 @@
 (require 'etaf-keys)
 (require 'etaf-pane)
 
-(defun etaf--palette-set-option (symbol value)
-  "Set custom option SYMBOL to VALUE and refresh ETAF base keymaps."
-  (set-default symbol value)
-  (when (fboundp 'etaf-keys-rebuild-base-maps)
-    (etaf-keys-rebuild-base-maps)))
-
-(defcustom etaf-key-palette-open ":"
-  "Fallback key sequence opening `etaf-palette', or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--palette-set-option
-  :group 'etaf-keys)
-
-(defvar etaf-palette-providers nil
-  "Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.")
-
-(defvar etaf-key-quick-jump)
-(defvar etaf-key-caret-toggle)
-(defvar etaf-key-help-open)
 (declare-function etaf-quick-jump "etaf-jump" (&optional pane-only runtime))
 (declare-function etaf-caret-toggle "etaf-jump" (&optional runtime))
 
@@ -532,6 +515,7 @@ Accepts either `(KEY LABEL COMMAND [:danger BOOL])' mnemonic entries or legacy
            (saved-focus (plist-get st :focus))
            (saved-point (plist-get st :point)))
       (etaf-runtime-ext-rem runtime 'action-menu-state)
+      (cl-incf (etaf-runtime-key-ext-rev runtime))
       (when-let* ((exit-fn (plist-get st :exit-fn)))
         (when (functionp exit-fn)
           (funcall exit-fn)))
@@ -588,7 +572,8 @@ runs COMMAND and closes the bar; `Escape' and `C-g' cancel cleanly."
           (etaf-runtime-ext-put
            runtime 'action-menu-state
            (list :target target-ref :items items :exit-fn exit-fn
-                 :focus saved-focus :point saved-point)))
+                 :focus saved-focus :point saved-point))
+          (cl-incf (etaf-runtime-key-ext-rev runtime)))
         items))))
 
 ;;;; Thin compatibility aliases for un-migrated `:item-actions' callers
@@ -649,14 +634,6 @@ Optional RESTORE-FOCUS is accepted for caller compatibility."
       (etaf-keys-run runtime ref fn)
       t)))
 
-(defun etaf--palette-bind-base (map modal-p)
-  "Register palette and item-action fallback keys on base keymap MAP."
-  (unless modal-p
-    (when (and (stringp etaf-key-palette-open)
-               (not (string-empty-p etaf-key-palette-open)))
-      (define-key map (etaf--palette-event etaf-key-palette-open) #'etaf-palette))
-    (etaf-keys-bind-fallback map "." #'etaf-item-actions-open-current)))
-
 (defun etaf--action-menu-dismiss (runtime &optional query-only)
   "Query or dismiss active action menu on RUNTIME.
 When QUERY-ONLY is non-nil, only report whether a menu is open."
@@ -671,7 +648,6 @@ When QUERY-ONLY is non-nil, only report whether a menu is open."
   (when (etaf-runtime-ext-get runtime 'action-menu-state)
     (etaf-action-menu-close runtime)))
 
-(add-hook 'etaf-keys-base-binding-functions #'etaf--palette-bind-base)
 (add-hook 'etaf-keys-dismiss-functions #'etaf--action-menu-dismiss)
 (add-hook 'etaf-runtime-unmount-functions #'etaf--action-menu-unmount)
 

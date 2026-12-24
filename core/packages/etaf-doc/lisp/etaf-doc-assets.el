@@ -136,18 +136,26 @@ nil when RELPATH escapes the workspace root."
           :truncated (> end e)
           :content (mapconcat #'identity (cl-subseq lines (1- b) e) "\n"))))
 
+(defun etaf-doc-assets--safe-truename (path)
+  "Return `file-truename' of PATH, or nil when PATH cannot be resolved."
+  (when (stringp path)
+    (condition-case _
+        (file-truename path)
+      (file-error nil))))
+
 (defun etaf-doc-assets--find-elisp-sexp-end (lines hit)
   "Return the 1-based end line of the top-level Lisp form at HIT in LINES."
-  (ignore-errors
-    (with-temp-buffer
-      (set-syntax-table emacs-lisp-mode-syntax-table)
-      (insert (mapconcat #'identity lines "\n"))
-      (goto-char (point-min))
-      (forward-line (1- hit))
-      (skip-chars-forward " \t")
-      (when (eq (char-after) ?\()
-        (forward-sexp 1)
-        (line-number-at-pos (point))))))
+  (condition-case _
+      (with-temp-buffer
+        (set-syntax-table emacs-lisp-mode-syntax-table)
+        (insert (mapconcat #'identity lines "\n"))
+        (goto-char (point-min))
+        (forward-line (1- hit))
+        (skip-chars-forward " \t")
+        (when (eq (char-after) ?\()
+          (forward-sexp 1)
+          (line-number-at-pos (point))))
+    (scan-error nil)))
 
 (defun etaf-doc-assets--find-symbol-range (lines sym context &optional lang)
   "Locate SYM definition in LINES; return `(BEG . END)' with CONTEXT lines.
@@ -307,25 +315,33 @@ WORKSPACE-DIR, when supplied, computes `:rel-file' relative to its workspace."
                          ((custom-variable-p sym) "可定制变量")
                          (var-p "变量") (face-p "Face") (t "符号")))
              (signature (when (and fn-p (fboundp 'help-function-arglist))
-                          (ignore-errors
-                            (let ((args (help-function-arglist sym t)))
-                              (format "(%s%s)"
-                                      (symbol-name sym)
-                                      (if (and args (not (eq args t)))
-                                          (concat " " (mapconcat #'prin1-to-string args " "))
-                                        ""))))))
+                          (condition-case _
+                              (let ((args (help-function-arglist sym t)))
+                                (format "(%s%s)"
+                                        (symbol-name sym)
+                                        (if (and args (not (eq args t)))
+                                            (concat " " (mapconcat #'prin1-to-string args " "))
+                                          "")))
+                            (file-error nil)
+                            (invalid-function nil))))
              (keys (when cmd-p
                      (let ((raw (where-is-internal sym nil nil t)))
                        (mapcar #'key-description (seq-take raw 4)))))
              (val (when var-p
                     (etaf-doc-assets--format-compact (symbol-value sym))))
-             (doc (or (and fn-p (ignore-errors (documentation sym t)))
-                      (and var-p (ignore-errors (documentation-property sym 'variable-documentation t)))
-                      (and face-p (ignore-errors (documentation-property sym 'face-documentation t)))))
+             (doc (condition-case _
+                      (or (and fn-p (documentation sym t))
+                          (and var-p (documentation-property sym 'variable-documentation t))
+                          (and face-p (documentation-property sym 'face-documentation t)))
+                    (file-error nil)
+                    (void-function nil)))
              (summary (etaf-doc-assets--first-paragraph doc))
              (src (when (fboundp 'find-lisp-object-file-name)
-                    (or (and fn-p (ignore-errors (find-lisp-object-file-name sym (symbol-function sym))))
-                        (and var-p (ignore-errors (find-lisp-object-file-name sym 'defvar))))))
+                    (condition-case _
+                        (or (and fn-p (find-lisp-object-file-name sym (symbol-function sym)))
+                            (and var-p (find-lisp-object-file-name sym 'defvar)))
+                      (file-error nil)
+                      (wrong-type-argument nil))))
              (src-file (and (stringp src)
                             (let ((el (if (string-suffix-p ".elc" src)
                                           (concat (substring src 0 -4) ".el")
@@ -333,7 +349,7 @@ WORKSPACE-DIR, when supplied, computes `:rel-file' relative to its workspace."
                               (if (file-readable-p el) el src))))
              (root (and workspace-dir (etaf-doc-assets-workspace-root workspace-dir)))
              (rel-file (when (and src-file root)
-                         (let ((ts (ignore-errors (file-truename src-file))))
+                         (let ((ts (etaf-doc-assets--safe-truename src-file)))
                            (if (and ts (file-in-directory-p ts root))
                                (file-relative-name ts root)
                              (file-name-nondirectory src-file))))))
@@ -382,7 +398,7 @@ OPTIONS accepts `:depth' (default 3, clamped 1..6), `:ignore' (extra names),
             (visited (make-hash-table :test #'equal)))
         (cl-labels
             ((contained-p (p)
-               (let ((tp (ignore-errors (file-truename p))))
+               (let ((tp (etaf-doc-assets--safe-truename p)))
                  (and tp
                       (or (equal (file-name-as-directory tp)
                                  (file-name-as-directory ws-root))
@@ -392,7 +408,7 @@ OPTIONS accepts `:depth' (default 3, clamped 1..6), `:ignore' (extra names),
                    (member name ignore-list)
                    (string-suffix-p ".elc" name)))
              (scan (d depth)
-               (let ((canon (ignore-errors (file-truename d))))
+               (let ((canon (etaf-doc-assets--safe-truename d)))
                  (when (and canon (> remaining 0) (<= depth max-depth)
                             (contained-p canon)
                             (not (gethash canon visited)))
@@ -562,6 +578,120 @@ OPTIONS accepts `:path', `:range' (or `:rev') and `:max-lines' (default 400)."
                                 :lines kept)))
              (funcall on-done
                       (list :error "无法获取 git/jj diff（请确认处于仓库中）"))))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; L2 explicit Runbook command confirmation & async execution
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-assets--confirm-command (policy confirm-fn trimmed run-dir)
+  "Check trust POLICY (`ask', `t' or nil) or CONFIRM-FN for TRIMMED in RUN-DIR."
+  (cond
+   ((eq policy t) t)
+   ((null policy)
+    (message "可执行动作已禁用：%s" trimmed)
+    nil)
+   ((functionp confirm-fn)
+    (funcall confirm-fn
+             (format "允许在 %s 中执行 `%s'？" run-dir trimmed)
+             trimmed run-dir))
+   (noninteractive
+    (message "非交互模式下跳过需确认的命令：%s" trimmed)
+    nil)
+   (t
+    (yes-or-no-p (format "允许在 %s 中执行命令 `%s'？ " run-dir trimmed)))))
+
+(defun etaf-doc-assets--format-run-result (res start max-lines)
+  "Format finished process RES since START into a Runbook `:result' plist."
+  (let* ((elapsed (max 0.0 (- (float-time) start)))
+         (exit-code (plist-get res :exit))
+         (ok (and (eq (plist-get res :status) 'exit) (eql exit-code 0)))
+         (raw-out (string-trim-right (or (plist-get res :output) "")))
+         (raw-err (string-trim-right (or (plist-get res :stderr) "")))
+         (combined (cond
+                    ((and (not (string-empty-p raw-out))
+                          (not (string-empty-p raw-err)))
+                     (concat raw-out "\n" raw-err))
+                    ((not (string-empty-p raw-out)) raw-out)
+                    (t raw-err)))
+         (now (format-time-string "%H:%M:%S"))
+         (all-lines (and (not (string-empty-p combined))
+                         (split-string combined "\n")))
+         (kept (and all-lines (seq-take all-lines max-lines)))
+         (out-text (if (and all-lines (> (length all-lines) max-lines))
+                       (concat (string-join kept "\n")
+                               (format "\n…（已截断，共 %d 行）" (length all-lines)))
+                     combined))
+         (log-lines
+          (if (null kept)
+              (list (list :time now :level (if ok "INFO" "ERROR")
+                          :message (if ok "（无输出）"
+                                     (format "进程退出：%S"
+                                             (or exit-code
+                                                 (plist-get res :status))))))
+            (mapcar (lambda (line)
+                      (list :time now :level (if ok "OUT" "ERR") :message line))
+                    kept))))
+    (list :status (if ok 'ok 'error)
+          :exit exit-code
+          :duration elapsed
+          :output out-text
+          :lines log-lines)))
+
+(defun etaf-doc-assets-run-command (dir command on-state &optional options)
+  "Confirm and execute L2 Runbook shell COMMAND in sandboxed workspace DIR.
+ON-STATE receives `(:status :exit :duration :output :lines)' plists on start
+and completion.  OPTIONS accepts `:cwd', `:policy' (`ask' default, `t', or
+nil), `:confirm-fn', `:on-action', `:timeout' (default 25), `:max-lines'
+\(default 80) and `:name'.  Return process job handle, t if intercepted, or nil."
+  (let* ((trimmed (string-trim (or command "")))
+         (cwd (plist-get options :cwd))
+         (base (expand-file-name (or dir default-directory)))
+         (run-dir (if (and (stringp cwd) (not (string-blank-p cwd)))
+                      (etaf-doc-assets-safe-path base cwd)
+                    base))
+         (policy (if (plist-member options :policy)
+                     (plist-get options :policy)
+                   'ask))
+         (on-action (plist-get options :on-action))
+         (max-lines (or (plist-get options :max-lines) 80)))
+    (cond
+     ((string-empty-p trimmed)
+      (message "没有可执行的命令")
+      nil)
+     ((and (functionp on-action)
+           (funcall on-action 'run (list :command trimmed :cwd run-dir)))
+      t)
+     ((null run-dir)
+      (let ((msg (format "工作目录超出工作区范围：%s" cwd))
+            (now (format-time-string "%H:%M:%S")))
+        (when (functionp on-state)
+          (funcall on-state
+                   (list :status 'error :output msg
+                         :lines (list (list :time now :level "ERROR"
+                                            :message msg)))))
+        (message "%s" msg)
+        nil))
+     ((etaf-doc-assets--confirm-command
+       policy (plist-get options :confirm-fn) trimmed run-dir)
+      (let ((start (float-time))
+            (now (format-time-string "%H:%M:%S")))
+        (when (functionp on-state)
+          (funcall on-state
+                   (list :status 'running
+                         :output "正在执行..."
+                         :lines (list (list :time now :level "INFO"
+                                            :message (format "$ %s" trimmed))))))
+        (etaf-process-run
+         (list shell-file-name shell-command-switch trimmed)
+         :name (or (plist-get options :name) "etaf-doc-run")
+         :directory run-dir
+         :timeout (or (plist-get options :timeout) 25)
+         :callback
+         (lambda (res)
+           (when (functionp on-state)
+             (funcall on-state
+                      (etaf-doc-assets--format-run-result
+                       res start max-lines))))))))))
 
 (provide 'etaf-doc-assets)
 ;;; etaf-doc-assets.el ends here

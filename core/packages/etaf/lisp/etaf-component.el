@@ -15,8 +15,10 @@
 (require 'macroexp)
 (require 'etaf-reactive)
 (require 'etaf-view)
-(require 'ecss)
 (require 'etaf-compiler)
+
+(declare-function ebox-style-compile-rules "ebox" (rules))
+(declare-function ecss-wide-value "ecss" (keyword))
 
 (define-error 'etaf-component-definition-error
   "Invalid ETAF Component definition"
@@ -138,8 +140,9 @@ hook is useful to tools which reload a stylesheet without redefining the
 Component itself, such as a source/preview playground.  The next mount or
 render observes the replacement; existing mounted runtimes are not flushed
 implicitly."
-  (let ((spec (and (boundp 'etaf--view-registry)
-                   (gethash name etaf--view-registry))))
+  (let ((spec (and (symbolp name)
+                   (boundp 'etaf--view-registry)
+                   (etaf--resolve-view-entry name))))
     (unless (and (symbolp name) (etaf--component-spec-p spec))
       (etaf--component-definition-error
        "Unknown ETAF Component: %S" name))
@@ -302,6 +305,8 @@ rendering, and publication of tracked prop sources."
   "Validate static rule list FORM against the Ebox schema for Component NAME."
   (unless (proper-list-p form)
     (etaf--component-definition-error "Component %S requires a style rule list" name))
+  (unless (featurep 'ebox) (require 'ebox))
+  (unless (featurep 'ecss) (require 'ecss))
   (condition-case err
       (ebox-style-compile-rules
        ;; Theme sources belong to ETAF and resolve at Host lowering.  Check

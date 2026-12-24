@@ -518,6 +518,7 @@ Return `(BLOCK . REMAINING)'."
     (cons (list :kind 'etaf/view-blueprint
                 :abi etaf-compiler-blueprint-abi
                 :id id
+                :validated t
                 :root root
                 :static-nodes (car counts)
                 :dynamic-nodes (cdr counts)
@@ -650,10 +651,11 @@ Return `(BLOCK . REMAINING)'."
   "Return non-nil when BLUEPRINT is closed and matches PROGRAM-COUNT."
   (and (etaf-compiler--closed-plist-p
         blueprint
-        '(:kind :abi :id :root :static-nodes :dynamic-nodes :hole-count))
+        '(:kind :abi :id :validated :root :static-nodes :dynamic-nodes :hole-count))
        (eq (plist-get blueprint :kind) 'etaf/view-blueprint)
        (equal (plist-get blueprint :abi) etaf-compiler-blueprint-abi)
        (stringp (plist-get blueprint :id))
+       (booleanp (plist-get blueprint :validated))
        (natnump (plist-get blueprint :static-nodes))
        (natnump (plist-get blueprint :dynamic-nodes))
        (natnump (plist-get blueprint :hole-count))
@@ -717,7 +719,8 @@ Return `(BLOCK . REMAINING)'."
       (mapcar (lambda (child)
                 (etaf-compiler--materialize blueprint child programs))
               (plist-get block :children))
-      (etaf-compiler--site-token blueprint block)))
+      (etaf-compiler--site-token blueprint block)
+      t))
     (_ (error "Unknown ETAF compiled block: %S" block))))
 
 (defun etaf-compiler--materialize (blueprint block programs)
@@ -741,8 +744,15 @@ Return `(BLOCK . REMAINING)'."
 (defun etaf-compiler-instantiate (blueprint programs)
   "Instantiate automatically lowered View BLUEPRINT with dynamic PROGRAMS."
   (unless (and (vectorp programs)
-               (etaf-compiler--valid-blueprint-p
-                blueprint (length programs)))
+               (if (and (consp blueprint)
+                        (eq (plist-get blueprint :validated) t)
+                        (equal (plist-get blueprint :abi)
+                               etaf-compiler-blueprint-abi)
+                        (eql (length programs)
+                             (plist-get blueprint :hole-count)))
+                   t
+                 (etaf-compiler--valid-blueprint-p
+                  blueprint (length programs))))
     (error "Invalid or incompatible ETAF View blueprint"))
   (etaf-compiler--materialize
    blueprint (plist-get blueprint :root) programs))

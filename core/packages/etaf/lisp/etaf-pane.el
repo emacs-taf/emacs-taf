@@ -20,6 +20,7 @@
 ;; or digit keys are hijacked).
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -228,7 +229,9 @@ Sets RUNTIME's active pane to the innermost enclosing pane in scope."
                   (pane (etaf--pane-containing runtime panes ref))
                   (id (plist-get pane :id)))
         (puthash id ref mem)
-        (etaf-runtime-ext-put runtime 'active-pane id)))))
+        (unless (eq (etaf-runtime-ext-get runtime 'active-pane) id)
+          (etaf-runtime-ext-put runtime 'active-pane id)
+          (cl-incf (etaf-runtime-key-ext-rev runtime)))))))
 
 (defun etaf--pane-usable-ref-p (runtime pane ref)
   "Return non-nil when Host REF is live, enabled, and inside PANE."
@@ -264,7 +267,9 @@ Sets RUNTIME's active pane to the innermost enclosing pane in scope."
     (unless (and target (etaf-runtime-host-node runtime target))
       (signal 'etaf-event-error
               (list (format "Pane %S has no focusable entry" id))))
-    (etaf-runtime-ext-put runtime 'active-pane id)
+    (unless (eq (etaf-runtime-ext-get runtime 'active-pane) id)
+      (etaf-runtime-ext-put runtime 'active-pane id)
+      (cl-incf (etaf-runtime-key-ext-rev runtime)))
     (puthash id target (etaf--pane-memory-table runtime))
     (etaf-focus runtime target)
     (when (functionp on-enter)

@@ -9,6 +9,7 @@
 ;; retained Host updates.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -31,8 +32,7 @@
     (or (etaf--ictx-inner ctx)
         (setf (etaf--ictx-inner ctx)
               (etaf--ictx-make :runtime (etaf--ictx-runtime ctx)
-                               :owner (etaf--ictx-owner ctx)
-                               :root-p nil
+                               :owner (etaf--ictx-owner ctx) :root-p nil
                                :context (etaf--ictx-context ctx)
                                :scope (etaf--ictx-scope ctx)
                                :theme (etaf--ictx-theme ctx))))))
@@ -50,13 +50,10 @@
 (defmacro etaf--with-ctx (ctx phase &rest body)
   "Evaluate BODY with CTX's Component environment bound for PHASE."
   (declare (indent 2))
-  `(let ((etaf--current-frame (etaf--ctx-frame ,ctx ,phase)))
-     ,@body))
+  `(let ((etaf--current-frame (etaf--ctx-frame ,ctx ,phase))) ,@body))
 
 (defun etaf--ctx-call (ctx function &optional phase)
-  "Call FUNCTION with CTX's Component environment and return its value.
-PHASE is `render' (the default) or `lifecycle' for a retained effect that
-must run outside the pure render phase."
+  "Call FUNCTION with CTX's Component environment for PHASE."
   (etaf--with-ctx ctx phase (funcall function)))
 
 (defun etaf--ctx-call-1 (ctx function arg &optional phase)
@@ -64,12 +61,7 @@ must run outside the pure render phase."
   (etaf--with-ctx ctx phase (funcall function arg)))
 
 (defun etaf--wrap-component-environment (function)
-  "Return FUNCTION wrapped to run in the current Component environment.
-A watcher, effect or computed getter created during Component setup or a
-Runtime operation keeps that operation's Context, Runtime, active Scope
-and monotonic render-phase guard on every later reactive run.  The wrapper
-forwards any arguments, because watcher callbacks receive the new and old
-values."
+  "Return FUNCTION wrapped to run in the current Component environment."
   (let ((ctx (and etaf--current-frame
                   (etaf--frame-ictx etaf--current-frame)))
         (scope etaf--active-scope))
@@ -640,17 +632,22 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
   (let ((seg (etaf--runtime-host-seg runtime ref)))
     (and seg (etaf--seg-node seg))))
 
+;;;###autoload
+(defun etaf-host-ref-live-p (runtime ref)
+  "Return non-nil when RUNTIME is mounted and REF names a live Host node."
+  (and (etaf-runtime-p runtime) (etaf-runtime-mounted-p runtime)
+       (buffer-live-p (etaf-runtime-buffer runtime)) ref
+       (let ((seg (gethash ref (etaf-runtime-hosts runtime))))
+         (and seg (eq (etaf--seg-kind seg) 'host)
+              (etaf--seg-live seg) (etaf--seg-node seg) t))))
+
 (defun etaf-host-ref-row-spans (runtime host-ref)
-  "Return the committed Ebox `(ROW BEG END)' row spans of HOST-REF in RUNTIME.
-Returns nil when HOST-REF is absent or has no committed layout spans."
+  "Return the committed Ebox `(ROW BEG END)' row spans of HOST-REF in RUNTIME."
   (when-let* ((node (etaf-runtime-host-node runtime host-ref)))
     (ebox-node-row-spans node)))
 
 (defun etaf-host-ref-geometry (runtime host-ref)
-  "Return the committed Ebox geometry plist of HOST-REF in RUNTIME, or nil.
-The plist carries `:x', `:y', `:width', and `:height' (pixels horizontally,
-rows vertically).  When HOST-REF names a text leaf without its own box
-geometry, returns its enclosing parent box's geometry."
+  "Return the committed Ebox geometry plist of HOST-REF in RUNTIME, or nil."
   (when-let* ((node (etaf-runtime-host-node runtime host-ref)))
     (or (ebox-node-geometry node)
         (when-let* ((parent (ebox-node-parent node)))

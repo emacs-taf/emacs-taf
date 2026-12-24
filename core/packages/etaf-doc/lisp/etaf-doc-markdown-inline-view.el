@@ -13,6 +13,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-components)
 (require 'etaf-doc-markdown-parse)
 (require 'etaf-doc-span)
@@ -27,14 +28,14 @@
     (unless palette
       (signal 'etaf-doc-markdown-error
               (list "Markdown rendering requires a :palette")))
-    (or (cdr (assq key palette))
+    (or (etaf-doc-theme-color palette key)
         (signal 'etaf-doc-markdown-error
                 (list (format "Unknown markdown color: %S" key))))))
 
 (defun etaf-doc-markdown--env-color-or (env key fallback-key)
   "Return ENV's color for KEY, or FALLBACK-KEY when KEY is absent."
   (let ((palette (plist-get env :palette)))
-    (or (and palette (cdr (assq key palette)))
+    (or (and palette (etaf-doc-theme-color palette key))
         (etaf-doc-markdown--env-color env fallback-key))))
 
 (defun etaf-doc-markdown--mono-family ()
@@ -61,15 +62,15 @@
 
 (defun etaf-doc-markdown--dark-page-p (env)
   "Return non-nil when ENV paints a dark page."
-  (let ((background (plist-get env :background)))
+  (let ((background (or (plist-get env :background)
+                        (etaf-doc-theme-color (plist-get env :palette) :bg))))
     (if (and background (stringp background))
         (<= (etaf-color-contrast background "#000000") 1.5)
       (eq (etaf-appearance) 'dark))))
 
 (defun etaf-doc-markdown--code-color (env)
   "Return ENV's background for code surfaces."
-  (etaf-doc-markdown--env-color
-   env (if (assq :code-bg (plist-get env :palette)) :code-bg :panel)))
+  (etaf-doc-markdown--env-color-or env :code-bg :panel))
 
 (defun etaf-doc-markdown--heading-underline-p (env)
   "Return non-nil when headings in ENV draw rules and link underlines."
@@ -79,7 +80,7 @@
 
 (defun etaf-doc-markdown--palette-value (palette key)
   "Return KEY's colour from PALETTE, in alist or plist form."
-  (or (alist-get key palette) (plist-get palette key)))
+  (etaf-doc-theme-color palette key))
 
 (defun etaf-doc-markdown--run-soft-fill (env variant)
   "Return the page palette's soft fill for VARIANT in ENV."

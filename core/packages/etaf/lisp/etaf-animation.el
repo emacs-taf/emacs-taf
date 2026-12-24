@@ -23,8 +23,8 @@
 
 ;;; Code:
 
-(require 'cl-lib)
-(require 'color)
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
+(require 'cl-lib) (require 'color)
 (require 'etaf-runtime)
 
 (define-error 'etaf-animation-error "Invalid ETAF animation operation")

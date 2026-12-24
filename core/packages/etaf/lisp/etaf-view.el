@@ -12,7 +12,15 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'ebox)
+
+(declare-function ebox-style-canonical-name "ebox" (property))
+(declare-function ebox-style-property-accepted-p "ebox" (tag property))
+(declare-function ebox-style-schema-id "ebox" (property))
+
+(defun etaf--ensure-ebox ()
+  "Load `ebox' on demand when resolving Host style schema properties."
+  (unless (featurep 'ebox)
+    (require 'ebox)))
 
 (define-error 'etaf-view-error "Invalid ETAF View")
 (define-error 'etaf-view-syntax-error "Invalid ETAF View syntax"
@@ -114,8 +122,10 @@ for its :src, :columns, :rows, :adapter and :inset properties.")
 
 (defun etaf--host-attribute-p (property)
   "Return non-nil when PROPERTY belongs to the shared Host attribute domain."
-  (or (ebox-style-schema-id property)
-      (etaf--semantic-property-p property)))
+  (or (etaf--semantic-property-p property)
+      (progn
+        (etaf--ensure-ebox)
+        (ebox-style-schema-id property))))
 
 (defconst etaf--declarative-control-heads
   '(when unless cond let let*)
@@ -167,6 +177,30 @@ disposing the old Runtime.")
   "Return the property keyword corresponding to symbol NAME."
   (intern (concat ":" (symbol-name name))))
 
+(defun etaf--lazy-component-stub-p (entry)
+  "Return non-nil when registry ENTRY is an unloaded lazy Component stub."
+  (eq (car-safe entry) 'etaf--lazy-component))
+
+(defun etaf--register-lazy-component (name feature)
+  "Register Component NAME as a lazy stub resolved by `(require FEATURE)'."
+  (let ((existing (gethash name etaf--view-registry))
+        (def-sym (intern (format "%s--etaf-component-definition" name)))
+        (stub (cons 'etaf--lazy-component feature)))
+    (unless (boundp def-sym)
+      (set def-sym stub))
+    (unless (etaf--component-spec-p existing)
+      (puthash name stub etaf--view-registry))
+    stub))
+
+(defun etaf--resolve-view-entry (name)
+  "Return the Host marker or Component spec for NAME, loading lazy stubs."
+  (let ((entry (gethash name etaf--view-registry)))
+    (if (etaf--lazy-component-stub-p entry)
+        (progn
+          (require (cdr entry))
+          (gethash name etaf--view-registry))
+      entry)))
+
 (defun etaf--register-component (name spec &optional declaration)
   "Register Component SPEC under exact registry NAME.
 DECLARATION is its source fingerprint, or nil for previously compiled callers.
@@ -174,7 +208,9 @@ An unchanged declaration loaded from the same library reuses its definition.
 Ordinary evaluation has no library identity and cannot replace a definition."
   (unless (and (symbolp name) (etaf--component-spec-p spec))
     (signal 'wrong-type-argument (list 'etaf--component-spec-p spec)))
-  (let* ((existing (gethash name etaf--view-registry))
+  (let* ((raw-existing (gethash name etaf--view-registry))
+         (existing (unless (etaf--lazy-component-stub-p raw-existing)
+                     raw-existing))
          (previous (and existing (gethash existing etaf--component-declarations)))
          (library (and load-in-progress load-file-name
                        (file-name-sans-extension (file-truename load-file-name)))))
@@ -194,7 +230,8 @@ Ordinary evaluation has no library identity and cannot replace a definition."
       (puthash name spec etaf--view-registry)
       (when (and library declaration)
         (puthash spec (cons library declaration) etaf--component-declarations))
-      (when etaf--on-registry-change
+      (when (and etaf--on-registry-change
+                 (not (etaf--lazy-component-stub-p raw-existing)))
         (funcall etaf--on-registry-change))
       spec))))
 
@@ -248,6 +285,7 @@ the result."
 
 (defun etaf--property-domain-key (property)
   "Return PROPERTY's canonical Host-domain key."
+  (etaf--ensure-ebox)
   (or (ebox-style-canonical-name property) property))
 
 (defun etaf--plist-set (props key value)
@@ -332,6 +370,7 @@ Non-nil visual attributes override defaults; class and Behavior sources merge.
 Callbacks append, disabled combines with OR, and owned semantic conflicts
 are rejected.  Lazy inputs stay lazy so the consuming Host tracks them.
 COMPONENT-NAME labels diagnostics."
+  (etaf--ensure-ebox)
   (let ((result (copy-sequence props))
         (tail attrs))
     (while tail
@@ -479,12 +518,13 @@ COMPONENT-NAME identifies the forwarding owner for diagnostics."
       name
     (etaf--keyword-for-name name)))
 
-(defun etaf--partition-component-input (spec props)
+(defun etaf--partition-component-input (spec props &optional prevalidated-p)
   "Partition SPEC input PROPS into business props and Host attrs.
-Return `(BUSINESS ATTRS)'.  `:key' remains framework-owned input metadata."
+Return `(BUSINESS ATTRS)'.  `:key' remains framework-owned input metadata.
+When PREVALIDATED-P is non-nil, PROPS is already a duplicate-free keyword plist."
   (let ((declared (mapcar #'etaf--component-prop-key
                           (etaf--component-spec-props spec)))
-        (tail (etaf--validate-property-plist props))
+        (tail (if prevalidated-p props (etaf--validate-property-plist props)))
         (attr-domains (make-hash-table :test #'eq))
         business
         attrs)
@@ -590,12 +630,12 @@ alist from stable slot symbols to typed child lists."
     (setq props
           (plist-put props :key
                      (etaf--validate-key (plist-get props :key)))))
-  (let* ((entry (gethash tag etaf--view-registry))
+  (let* ((entry (etaf--resolve-view-entry tag))
          (children (etaf--validate-code-children children tag))
          (slot-inputs (etaf--validate-code-slots named-slots)))
     (when (and slot-inputs (eq entry etaf--host-marker))
       (etaf--component-error "Host %S does not accept named slots" tag))
-    (etaf--view-call tag props (append children slot-inputs))))
+    (etaf--view-call tag props (append children slot-inputs) nil t)))
 
 (defun etaf--text-view-from-string (value)
   "Return one normalized Text View containing string VALUE."
@@ -613,12 +653,14 @@ alist from stable slot symbols to typed child lists."
       copy))
    (t child)))
 
-(defun etaf--view-call (name props children &optional token)
-  "Construct NAME from PROPS and CHILDREN, retaining optional site TOKEN."
+(defun etaf--view-call (name props children &optional token prevalidated-p)
+  "Construct NAME from PROPS and CHILDREN, retaining optional site TOKEN.
+When PREVALIDATED-P is non-nil, PROPS is already a fresh duplicate-free plist."
   (unless (symbolp name)
     (etaf--syntax-error "View name must be a symbol: %S" name))
-  (setq props (etaf--validate-property-plist props))
-  (let* ((entry (gethash name etaf--view-registry))
+  (unless prevalidated-p
+    (setq props (etaf--validate-property-plist props)))
+  (let* ((entry (etaf--resolve-view-entry name))
          (host-name (and (eq entry etaf--host-marker)
                          name))
          (children
@@ -633,14 +675,14 @@ alist from stable slot symbols to typed child lists."
       (when (plist-member props :key)
         (etaf--validate-key
          (etaf--resolve-property-value (plist-get props :key))))
-     (etaf--view-node-create
+      (etaf--view-node-create
        :name host-name
        :token token
        :props props
        :children children))
      ((etaf--component-spec-p entry)
       (pcase-let* ((`(,business-props ,attrs)
-                    (etaf--partition-component-input entry props)))
+                    (etaf--partition-component-input entry props t)))
         (let (default-children named-slots)
         (dolist (child children)
           (if (etaf--slot-input-p child)

@@ -9,6 +9,7 @@
 ;; synchronization for `etaf-posframe'.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-reactive)
@@ -722,9 +723,6 @@ WIDTH, when given, is the new content width of a panel being resized."
   (setq etaf-posframe--theme-timer
         (and etaf-posframe--panels
              (run-at-time 0 nil #'etaf-posframe--apply-theme))))
-
-(add-hook 'enable-theme-functions #'etaf-posframe--theme-changed)
-(add-hook 'disable-theme-functions #'etaf-posframe--theme-changed)
 
 (provide 'etaf-posframe-chrome)
 ;;; etaf-posframe-chrome.el ends here

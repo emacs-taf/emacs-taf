@@ -837,5 +837,327 @@
           (when (timerp tm) (cancel-timer tm)))
         (delete-directory dir t)))))
 
+(ert-deftest etaf-doc-tests-dual-theme-plist-and-markdown-render ()
+  "Dual-theme plists and compact plists render Markdown and widgets natively."
+  (let* ((dual (etaf-dual-theme-palette :family 'everforest :appearance 'dark))
+         (compact '(:canvas "#1e2326" :ink-1 "#d3c6aa" :ink-2 "#9da9a0"
+                    :surface-1 "#272e33" :border-1 "#414b50" :accent "#a7c080"))
+         (legacy-canvas '((:ink . "#1f2328") (:canvas . "#ffffff")
+                          (:accent . "#0969da") (:border-1 . "#d0d7de")))
+         (md (concat "# Dual Heading\n\n"
+                     "Paragraph with `inline-code` and [link](https://etaf.top).\n\n"
+                     "> [!TIP]\n> Native dual-theme alert!\n\n"
+                     "| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n\n"
+                     "```elisp\n(message \"ok\")\n```\n"))
+         (doc (etaf-doc-markdown-parse md)))
+    (dolist (pal (list dual compact legacy-canvas))
+      (should (stringp (etaf-doc-theme-color pal :heading)))
+      (should (stringp (etaf-doc-theme-color pal :quote-bg)))
+      (should (stringp (etaf-doc-theme-color pal :table-header)))
+      (should (consp (etaf-doc-theme-palette pal)))
+      (should (consp (etaf-doc-theme-resolve pal)))
+      (should (plist-get (etaf-doc-theme-tokens pal) :ui-accent))
+      (let* ((blocks-views (etaf-doc-markdown-view-blocks
+                            (plist-get doc :children)
+                            (list :palette pal
+                                  :features (plist-get doc :features))))
+             (direct-view (etaf-doc-markdown-render md pal))
+             (ctx (etaf-doc-ctx-make
+                   :palette pal
+                   :attr-fn (lambda (k &optional _)
+                              (pcase k
+                                (:title "Dual Card")
+                                (:accent 'primary)))))
+             (card-view (etaf-doc-node-card-view ctx))
+             (buf (generate-new-buffer " *etaf-doc-dual-test*")))
+        (unwind-protect
+            (progn
+              (should blocks-views)
+              (should direct-view)
+              (etaf-mount buf (etaf-node 'column '(:width (ch 72))
+                                         (list direct-view card-view)))
+              (with-current-buffer buf
+                (let ((txt (buffer-string)))
+                  (should (string-match-p "Dual Heading" txt))
+                  (should (string-match-p "inline-code" txt))
+                  (should (string-match-p "Native dual-theme alert!" txt))
+                  (should (string-match-p "Dual Card" txt)))))
+          (when (buffer-live-p buf) (kill-buffer buf)))))))
+
+(ert-deftest etaf-doc-tests-registry-lifecycle-cascade-and-selectors ()
+  "Registry supports define, CSS/Lisp selectors, cascade, validation & describe."
+  (let ((reg (etaf-doc-registry-create :name "test-doc" :syntax-prefix ":::")))
+    (etaf-doc-registry-define reg 'banner :shipped t
+      :name "banner"
+      :summary "Hero banner"
+      :derived '((level :type number :integer t :min 1 :max 6))
+      :attrs '((title :type string :required t)
+               (accent :type accent :default neutral)
+               (width :type length :default "40ch"))
+      :accepts '((item :attrs ((grow :type number :default 1))))
+      :view (lambda (_ctx) 'shipped-view))
+    (should (equal (etaf-doc-registry-list reg) '(banner)))
+    (should (equal (etaf-doc-registry-derived-attributes reg 'banner) '(level)))
+    (should (etaf-doc-registry-get reg 'banner))
+    (should (etaf-doc-registry-get reg "BANNER"))
+    (should (eq (car (etaf-doc-registry-find-by-name reg "banner")) 'banner))
+    ;; Cascade: tag -> .class -> #id -> [attr=val] -> :default
+    (let ((rev0 (etaf-doc-registry-revision reg))
+          (node '(:type banner :id "hero" :class "featured wide"
+                  :derived (:level 2)
+                  :attrs (:title "Welcome" :width "60ch"))))
+      (etaf-doc-registry-set-attr reg "banner" '((:accent primary) (:width "50ch")))
+      (should (> (etaf-doc-registry-revision reg) rev0))
+      (should (eq (etaf-doc-registry-resolve-attr reg node :accent) 'primary))
+      (should (equal (etaf-doc-registry-resolve-attr reg node :width) '(ch 50)))
+      (etaf-doc-registry-set-attr reg ".featured" '((:accent success)))
+      (should (eq (etaf-doc-registry-resolve-attr reg node :accent) 'success))
+      (etaf-doc-registry-set-attr reg "#hero" '((:accent warning)))
+      (should (eq (etaf-doc-registry-resolve-attr reg node :accent) 'warning))
+      (etaf-doc-registry-set-attr reg "banner[level=2]" '((:accent danger)
+                                                          (:width :default)))
+      (let ((resolved (etaf-doc-registry-resolve-attrs reg node)))
+        (should (eql (plist-get resolved :level) 2))
+        (should (eq (plist-get resolved :accent) 'danger))
+        (should (equal (plist-get resolved :width) '(ch 40)))
+        (should (equal (plist-get resolved :title) "Welcome")))
+      ;; Validation: valid node, parent :accepts child defaults, and error cases
+      (should-not (etaf-doc-registry-validate reg node))
+      (let ((child '(:type item :attrs nil))
+            (bad-child '(:type bogus :attrs nil)))
+        (should (eql (etaf-doc-registry-resolve-attr reg child :grow node) 1))
+        (should (etaf-doc-registry-validate reg bad-child node)))
+      (should (etaf-doc-registry-validate
+               reg '(:type banner :attrs (:accent primary))))
+      (should (etaf-doc-registry-validate
+               reg '(:type banner :derived (:level 1)
+                     :attrs (:title "Hi" :level 2))))
+      (should (etaf-doc-registry-validate
+               reg '(:type banner :attrs (:title "Hi" :unknown "x"))))
+      ;; Describe, set-view, clear-attrs, extends/undefine restoration
+      (let ((desc (etaf-doc-registry-describe reg 'banner)))
+        (should (string-match-p ":::banner" desc))
+        (should (string-match-p "Hero banner" desc))
+        (should (string-match-p "level" desc)))
+      (etaf-doc-registry-set-view reg 'banner (lambda (_ctx) 'custom-view))
+      (should (eq (funcall (plist-get (etaf-doc-registry-get reg 'banner) :view) nil)
+                  'custom-view))
+      (etaf-doc-registry-set-view reg 'banner nil)
+      (should (eq (funcall (plist-get (etaf-doc-registry-get reg 'banner) :view) nil)
+                  'shipped-view))
+      (etaf-doc-registry-clear-attrs reg)
+      (should-not (etaf-doc-registry-styles reg))
+      (etaf-doc-registry-define reg 'banner :extends t
+        :attrs '((subtitle :type string)))
+      (should (= 4 (length (plist-get (etaf-doc-registry-get reg 'banner) :attrs))))
+      (etaf-doc-registry-undefine reg 'banner)
+      (should (= 3 (length (plist-get (etaf-doc-registry-get reg 'banner) :attrs))))))
+  ;; Strict-rules registry rejects writing derived or undeclared attrs eagerly
+  (let ((strict (etaf-doc-registry-create :strict-rules t)))
+    (etaf-doc-registry-define strict 'headline :shipped t
+      :derived '((level :type number))
+      :attrs '((prefix :type string :default "")))
+    (should-error (etaf-doc-registry-set-attr strict '(headline) '((:level 1))))
+    (should-error (etaf-doc-registry-set-attr strict '(headline) '((:nope "x"))))
+    (etaf-doc-registry-set-attr strict '(headline :level 1) '((:prefix "§ ")))
+    (should (equal (etaf-doc-registry-resolve-attr
+                    strict '(:type headline :derived (:level 1)) :prefix)
+                   "§ "))))
+
+(ert-deftest etaf-doc-tests-standard-catalog-all-schemas-mount-cleanly ()
+  "All 50 shared schemas in `etaf-doc-standard-catalog-types' install and mount."
+  (let ((reg (etaf-doc-registry-create))
+        (org-reg (etaf-doc-registry-create :syntax-prefix "#+begin_"))
+        (pal (etaf-dual-theme-palette :family 'document :appearance 'light))
+        (buf (generate-new-buffer " *etaf-doc-catalog-test*")))
+    (etaf-doc-install-standard-catalog reg)
+    (etaf-doc-install-standard-catalog org-reg :dialect 'org :include-child-nodes t)
+    (should (= (length etaf-doc-standard-catalog-types) 50))
+    (dolist (ty etaf-doc-standard-catalog-types)
+      (let ((def (etaf-doc-registry-get reg ty)))
+        (should def)
+        (should (functionp (plist-get def :view)))
+        (should (etaf-doc-registry-get org-reg ty))))
+    (dolist (child-ty '(col step event stat collapse))
+      (should (etaf-doc-registry-get org-reg child-ty)))
+    (let* ((sample-node
+            (lambda (ty)
+              (pcase ty
+                ('card '(:type card :attrs (:title "Card Title")
+                         :children ("Body")))
+                ('columns '(:type columns :attrs (:columns "2")
+                            :children ((:type col :children ("Left"))
+                                       (:type col :children ("Right")))))
+                ('form '(:type form :raw-content "- Name: ETAF\n- Mode: Doc"))
+                ('log '(:type log :raw-content "10:00:01 INFO Ready"))
+                ('statusbar '(:type statusbar :attrs (:mode "DOC" :keys "q:Quit")))
+                ('steps '(:type steps :children ((:type step :attrs (:title "S1")
+                                                  :children ("Do 1")))))
+                ('timeline '(:type timeline
+                             :children ((:type event :attrs (:title "E1" :time "v1")
+                                         :children ("Launch")))))
+                ('stats '(:type stats
+                          :children ((:type stat :attrs (:title "FPS" :value "60")))))
+                ('field '(:type field :attrs (:name "palette" :type "plist")))
+                ('file-tree '(:type file-tree :raw-content "lisp/\n  etaf-doc.el"))
+                ('chat '(:type chat :raw-content "{:Today}\n{Alice}\nHello\n{.}\nHi"))
+                ((or 'tabs 'code-tabs 'tab-panel)
+                 (list :type ty
+                       :children '((:type tab :attrs (:title "T1")
+                                    :children ("Tab 1")))))
+                ('accordion '(:type accordion
+                              :children ((:type collapse :attrs (:title "C1" :open t)
+                                          :children ("Body 1")))))
+                ('swiper '(:type swiper
+                           :children ((:type slide :attrs (:title "S1")
+                                       :children ("Slide 1")))))
+                ('code-tree '(:type code-tree
+                              :children ((:type file :attrs (:title "a.el")
+                                          :children ("(ok)")))))
+                ('home-box '(:type home-box :attrs (:title "Hero" :href "#go")))
+                ('link-card '(:type link-card :attrs (:title "Docs" :href "#docs")))
+                ('image-card '(:type image-card :attrs (:src "demo.png" :title "Pic")))
+                ('qrcode '(:type qrcode :attrs (:text "https://etaf.top" :title "QR")))
+                ('chart '(:type chart :attrs (:type bar :values "A:10,B:20")))
+                ('progress '(:type progress :attrs (:label "Build" :value 75)))
+                ('keymap '(:type keymap :raw-content "- j: Next\n- k: Prev"))
+                ('breadcrumb '(:type breadcrumb :attrs (:items "Home > Docs")))
+                ('diff '(:type diff
+                         :children ((:type before :children ("old"))
+                                    (:type after :children ("new")))))
+                ('pros-cons '(:type pros-cons
+                              :children ((:type pro :children ("Fast"))
+                                         (:type con :children ("None")))))
+                ('demo '(:type demo :raw-content "Demo raw" :children ("Preview")))
+                ('include '(:type include :attrs (:src "a.el")
+                            :asset-data (:ok t :rel "a.el" :lang "elisp"
+                                         :start-line 1 :end-line 1 :content "(x)")))
+                ('code-ref '(:type code-ref :attrs (:src "a.el" :symbol "f")
+                             :asset-data (:ok t :rel "a.el" :symbol "f" :lang "elisp"
+                                          :start-line 1 :end-line 1 :content "(defun f ())")))
+                ('symbol '(:type symbol :attrs (:name "car")
+                           :asset-data (:ok t :name "car" :kind "函数"
+                                        :signature "(car LIST)" :summary "Return car.")))
+                ('project-tree '(:type project-tree :attrs (:path ".")
+                                 :asset-data (:ok t :rel "."
+                                              :items ((:name "etaf-doc.el" :rel "etaf-doc.el")))))
+                ('git-log '(:type git-log
+                            :asset-data (:ok t :commits ((:hash "abc1234" :date "2026-12-24"
+                                                          :author "ETAF" :subject "Init")))))
+                ('git-diff '(:type git-diff
+                             :asset-data (:ok t :lines ("@@ -1 +1 @@" "-a" "+b"))))
+                ('run '(:type run :raw-content "echo ok"))
+                (_ (list :type ty :attrs '(:title "Sample") :children '("Content"))))))
+           (views
+            (mapcar
+             (lambda (ty)
+               (let* ((node (funcall sample-node ty))
+                      (fn (plist-get (etaf-doc-registry-get reg ty) :view))
+                      (v (funcall fn (list :node node :palette pal :width 76))))
+                 (should v)
+                 v))
+             etaf-doc-standard-catalog-types)))
+      (unwind-protect
+          (progn
+            (etaf-mount buf (etaf-node 'column '(:width (ch 76)) views))
+            (with-current-buffer buf
+              (let ((txt (buffer-string)))
+                (should (string-match-p "Card Title" txt))
+                (should (string-match-p "Pic" txt))
+                (should (string-match-p "Hero" txt))
+                (should (string-match-p "abc1234" txt)))))
+        (when (buffer-live-p buf) (kill-buffer buf))))))
+
+(ert-deftest etaf-doc-tests-unified-cache-typeset-and-run-coordinator ()
+  "Unified cache dirs, refresh coalescing, page-colors, failed-TTL, figure & run work."
+  ;; 1. Cache directories and 0.12s refresh timer coalescing
+  (let ((process-environment (cons "XDG_CACHE_HOME=/tmp/etaf-xdg-probe"
+                                   process-environment)))
+    (should (equal (etaf-doc-cache-directory) "/tmp/etaf-xdg-probe/etaf-doc/"))
+    (should (equal (etaf-doc-cache-directory 'images)
+                   "/tmp/etaf-xdg-probe/etaf-doc/images/"))
+    (should (equal (etaf-doc-cache-directory 'typeset)
+                   "/tmp/etaf-xdg-probe/etaf-doc/typeset/")))
+  (let* ((hits 0)
+         (session (list :id 'probe))
+         (tm1 (etaf-doc-cache-schedule-refresh
+               session (lambda (_s) (cl-incf hits)) :pending 0.02 :timer))
+         (tm2 (etaf-doc-cache-schedule-refresh
+               session (lambda (_s) (cl-incf hits)) :pending 0.02 :timer)))
+    (should (timerp tm1))
+    (should-not tm2)
+    (sleep-for 0.06)
+    (should (= hits 1)))
+  ;; 2. 12-role page-colors & 120s failed-TTL helpers
+  (let* ((dual (etaf-dual-theme-palette :family 'everforest :appearance 'dark))
+         (colors (etaf-doc-typeset-page-colors dual)))
+    (dolist (role '(:ink :panel :panel2 :border :muted :quote
+                    :accent :ok :warn :important :danger :page))
+      (should (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'"
+                              (plist-get colors role)))))
+  (etaf-doc-typeset-clear-failed)
+  (etaf-doc-typeset-record-failure "bad-svg-key" "syntax error")
+  (should (equal (etaf-doc-typeset-failed-p "bad-svg-key" 120) "syntax error"))
+  (should-not (etaf-doc-typeset-failed-p "bad-svg-key" -1))
+  (should-not (etaf-doc-typeset-failed-p "bad-svg-key" 120))
+  ;; 3. Unified typeset figure view, external dot runner & L2 run-command
+  (let* ((dir (make-temp-file "etaf-doc-coord-" t))
+         (svg (etaf-doc-typeset-write-svg
+               dir "fig1" "<svg viewBox=\"0 0 240 120\"></svg>"))
+         (activated nil)
+         (math-v (etaf-doc-typeset-figure-view
+                  'math svg '(:width 60 :eq-number "(1.1)" :pixels (240 . 120))))
+         (diag-v (etaf-doc-typeset-figure-view
+                  'mermaid svg
+                  (list :width 60 :pixels '(240 . 120)
+                        :on-activate (lambda (p) (setq activated p)))))
+         (buf (generate-new-buffer " *etaf-doc-fig-test*"))
+         (ext-done nil)
+         (run-states nil))
+    (unwind-protect
+        (progn
+          (etaf-mount buf (etaf-node 'column '(:width (ch 64))
+                                     (list math-v diag-v)))
+          (with-current-buffer buf
+            (should (string-match-p "(1.1)" (buffer-string)))
+            (should (string-match-p "▲ mermaid" (buffer-string))))
+          ;; External dot diagram runner retints and writes SVG
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (cmd &rest _)
+                       (when (equal cmd "dot") "/usr/bin/dot")))
+                    ((symbol-function 'etaf-process-run)
+                     (lambda (_args &rest opts)
+                       (funcall (plist-get opts :callback)
+                                (list :status 'exit :exit 0
+                                      :output "<svg viewBox='0 0 80 40'><path stroke='black'/></svg>"))
+                       'fake-dot-job)))
+            (etaf-doc-typeset-request-external
+             "dot1" 'graphviz "digraph { a -> b }"
+             (etaf-dual-theme-palette :family 'document :appearance 'dark)
+             dir (lambda (p) (setq ext-done p)))
+            (sleep-for 0.03)
+            (should (and ext-done (file-exists-p ext-done))))
+          ;; Sandboxed L2 run-command blocks workspace escapes and runs confirmed cmds
+          (etaf-doc-assets-run-command
+           dir "echo hi" (lambda (st) (push st run-states))
+           '(:cwd "../../etc" :policy t))
+          (should (eq (plist-get (car run-states) :status) 'error))
+          (setq run-states nil)
+          (cl-letf (((symbol-function 'etaf-process-run)
+                     (lambda (_args &rest opts)
+                       (funcall (plist-get opts :callback)
+                                '(:status exit :exit 0 :output "hello\n"))
+                       'fake-run-job)))
+            (etaf-doc-assets-run-command
+             dir "echo hello" (lambda (st) (push st run-states))
+             (list :confirm-fn (lambda (_p _c _d) t)))
+            (setq run-states (nreverse run-states))
+            (should (eq (plist-get (nth 0 run-states) :status) 'running))
+            (should (eq (plist-get (nth 1 run-states) :status) 'ok))
+            (should (equal (plist-get (nth 1 run-states) :output) "hello")))
+          (ignore activated))
+      (when (buffer-live-p buf) (kill-buffer buf))
+      (delete-directory dir t))))
+
 (provide 'etaf-doc-tests)
 ;;; etaf-doc-tests.el ends here

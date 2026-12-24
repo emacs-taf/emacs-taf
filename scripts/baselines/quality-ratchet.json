@@ -256,12 +256,10 @@
       "swallowers": 2
     },
     "core/packages/etaf-doc/lisp/etaf-doc-assets.el": {
-      "max_depth": 20,
-      "swallowers": 7
+      "max_depth": 20
     },
     "core/packages/etaf-doc/lisp/etaf-doc-cache.el": {
-      "max_depth": 19,
-      "swallowers": 2
+      "max_depth": 19
     },
     "core/packages/etaf-doc/lisp/etaf-doc-highlight.el": {
       "swallowers": 1
@@ -269,15 +267,8 @@
     "core/packages/etaf-doc/lisp/etaf-doc-markdown.el": {
       "max_depth": 17
     },
-    "core/packages/etaf-doc/lisp/etaf-doc-qrcode.el": {
-      "swallowers": 1
-    },
-    "core/packages/etaf-doc/lisp/etaf-doc-theme.el": {
-      "swallowers": 2
-    },
     "core/packages/etaf-doc/lisp/etaf-doc-typeset.el": {
-      "max_depth": 20,
-      "swallowers": 5
+      "swallowers": 1
     },
     "core/packages/etaf-doc/lisp/etaf-doc-widgets.el": {
       "max_def_loc": 118,
@@ -407,12 +398,11 @@
       "file_loc": 954
     },
     "core/packages/etaf/lisp/etaf-behavior.el": {
-      "max_def_loc": 121,
+      "max_def_loc": 112,
       "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-canvas.el": {
-      "max_def_loc": 171,
-      "swallowers": 9
+      "max_def_loc": 125
     },
     "core/packages/etaf/lisp/etaf-component.el": {
       "max_def_loc": 205,
@@ -425,9 +415,8 @@
       "max_def_loc": 107
     },
     "core/packages/etaf/lisp/etaf-dual-theme.el": {
-      "file_loc": 1153,
-      "max_depth": 19,
-      "swallowers": 1
+      "file_loc": 913,
+      "max_depth": 19
     },
     "core/packages/etaf/lisp/etaf-events.el": {
       "max_depth": 19
@@ -436,7 +425,7 @@
       "max_def_loc": 122
     },
     "core/packages/etaf/lisp/etaf-gpu-backend.el": {
-      "file_loc": 1529,
+      "file_loc": 1525,
       "max_def_loc": 256,
       "max_depth": 25,
       "swallowers": 3
@@ -450,7 +439,7 @@
     },
     "core/packages/etaf/lisp/etaf-host-theme.el": {
       "max_def_loc": 191,
-      "swallowers": 2
+      "swallowers": 1
     },
     "core/packages/etaf/lisp/etaf-jump.el": {
       "max_depth": 21
@@ -460,14 +449,7 @@
       "swallowers": 3
     },
     "core/packages/etaf/lisp/etaf-keys.el": {
-      "file_loc": 1571,
-      "max_depth": 23,
-      "swallowers": 4
-    },
-    "core/packages/etaf/lisp/etaf-portal.el": {
-      "max_def_loc": 185,
-      "max_depth": 21,
-      "swallowers": 3
+      "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-posframe-layout.el": {
       "max_depth": 17
@@ -491,24 +473,16 @@
     "core/packages/etaf/lisp/etaf-process.el": {
       "swallowers": 1
     },
-    "core/packages/etaf/lisp/etaf-reactive.el": {
-      "swallowers": 1
-    },
     "core/packages/etaf/lisp/etaf-reconcile.el": {
       "file_loc": 1231
     },
     "core/packages/etaf/lisp/etaf-runtime.el": {
-      "file_loc": 973,
-      "max_def_loc": 102,
-      "swallowers": 2
+      "file_loc": 972
     },
     "core/packages/etaf/lisp/etaf-shell-key-help.el": {
       "max_def_loc": 118,
       "max_depth": 17,
       "swallowers": 1
-    },
-    "core/packages/etaf/lisp/etaf-txn.el": {
-      "swallowers": 2
     },
     "games/etaf-tanks/lisp/etaf-tanks-views.el": {
       "max_def_loc": 219,

@@ -9,6 +9,7 @@
 ;; without opening extra Emacs windows or buffers.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 (require 'cl-lib)
 (require 'subr-x)
 (require 'ebox)
@@ -21,25 +22,9 @@
 (require 'etaf-pane)
 (require 'etaf-keys-palette)
 
-(defun etaf--help-set-option (symbol value)
-  "Set custom option SYMBOL to VALUE and refresh ETAF base keymaps."
-  (set-default symbol value)
-  (when (fboundp 'etaf-keys-rebuild-base-maps)
-    (etaf-keys-rebuild-base-maps)))
-
-(defcustom etaf-key-help-open "?"
-  "Fallback key sequence opening `etaf-help' in `etaf-base-map', or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--help-set-option
-  :group 'etaf-keys)
-
 (defvar-local etaf--help-state nil
   "Open help's input scope and return location, or nil.")
 (put 'etaf--help-state 'permanent-local t)
-
-(defvar etaf-help-view-function nil
-  "Function of DATA and CLOSE returning the keyboard help View, or nil.
-`etaf-shell-key-help' installs its searchable catalog renderer when loaded.")
 
 (defun etaf--help-copy (value)
   "Detach all mutable containers and property-free strings in snapshot VALUE."
@@ -319,12 +304,6 @@
         (box :role 'button :tab-index 0 :aria-label "关闭帮助" :on-press close
           "Esc / C-g  关闭帮助"))))))
 
-(defun etaf--help-bind-base (map _modal-p)
-  "Bind `etaf-key-help-open' on base keymap MAP."
-  (when (and (stringp etaf-key-help-open)
-             (not (string-empty-p etaf-key-help-open)))
-    (define-key map (vconcat (kbd etaf-key-help-open)) #'etaf-help)))
-
 (defun etaf--help-active-p (runtime)
   "Return non-nil when key help is open on RUNTIME."
   (let ((buf (and runtime (etaf-runtime-buffer runtime))))
@@ -347,14 +326,6 @@
                   (define-key help-guard ev #'ignore))))))
         help-guard))))
 
-(defun etaf--help-reserved-events ()
-  "Reserve `etaf-key-help-open' against extension key layers."
-  (when (and (stringp etaf-key-help-open)
-             (not (string-empty-p etaf-key-help-open)))
-    (let ((ev (vconcat (kbd etaf-key-help-open))))
-      (when (> (length ev) 0)
-        (list ev)))))
-
 (defun etaf--help-unmount (runtime)
   "Clear buffer-local help state when RUNTIME unmounts."
   (let ((buf (and runtime (etaf-runtime-buffer runtime))))
@@ -362,10 +333,8 @@
       (with-current-buffer buf
         (kill-local-variable 'etaf--help-state)))))
 
-(add-hook 'etaf-keys-base-binding-functions #'etaf--help-bind-base)
 (setq etaf-keys-help-active-function #'etaf--help-active-p)
 (add-hook 'etaf-keys-modal-guard-functions #'etaf--help-modal-guard)
-(add-hook 'etaf-keys-reserved-event-functions #'etaf--help-reserved-events)
 (setq etaf-inspect-help-data-function #'etaf-help-data)
 (add-hook 'etaf-runtime-unmount-functions #'etaf--help-unmount)
 

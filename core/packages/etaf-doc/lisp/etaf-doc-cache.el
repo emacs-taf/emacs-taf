@@ -20,15 +20,28 @@
 (require 'url-parse)
 (require 'etaf)
 
+(defun etaf-doc-cache-directory (&optional subdir)
+  "Return the unified `~/.cache/etaf-doc/' root or SUBDIR directory path.
+SUBDIR may be a symbol or string (`images', `qrcode', `typeset', `diagrams').
+Honors `XDG_CACHE_HOME' when set and non-empty."
+  (let ((root (expand-file-name
+               "etaf-doc/"
+               (or (let ((xdg (getenv "XDG_CACHE_HOME")))
+                     (and xdg (not (string-empty-p xdg)) xdg))
+                   (expand-file-name "~/.cache")))))
+    (if subdir
+        (file-name-as-directory
+         (expand-file-name
+          (if (symbolp subdir) (symbol-name subdir) subdir)
+          root))
+      root)))
+
 (defconst etaf-doc-cache--default-root
-  (expand-file-name "etaf-doc/"
-                    (or (let ((xdg (getenv "XDG_CACHE_HOME")))
-                          (and xdg (not (string-empty-p xdg)) xdg))
-                        (expand-file-name "~/.cache")))
+  (etaf-doc-cache-directory)
   "Default root directory for `etaf-doc' disk caches.")
 
 (defconst etaf-doc-cache--default-image-directory
-  (expand-file-name "images/" etaf-doc-cache--default-root)
+  (etaf-doc-cache-directory 'images)
   "Default directory storing asynchronously cached remote images.")
 
 (defconst etaf-doc-cache--default-max-bytes (* 100 1024 1024)
@@ -104,7 +117,9 @@
             (let* ((victim (pop entries))
                    (size (nth 1 victim))
                    (file (nth 2 victim)))
-              (ignore-errors (delete-file file))
+              (condition-case _
+                  (delete-file file)
+                (file-error nil))
               (puthash file t evicted)
               (setq total-bytes (- total-bytes size)
                     total-files (1- total-files))))
@@ -297,7 +312,9 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
               (etaf-doc-cache-prune-directory dir max-bytes max-files)
               dest)
           (when (file-exists-p tmp)
-            (ignore-errors (delete-file tmp))))))))
+            (condition-case _
+                (delete-file tmp)
+              (file-error nil))))))))
 
 (defun etaf-doc-cache--fetch-async (url directory max-bytes max-files callback)
   "Download remote image URL asynchronously into DIRECTORY; invoke CALLBACK."
@@ -445,6 +462,32 @@ downloading.  OPTIONS is an optional plist supporting `:directory',
                                      :live-p live-p
                                      :on-ready on-ready))))))
         (etaf-doc-cache--pump)))))
+
+(defun etaf-doc-cache-schedule-refresh (session on-refresh
+                                                &optional pending-key delay
+                                                timer-key)
+  "Coalesce async asset repaint of plist SESSION onto a single timer.
+Waits DELAY seconds (default 0.12) before calling `(ON-REFRESH SESSION)'
+while SESSION's `:buffer' (when present on SESSION) remains live.
+PENDING-KEY defaults to `:asset-refresh-pending'; optional TIMER-KEY stores
+the timer on SESSION for teardown cancellation and returns it."
+  (when (and (consp session)
+             (or (not (plist-member session :buffer))
+                 (buffer-live-p (plist-get session :buffer))))
+    (let ((pkey (or pending-key :asset-refresh-pending)))
+      (unless (plist-get session pkey)
+        (plist-put session pkey t)
+        (let ((tm (run-at-time
+                   (or delay 0.12) nil
+                   (lambda ()
+                     (plist-put session pkey nil)
+                     (when timer-key (plist-put session timer-key nil))
+                     (when (and (or (not (plist-member session :buffer))
+                                    (buffer-live-p (plist-get session :buffer)))
+                                (functionp on-refresh))
+                       (funcall on-refresh session))))))
+          (when timer-key (plist-put session timer-key tm))
+          tm)))))
 
 (provide 'etaf-doc-cache)
 ;;; etaf-doc-cache.el ends here

@@ -8,6 +8,7 @@
 ;; frame creation (`etaf-posframe-show'), live reshaping, toggling and teardown.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-reactive)
@@ -128,26 +129,34 @@ handled through `etaf-runtime-set-dismiss-handler' and `C-g' stays native.")
     (funcall etaf-posframe--sync-modal-visibility-fn frame)))
 
 (defun etaf-posframe--refresh-hooks ()
-  "Install the dismiss hooks exactly while a panel needs them."
+  "Install panel, resize and theme hooks only while panels are live."
   (if (cl-some #'etaf-posframe--auto-panel-p etaf-posframe--panels)
       (add-hook 'pre-command-hook #'etaf-posframe--pre-command)
     (remove-hook 'pre-command-hook #'etaf-posframe--pre-command))
   (if etaf-posframe--panels
-      (add-hook 'post-command-hook #'etaf-posframe--follow-focus)
-    (remove-hook 'post-command-hook #'etaf-posframe--follow-focus))
-  (if etaf-posframe--panels
-      (add-function :after after-focus-change-function
-                    #'etaf-posframe--focus-change)
+      (progn
+        (add-hook 'post-command-hook #'etaf-posframe--follow-focus)
+        (add-hook 'window-size-change-functions #'etaf-posframe--window-size-changed)
+        (add-hook 'enable-theme-functions #'etaf-posframe--theme-changed)
+        (add-hook 'disable-theme-functions #'etaf-posframe--theme-changed)
+        (add-function :after after-focus-change-function
+                      #'etaf-posframe--focus-change))
+    (remove-hook 'post-command-hook #'etaf-posframe--follow-focus)
+    (remove-hook 'window-size-change-functions #'etaf-posframe--window-size-changed)
+    (remove-hook 'enable-theme-functions #'etaf-posframe--theme-changed)
+    (remove-hook 'disable-theme-functions #'etaf-posframe--theme-changed)
     (remove-function after-focus-change-function
-                     #'etaf-posframe--focus-change))
+                     #'etaf-posframe--focus-change)
+    (when (timerp etaf-posframe--theme-timer)
+      (cancel-timer etaf-posframe--theme-timer)
+      (setq etaf-posframe--theme-timer nil))
+    (etaf-posframe--cancel-inactive-timer))
   (if (cl-some #'etaf-posframe--panel-modal-p etaf-posframe--panels)
       (progn
         (add-hook 'window-buffer-change-functions #'etaf-posframe--modal-visibility-hook)
         (add-hook 'window-configuration-change-hook #'etaf-posframe--modal-visibility-hook))
     (remove-hook 'window-buffer-change-functions #'etaf-posframe--modal-visibility-hook)
     (remove-hook 'window-configuration-change-hook #'etaf-posframe--modal-visibility-hook))
-  (unless etaf-posframe--panels
-    (etaf-posframe--cancel-inactive-timer))
   (etaf-posframe--watch-hover))
 
 (defun etaf-posframe--raise-clicked-panel ()

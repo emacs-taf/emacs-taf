@@ -10,8 +10,8 @@
 
 ;;; Code:
 
-(require 'cl-lib)
-(require 'subr-x)
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
+(require 'cl-lib) (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
 (require 'etaf-context)
@@ -1234,7 +1234,7 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
                 :id id :runtime runtime :spec spec :seg seg :pctx pctx :call call
                 :txn etaf--txn
                 :cells (vconcat (list names)
-                                (mapcar (lambda (_) (etaf--ref-create)) names))
+                                (mapcar (lambda (p) (etaf--ref-create :readonly t :name p)) names))
                 :slots-ref (and runtime (etaf--ref-create
                                          :value (etaf--component-call-slots call))))))
     (setf (etaf--seg-data seg) inst

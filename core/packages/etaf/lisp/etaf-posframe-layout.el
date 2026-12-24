@@ -8,6 +8,7 @@
 ;; mouse drag tracking, keyboard move/resize and public panel accessors.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-reactive)
@@ -613,7 +614,6 @@ Works on headerless panels without `:title'.  When the pointer moves more than
     (etaf-posframe--panel-frame panel)))
 
 (setq etaf-posframe--drag-fn 'etaf-posframe-drag)
-(add-hook 'window-size-change-functions #'etaf-posframe--window-size-changed)
 
 (provide 'etaf-posframe-layout)
 ;;; etaf-posframe-layout.el ends here

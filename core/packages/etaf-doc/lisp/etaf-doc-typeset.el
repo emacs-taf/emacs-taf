@@ -4,10 +4,10 @@
 
 ;;; Commentary:
 ;;
-;; Single process-wide QuickJS native typesetting coordinator (`etaf-doc-typeset-native')
-;; shared across ETAF document renderers (`etaf-md', `etaf-org', `etaf-web'),
-;; plus fast zero-rasterization SVG/PNG/GIF/WebP/JPEG header dimension readers
-;; and Pele/MathJax theme option builders.
+;; Single process-wide QuickJS native typesetting coordinator
+;; (`etaf-doc-typeset-native') shared across ETAF document renderers, plus
+;; 12-role page color extraction, Pele/MathJax theme option builders, SVG
+;; sanitization/tinting, and 120s failed-TTL retry tracking.
 
 ;;; Code:
 
@@ -15,9 +15,11 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-cache)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
+(declare-function create-image "image" (file-or-data &optional type data-p &rest props))
 (declare-function etaf-doc--native-submit "ext:etaf-doc-typeset-native" (id kind source options timeout))
 (declare-function etaf-doc--native-poll "ext:etaf-doc-typeset-native" ())
 (declare-function etaf-doc--native-cancel "ext:etaf-doc-typeset-native" (id))
@@ -36,6 +38,9 @@
 
 (defconst etaf-doc-typeset--timeout-ms 10000
   "Default per-job timeout in milliseconds for the embedded QuickJS worker.")
+
+(defconst etaf-doc-typeset--failed-ttl 120
+  "Default seconds before a failed typeset cache key expires for retry.")
 
 (defconst etaf-doc-typeset--fonts
   '("LXGW WenKai" "LXGW WenKai Mono" "PingFang SC" "Hiragino Sans GB"
@@ -73,6 +78,37 @@
 (defvar etaf-doc-typeset--timer nil
   "Safety poll timer draining completions while native jobs are in flight.")
 
+(defvar etaf-doc-typeset--failed (make-hash-table :test #'equal)
+  "Failed typeset cache keys mapped to `(TIMESTAMP . MESSAGE)'.")
+
+;;; ---------------------------------------------------------------------------
+;;; 120s failed-TTL retry tracking
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-typeset-failed-p (key &optional ttl)
+  "Return failure message when KEY failed within TTL seconds (default 120).
+Automatically evicts expired entries and returns nil when KEY may retry."
+  (when-let* ((entry (gethash key etaf-doc-typeset--failed)))
+    (let ((limit (or ttl etaf-doc-typeset--failed-ttl)))
+      (if (and (consp entry) (< (- (float-time) (car entry)) limit))
+          (cdr entry)
+        (remhash key etaf-doc-typeset--failed)
+        nil))))
+
+(defun etaf-doc-typeset-record-failure (key &optional message)
+  "Record failure MESSAGE for typeset cache KEY with current timestamp."
+  (when key
+    (let ((msg (or message "typeset renderer failed")))
+      (puthash key (cons (float-time) msg) etaf-doc-typeset--failed)
+      msg)))
+
+(defun etaf-doc-typeset-clear-failed (&optional key)
+  "Clear failed typeset entry KEY, or clear all failed entries when KEY is nil."
+  (if key
+      (remhash key etaf-doc-typeset--failed)
+    (clrhash etaf-doc-typeset--failed))
+  nil)
+
 ;;; ---------------------------------------------------------------------------
 ;;; Native module discovery and worker lifecycle
 ;;; ---------------------------------------------------------------------------
@@ -96,21 +132,22 @@
            (expand-file-name "~/.cache")))))
 
 (defun etaf-doc-typeset--native-module-path ()
-  "Return the native typesetting module path if present in checkout or cache.
-Checks `etaf-doc/native/', `etaf-doc/', and
-`<native-cache-root>/etaf-doc/<version>/'."
+  "Return the native typesetting module path if present in checkout or cache."
   (when (and module-file-suffix (stringp module-file-suffix))
     (let* ((root (etaf-doc-typeset--package-root))
            (cache-root (etaf-doc-typeset--native-cache-root))
            (name (concat "etaf-doc-typeset-native" module-file-suffix))
            (candidates
             (delq nil
-                  (list (and root (expand-file-name name (expand-file-name "native" root)))
+                  (list (and root
+                             (expand-file-name
+                              name (expand-file-name "native" root)))
                         (and root (expand-file-name name root))
                         (expand-file-name
                          name
-                         (expand-file-name (concat "etaf-doc/" etaf-doc-typeset--native-version)
-                                           cache-root))))))
+                         (expand-file-name
+                          (concat "etaf-doc/" etaf-doc-typeset--native-version)
+                          cache-root))))))
       (cl-find-if #'file-exists-p candidates))))
 
 (defun etaf-doc-typeset--stop-timer ()
@@ -152,9 +189,7 @@ Checks `etaf-doc/native/', `etaf-doc/', and
       (etaf-doc-typeset--cancel-id id))))
 
 (defun etaf-doc-typeset--strip-tag-blocks (svg tag)
-  "Remove all `<TAG ...>...</TAG>' and self-closing `<TAG .../>' from SVG.
-Uses linear buffer search instead of backtracking regexps to avoid Emacs
-regex stack overflow on large SVGs."
+  "Remove all `<TAG ...>...</TAG>' and self-closing `<TAG .../>' from SVG."
   (with-temp-buffer
     (insert svg)
     (let ((case-fold-search t)
@@ -174,9 +209,7 @@ regex stack overflow on large SVGs."
     (buffer-string)))
 
 (defun etaf-doc-typeset--sanitize-svg (svg)
-  "Strip active elements, event handlers, and unsafe URI links from SVG.
-Guards MathJax's bundled `html' TeX extension (e.g. `\\href{javascript:...}')
-even when running against an earlier prebuilt native module."
+  "Strip active elements, event handlers, and unsafe URI links from SVG."
   (let ((case-fold-search t)
         (out (etaf-doc-typeset--strip-tag-blocks
               (etaf-doc-typeset--strip-tag-blocks svg "script")
@@ -194,20 +227,16 @@ even when running against an earlier prebuilt native module."
   (etaf-doc-typeset--sanitize-svg (or svg "")))
 
 (defun etaf-doc-typeset-tint-svg (svg ink &optional page-bg)
-  "Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG.
-Used for external diagram engines (`dot', `plantuml') that default to black
-lines and white backgrounds so diagrams remain legible in dark themes."
+  "Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG."
   (let ((out (or svg ""))
         (case-fold-search t))
     (when (and (stringp ink) (not (string-empty-p ink)))
-      ;; Make explicit white/opaque diagram background polygons transparent.
       (setq out (replace-regexp-in-string
                  "\\(<polygon[^>]*fill=[\"']\\)\\(?:white\\|#ffffff\\|#fff\\)\\([\"']\\)"
                  "\\1none\\2" out t))
       (setq out (replace-regexp-in-string
                  "\\(style=[\"'][^\"']*background:[ \t]*\\)\\(?:white\\|#ffffff\\|#fff\\)"
                  "\\1transparent" out t))
-      ;; Retint pure black strokes/fills to page ink when page is dark.
       (when (and (stringp page-bg)
                  (> (or (etaf-color-contrast page-bg "#ffffff") 0)
                     (or (etaf-color-contrast page-bg "#000000") 0)))
@@ -221,19 +250,22 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 
 (defun etaf-doc-typeset--write-svg (cache-dir key svg)
   "Write UTF-8 SVG text atomically into CACHE-DIR/KEY.svg and return that path."
-  (make-directory cache-dir t)
-  (let* ((target (expand-file-name (concat key ".svg") cache-dir))
-         (tmp (make-temp-file (expand-file-name ".typeset-" cache-dir) nil ".svg"))
-         (coding-system-for-write 'utf-8-unix)
-         (safe-svg (etaf-doc-typeset--sanitize-svg svg)))
-    (unwind-protect
-        (progn
-          (with-temp-file tmp (insert safe-svg))
-          (rename-file tmp target t)
-          (etaf-doc-cache-prune-directory cache-dir)
-          target)
-      (when (file-exists-p tmp)
-        (ignore-errors (delete-file tmp))))))
+  (let ((dir (or cache-dir (etaf-doc-cache-directory 'typeset))))
+    (make-directory dir t)
+    (let* ((target (expand-file-name (concat key ".svg") dir))
+           (tmp (make-temp-file (expand-file-name ".typeset-" dir) nil ".svg"))
+           (coding-system-for-write 'utf-8-unix)
+           (safe-svg (etaf-doc-typeset--sanitize-svg svg)))
+      (unwind-protect
+          (progn
+            (with-temp-file tmp (insert safe-svg))
+            (rename-file tmp target t)
+            (etaf-doc-cache-prune-directory dir)
+            target)
+        (when (file-exists-p tmp)
+          (condition-case _
+              (delete-file tmp)
+            (file-error nil)))))))
 
 (defun etaf-doc-typeset-write-svg (cache-dir key svg)
   "Sanitize and atomically write SVG to CACHE-DIR/KEY.svg, returning its path."
@@ -252,16 +284,19 @@ lines and white backgrounds so diagrams remain legible in dark themes."
            (on-done (plist-get req :on-done))
            (on-error (plist-get req :on-error)))
       (when (or (null live-p) (funcall live-p))
-        (let ((parsed (ignore-errors
-                        (json-parse-string json-text
-                                           :object-type 'plist
-                                           :array-type 'list
-                                           :false-object nil
-                                           :null-object nil))))
+        (let ((parsed (when (stringp json-text)
+                        (condition-case _
+                            (json-parse-string json-text
+                                               :object-type 'plist
+                                               :array-type 'list
+                                               :false-object nil
+                                               :null-object nil)
+                          (json-parse-error nil)))))
           (if (and (plist-get parsed :ok) (stringp (plist-get parsed :svg)))
               (condition-case err
                   (let ((path (etaf-doc-typeset--write-svg
                                cache-dir key (plist-get parsed :svg))))
+                    (etaf-doc-typeset-clear-failed key)
                     (when (functionp on-done)
                       (run-at-time 0 nil on-done path)))
                 (error
@@ -271,6 +306,8 @@ lines and white backgrounds so diagrams remain legible in dark themes."
                    (code (or (plist-get err :code) "render"))
                    (msg (or (plist-get err :message) "native renderer failed"))
                    (transient (member code '("timeout" "cancelled" "memory" "engine"))))
+              (unless transient
+                (etaf-doc-typeset-record-failure key msg))
               (when (functionp on-error)
                 (funcall on-error msg (not transient))))))))))
 
@@ -320,7 +357,8 @@ lines and white backgrounds so diagrams remain legible in dark themes."
   (when module-file-suffix
     (unless (featurep 'etaf-doc-typeset-native)
       (when-let* ((path (etaf-doc-typeset--native-module-path))
-                  (mtime (file-attribute-modification-time (file-attributes path))))
+                  (mtime (file-attribute-modification-time
+                          (file-attributes path))))
         (unless (and (consp etaf-doc-typeset--native-failed)
                      (equal (car etaf-doc-typeset--native-failed) path)
                      (equal (cdr etaf-doc-typeset--native-failed) mtime))
@@ -336,7 +374,8 @@ lines and white backgrounds so diagrams remain legible in dark themes."
                       (error-message-string err)))))))
     (when (featurep 'etaf-doc-typeset-native)
       (unless etaf-doc-typeset--native-loaded
-        (setq etaf-doc-typeset--native-loaded (or (etaf-doc-typeset--native-module-path) t)))
+        (setq etaf-doc-typeset--native-loaded
+              (or (etaf-doc-typeset--native-module-path) t)))
       (unless (process-live-p etaf-doc-typeset--channel)
         (let ((proc (make-pipe-process
                      :name "etaf-doc-typeset-native"
@@ -362,7 +401,7 @@ lines and white backgrounds so diagrams remain legible in dark themes."
              (fboundp 'etaf-doc--native-shutdown))
     (etaf-doc--native-shutdown))
   (when (process-live-p etaf-doc-typeset--channel)
-    (ignore-errors (delete-process etaf-doc-typeset--channel)))
+    (delete-process etaf-doc-typeset--channel))
   (setq etaf-doc-typeset--channel nil))
 
 (add-hook 'kill-emacs-hook #'etaf-doc-typeset--shutdown)
@@ -380,9 +419,7 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 (defun etaf-doc-typeset-cancel (target)
   "Cancel queued or in-flight native typeset jobs matching TARGET.
 TARGET may be an integer request id, a string cache key, a predicate function
-called with each request plist, or `all'.  Forwards cancellation to
-`etaf-doc--native-cancel' for in-flight jobs and stops the drain timer when
-no active jobs remain.  Return the number of cancelled requests."
+called with each request plist, or `all'.  Return cancelled count."
   (let ((ids nil))
     (cond
      ((integerp target)
@@ -410,11 +447,8 @@ no active jobs remain.  Return the number of cancelled requests."
 (defun etaf-doc-typeset-request (key kind source options-json cache-dir on-done
                                      &optional on-error live-p)
   "Queue SOURCE of KIND (`mermaid' or `math') for KEY on the QuickJS worker.
-Writes the rendered SVG to CACHE-DIR/KEY.svg and invokes `(ON-DONE PATH)' on
-success, or `(ON-ERROR MESSAGE FATAL-P)' on failure.  Optional LIVE-P is a
-zero-argument predicate checked before dispatch, during drain, and before
-delivering results; jobs whose LIVE-P returns nil are cancelled via
-`etaf-doc--native-cancel'.  Return the positive integer request id, or nil."
+Writes CACHE-DIR/KEY.svg (defaulting to `~/.cache/etaf-doc/typeset/') and
+invokes `(ON-DONE PATH)' or `(ON-ERROR MESSAGE FATAL-P)'."
   (when (etaf-doc-typeset--ensure-native)
     (etaf-doc-typeset--sweep-stale)
     (if (and live-p (not (funcall live-p)))
@@ -422,10 +456,11 @@ delivering results; jobs whose LIVE-P returns nil are cancelled via
           (etaf-doc-typeset--sync-timer)
           nil)
       (let ((id (cl-incf etaf-doc-typeset--serial))
+            (dir (or cache-dir (etaf-doc-cache-directory 'typeset)))
             (kind-str (if (symbolp kind) (symbol-name kind) (format "%s" kind))))
         (puthash id (list :key key
                           :kind kind
-                          :cache-dir cache-dir
+                          :cache-dir dir
                           :on-done on-done
                           :on-error on-error
                           :live-p live-p)
@@ -438,14 +473,47 @@ delivering results; jobs whose LIVE-P returns nil are cancelled via
         id))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Shared typography and Pele/MathJax theme option builder
+;;; 12-role page color extractor and Pele/MathJax theme option builder
 ;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-typeset-page-colors (palette &optional background)
+  "Extract the 12 `#rrggbb' page color roles from PALETTE and BACKGROUND.
+PALETTE may be a semantic document alist, an `etaf-dual-theme-palette' plist,
+a pre-extracted typeset plist, or a render ENV plist carrying `:palette'."
+  (let* ((env-p (and (consp palette) (keywordp (car palette))
+                     (plist-member palette :palette)))
+         (pal (if env-p (plist-get palette :palette) palette))
+         (bg-ov (or background (and env-p (plist-get palette :background))))
+         (hex (lambda (key &optional fb)
+                (when-let* ((c (or (etaf-doc-theme-color pal key) fb)))
+                  (etaf-doc-theme-hex-color c)))))
+    (list :ink (funcall hex :ink "#1f2328")
+          :panel (funcall hex :panel "#f6f8fa")
+          :panel2 (funcall hex :panel2 "#eaeef2")
+          :border (funcall hex :border "#d1d9e0")
+          :muted (funcall hex :muted "#59636e")
+          :quote (or (funcall hex :quote-bg)
+                     (let ((q (etaf-doc-theme--raw-get pal :quote)))
+                       (and q (etaf-doc-theme-hex-color q)))
+                     (funcall hex :panel "#f6f8fa"))
+          :accent (funcall hex :accent "#0969da")
+          :ok (funcall hex :ok "#1a7f37")
+          :warn (funcall hex :warn "#9a6700")
+          :important (funcall hex :important "#8250df")
+          :danger (funcall hex :danger "#cf222e")
+          :page (if bg-ov
+                    (etaf-doc-theme-hex-color bg-ov)
+                  (or (let ((pg (etaf-doc-theme--raw-get pal :page)))
+                        (and pg (etaf-doc-theme-hex-color pg)))
+                      (funcall hex :bg "#ffffff"))))))
 
 (defun etaf-doc-typeset--font-family ()
   "Return the proportional font stack for Mermaid and MathJax rendering."
-  (let* ((family (ignore-errors (face-attribute 'default :family nil t)))
+  (let* ((family (and (facep 'default)
+                      (face-attribute 'default :family nil t)))
          (names (if (and (stringp family)
                          (not (string-empty-p family))
+                         (not (string-prefix-p "unspecified" family))
                          (not (string= family "default")))
                     (cons family etaf-doc-typeset--fonts)
                   etaf-doc-typeset--fonts)))
@@ -455,19 +523,19 @@ delivering results; jobs whose LIVE-P returns nil are cancelled via
   "Return the monospace font stack for diagram code labels."
   (mapconcat #'identity etaf-doc-typeset--mono-fonts ", "))
 
-(defun etaf-doc-typeset--pele-theme (palette)
-  "Build a Pele CSS custom-property hash table from hex PALETTE plist."
-  (let* ((page (plist-get palette :page))
-         (ink (plist-get palette :ink))
-         (muted (plist-get palette :muted))
-         (border (plist-get palette :border))
-         (panel (plist-get palette :panel))
-         (panel2 (plist-get palette :panel2))
-         (accent (plist-get palette :accent))
-         (ok (plist-get palette :ok))
-         (warn (plist-get palette :warn))
-         (important (plist-get palette :important))
-         (danger (plist-get palette :danger))
+(defun etaf-doc-typeset--pele-theme (colors)
+  "Build a Pele CSS custom-property hash table from 12-role hex COLORS plist."
+  (let* ((page (plist-get colors :page))
+         (ink (plist-get colors :ink))
+         (muted (plist-get colors :muted))
+         (border (plist-get colors :border))
+         (panel (plist-get colors :panel))
+         (panel2 (plist-get colors :panel2))
+         (accent (plist-get colors :accent))
+         (ok (plist-get colors :ok))
+         (warn (plist-get colors :warn))
+         (important (plist-get colors :important))
+         (danger (plist-get colors :danger))
          (line (and muted ink (etaf-color-mix muted ink 0.35)))
          (stroke (and border muted (etaf-color-mix border muted 0.35)))
          (table (make-hash-table :test #'equal)))
@@ -499,16 +567,22 @@ delivering results; jobs whose LIVE-P returns nil are cancelled via
 
 (defun etaf-doc-typeset-options-json (kind palette &optional options)
   "Return the JSON options string for KIND (`mermaid' or `math') from PALETTE.
-PALETTE is a plist of `#rrggbb' role colors (`:page', `:ink', `:muted',
-`:border', `:panel', `:panel2', `:accent', `:ok', `:warn', `:important',
-`:danger').  OPTIONS accepts `:font-size', `:pixels', `:cell-height', `:scale',
-`:font-family' and `:mono-family'."
-  (let* ((scale (or (plist-get options :scale) etaf-doc-typeset--default-scale))
-         (font (or (plist-get options :font-family) (etaf-doc-typeset--font-family)))
-         (mono (or (plist-get options :mono-family) (etaf-doc-typeset--mono-font-family))))
+PALETTE may be a 12-role typeset plist, an `etaf-dual-theme-palette' plist,
+a semantic document alist, or a render ENV plist.  OPTIONS accepts
+`:font-size', `:pixels', `:cell-height', `:scale', `:font-family' and
+`:mono-family'."
+  (let* ((colors (if (and (consp palette) (keywordp (car palette))
+                          (plist-get palette :page) (plist-get palette :ink))
+                     palette
+                   (etaf-doc-typeset-page-colors palette)))
+         (scale (or (plist-get options :scale) etaf-doc-typeset--default-scale))
+         (font (or (plist-get options :font-family)
+                   (etaf-doc-typeset--font-family)))
+         (mono (or (plist-get options :mono-family)
+                   (etaf-doc-typeset--mono-font-family))))
     (if (eq kind 'math)
         (json-serialize
-         `((ink . ,(or (plist-get palette :ink) "#1f2328"))
+         `((ink . ,(or (plist-get colors :ink) "#1f2328"))
            (pixels . ,(max 12 (round (or (plist-get options :pixels)
                                          (plist-get options :font-size)
                                          16))))
@@ -523,7 +597,7 @@ PALETTE is a plist of `#rrggbb' role colors (`:page', `:ink', `:muted',
          (measureText . t)
          (transparentBackground . t)
          (scale . ,scale)
-         (theme . ,(etaf-doc-typeset--pele-theme palette)))
+         (theme . ,(etaf-doc-typeset--pele-theme colors)))
        :false-object :false))))
 
 ;;; ---------------------------------------------------------------------------
@@ -531,14 +605,13 @@ PALETTE is a plist of `#rrggbb' role colors (`:page', `:ink', `:muted',
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-typeset--svg-pixels (path)
-  "Read `(WIDTH . HEIGHT)' from SVG `<svg>' header at PATH, or nil.
-Prioritizes explicit numeric `width'/`height' attributes (including 2x Retina
-diagrams emitted with `viewBox=\"0 0 W H\" width=\"2W\" height=\"2H\"'), ignoring
-percentage values, and falls back to `viewBox' when attributes are omitted."
+  "Read `(WIDTH . HEIGHT)' from SVG `<svg>' header at PATH, or nil."
   (when (and (stringp path) (file-readable-p path))
     (with-temp-buffer
       (set-buffer-multibyte nil)
-      (when (ignore-errors (insert-file-contents-literally path nil 0 4096))
+      (when (condition-case _
+                (insert-file-contents-literally path nil 0 4096)
+              (file-error nil))
         (goto-char (point-min))
         (let ((case-fold-search t))
           (when (re-search-forward "<svg\\b[^>]*>" nil t)
@@ -568,77 +641,92 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
                ((and vb-w vb-h)
                 (cons vb-w vb-h))))))))))
 
+(defun etaf-doc-typeset--webp-pixels (size)
+  "Read `(WIDTH . HEIGHT)' from WebP header in current unibyte buffer of SIZE."
+  (let ((chunk (buffer-substring-no-properties 13 17)))
+    (cond
+     ((equal chunk "VP8X")
+      (let ((w (1+ (+ (char-after 25) (ash (char-after 26) 8)
+                      (ash (char-after 27) 16))))
+            (h (1+ (+ (char-after 28) (ash (char-after 29) 8)
+                      (ash (char-after 30) 16)))))
+        (when (and (> w 0) (> h 0)) (cons w h))))
+     ((and (equal chunk "VP8L") (= (char-after 21) #x2f))
+      (let* ((bits (+ (char-after 22) (ash (char-after 23) 8)
+                      (ash (char-after 24) 16) (ash (char-after 25) 24)))
+             (w (1+ (logand bits #x3fff)))
+             (h (1+ (logand (ash bits -14) #x3fff))))
+        (when (and (> w 0) (> h 0)) (cons w h))))
+     ((and (>= size 30)
+           (equal chunk "VP8 ")
+           (= (char-after 24) #x9d)
+           (= (char-after 25) #x01)
+           (= (char-after 26) #x2a))
+      (let ((w (logand (+ (char-after 27) (ash (char-after 28) 8)) #x3fff))
+            (h (logand (+ (char-after 29) (ash (char-after 30) 8)) #x3fff)))
+        (when (and (> w 0) (> h 0)) (cons w h)))))))
+
+(defun etaf-doc-typeset--jpeg-pixels (size)
+  "Read `(WIDTH . HEIGHT)' from JPEG SOF marker in unibyte buffer of SIZE."
+  (let ((pos 3)
+        (found nil))
+    (while (and (not found) (< (1+ pos) size))
+      (while (and (< pos size) (/= (char-after pos) #xff))
+        (setq pos (1+ pos)))
+      (while (and (< pos size) (= (char-after pos) #xff))
+        (setq pos (1+ pos)))
+      (when (< pos size)
+        (let ((marker (char-after pos)))
+          (setq pos (1+ pos))
+          (cond
+           ((or (= marker #x01) (and (>= marker #xd0) (<= marker #xd9))) nil)
+           ((and (memq marker '(#xc0 #xc1 #xc2 #xc3 #xc5 #xc6 #xc7
+                                     #xc9 #xca #xcb #xcd #xce #xcf))
+                 (<= (+ pos 6) size))
+            (let ((h (+ (ash (char-after (+ pos 3)) 8)
+                        (char-after (+ pos 4))))
+                  (w (+ (ash (char-after (+ pos 5)) 8)
+                        (char-after (+ pos 6)))))
+              (when (and (> w 0) (> h 0)) (setq found (cons w h)))))
+           ((<= (1+ pos) size)
+            (let ((len (+ (ash (char-after pos) 8) (char-after (1+ pos)))))
+              (setq pos (if (< len 2) size (+ pos len)))))
+           (t (setq pos size))))))
+    found))
+
 (defun etaf-doc-typeset--raster-pixels (path)
   "Read `(WIDTH . HEIGHT)' from PNG, GIF, WebP or JPEG headers at PATH, or nil."
   (when (and (stringp path) (file-readable-p path))
-    (ignore-errors
-      (with-temp-buffer
-        (set-buffer-multibyte nil)
-        (insert-file-contents-literally path nil 0 65536)
-        (let ((size (buffer-size)))
-          (cond
-           ((and (>= size 24)
-                 (equal (buffer-substring-no-properties 1 9)
-                        "\x89PNG\r\n\x1a\n"))
-            (let ((w (+ (ash (char-after 17) 24) (ash (char-after 18) 16)
-                        (ash (char-after 19) 8) (char-after 20)))
-                  (h (+ (ash (char-after 21) 24) (ash (char-after 22) 16)
-                        (ash (char-after 23) 8) (char-after 24))))
-              (when (and (> w 0) (> h 0)) (cons w h))))
-           ((and (>= size 10)
-                 (member (buffer-substring-no-properties 1 7) '("GIF87a" "GIF89a")))
-            (let ((w (+ (char-after 7) (ash (char-after 8) 8)))
-                  (h (+ (char-after 9) (ash (char-after 10) 8))))
-              (when (and (> w 0) (> h 0)) (cons w h))))
-           ((and (>= size 30)
-                 (equal (buffer-substring-no-properties 1 5) "RIFF")
-                 (equal (buffer-substring-no-properties 9 13) "WEBP"))
-            (let ((chunk (buffer-substring-no-properties 13 17)))
-              (cond
-               ((equal chunk "VP8X")
-                (let ((w (1+ (+ (char-after 25) (ash (char-after 26) 8)
-                                (ash (char-after 27) 16))))
-                      (h (1+ (+ (char-after 28) (ash (char-after 29) 8)
-                                (ash (char-after 30) 16)))))
-                  (when (and (> w 0) (> h 0)) (cons w h))))
-               ((and (equal chunk "VP8L") (= (char-after 21) #x2f))
-                (let* ((bits (+ (char-after 22) (ash (char-after 23) 8)
-                                (ash (char-after 24) 16) (ash (char-after 25) 24)))
-                       (w (1+ (logand bits #x3fff)))
-                       (h (1+ (logand (ash bits -14) #x3fff))))
-                  (when (and (> w 0) (> h 0)) (cons w h))))
-               ((and (equal chunk "VP8 ")
-                     (= (char-after 24) #x9d)
-                     (= (char-after 25) #x01)
-                     (= (char-after 26) #x2a))
-                (let ((w (logand (+ (char-after 27) (ash (char-after 28) 8)) #x3fff))
-                      (h (logand (+ (char-after 29) (ash (char-after 30) 8)) #x3fff)))
-                  (when (and (> w 0) (> h 0)) (cons w h)))))))
-           ((and (>= size 4)
-                 (= (char-after 1) #xff)
-                 (= (char-after 2) #xd8))
-            (let ((pos 3) (found nil))
-              (while (and (not found) (< (1+ pos) size))
-                (while (and (< pos size) (/= (char-after pos) #xff))
-                  (setq pos (1+ pos)))
-                (while (and (< pos size) (= (char-after pos) #xff))
-                  (setq pos (1+ pos)))
-                (when (< pos size)
-                  (let ((marker (char-after pos)))
-                    (setq pos (1+ pos))
-                    (cond
-                     ((or (= marker #x01) (and (>= marker #xd0) (<= marker #xd9))) nil)
-                     ((and (memq marker '(#xc0 #xc1 #xc2 #xc3 #xc5 #xc6 #xc7
-                                               #xc9 #xca #xcb #xcd #xce #xcf))
-                           (<= (+ pos 6) size))
-                      (let ((h (+ (ash (char-after (+ pos 3)) 8) (char-after (+ pos 4))))
-                            (w (+ (ash (char-after (+ pos 5)) 8) (char-after (+ pos 6)))))
-                        (when (and (> w 0) (> h 0)) (setq found (cons w h)))))
-                     ((<= (1+ pos) size)
-                      (let ((len (+ (ash (char-after pos) 8) (char-after (1+ pos)))))
-                        (setq pos (if (< len 2) size (+ pos len)))))
-                     (t (setq pos size))))))
-              found))))))))
+    (condition-case _
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (insert-file-contents-literally path nil 0 65536)
+          (let ((size (buffer-size)))
+            (cond
+             ((and (>= size 24)
+                   (equal (buffer-substring-no-properties 1 9)
+                          "\x89PNG\r\n\x1a\n"))
+              (let ((w (+ (ash (char-after 17) 24) (ash (char-after 18) 16)
+                          (ash (char-after 19) 8) (char-after 20)))
+                    (h (+ (ash (char-after 21) 24) (ash (char-after 22) 16)
+                          (ash (char-after 23) 8) (char-after 24))))
+                (when (and (> w 0) (> h 0)) (cons w h))))
+             ((and (>= size 10)
+                   (member (buffer-substring-no-properties 1 7)
+                           '("GIF87a" "GIF89a")))
+              (let ((w (+ (char-after 7) (ash (char-after 8) 8)))
+                    (h (+ (char-after 9) (ash (char-after 10) 8))))
+                (when (and (> w 0) (> h 0)) (cons w h))))
+             ((and (>= size 30)
+                   (equal (buffer-substring-no-properties 1 5) "RIFF")
+                   (equal (buffer-substring-no-properties 9 13) "WEBP"))
+              (etaf-doc-typeset--webp-pixels size))
+             ((and (>= size 4)
+                   (= (char-after 1) #xff)
+                   (= (char-after 2) #xd8))
+              (etaf-doc-typeset--jpeg-pixels size)))))
+      (file-error nil)
+      (args-out-of-range nil))))
 
 (defun etaf-doc-typeset-image-pixels (path)
   "Return `(WIDTH . HEIGHT)' in pixels for PATH via fast header inspection."
@@ -650,20 +738,21 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
              (etaf-doc-typeset--raster-pixels path))
             (_ (or (etaf-doc-typeset--raster-pixels path)
                    (etaf-doc-typeset--svg-pixels path))))
-          (ignore-errors (image-size (create-image path) t))))))
+          (when (and (plist-get (etaf-display-capabilities) :graphic)
+                     (fboundp 'create-image)
+                     (fboundp 'image-size))
+            (condition-case _
+                (image-size (create-image path) t)
+              (error nil)))))))
 
-(defun etaf-doc-typeset-grid-for-pixels (pixels max-columns &optional max-rows cell-metrics)
-  "Return `(COLUMNS . ROWS)' fitting PIXELS inside MAX-COLUMNS and MAX-ROWS.
-CELL-METRICS is an optional `(CHAR-WIDTH . LINE-HEIGHT)' cons; defaults to the
-current display's pixel cell metrics via `etaf-display-capabilities'."
+(defun etaf-doc-typeset-grid-for-pixels (pixels max-columns
+                                                &optional max-rows cell-metrics)
+  "Return `(COLUMNS . ROWS)' fitting PIXELS inside MAX-COLUMNS and MAX-ROWS."
   (if (or (not (consp pixels))
           (not (numberp (car pixels)))
           (not (numberp (cdr pixels))))
       (cons (min max-columns 48) (min (or max-rows 14) 14))
-    (let* ((metrics (or cell-metrics
-                        (let ((caps (etaf-display-capabilities)))
-                          (cons (max 1 (or (plist-get caps :cell-width) 8))
-                                (max 1 (or (plist-get caps :cell-height) 16))))))
+    (let* ((metrics (or cell-metrics (etaf-doc-theme-cell-metrics)))
            (cw (float (max 1 (car metrics))))
            (ch (float (max 1 (cdr metrics))))
            (nw (max 1.0 (float (car pixels))))

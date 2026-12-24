@@ -9,6 +9,7 @@
 ;; those capabilities to application callbacks and reactive batches.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'ebox)

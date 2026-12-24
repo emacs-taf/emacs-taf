@@ -8,6 +8,7 @@
 ;; about any consumer shell; shells subscribe reactively with zero polling.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)

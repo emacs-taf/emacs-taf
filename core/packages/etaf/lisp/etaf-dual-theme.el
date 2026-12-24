@@ -20,6 +20,7 @@
 ;;      interactive switching via `M-x etaf-select-theme'.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -29,6 +30,7 @@
 (require 'etaf-color)
 (require 'etaf-host-theme)
 (require 'etaf-app)
+(require 'etaf-dual-theme-specs)
 
 (defvar etaf-dual-theme--family-ref
   (etaf-ref 'paper :name 'etaf-theme-family)
@@ -66,425 +68,18 @@
 (defvar etaf-dual-theme--in-setter nil
   "Non-nil while synchronizing a theme variable and its reactive ref.")
 
-(defconst etaf-dual-theme--builtin-specs
-  '((linear
-     :label "Linear (Porcelain / Graphite)"
-     :light-label "Porcelain"
-     :dark-label "Graphite"
-     :light (:bg "#FCFCFD" :fg "#181B22"
-             :sidebar "#F3F4F7" :surface-1 "#F0F2F7" :surface-2 "#E5E8F0" :surface-3 "#DADEE8"
-             :sunken "#F3F4F7" :track "#DADEE8"
-             :ink-2 "#4A5365" :ink-3 "#636D80"
-             :border "#DCE0EA" :border-subtle "#E6E9F0" :border-strong "#C5CBD8"
-             :select "#E6EDFF" :hover "#ECEFF6"
-             :accent "#3B5BDB" :accent-fg "#FFFFFF" :accent-soft "#E4EBFF"
-             :ok "#157A4E" :ok-soft "#E0F5EB"
-             :warn "#A65B0A" :warn-soft "#FDF0DE"
-             :danger "#C92A3E" :danger-soft "#FCE8EB"
-             :info "#0B6E87" :info-soft "#E1F3F8"
-             :violet "#6741D9" :violet-soft "#EFEAFF")
-     :dark  (:bg "#1E222A" :fg "#EAEFF7"
-             :sidebar "#171A20" :surface-1 "#262B35" :surface-2 "#2F3643" :surface-3 "#394150"
-             :sunken "#171A20" :track "#394150"
-             :ink-2 "#A3ADC0" :ink-3 "#838DA0"
-             :border "#323947" :border-subtle "#292F3B" :border-strong "#465063"
-             :select "#25324C" :hover "#252A34"
-             :accent "#789EFF" :accent-fg "#0F1523" :accent-soft "#223152"
-             :ok "#4CC38A" :ok-soft "#1C382C"
-             :warn "#F0A43C" :warn-soft "#3B2E1D"
-             :danger "#F57684" :danger-soft "#3F232A"
-             :info "#56C2E6" :info-soft "#1C3542"
-             :violet "#AC92FF" :violet-soft "#2C2547"))
-
-    (paper
-     :label "Paper (Warm Paper / Espresso)"
-     :light-label "Warm Paper"
-     :dark-label "Espresso"
-     :light (:bg "#FAF8F4" :fg "#221F1A"
-             :sidebar "#F1EEE7" :surface-1 "#ECE8DF" :surface-2 "#E2DDD2" :surface-3 "#D6D0C3"
-             :sunken "#F1EEE7" :track "#D6D0C3"
-             :ink-2 "#575147" :ink-3 "#6E675C"
-             :border "#DDD7CA" :border-subtle "#E6E1D5" :border-strong "#C8C0B0"
-             :select "#E1ECF7" :hover "#EFECE4"
-             :accent "#2864A6" :accent-fg "#FFFFFF" :accent-soft "#DFECF8"
-             :ok "#1F754D" :ok-soft "#E0F2E8"
-             :warn "#A15C0D" :warn-soft "#F9ECDA"
-             :danger "#C23232" :danger-soft "#FBE6E6"
-             :info "#166E80" :info-soft "#E0F0F3"
-             :violet "#6540BA" :violet-soft "#EDE7FA")
-     :dark  (:bg "#201F1C" :fg "#ECE7DF"
-             :sidebar "#181715" :surface-1 "#292723" :surface-2 "#33302B" :surface-3 "#3D3933"
-             :sunken "#181715" :track "#3D3933"
-             :ink-2 "#AAA396" :ink-3 "#8C8579"
-             :border "#36332D" :border-subtle "#2D2A25" :border-strong "#4B463E"
-             :select "#27313E" :hover "#272521"
-             :accent "#72ACEB" :accent-fg "#121820" :accent-soft "#233345"
-             :ok "#58B881" :ok-soft "#1F3629"
-             :warn "#E6A145" :warn-soft "#3A2E1E"
-             :danger "#EE7D77" :danger-soft "#3D2524"
-             :info "#5CC0D0" :info-soft "#1E3438"
-             :violet "#B597F2" :violet-soft "#2E2640"))
-
-    (github
-     :label "GitHub Primer (Daylight / Dimmed)"
-     :light-label "Daylight"
-     :dark-label "Dimmed"
-     :light (:bg "#FFFFFF" :fg "#1F2328"
-             :sidebar "#F4F6F9" :surface-1 "#EEF2F6" :surface-2 "#E3E8EF" :surface-3 "#D6DEE8"
-             :sunken "#F4F6F9" :track "#D6DEE8"
-             :ink-2 "#4D5560" :ink-3 "#636C76"
-             :border "#D8E0E8" :border-subtle "#E5EAF0" :border-strong "#BCC6D2"
-             :select "#E4F0FE" :hover "#EFF3F8"
-             :accent "#0969DA" :accent-fg "#FFFFFF" :accent-soft "#DDF4FF"
-             :ok "#1A7F37" :ok-soft "#DAFBE1"
-             :warn "#9A6700" :warn-soft "#FFF5D6"
-             :danger "#CF222E" :danger-soft "#FFEBE9"
-             :info "#056D82" :info-soft "#E0F4F8"
-             :violet "#8250DF" :violet-soft "#F3ECFF")
-     :dark  (:bg "#22272E" :fg "#E6EDF3"
-             :sidebar "#1B2026" :surface-1 "#2B313A" :surface-2 "#343B46" :surface-3 "#3E4754"
-             :sunken "#1B2026" :track "#3E4754"
-             :ink-2 "#A2ABB8" :ink-3 "#87919E"
-             :border "#373E47" :border-subtle "#2E353E" :border-strong "#4C5663"
-             :select "#253852" :hover "#292F38"
-             :accent "#58A6FF" :accent-fg "#0D1520" :accent-soft "#203655"
-             :ok "#57AB5A" :ok-soft "#1F3A28"
-             :warn "#E3A33B" :warn-soft "#3D301D"
-             :danger "#F47067" :danger-soft "#422426"
-             :info "#56C2DB" :info-soft "#1E3842"
-             :violet "#B083F0" :violet-soft "#2F2646"))
-
-    (catppuccin
-     :label "Catppuccin (Latte / Mocha)"
-     :light-label "Latte"
-     :dark-label "Mocha"
-     :light (:bg "#EFF1F5" :fg "#303446"
-             :sidebar "#E6E9EF" :surface-1 "#E2E6EE" :surface-2 "#D5DAE5" :surface-3 "#C7CDDC"
-             :sunken "#E6E9EF" :track "#C7CDDC"
-             :ink-2 "#4C4F69" :ink-3 "#5E627A"
-             :border "#CCD0DA" :border-subtle "#DCE0E8" :border-strong "#B5BBD0"
-             :select "#D8E4FC" :hover "#E4E8F1"
-             :accent "#195DE6" :accent-fg "#FFFFFF" :accent-soft "#D8E5FD"
-             :ok "#1D7838" :ok-soft "#D8F0DF"
-             :warn "#9C5708" :warn-soft "#F7E7D2"
-             :danger "#C81038" :danger-soft "#F9D9E1"
-             :info "#04728D" :info-soft "#D7EEF4"
-             :violet "#7C34E0" :violet-soft "#EAE0FC")
-     :dark  (:bg "#1E1E2E" :fg "#E2E7FA"
-             :sidebar "#181825" :surface-1 "#27283D" :surface-2 "#313244" :surface-3 "#3D3F56"
-             :sunken "#181825" :track "#3D3F56"
-             :ink-2 "#A6ADC8" :ink-3 "#878FA8"
-             :border "#36384F" :border-subtle "#2C2E42" :border-strong "#4B4E6B"
-             :select "#2A3252" :hover "#25263A"
-             :accent "#89B4FA" :accent-fg "#111422" :accent-soft "#243252"
-             :ok "#74D986" :ok-soft "#1E382B"
-             :warn "#F9B872" :warn-soft "#3D2F23"
-             :danger "#F38BA8" :danger-soft "#402330"
-             :info "#74C7EC" :info-soft "#1E3645"
-             :violet "#CBA6F7" :violet-soft "#31264A"))
-
-    (rose-pine
-     :label "Rosé Pine (Dawn / Moon)"
-     :light-label "Dawn"
-     :dark-label "Moon"
-     :light (:bg "#FAF4ED" :fg "#2E2A44"
-             :sidebar "#F2E9E1" :surface-1 "#EDE3DA" :surface-2 "#E3D8CE" :surface-3 "#D6C9BD"
-             :sunken "#F2E9E1" :track "#D6C9BD"
-             :ink-2 "#4C476B" :ink-3 "#635E82"
-             :border "#DFD5CB" :border-subtle "#EAE1D8" :border-strong "#C8BCB0"
-             :select "#DDE9EC" :hover "#EFE6DD"
-             :accent "#22657E" :accent-fg "#FFFFFF" :accent-soft "#DAE9EF"
-             :ok "#237354" :ok-soft "#DCEFE6"
-             :warn "#9C5B16" :warn-soft "#F7E7D4"
-             :danger "#B23650" :danger-soft "#F8DFE5"
-             :info "#286983" :info-soft "#DCEBF0"
-             :violet "#714DA1" :violet-soft "#EAE3F5")
-     :dark  (:bg "#232136" :fg "#EAE8F8"
-             :sidebar "#1B192B" :surface-1 "#2D2A44" :surface-2 "#393552" :surface-3 "#464163"
-             :sunken "#1B192B" :track "#464163"
-             :ink-2 "#B2AECB" :ink-3 "#908CAA"
-             :border "#3C3856" :border-subtle "#312E48" :border-strong "#524D72"
-             :select "#2E3952" :hover "#2A2740"
-             :accent "#9CCFD8" :accent-fg "#151824" :accent-soft "#263B47"
-             :ok "#72C99A" :ok-soft "#223B34"
-             :warn "#F6C177" :warn-soft "#3F332A"
-             :danger "#EB6F92" :danger-soft "#422536"
-             :info "#86C5D8" :info-soft "#233946"
-             :violet "#C4A7E7" :violet-soft "#342B4D"))
-
-    (everforest
-     :label "Everforest (Meadow / Forest)"
-     :light-label "Meadow"
-     :dark-label "Forest"
-     :light (:bg "#FAF6E4" :fg "#2D363B"
-             :sidebar "#EFEBD4" :surface-1 "#ECE7CE" :surface-2 "#E1DCC1" :surface-3 "#D4CEB0"
-             :sunken "#EFEBD4" :track "#D4CEB0"
-             :ink-2 "#4A565C" :ink-3 "#5E6B70"
-             :border "#DDD7BC" :border-subtle "#E6E1C8" :border-strong "#C6BFA2"
-             :select "#DCEBE1" :hover "#EFEAD2"
-             :accent "#23705C" :accent-fg "#FFFFFF" :accent-soft "#D8ECE5"
-             :ok "#347322" :ok-soft "#E0EFD8"
-             :warn "#995C0C" :warn-soft "#F6E7CF"
-             :danger "#C03430" :danger-soft "#FADFDA"
-             :info "#206C7E" :info-soft "#DAEBF0"
-             :violet "#804682" :violet-soft "#EFE1F0")
-     :dark  (:bg "#272E33" :fg "#E4DEC9"
-             :sidebar "#1E2326" :surface-1 "#2F383E" :surface-2 "#384349" :surface-3 "#435057"
-             :sunken "#1E2326" :track "#435057"
-             :ink-2 "#AEB8AE" :ink-3 "#8D9890"
-             :border "#3D484D" :border-subtle "#333D42" :border-strong "#515F65"
-             :select "#2C403E" :hover "#2D363B"
-             :accent "#7FBBB3" :accent-fg "#141C1E" :accent-soft "#253D3C"
-             :ok "#A7C080" :ok-soft "#2B3C2B"
-             :warn "#DBBC7F" :warn-soft "#3D3727"
-             :danger "#E67E80" :danger-soft "#43282B"
-             :info "#7AC2C8" :info-soft "#243C40"
-             :violet "#D699B6" :violet-soft "#3E2C39"))
-
-    (nord
-     :label "Nord (Snow Storm / Polar Night)"
-     :light-label "Snow Storm"
-     :dark-label "Polar Night"
-     :light (:bg "#F5F7FA" :fg "#242933"
-             :sidebar "#E9EDF3" :surface-1 "#E6EBF2" :surface-2 "#DAE1EC" :surface-3 "#CCD5E3"
-             :sunken "#E9EDF3" :track "#CCD5E3"
-             :ink-2 "#465063" :ink-3 "#5D687D"
-             :border "#D4DCE8" :border-subtle "#E0E6F0" :border-strong "#BCC7D8"
-             :select "#DCE7F7" :hover "#EAEFF6"
-             :accent "#335F91" :accent-fg "#FFFFFF" :accent-soft "#DAE7F6"
-             :ok "#217549" :ok-soft "#DCF0E5"
-             :warn "#9A5B10" :warn-soft "#F7E9D5"
-             :danger "#B53543" :danger-soft "#F8DFE3"
-             :info "#1E6B82" :info-soft "#DAEBF1"
-             :violet "#744A94" :violet-soft "#EBE2F3")
-     :dark  (:bg "#292F3B" :fg "#ECEFF4"
-             :sidebar "#212630" :surface-1 "#323947" :surface-2 "#3B4353" :surface-3 "#465063"
-             :sunken "#212630" :track "#465063"
-             :ink-2 "#B6C0D1" :ink-3 "#929DB0"
-             :border "#3F4758" :border-subtle "#343C4A" :border-strong "#545E73"
-             :select "#2E4057" :hover "#303745"
-             :accent "#88C0D0" :accent-fg "#141A22" :accent-soft "#2A414E"
-             :ok "#A3BE8C" :ok-soft "#2D3E31"
-             :warn "#EBCB8B" :warn-soft "#3F3A2C"
-             :danger "#F0858F" :danger-soft "#462C33"
-             :info "#81B8D0" :info-soft "#293F4D"
-             :violet "#C59EC0" :violet-soft "#3D3044"))
-
-    (tokyo-night
-     :label "Tokyo Night (Day / Storm)"
-     :light-label "Day"
-     :dark-label "Storm"
-     :light (:bg "#F4F6FA" :fg "#1F2335"
-             :sidebar "#E9ECF2" :surface-1 "#E5E9F1" :surface-2 "#D9DFEB" :surface-3 "#CBD3E3"
-             :sunken "#E9ECF2" :track "#CBD3E3"
-             :ink-2 "#464D6A" :ink-3 "#5D6582"
-             :border "#D3D9E6" :border-subtle "#DFE4EE" :border-strong "#BAC3D6"
-             :select "#DCE6FC" :hover "#EAEFF7"
-             :accent "#2463EB" :accent-fg "#FFFFFF" :accent-soft "#DCE7FE"
-             :ok "#1D784E" :ok-soft "#DCF2E7"
-             :warn "#9B5A0A" :warn-soft "#F8EBD6"
-             :danger "#C42847" :danger-soft "#FADEE4"
-             :info "#0C6E8A" :info-soft "#DBF0F6"
-             :violet "#6E42C9" :violet-soft "#EAE2FB")
-     :dark  (:bg "#1F2335" :fg "#E4E8F7"
-             :sidebar "#181B29" :surface-1 "#282D42" :surface-2 "#323852" :surface-3 "#3E4563"
-             :sunken "#181B29" :track "#3E4563"
-             :ink-2 "#A6B0CE" :ink-3 "#858FAD"
-             :border "#353B56" :border-subtle "#2B3047" :border-strong "#4B5375"
-             :select "#283659" :hover "#262B40"
-             :accent "#7AA2F7" :accent-fg "#111524" :accent-soft "#243356"
-             :ok "#73DACA" :ok-soft "#1E3B3C"
-             :warn "#E0AF68" :warn-soft "#3B3226"
-             :danger "#F7768E" :danger-soft "#422431"
-             :info "#7DCFFF" :info-soft "#20394E"
-             :violet "#BB9AF7" :violet-soft "#31294E"))
-
-    (gruvbox
-     :label "Gruvbox Soft (Light / Dark)"
-     :light-label "Gruvbox Light"
-     :dark-label "Gruvbox Dark"
-     :light (:bg "#F9F5D7" :fg "#282828"
-             :sidebar "#EFE8C4" :surface-1 "#ECE4BE" :surface-2 "#E1D7AC" :surface-3 "#D4C898"
-             :sunken "#EFE8C4" :track "#D4C898"
-             :ink-2 "#4A443C" :ink-3 "#635B50"
-             :border "#DCD2A8" :border-subtle "#E6DEC0" :border-strong "#C4B88A"
-             :select "#E3E7C2" :hover "#F0E9C6"
-             :accent "#076678" :accent-fg "#FFFFFF" :accent-soft "#D8EAE8"
-             :ok "#427B14" :ok-soft "#E2EDD0"
-             :warn "#9D5806" :warn-soft "#F6E6C6"
-             :danger "#AF251C" :danger-soft "#F8DDD6"
-             :info "#076678" :info-soft "#D8EAE8"
-             :violet "#8F3F71" :violet-soft "#EFE0E6")
-     :dark  (:bg "#282828" :fg "#EBDBB2"
-             :sidebar "#1F1E1D" :surface-1 "#32302F" :surface-2 "#3C3836" :surface-3 "#4A4542"
-             :sunken "#1F1E1D" :track "#4A4542"
-             :ink-2 "#BDAE93" :ink-3 "#998C77"
-             :border "#423E3B" :border-subtle "#363331" :border-strong "#57514D"
-             :select "#383D32" :hover "#302E2D"
-             :accent "#83A598" :accent-fg "#181818" :accent-soft "#2B3835"
-             :ok "#B8BB26" :ok-soft "#353720"
-             :warn "#FABD2F" :warn-soft "#3F341E"
-             :danger "#FB6B5B" :danger-soft "#452623"
-             :info "#8EC07C" :info-soft "#2B3929"
-             :violet "#D3869B" :violet-soft "#3E2B33"))
-
-    (solarized
-     :label "Solarized Refined (Light / Dark)"
-     :light-label "Solar Light"
-     :dark-label "Solar Dark"
-     :light (:bg "#FDF6E3" :fg "#1D2C36"
-             :sidebar "#EEE8D5" :surface-1 "#EFE9D6" :surface-2 "#E4DEC9" :surface-3 "#D7D0B8"
-             :sunken "#EEE8D5" :track "#D7D0B8"
-             :ink-2 "#445660" :ink-3 "#596B75"
-             :border "#DDD6C1" :border-subtle "#E7E1CE" :border-strong "#C6BEA5"
-             :select "#DCEAF2" :hover "#F2ECDA"
-             :accent "#1B69A1" :accent-fg "#FFFFFF" :accent-soft "#D9EAF6"
-             :ok "#237547" :ok-soft "#DDF0E3"
-             :warn "#985F06" :warn-soft "#F6E9CE"
-             :danger "#C02E2B" :danger-soft "#FADEDB"
-             :info "#15707A" :info-soft "#D8ECEE"
-             :violet "#5E50AD" :violet-soft "#E6E3F6")
-     :dark  (:bg "#152E38" :fg "#E6F0EE"
-             :sidebar "#10242D" :surface-1 "#1C3945" :surface-2 "#244452" :surface-3 "#2D5161"
-             :sunken "#10242D" :track "#2D5161"
-             :ink-2 "#A4B8BC" :ink-3 "#859CA1"
-             :border "#274856" :border-subtle "#1F3D4A" :border-strong "#386070"
-             :select "#1F465C" :hover "#1A3642"
-             :accent "#5EB0EA" :accent-fg "#0C1B24" :accent-soft "#1B435C"
-             :ok "#64C48C" :ok-soft "#1A4036"
-             :warn "#E5AC46" :warn-soft "#3A3925"
-             :danger "#F27B75" :danger-soft "#432B2F"
-             :info "#54C4BE" :info-soft "#194246"
-             :violet "#A896EC" :violet-soft "#2B3254"))
-
-    (document
-     :label "Editorial Document (Page / Slate)"
-     :light-label "Page"
-     :dark-label "Slate"
-     :light (:bg "#ffffff" :fg "#1f2328"
-             :sidebar "#f3f5f8" :surface-1 "#f6f8fa" :surface-2 "#e6ebf1" :surface-3 "#d9e0e8"
-             :sunken "#eaeef2" :track "#d9e0e8"
-             :ink-2 "#525b65" :ink-3 "#656d76"
-             :border "#d1d9e0" :border-subtle "#e4e9ee" :border-strong "#b8c3ce"
-             :select "#ddf4ff" :hover "#e9eef5"
-             :accent "#0969da" :accent-fg "#ffffff" :accent-soft "#ddf4ff"
-             :ok "#1a7f37" :ok-soft "#dafbe1"
-             :warn "#9a6700" :warn-soft "#fff5d6"
-             :danger "#cf222e" :danger-soft "#ffebe9"
-             :info "#056d82" :info-soft "#e0f4f8"
-             :important "#6e40c9" :important-soft "#f3ecff"
-             :violet "#6e40c9" :violet-soft "#f3ecff")
-     :dark  (:bg "#191a1c" :fg "#e6edf3"
-             :sidebar "#141517" :surface-1 "#212328" :surface-2 "#282b31" :surface-3 "#32363e"
-             :sunken "#121316" :track "#32363e"
-             :ink-2 "#9ca4ae" :ink-3 "#848d97"
-             :border "#303338" :border-subtle "#26292e" :border-strong "#444952"
-             :select "#1a2f4a" :hover "#25272b"
-             :accent "#4493f8" :accent-fg "#0b1320" :accent-soft "#152c4d"
-             :ok "#56d364" :ok-soft "#193622"
-             :warn "#e3b341" :warn-soft "#382d18"
-             :danger "#ff6b6b" :danger-soft "#3d1f22"
-             :info "#58a6ff" :info-soft "#182e46"
-             :important "#a371f7" :important-soft "#2b2140"
-             :violet "#a371f7" :violet-soft "#2b2140"))
-
-    (bookshop
-     :label "Bookshop Sand (Ivory / Onyx)"
-     :light-label "Ivory"
-     :dark-label "Onyx"
-     :light (:bg "#f9f9f8" :fg "#21201c"
-             :sidebar "#f1f0ee" :surface-1 "#ffffff" :surface-2 "#f1f0ef" :surface-3 "#e5e4e1"
-             :sunken "#f1f0ee" :track "#e5e4e1"
-             :ink-2 "#52504a" :ink-3 "#68655e"
-             :border "#dfdedb" :border-subtle "#eae9e6" :border-strong "#c7c5c0"
-             :select "#dce6ff" :hover "#efeeec"
-             :accent "#3e63dd" :accent-fg "#ffffff" :accent-soft "#e1e9ff"
-             :ok "#1f7a54" :ok-soft "#e3f5ec"
-             :warn "#9a650a" :warn-soft "#faf0cd"
-             :danger "#c62a2f" :danger-soft "#feebec"
-             :info "#186888" :info-soft "#e1f0f6"
-             :violet "#6550b9" :violet-soft "#f4f0fe")
-     :dark  (:bg "#111110" :fg "#eeeeec"
-             :sidebar "#161615" :surface-1 "#191918" :surface-2 "#222221" :surface-3 "#2c2c2a"
-             :sunken "#161615" :track "#2c2c2a"
-             :ink-2 "#a8a6a0" :ink-3 "#86847e"
-             :border "#2c2c2a" :border-subtle "#232321" :border-strong "#3e3e3b"
-             :select "#263a75" :hover "#1e1e1d"
-             :accent "#8da4ef" :accent-fg "#0e1326" :accent-soft "#1d2e62"
-             :ok "#4fbf8b" :ok-soft "#132d21"
-             :warn "#f3d673" :warn-soft "#3f3618"
-             :danger "#ff9592" :danger-soft "#3b1219"
-             :info "#70c1e8" :info-soft "#162d3c"
-             :violet "#baa7ff" :violet-soft "#291f43"))
-
-    (amber
-     :label "Editorial Amber (Day / Night)"
-     :light-label "Amber Day"
-     :dark-label "Amber Night"
-     :light (:bg "#FFFFFF" :fg "#1B2431"
-             :sidebar "#F3F5F8" :surface-1 "#F7F8FA" :surface-2 "#EDF0F4" :surface-3 "#E2E7ED"
-             :sunken "#F3F5F8" :track "#E2E7ED"
-             :ink-2 "#4D5868" :ink-3 "#647080"
-             :border "#DAE0E8" :border-subtle "#E6EBF1" :border-strong "#C3CCD8"
-             :select "#F0F2F6" :hover "#EEF1F6"
-             :accent "#9E5E0B" :accent-fg "#FFFFFF" :accent-soft "#FBF0DD"
-             :ok "#1F7A55" :ok-soft "#E0F3EB"
-             :warn "#9A610D" :warn-soft "#FBF0DD"
-             :danger "#C0392B" :danger-soft "#FCE8E6"
-             :info "#1E68A0" :info-soft "#E1EFFA"
-             :violet "#6E44C7" :violet-soft "#EFE7FC")
-     :dark  (:bg "#0E1116" :fg "#E9EDF3"
-             :sidebar "#0A0C10" :surface-1 "#141920" :surface-2 "#1A212B" :surface-3 "#222B37"
-             :sunken "#0A0C10" :track "#222B37"
-             :ink-2 "#98A3B3" :ink-3 "#7D8898"
-             :border "#232C38" :border-subtle "#1B222C" :border-strong "#354152"
-             :select "#1E2733" :hover "#171D26"
-             :accent "#E8A33D" :accent-fg "#140E05" :accent-soft "#2B2317"
-             :ok "#4FBF8B" :ok-soft "#152F24"
-             :warn "#E8A33D" :warn-soft "#2E2517"
-             :danger "#FF7A85" :danger-soft "#381C22"
-             :info "#6FB4E8" :info-soft "#172B3C"
-             :violet "#B392F0" :violet-soft "#261F3A"))
-
-    (cinema
-     :label "Cinema Obsidian (Alabaster / Obsidian)"
-     :light-label "Alabaster"
-     :dark-label "Obsidian"
-     :light (:bg "#F7F8FA" :fg "#161922"
-             :sidebar "#EEF1F6" :surface-1 "#F2F4F8" :surface-2 "#FFFFFF" :surface-3 "#E9EDF4"
-             :sunken "#EEF1F6" :track "#D8DEE8"
-             :ink-2 "#4A5262" :ink-3 "#616A7C"
-             :border "#DCE1EB" :border-subtle "#E6EAF2" :border-strong "#C3CBD9"
-             :select "#E3ECFF" :hover "#ECEFF6"
-             :accent "#2563EB" :accent-fg "#FFFFFF" :accent-soft "#E3ECFF"
-             :ok "#1A7F4B" :ok-soft "#DFF3E8"
-             :warn "#9A5C08" :warn-soft "#FBF0DA"
-             :danger "#C82834" :danger-soft "#FCE7E9"
-             :info "#0F6B8A" :info-soft "#E0F2F8"
-             :violet "#6841C9" :violet-soft "#EEE6FC"
-             :stage "#ECEFF4")
-     :dark  (:bg "#111216" :fg "#F1F3F8"
-             :sidebar "#0C0D10" :surface-1 "#16181D" :surface-2 "#1B1D23" :surface-3 "#22252D"
-             :sunken "#0C0D10" :track "#2C303A"
-             :ink-2 "#A6AEBF" :ink-3 "#848D9F"
-             :border "#252933" :border-subtle "#1D2028" :border-strong "#383E4C"
-             :select "#1C2B4B" :hover "#191C23"
-             :accent "#6EA1FF" :accent-fg "#0B1222" :accent-soft "#162542"
-             :ok "#3DD68C" :ok-soft "#153024"
-             :warn "#F5B942" :warn-soft "#352A17"
-             :danger "#FF6B72" :danger-soft "#3A1C20"
-             :info "#5CC2E8" :info-soft "#172E3B"
-             :violet "#B295FA" :violet-soft "#27213E"
-             :stage "#08090C")))
-  "Built-in curated Light/Dark dual-theme family specifications.")
-
 (defun etaf-dual-theme--emit-ref (ref value)
   "Update reactive REF to VALUE safely from custom setters or watchers."
   (when (and (etaf-ref-p ref) (not (equal (etaf-value ref) value)))
-    (condition-case nil
+    (condition-case err
         (etaf-set-value ref value)
       (error
-       (run-at-time 0 nil (lambda () (ignore-errors (etaf-set-value ref value))))))))
+       (etaf--warn-error 'dual-theme-emit err)
+       (run-at-time 0 nil
+                    (lambda ()
+                      (condition-case err2
+                          (etaf-set-value ref value)
+                        (error (etaf--warn-error 'dual-theme-emit err2)))))))))
 
 (defun etaf-dual-theme--invalidate ()
   "Clear cached dual-theme palettes and notify reactive subscribers."
@@ -606,6 +201,17 @@ automatically with WCAG AA contrast guarantees."
   :set #'etaf-dual-theme--set-custom-themes
   :group 'etaf)
 
+(put 'etaf-theme-family 'custom-set #'etaf-dual-theme--set-family-custom)
+(put 'etaf-theme-appearance 'custom-set #'etaf-dual-theme--set-appearance-custom)
+(put 'etaf-custom-themes 'custom-set #'etaf-dual-theme--set-custom-themes)
+(etaf-dual-theme--emit-ref
+ etaf-dual-theme--family-ref
+ (etaf-dual-theme--normalize-family etaf-theme-family))
+(etaf-dual-theme--emit-ref
+ etaf-dual-theme--appearance-ref
+ (if (memq etaf-theme-appearance '(auto light dark))
+     etaf-theme-appearance
+   'auto))
 (etaf-dual-theme--ensure-watcher 'etaf-theme-family)
 (etaf-dual-theme--ensure-watcher 'etaf-theme-appearance)
 (etaf-dual-theme--ensure-watcher 'etaf-custom-themes)
@@ -803,7 +409,8 @@ PROPS accepts `:default' (initial theme spec, default `inherit'), `:group'
          (ref (or (plist-get prev :ref)
                   (etaf-ref (if had-bound (default-value var) def-val)
                             :name var)))
-         (doc (format "Theme configuration for `%s' (%s).
+         (doc (or (plist-get props :doc)
+                  (format "Theme configuration for `%s' (%s).
 Set to `inherit' to follow `etaf-theme-family' and
 `etaf-theme-appearance', a paired Light/Dark family symbol (`linear',
 `paper', `github', `catppuccin', `rose-pine', `everforest', `nord',
@@ -811,7 +418,7 @@ Set to `inherit' to follow `etaf-theme-family' and
 `bookshop', `native', or a registered/custom family in
 `etaf-custom-themes'), `auto'/`light'/`dark'/`sepia', or a plist
 `(:family FAMILY :appearance APPEARANCE)'."
-                      app title)))
+                          app title))))
     (when (and derive (not (functionp derive)))
       (signal 'wrong-type-argument (list 'functionp derive)))
     (puthash var app etaf-dual-theme--var-to-app)
@@ -848,18 +455,162 @@ Set to `inherit' to follow `etaf-theme-family' and
       (etaf-dual-theme--invalidate))
     var))
 
+(defun etaf-dual-theme--unquote-sym (form)
+  "Extract bare symbol from quoted or unquoted FORM."
+  (cond
+   ((and (consp form) (eq (car form) 'quote) (symbolp (cadr form)))
+    (cadr form))
+   ((stringp form) (intern form))
+   ((symbolp form) form)
+   (t nil)))
+
+(defun etaf-dual-theme--parse-define-args (raw-args)
+  "Normalize positional and keyword RAW-ARGS of `etaf-define-app-theme'."
+  (let ((args raw-args)
+        (pos-default nil)
+        (has-pos-default nil)
+        (pos-doc nil))
+    (when (and args (not (keywordp (car args))))
+      (setq pos-default (pop args)
+            has-pos-default t)
+      (when (and args (stringp (car args)))
+        (setq pos-doc (pop args))))
+    (let ((reg-props nil)
+          (extras nil))
+      (while args
+        (let ((k (pop args))
+              (v (pop args)))
+          (if (memq k '(:generate-helpers :prefix :family-spec
+                        :token-overrides :error-symbol :mode-var))
+              (setq extras (plist-put extras k v))
+            (push k reg-props)
+            (push v reg-props))))
+      (setq reg-props (nreverse reg-props))
+      (when (and has-pos-default (not (plist-member reg-props :default)))
+        (setq reg-props (append (list :default pos-default) reg-props)))
+      (when (and pos-doc (not (plist-member reg-props :doc)))
+        (setq reg-props (append (list :doc pos-doc) reg-props)))
+      (cons reg-props extras))))
+
+(defun etaf-dual-theme--register-family-spec (app default-val spec)
+  "Register custom dual-theme SPEC for APP / DEFAULT-VAL unless already present."
+  (when (and (listp spec) spec)
+    (let* ((explicit-id (or (plist-get spec :id) (plist-get spec :family)))
+           (fam (cond
+                 ((and explicit-id (symbolp explicit-id)) explicit-id)
+                 ((and (symbolp default-val)
+                       default-val
+                       (not (memq default-val
+                                  '(inherit auto light dark sepia native))))
+                  default-val)
+                 (t app)))
+           (clean (let (out (tail spec))
+                    (while tail
+                      (let ((k (pop tail)) (v (pop tail)))
+                        (unless (memq k '(:id :family))
+                          (push k out)
+                          (push v out))))
+                    (nreverse out))))
+      (unless (assq fam etaf-custom-themes)
+        (apply #'etaf-register-theme fam clean)))))
+
+(defun etaf-dual-theme--resolve-helper-mode (mode mode-var theme-var)
+  "Resolve effective appearance symbol from MODE, MODE-VAR and THEME-VAR."
+  (let* ((mv (and mode-var (boundp mode-var)
+                  (let ((v (symbol-value mode-var)))
+                    (if (or (etaf-ref-p v) (etaf-computed-p v))
+                        (etaf-value v)
+                      v))))
+         (tv (and theme-var (boundp theme-var) (symbol-value theme-var)))
+         (req (or mode
+                  (and (memq mv '(dark light auto)) mv)
+                  (and (memq tv '(dark light)) tv))))
+    (and (memq req '(dark light)) req)))
+
+(defun etaf-dual-theme--build-helper-forms (sym var extras)
+  "Generate optional `<prefix>-palette/color/theme-defaults/theme' forms."
+  (let* ((raw-pfx (plist-get extras :prefix))
+         (gen (or (plist-get extras :generate-helpers) raw-pfx))
+         (pfx (or (etaf-dual-theme--unquote-sym raw-pfx) sym))
+         (ov-form (plist-get extras :token-overrides))
+         (err-sym (etaf-dual-theme--unquote-sym
+                   (plist-get extras :error-symbol)))
+         (mode-var (etaf-dual-theme--unquote-sym
+                    (plist-get extras :mode-var))))
+    (when (and gen pfx)
+      (let ((pal-fn (intern (format "%s-palette" pfx)))
+            (col-fn (intern (format "%s-color" pfx)))
+            (def-fn (intern (format "%s-theme-defaults" pfx)))
+            (thm-fn (intern (format "%s-theme" pfx)))
+            (tok-name (intern (format "%s-theme-tokens" pfx))))
+        `((defun ,pal-fn (&optional mode frame)
+            ,(format "Return resolved dual-theme palette for `%s'." sym)
+            (etaf-dual-theme-palette
+             :app ',sym
+             :appearance (etaf-dual-theme--resolve-helper-mode
+                          mode ',mode-var ',var)
+             :frame frame))
+          (defun ,col-fn (key &optional mode)
+            ,(format "Return `#RRGGBB' color KEY from `%s'." pal-fn)
+            (let* ((kw (if (keywordp key)
+                           key
+                         (and (symbolp key)
+                              (intern (concat ":" (symbol-name key))))))
+                   (val (and kw (plist-get (,pal-fn mode) kw))))
+              (or val
+                  ,(if err-sym
+                       `(signal ',err-sym
+                                (list (format "Unknown %s color: %S" ',pfx key)))
+                     `(error "Unknown %s color: %S" ',pfx key)))))
+          (defun ,def-fn (&optional mode frame)
+            ,(format "Return complete ETAF Theme token plist for `%s'." sym)
+            (let* ((p (,pal-fn mode frame))
+                   (ov ,ov-form)
+                   (resolved-ov (if (functionp ov) (funcall ov p) ov)))
+              (etaf-host-theme-tokens :palette p :overrides resolved-ov)))
+          (defun ,thm-fn (&optional mode-ref)
+            ,(format "Return reactive `etaf-computed' Theme tokens for `%s'." sym)
+            (let ((eff-ref
+                   (or mode-ref
+                       (and ',mode-var (boundp ',mode-var)
+                            (let ((v (symbol-value ',mode-var)))
+                              (and (or (etaf-ref-p v) (etaf-computed-p v))
+                                   v))))))
+              (etaf-dual-theme-ref
+               :app ',sym
+               :appearance-ref eff-ref
+               :overrides ,ov-form
+               :name ',tok-name))))))))
+
 ;;;###autoload
 (defmacro etaf-define-app-theme (app &rest props)
   "Declare and register unified per-application `<app>-theme' for APP.
-Emits a compile-time `(defvar <app>-theme)' declaration and registers PROPS
-with `etaf-register-app-theme'."
+Supports both `(etaf-define-app-theme APP :default FAMILY ...)' and positional
+`(etaf-define-app-theme APP DEFAULT-FAMILY &optional DOCSTRING &rest PROPS)'.
+Optional helper-generation keywords:
+  `:family-spec'      Theme family plist registered via `etaf-register-theme'.
+  `:generate-helpers' Non-nil to define `<prefix>-palette', `<prefix>-color',
+                      `<prefix>-theme-defaults', and `<prefix>-theme'.
+  `:prefix'           Symbol prefix for generated helpers (implies generation).
+  `:token-overrides'  Plist or `(lambda (palette) ...)' for `-theme-defaults'.
+  `:error-symbol'     Condition symbol signaled by `<prefix>-color' on miss.
+  `:mode-var'         Optional variable or ref supplying default appearance."
   (declare (indent 1))
-  (let* ((sym (if (and (consp app) (eq (car app) 'quote)) (cadr app) app))
-         (var (or (plist-get props :variable)
-                  (intern (format "%s-theme" sym)))))
+  (pcase-let* ((sym (etaf-dual-theme--unquote-sym app))
+               (`(,reg-props . ,extras)
+                (etaf-dual-theme--parse-define-args props))
+               (var (or (etaf-dual-theme--unquote-sym
+                         (plist-get reg-props :variable))
+                        (intern (format "%s-theme" sym))))
+               (fam-spec (plist-get extras :family-spec))
+               (def-form (plist-get reg-props :default))
+               (helpers (etaf-dual-theme--build-helper-forms sym var extras)))
     `(progn
        (defvar ,var)
-       (etaf-register-app-theme ',sym ,@props))))
+       ,@(when fam-spec
+           `((etaf-dual-theme--register-family-spec ',sym ,def-form ,fam-spec)))
+       ,@helpers
+       (etaf-register-app-theme ',sym ,@reg-props))))
 
 ;;;###autoload
 (defun etaf-app-theme-variable (app)

@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-components)
 (require 'etaf-doc-span)
 (require 'etaf-doc-widgets)
@@ -60,8 +61,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-ctx--palette-get (palette key)
-  "Return KEY's value from PALETTE (alist or plist)."
-  (or (cdr (assq key palette)) (plist-get palette key)))
+  "Return KEY's value from PALETTE (alist or dual-theme plist)."
+  (etaf-doc-theme-color palette key))
 
 (defun etaf-doc-ctx-color (ctx key &optional fallback)
   "Return semantic color KEY from CTX's palette, or FALLBACK."

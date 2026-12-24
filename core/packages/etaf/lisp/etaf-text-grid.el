@@ -9,6 +9,7 @@
 ;; replacing visible text cost the same for any number of rows.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 (require 'etaf-reactive)
 (require 'etaf-view)
 (require 'etaf-component)

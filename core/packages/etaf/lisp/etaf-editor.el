@@ -9,6 +9,7 @@
 ;; application drafts, transport acknowledgements or rendered Ebox surfaces.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 (require 'cl-lib)
 
 (defvar etaf-editor-mode)

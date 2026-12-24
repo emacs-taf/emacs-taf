@@ -14,6 +14,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-typeset-figure)
 (require 'etaf-doc-components)
 (require 'etaf-doc-ctx)
 
@@ -551,6 +552,89 @@ Each element of FILES is `(:path STR :lang STR :code-view-fn (fn PANE-W))'."
             (etaf-doc-ctx-leaf-button
              ctx cta (lambda () (etaf-doc-ctx-follow-link ctx href))
              :role 'link :bold nil :help href))))))
+
+(defun etaf-doc-node-image-card-view (ctx &optional opts)
+  "Render an `image-card' showcase card View in CTX with optional OPTS.
+OPTS accepts `:image-view', `:image-path', `:pixels', `:max-rows',
+`:cell-metrics', `:on-open-image', `:columns', `:hug-image-p',
+`:link-title-p' and `:fallback-text'."
+  (let* ((src (etaf-doc-ctx-attr ctx :src))
+         (title (etaf-doc-ctx-attr ctx :title))
+         (desc (etaf-doc-ctx-attr ctx :description))
+         (href (etaf-doc-ctx-attr ctx :href))
+         (width-attr (etaf-doc-ctx-attr ctx :width))
+         (avail (min (if (numberp width-attr) (max 12 (round width-attr)) 46)
+                     (max 20 (- (etaf-doc-ctx-available-width ctx) 4))))
+         (img-path (plist-get opts :image-path))
+         (has-path (and (stringp img-path) (file-exists-p img-path)))
+         (max-rows (or (plist-get opts :max-rows) 14))
+         (grid (when has-path
+                 (etaf-doc-typeset-grid-for-pixels
+                  (or (plist-get opts :pixels)
+                      (etaf-doc-typeset-image-pixels img-path))
+                  avail max-rows (plist-get opts :cell-metrics))))
+         (cols (or (plist-get opts :columns) (and grid (car grid)) avail))
+         (hug-p (plist-get opts :hug-image-p))
+         (link-title-p (plist-get opts :link-title-p))
+         (open-img (plist-get opts :on-open-image))
+         (pic-view
+          (cond
+           ((plist-get opts :image-view))
+           (has-path
+            (etaf-node
+             'column (list :width 'stretch :cross-align 'center)
+             (list (etaf-node
+                    'image
+                    (append
+                     (list :src img-path :columns (car grid)
+                           :rows (cdr grid) :adapter 'auto)
+                     (when (or href (functionp open-img))
+                       (list :role 'button :tab-index 0 :pointer 'hand
+                             :help-echo (or href "点击放大查看")
+                             :on-press (lambda ()
+                                         (if href
+                                             (etaf-doc-ctx-follow-link ctx href)
+                                           (funcall open-img img-path))))))
+                    nil))))
+           (t
+            (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                       (list (or (plist-get opts :fallback-text)
+                                 (format "图片：%s" (or src ""))))))))
+         (outer-w (cond (hug-p (list 'ch (+ cols 4)))
+                        ((consp width-attr) width-attr)
+                        (t 'stretch)))
+         (body-w (if hug-p (list 'ch cols) 'stretch))
+         (title-node
+          (when title
+            (if (and href link-title-p)
+                (etaf-doc-ctx-leaf-button
+                 ctx title (lambda () (etaf-doc-ctx-follow-link ctx href))
+                 :role 'link :bold t :help href)
+              (etaf-node 'box (list :width body-w :wrap-mode 'word)
+                         (list (etaf-node 'text (list :font-weight 'bold)
+                                          (list title))))))))
+    (etaf-node
+     'column
+     (list :width outer-w
+           :cross-align 'start :item-gap '(lh 0)
+           :background-color (etaf-doc-ctx-surface ctx 'raised)
+           :border (etaf-doc-ctx-hairline ctx)
+           :padding '((lh 1) (ch 2))
+           :tab-index (cond ((not href) nil)
+                            ((and link-title-p title) -1)
+                            (t 0))
+           :pointer (when href 'hand)
+           :on-press (when href
+                       (lambda () (etaf-doc-ctx-follow-link ctx href))))
+     (delq nil
+           (list pic-view
+                 (when (or title desc) (etaf-node 'text nil '(" ")))
+                 title-node
+                 (when desc
+                   (etaf-node 'box (list :width body-w :wrap-mode 'word)
+                              (list (etaf-node 'text
+                                               (list :color (etaf-doc-ctx-muted ctx))
+                                               (list desc))))))))))
 
 (defun etaf-doc-node-qrcode-view (ctx &optional opts)
   "Render centered `qrcode' View in CTX with OPTS.

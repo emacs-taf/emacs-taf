@@ -15,12 +15,11 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-doc-theme)
 
 (defun etaf-doc-widget--color (palette key &optional fallback)
   "Look up KEY in PALETTE (alist or plist), returning FALLBACK when absent."
-  (or (and (consp (car palette)) (cdr (assq key palette)))
-      (plist-get palette key)
-      fallback))
+  (etaf-doc-theme-color palette key fallback))
 
 (defun etaf-doc-widget--accent (palette variant &optional soft)
   "Resolve semantic accent VARIANT in PALETTE (foreground or SOFT fill)."

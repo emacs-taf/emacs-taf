@@ -15,6 +15,7 @@
 ;;   save/restore on close or unmount.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-reactive)
@@ -27,6 +28,12 @@
 
 (defvar etaf-portal--hosts (make-hash-table :test #'eq)
   "Registry mapping Portal target symbols to host adapter functions.")
+
+(defvar etaf-portal--autoloaded-targets nil
+  "Built-in Portal targets whose default lazy host has already been loaded.")
+
+(defvar etaf-portal--host-loader-function nil
+  "Optional function `(TARGET)' planted by `etaf' to lazy-load Portal hosts.")
 
 (defvar etaf-portal--key-counter 0
   "Monotonic counter for unnamed Portal overlay keys.")
@@ -43,6 +50,7 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
     (signal 'wrong-type-argument (list 'symbolp target)))
   (when (and host-function (not (functionp host-function)))
     (signal 'wrong-type-argument (list 'functionp host-function)))
+  (cl-pushnew target etaf-portal--autoloaded-targets)
   (if host-function
       (puthash target host-function etaf-portal--hosts)
     (remhash target etaf-portal--hosts))
@@ -51,7 +59,13 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
 ;;;###autoload
 (defun etaf-portal-host (target)
   "Return the registered Portal host function for symbol TARGET, or nil."
-  (and (symbolp target) (gethash target etaf-portal--hosts)))
+  (when (symbolp target)
+    (or (gethash target etaf-portal--hosts)
+        (when (and (functionp etaf-portal--host-loader-function)
+                   (not (memq target etaf-portal--autoloaded-targets)))
+          (push target etaf-portal--autoloaded-targets)
+          (funcall etaf-portal--host-loader-function target)
+          (gethash target etaf-portal--hosts)))))
 
 (defun etaf-portal--resolve-bool (value)
   "Read boolean/reactive VALUE."
@@ -70,7 +84,9 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
             ((stringp node) (push node parts))
             ((etaf--expr-p node)
              (when-let* ((fn (etaf--expr-thunk node)))
-               (walk (ignore-errors (funcall fn)))))
+               (walk (condition-case err
+                         (funcall fn)
+                       (error (etaf--warn-error 'portal-text err))))))
             ((etaf--slot-projection-p node)
              (let ((content (etaf--slot-projection-content node)))
                (walk (if (etaf--slot-content-p content)
@@ -148,15 +164,124 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
     (`(lh ,(and n (pred integerp))) n)
     ((pred integerp) length)))
 
+(defun etaf-portal--teardown-state (pstate)
+  "Tear down active overlay, child-frame, or header-line targets in PSTATE."
+  (let ((owner-buffer (plist-get pstate :owner-buffer))
+        (overlay-key (plist-get pstate :overlay-key)))
+    (when (plist-get pstate :overlay-active)
+      (plist-put pstate :overlay-active nil)
+      (when-let* ((rt (and (buffer-live-p owner-buffer)
+                           (etaf-runtime-for-buffer owner-buffer)))
+                  ((etaf-runtime-mounted-p rt)))
+        (condition-case err
+            (etaf-runtime-set-overlay rt overlay-key nil)
+          (error (etaf--warn-error 'portal-teardown err)))))
+    (when-let* ((fh (plist-get pstate :frame-handle)))
+      (let ((close-fn (plist-get fh :close)))
+        (plist-put pstate :frame-handle nil)
+        (when (functionp close-fn)
+          (condition-case err
+              (funcall close-fn)
+            (error (etaf--warn-error 'portal-close err))))))
+    (when (plist-get pstate :header-active)
+      (plist-put pstate :header-active nil)
+      (when-let* ((rt (and (buffer-live-p owner-buffer)
+                           (etaf-runtime-for-buffer owner-buffer)))
+                  ((etaf-runtime-mounted-p rt)))
+        (condition-case err
+            (etaf-runtime-clear-header-line rt overlay-key)
+          (error (etaf--warn-error 'portal-header-clear err)))))))
+
+(defun etaf-portal--mount-in-buffer-overlay (pstate spec)
+  "Mount or update SPEC as an `in-buffer' root overlay for PSTATE."
+  (let ((owner-buffer (plist-get pstate :owner-buffer))
+        (overlay-key (plist-get pstate :overlay-key)))
+    (when-let* ((rt (and (buffer-live-p owner-buffer)
+                         (etaf-runtime-for-buffer owner-buffer)))
+                ((etaf-runtime-mounted-p rt)))
+      (etaf-runtime-set-overlay
+       rt overlay-key
+       (etaf-portal--wrap-in-buffer
+        (plist-get spec :children)
+        (plist-get spec :z-index)
+        (plist-get spec :backdrop)
+        (plist-get spec :on-close)
+        (plist-get spec :width)
+        (plist-get spec :height)))
+      (plist-put pstate :overlay-active t))))
+
+(defun etaf-portal--sync-state (pstate)
+  "Synchronize mounted Portal PSTATE against its latest render spec."
+  (when (plist-get pstate :mounted)
+    (let* ((spec (car (plist-get pstate :spec-box)))
+           (is-open (plist-get spec :open))
+           (tgt (plist-get spec :target))
+           (kids (plist-get spec :children))
+           (owner-buffer (plist-get pstate :owner-buffer))
+           (overlay-key (plist-get pstate :overlay-key)))
+      (if (not is-open)
+          (etaf-portal--teardown-state pstate)
+        (pcase tgt
+          ('header-line
+           (when (or (plist-get pstate :overlay-active)
+                     (plist-get pstate :frame-handle))
+             (etaf-portal--teardown-state pstate))
+           (when-let* ((rt (and (buffer-live-p owner-buffer)
+                                (etaf-runtime-for-buffer owner-buffer)))
+                       ((etaf-runtime-mounted-p rt)))
+             (etaf-runtime-set-header-line
+              rt overlay-key 50 (plist-get spec :header-value))
+             (plist-put pstate :header-active t)))
+          (_
+           (let* ((host-fn (and (not (eq tgt 'in-buffer))
+                                (not noninteractive)
+                                (display-graphic-p)
+                                (etaf-portal-host tgt)))
+                  (win (and host-fn (buffer-live-p owner-buffer)
+                            (get-buffer-window owner-buffer t))))
+             (if (and host-fn (window-live-p win))
+                 (let ((children-ref (plist-get pstate :children-ref))
+                       (theme-ref (plist-get pstate :theme-ref))
+                       (app-ref (plist-get pstate :appearance-ref)))
+                   (when (or (plist-get pstate :overlay-active)
+                             (plist-get pstate :header-active))
+                     (etaf-portal--teardown-state pstate))
+                   (setf (etaf-value children-ref) kids)
+                   (when (plist-get spec :theme)
+                     (setf (etaf-value theme-ref) (plist-get spec :theme)))
+                   (when (memq (plist-get spec :appearance) '(light dark))
+                     (setf (etaf-value app-ref) (plist-get spec :appearance)))
+                   (if-let* ((fh (plist-get pstate :frame-handle)))
+                       (when-let* ((upd (plist-get fh :update)))
+                         (condition-case err
+                             (funcall upd spec)
+                           (error (etaf--warn-error 'portal-update err))))
+                     (let ((handle
+                            (funcall host-fn
+                                     (list :key (cons owner-buffer overlay-key)
+                                           :parent-buffer owner-buffer
+                                           :parent-window win
+                                           :panel overlay-key
+                                           :title (plist-get spec :title)
+                                           :width-px (plist-get spec :width-px)
+                                           :height-rows (plist-get spec :height-rows)
+                                           :max-height-rows (plist-get spec :max-height-rows)
+                                           :theme theme-ref
+                                           :appearance app-ref
+                                           :view (etaf-portal--child-frame-view children-ref)
+                                           :on-close (plist-get spec :on-close)))))
+                       (if handle
+                           (plist-put pstate :frame-handle handle)
+                         (etaf-portal--mount-in-buffer-overlay pstate spec)))))
+               (when (or (plist-get pstate :frame-handle)
+                         (plist-get pstate :header-active))
+                 (etaf-portal--teardown-state pstate))
+               (etaf-portal--mount-in-buffer-overlay pstate spec)))))))))
+
 (etaf-define-component etaf-portal
     (&key (target 'in-buffer) (open t) name title width height max-height
           (z-index 1000) backdrop on-close header-format)
-  "Project slot children into TARGET (`in-buffer', `child-frame', `header-line').
-`in-buffer' mounts into the owning Runtime's root overlay layer so content
-escapes ancestor clipping; `child-frame' delegates to the host registered via
-`etaf-portal-register-host' (falling back to `in-buffer' when unavailable or
-non-graphical); `header-line' projects into buffer-local `header-line-format'
-and restores the previous header line on close or unmount."
+  "Project slot children into TARGET (`in-buffer', `child-frame', `header-line')."
   :validate
   (progn
     (etaf-check-prop :target target
@@ -179,137 +304,46 @@ and restores the previous header line on close or unmount."
    (spec-box (list nil))
    (portal-children (etaf-ref nil :name 'etaf-portal-children))
    (portal-theme (etaf-ref nil :name 'etaf-portal-theme))
-   (portal-appearance (etaf-ref 'light :name 'etaf-portal-appearance)))
+   (portal-appearance (etaf-ref 'light :name 'etaf-portal-appearance))
+   (pstate (list :owner-buffer owner-buffer
+                 :overlay-key overlay-key
+                 :spec-box spec-box
+                 :children-ref portal-children
+                 :theme-ref portal-theme
+                 :appearance-ref portal-appearance
+                 :mounted nil
+                 :overlay-active nil
+                 :frame-handle nil
+                 :header-active nil)))
   :setup
-  (let ((mounted-p nil)
-        (overlay-active-p nil)
-        (frame-handle nil)
-        (header-active-p nil))
-    (letrec
-        ((teardown-targets
-          (lambda ()
-            (when overlay-active-p
-              (setq overlay-active-p nil)
-              (when-let* ((rt (and (buffer-live-p owner-buffer)
-                                   (etaf-runtime-for-buffer owner-buffer)))
-                          ((etaf-runtime-mounted-p rt)))
-                (ignore-errors (etaf-runtime-set-overlay rt overlay-key nil))))
-            (when frame-handle
-              (let ((close-fn (plist-get frame-handle :close)))
-                (setq frame-handle nil)
-                (when (functionp close-fn)
-                  (ignore-errors (funcall close-fn)))))
-            (when header-active-p
-              (setq header-active-p nil)
-              (when-let* ((rt (and (buffer-live-p owner-buffer)
-                                   (etaf-runtime-for-buffer owner-buffer)))
-                          ((etaf-runtime-mounted-p rt)))
-                (ignore-errors (etaf-runtime-clear-header-line rt overlay-key))))))
-         (sync-portal
-          (lambda ()
-            (when mounted-p
-              (let* ((spec (car spec-box))
-                     (is-open (plist-get spec :open))
-                     (tgt (plist-get spec :target))
-                     (kids (plist-get spec :children)))
-                (if (not is-open)
-                    (funcall teardown-targets)
-                  (pcase tgt
-                    ('header-line
-                     (when (or overlay-active-p frame-handle)
-                       (funcall teardown-targets))
-                     (when-let* ((rt (and (buffer-live-p owner-buffer)
-                                          (etaf-runtime-for-buffer owner-buffer)))
-                                 ((etaf-runtime-mounted-p rt)))
-                       (etaf-runtime-set-header-line
-                        rt overlay-key 50 (plist-get spec :header-value))
-                       (setq header-active-p t)))
-                    (_
-                     (let* ((host-fn (and (not (eq tgt 'in-buffer))
-                                          (not noninteractive)
-                                          (display-graphic-p)
-                                          (etaf-portal-host tgt)))
-                            (win (and host-fn (buffer-live-p owner-buffer)
-                                      (get-buffer-window owner-buffer t))))
-                       (if (and host-fn (window-live-p win))
-                           (progn
-                             (when (or overlay-active-p header-active-p)
-                               (funcall teardown-targets))
-                             (setf (etaf-value portal-children) kids)
-                             (when (plist-get spec :theme)
-                               (setf (etaf-value portal-theme) (plist-get spec :theme)))
-                             (when (memq (plist-get spec :appearance) '(light dark))
-                               (setf (etaf-value portal-appearance)
-                                     (plist-get spec :appearance)))
-                             (if frame-handle
-                                 (when-let* ((upd (plist-get frame-handle :update)))
-                                   (ignore-errors (funcall upd spec)))
-                               (let ((handle
-                                      (funcall
-                                       host-fn
-                                       (list :key (cons owner-buffer overlay-key)
-                                             :parent-buffer owner-buffer
-                                             :parent-window win
-                                             :panel overlay-key
-                                             :title (plist-get spec :title)
-                                             :width-px (plist-get spec :width-px)
-                                             :height-rows (plist-get spec :height-rows)
-                                             :max-height-rows (plist-get spec :max-height-rows)
-                                             :theme portal-theme
-                                             :appearance portal-appearance
-                                             :view (etaf-portal--child-frame-view
-                                                    portal-children)
-                                             :on-close (plist-get spec :on-close)))))
-                                 (if handle
-                                     (setq frame-handle handle)
-                                   ;; Host declined: fall back cleanly to in-buffer overlay.
-                                   (when-let* ((rt (etaf-runtime-for-buffer owner-buffer))
-                                               ((etaf-runtime-mounted-p rt)))
-                                     (etaf-runtime-set-overlay
-                                      rt overlay-key
-                                      (etaf-portal--wrap-in-buffer
-                                       kids (plist-get spec :z-index)
-                                       (plist-get spec :backdrop)
-                                       (plist-get spec :on-close)
-                                       (plist-get spec :width)
-                                       (plist-get spec :height)))
-                                     (setq overlay-active-p t))))))
-                         ;; Default / fallback: mount in owning Runtime root overlay.
-                         (when (or frame-handle header-active-p)
-                           (funcall teardown-targets))
-                         (when-let* ((rt (and (buffer-live-p owner-buffer)
-                                              (etaf-runtime-for-buffer owner-buffer)))
-                                     ((etaf-runtime-mounted-p rt)))
-                           (etaf-runtime-set-overlay
-                            rt overlay-key
-                            (etaf-portal--wrap-in-buffer
-                             kids (plist-get spec :z-index)
-                             (plist-get spec :backdrop)
-                             (plist-get spec :on-close)
-                             (plist-get spec :width)
-                             (plist-get spec :height)))
-                           (setq overlay-active-p t))))))))))))
-      (etaf-on-mounted
-       (lambda ()
-         (setq mounted-p t)
-         (etaf-next-tick sync-portal)))
-      (etaf-on-updated
-       (lambda ()
-         (etaf-next-tick sync-portal)))
-      (etaf-on-unmounted
-       (lambda ()
-         (setq mounted-p nil)
-         (funcall teardown-targets)))))
+  (let ((sync-fn (lambda () (etaf-portal--sync-state pstate))))
+    (etaf-on-mounted
+     (lambda ()
+       (plist-put pstate :mounted t)
+       (etaf-next-tick sync-fn)))
+    (etaf-on-updated
+     (lambda ()
+       (etaf-next-tick sync-fn)))
+    (etaf-on-unmounted
+     (lambda ()
+       (plist-put pstate :mounted nil)
+       (etaf-portal--teardown-state pstate))))
   :render
   (let* ((is-open (and (etaf-portal--resolve-bool open) t))
          (kids (when is-open (etaf-current-slot 'default)))
-         (metrics (ignore-errors (etaf-display-metrics)))
+         (rt (or (etaf-current-runtime)
+                 (and (buffer-live-p owner-buffer)
+                      (etaf-runtime-for-buffer owner-buffer))))
+         (metrics (when (and rt (etaf-runtime-mounted-p rt))
+                    (etaf-display-metrics rt)))
          (char-w (max 1 (or (plist-get metrics :char-width) 8)))
          (theme-raw (etaf-inject 'theme nil))
          (theme-val (cond ((or (etaf-ref-p theme-raw) (etaf-computed-p theme-raw))
                            (etaf-value theme-raw))
                           (t theme-raw)))
-         (app-mode (ignore-errors (etaf-appearance)))
+         (app-mode (condition-case err
+                       (etaf-appearance)
+                     (error (etaf--warn-error 'portal-appearance err) 'light)))
          (header-val
           (when (and is-open (eq target 'header-line))
             (cond

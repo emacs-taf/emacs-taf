@@ -19,6 +19,7 @@
 ;; call site, so a Context value provided inside a wrapper would not reach it.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'etaf-component)
@@ -188,6 +189,127 @@ preferred item keeps that item whole instead of shrinking it for nothing."
                               (* across (min preferred item))
                               (* gap (1- across)))
                            2)))))
+
+(defun etaf--host-in-top-overlay-p (runtime ref)
+  "Return non-nil when Host REF sits inside RUNTIME's topmost active overlay."
+  (when-let* ((seg (etaf--runtime-host-seg runtime ref)))
+    (let ((overlays (etaf-runtime-overlay-entries runtime))
+          (cur seg)
+          (in-modal nil))
+      (while (etaf--seg-parent cur)
+        (when (and (eq (etaf--seg-kind cur) 'host)
+                   (eq (plist-get (etaf--host-props (etaf--seg-data cur))
+                                  :focus-scope)
+                       'modal))
+          (setq in-modal t))
+        (setq cur (etaf--seg-parent cur)))
+      (if overlays
+          (eq cur (cdr (car (last overlays))))
+        in-modal))))
+
+(defun etaf--surface-display-window (buffer window)
+  "Resolve live WINDOW displaying BUFFER, or pick the primary displaying window."
+  (cond
+   ((window-live-p window)
+    (and (eq (window-buffer window) buffer) window))
+   (window nil)
+   (t
+    (or (let ((sel (selected-window)))
+          (and (window-live-p sel) (eq (window-buffer sel) buffer) sel))
+        (get-buffer-window buffer (selected-frame))
+        (get-buffer-window buffer t)))))
+
+(defun etaf--surface-gpu-box (runtime ref wl wt gpu-info)
+  "Compute `(FX FY FW FH)' for Host REF in GPU RUNTIME from GPU-INFO."
+  (when-let* ((geo (etaf-host-ref-geometry runtime ref)))
+    (let ((lh (float (max 1 (or (plist-get gpu-info :line-height) 16))))
+          (sy (float (or (plist-get gpu-info :scroll-y) 0.0))))
+      (list (+ wl (round (plist-get geo :x)))
+            (+ wt (round (- (* (float (plist-get geo :y)) lh) sy)))
+            (max 1 (round (or (plist-get geo :width) 1)))
+            (max 1 (round (* (float (or (plist-get geo :height) 1)) lh)))))))
+
+(defun etaf--surface-text-box (runtime ref buf win wl wt)
+  "Compute `(FX FY FW FH)' for Host REF in text-mounted RUNTIME."
+  (let* ((dm (etaf-display-metrics runtime))
+         (cw (max 1 (or (plist-get dm :char-width) 8)))
+         (ch (max 1 (or (plist-get dm :line-height) 16)))
+         (geo (etaf-host-ref-geometry runtime ref))
+         (spans (etaf-host-ref-row-spans runtime ref))
+         (wstart (window-start win))
+         (wend (window-end win t))
+         (anchor-span nil)
+         (anchor-row 0))
+    (let ((idx 0))
+      (dolist (sp spans)
+        (when (and (null anchor-span) (>= (cadr sp) wstart) (< (cadr sp) wend))
+          (setq anchor-span sp anchor-row idx))
+        (cl-incf idx)))
+    (let* ((posn (and anchor-span
+                      (with-current-buffer buf
+                        (posn-at-point (cadr anchor-span) win))))
+           (xy (and posn (posn-x-y posn)))
+           (span-cols (and spans
+                           (apply #'max 1
+                                  (mapcar (lambda (s)
+                                            (let ((end (if (consp (cddr s))
+                                                           (nth 2 s)
+                                                         (cddr s))))
+                                              (- end (cadr s))))
+                                          spans)))))
+      (cond
+       (xy
+        (list (+ wl (car xy))
+              (+ wt (- (cdr xy) (* anchor-row ch)))
+              (max 1 (round (or (and geo (plist-get geo :width))
+                                (* (or span-cols 1) cw))))
+              (max 1 (round (* (or (and geo (plist-get geo :height))
+                                   (length spans))
+                               ch)))))
+       (geo
+        (let ((srows (with-current-buffer buf
+                       (count-lines (point-min) wstart))))
+          (list (+ wl (round (plist-get geo :x)))
+                (+ wt (round (* (- (float (plist-get geo :y)) srows) ch)))
+                (max 1 (round (or (plist-get geo :width) cw)))
+                (max 1 (round (* (float (or (plist-get geo :height) 1)) ch))))))))))
+
+;;;###autoload
+(defun etaf-host-surface-rect (runtime ref &optional window)
+  "Return frame-relative pixel bounds and clip plist for Host REF in RUNTIME.
+Resolves uniformly across text-buffer mounts and GPU mounts.  Optional WINDOW
+selects a specific window displaying RUNTIME's buffer.  Returns nil without
+signaling when RUNTIME is unmounted, REF is absent, or no visible window shows
+the buffer.  Returned keys are `:frame', `:window', `:buffer', `:x', `:y',
+`:width', `:height', `:clip', `:visible', and `:occluded'."
+  (when (etaf-host-ref-live-p runtime ref)
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (win (etaf--surface-display-window buf window))
+           (frame (and win (window-frame win))))
+      (when (and win frame (frame-live-p frame) (eq (frame-visible-p frame) t))
+        (let* ((edges (window-inside-pixel-edges win))
+               (wl (nth 0 edges))
+               (wt (nth 1 edges))
+               (wr (nth 2 edges))
+               (wb (nth 3 edges))
+               (gpu-info (and (featurep 'etaf-gpu-backend)
+                              (fboundp 'etaf-gpu-info)
+                              (etaf-gpu-info buf)))
+               (box (if (and gpu-info (plist-get gpu-info :active))
+                        (etaf--surface-gpu-box runtime ref wl wt gpu-info)
+                      (etaf--surface-text-box runtime ref buf win wl wt))))
+          (when box
+            (pcase-let* ((`(,fx ,fy ,fw ,fh) box)
+                         (in-view (and (>= (- (min (+ fx fw) wr) (max fx wl)) 1)
+                                       (>= (- (min (+ fy fh) wb) (max fy wt)) 1)))
+                         (occluded (and (etaf-runtime-overlay-active-p runtime)
+                                        (not (etaf--host-in-top-overlay-p runtime ref))
+                                        t)))
+              (list :frame frame :window win :buffer buf
+                    :x fx :y fy :width fw :height fh
+                    :clip (list wl wt (max 0 (- wr wl)) (max 0 (- wb wt)))
+                    :visible (and in-view t)
+                    :occluded occluded))))))))
 
 (provide 'etaf-viewport)
 ;;; etaf-viewport.el ends here

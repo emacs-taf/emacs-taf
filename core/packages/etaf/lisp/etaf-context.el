@@ -358,11 +358,19 @@ and its modes in separate calls.  An invalid value signals
 (defvar etaf--theme-timer nil
   "Pending coalesced pass after a theme switch.")
 
+(defvar etaf--theme-hooks-installed nil
+  "Non-nil once unified `enable-theme-functions' hooks have been installed.")
+
+(defvar etaf--on-theme-switch-function nil
+  "Optional zero-argument hook run synchronously when an Emacs theme switches.")
+
 (defun etaf--theme-changed (&rest _)
   "Note that a theme switch may have changed the frame appearance.
 `enable-theme-functions' and `disable-theme-functions' report the steps of one
 switch, so the pass is coalesced after the current command instead of walking
 it once per step."
+  (when (functionp etaf--on-theme-switch-function)
+    (funcall etaf--on-theme-switch-function))
   (when (timerp etaf--theme-timer)
     (cancel-timer etaf--theme-timer))
   (setq etaf--theme-timer
@@ -372,8 +380,12 @@ it once per step."
                         (setf (etaf-value etaf--theme-generation)
                               (1+ (etaf-value etaf--theme-generation))))))))
 
-(add-hook 'enable-theme-functions #'etaf--theme-changed)
-(add-hook 'disable-theme-functions #'etaf--theme-changed)
+(defun etaf--ensure-theme-hooks ()
+  "Install unified `enable-theme-functions' and `disable-theme-functions' once."
+  (unless etaf--theme-hooks-installed
+    (setq etaf--theme-hooks-installed t)
+    (add-hook 'enable-theme-functions #'etaf--theme-changed)
+    (add-hook 'disable-theme-functions #'etaf--theme-changed)))
 
 (defun etaf-theme-current-mode ()
   "Return the current frame color mode as `light' or `dark'.
@@ -383,6 +395,7 @@ Theme toggle should pass its explicit mode to `etaf-theme-resolve-palette'
 instead of changing the Emacs frame.  Reading the switch generation makes a
 Theme computed or a render that calls this function re-derive after a theme
 switch instead of keeping the palette the frame had when it first read it."
+  (etaf--ensure-theme-hooks)
   (etaf-value etaf--theme-generation)
   (if (eq (frame-parameter nil 'background-mode) 'dark) 'dark 'light))
 

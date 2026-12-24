@@ -33,6 +33,13 @@
   "ETAF render must be side-effect free"
   'etaf-reactive-error)
 
+(defun etaf--warn-error (subsystem err)
+  "Emit a `:debug'-level diagnostic warning for SUBSYSTEM and condition ERR."
+  (display-warning 'etaf
+                   (format "[%s] %s" subsystem (error-message-string err))
+                   :debug)
+  nil)
+
 ;;;; Graph records
 
 (cl-defstruct (etaf--source (:constructor nil) (:copier nil))
@@ -42,7 +49,8 @@
 (cl-defstruct (etaf-ref (:include etaf--source)
                         (:constructor etaf--ref-create)
                         (:copier nil))
-  "A writable shallow reactive cell.")
+  "A writable shallow reactive cell."
+  readonly)
 
 (cl-defstruct (etaf-computed (:include etaf--source)
                              (:constructor etaf--computed-create)
@@ -505,15 +513,7 @@ Functions queued while these run join the same pass."
     (etaf--drain)))
 
 (defun etaf-call-with-batch (function)
-  "Call zero-argument FUNCTION with deferred reactive notifications.
-Return FUNCTION's result after queued effects and Runtime updates finish.
-Nested calls join the outer batch.  Ref writes are immediately readable,
-but their effects wait until the outermost call completes.
-
-If FUNCTION signals after writing refs, queued work still runs before the
-original condition is re-signaled.  Written refs are not rolled back.  An
-effect or Runtime error signals when FUNCTION itself completed normally.
-Use outside rendering on the main Emacs event loop."
+  "Call zero-argument FUNCTION with deferred reactive notifications."
   (etaf--assert-not-rendering 'batch)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
@@ -524,16 +524,14 @@ Use outside rendering on the main Emacs event loop."
       (when (and (= etaf--batch-depth 0) (not etaf--draining))
         (if ok
             (etaf--drain)
-          (ignore-errors (etaf--drain)))))
+          (condition-case err
+              (etaf--drain)
+            (error (etaf--warn-error 'batch-drain err))))))
     result))
 
 ;;;###autoload
 (defun etaf-next-tick (function)
-  "Call zero-argument FUNCTION once pending reactive work is published.
-Inside a batch, an event callback or an effect, FUNCTION runs after the
-outermost batch has drained and every mounted Runtime has written its
-buffer, so new Hosts have positions and scroll ranges.  Outside one,
-nothing is pending and FUNCTION runs immediately.  Return nil."
+  "Call zero-argument FUNCTION once pending reactive work is published."
   (etaf--assert-not-rendering 'next-tick)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
@@ -543,8 +541,7 @@ nothing is pending and FUNCTION runs immediately.  Return nil."
   nil)
 
 (defmacro etaf-batch (&rest body)
-  "Evaluate BODY with deferred reactive notifications and return its result.
-Nested batches join the outermost one.  See `etaf-call-with-batch'."
+  "Evaluate BODY with deferred reactive notifications and return its result."
   (declare (indent 0) (debug t))
   `(etaf-call-with-batch (lambda () ,@body)))
 
@@ -552,12 +549,7 @@ Nested batches join the outermost one.  See `etaf-call-with-batch'."
 
 ;;;###autoload
 (cl-defun etaf-ref (initial-value &key test name)
-  "Create a writable shallow reactive cell containing INITIAL-VALUE.
-
-Lists, vectors, hash tables, records, functions and editor handles compare by
-identity; other values use equal.  Replacing an object notifies dependents
-even when its contents match.
-TEST optionally compares old and new values.  NAME is used in diagnostics."
+  "Create a writable shallow reactive cell containing INITIAL-VALUE."
   (etaf--assert-not-rendering 'create-ref)
   (when (and test (not (functionp test)))
     (signal 'wrong-type-argument (list 'functionp test)))
@@ -565,24 +557,14 @@ TEST optionally compares old and new values.  NAME is used in diagnostics."
 
 ;;;###autoload
 (cl-defun etaf-lazy-ref (initial-value &key test name)
-  "Create a writable shallow ref without checking the render-phase guard.
-Intended for keyed stores and selection tables that allocate per-key cells
-lazily on first read during View rendering."
+  "Create a writable shallow ref without checking the render-phase guard."
   (when (and test (not (functionp test)))
     (signal 'wrong-type-argument (list 'functionp test)))
   (etaf--ref-create :value initial-value :test test :name name))
 
 ;;;###autoload
 (cl-defun etaf-computed (getter &key test name)
-  "Create a lazy cached value computed by zero-argument GETTER.
-
-TEST optionally compares old and new values; consumers of an unchanged
-result do not re-run.  NAME optionally labels the computed value.  The
-active Scope owns the computed: stopping it releases its dependencies.
-
-A computed created during Component setup runs its getter in that
-Component's environment on every later run, so Context, Runtime and
-`etaf-viewport' reads inside it keep working after the first run."
+  "Create a lazy cached value computed by zero-argument GETTER."
   (etaf--assert-not-rendering 'create-computed)
   (unless (functionp getter)
     (signal 'wrong-type-argument (list 'functionp getter)))
@@ -622,11 +604,12 @@ Component's environment on every later run, so Context, Runtime and
   (when (etaf--frame-render-p)
     (signal 'etaf-render-side-effect-error
             (list 'write (and (etaf-ref-p source) (etaf-ref-name source)))))
-  (unless (etaf-ref-p source)
+  (when (or (not (etaf-ref-p source)) (etaf-ref-readonly source))
     (signal 'etaf-reactive-error
             (list "Reactive value is read-only"
-                  (if (etaf-computed-p source) (etaf-computed-name source)
-                    (type-of source))))))
+                  (cond ((etaf-ref-p source) (etaf-ref-name source))
+                        ((etaf-computed-p source) (etaf-computed-name source))
+                        (t (type-of source)))))))
 
 (defun etaf--ref-install (ref value)
   "Store VALUE in REF and bump its version without notifying observers."
@@ -697,28 +680,11 @@ lifecycle phase.  It must name a function of its own: pointing at
 ;;;###autoload
 (cl-defun etaf-watch
     (source callback &key immediate (flush 'pre) test name)
-  "Watch SOURCE and call CALLBACK with NEW and OLD values.
-
-SOURCE is a ref, computed or zero-argument function.  IMMEDIATE calls
-CALLBACK for the initial value.  FLUSH is `pre' (before Runtimes write their
-buffers) or `post' (after).  TEST compares values; it defaults to the
-source's test.  NAME labels diagnostics.  When CALLBACK returns a function,
-it runs before the next callback and when the watcher stops.  Return a
-zero-argument stop function.
-
-A watcher created during Component setup runs its source getter and its
-callback in that Component's environment on every later run, so Context and
-Runtime reads inside either keep working after the first run.  A callable
-SOURCE therefore reads the Component's own viewport instead of falling back
-to the Runtime canvas."
+  "Watch SOURCE and call CALLBACK with NEW and OLD values."
   (etaf--assert-not-rendering 'watch)
   (unless (functionp callback)
     (signal 'wrong-type-argument (list 'functionp callback)))
   (let* ((callback (etaf--effect-environment callback))
-         ;; The getter runs outside the Component's dynamic environment at
-         ;; flush time, so a callable SOURCE would resolve `etaf-viewport'
-         ;; against nothing and fall back to the canvas.  `etaf-computed'
-         ;; already retains the environment; keep the two paths symmetric.
          (getter (etaf--effect-environment (etaf--watch-getter source)))
          (same-p (or test
                      (and (etaf--source-p source) (etaf--source-test source))
@@ -747,15 +713,7 @@ to the Runtime canvas."
 
 ;;;###autoload
 (cl-defun etaf-watch-effect (function &key (flush 'pre) name)
-  "Run FUNCTION immediately and again after a reactive dependency change.
-
-FLUSH is `pre' or `post' as in `etaf-watch'.  NAME optionally labels the
-effect.  If FUNCTION returns a function, it cleans up the previous run and
-runs when the effect stops.  Return a zero-argument stop function.
-
-An effect created during Component setup runs in that Component's
-environment on every later run, so Context and Runtime reads inside it keep
-working after the first run."
+  "Run FUNCTION immediately and again after a reactive dependency change."
   (etaf--assert-not-rendering 'watch-effect)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
@@ -777,12 +735,8 @@ working after the first run."
 
 ;;;###autoload
 (cl-defun etaf-selector (source &key (test 'equal) name)
-  "Return a keyed membership reader over reactive SOURCE.
-The result is a function of one KEY returning non-nil while SOURCE's value
-equals KEY under TEST, a hash table test (`eq', `eql' or `equal').  Each
-reader depends only on its own KEY, so changing SOURCE notifies the readers
-of the previous and the new value instead of every reader.  The active Scope
-owns the watcher; NAME labels diagnostics."
+  "Return a keyed membership reader `(KEY -> BOOL)' over reactive SOURCE.
+Compares with TEST (`eq', `eql' or `equal'); notifies only previous/new keys."
   (etaf--assert-not-rendering 'selector)
   (unless (memq test '(eq eql equal))
     (signal 'wrong-type-argument (list '(member eq eql equal) test)))
@@ -851,10 +805,7 @@ belong to SCOPE.  An inactive SCOPE signals `etaf-reactive-error'."
 
 ;;;###autoload
 (defun etaf-on-scope-dispose (function)
-  "Register zero-argument FUNCTION for the current active Scope's disposal.
-Return FUNCTION.  Cleanup runs once, in reverse registration order, after
-child Scopes and effects stop.  A missing or stopped Scope signals an error.
-Cleanup errors are collected by `etaf-scope-stop' without aborting teardown."
+  "Register zero-argument FUNCTION for the active Scope's disposal and return it."
   (etaf--assert-not-rendering 'register-scope-cleanup)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
@@ -867,11 +818,7 @@ Cleanup errors are collected by `etaf-scope-stop' without aborting teardown."
 
 ;;;###autoload
 (defun etaf-scope-stop (scope)
-  "Dispose SCOPE and return cleanup conditions collected during teardown.
-Stop child Scopes and owned effects, then run registered cleanup functions.
-Errors and quits from cleanup are returned as condition data, not re-signaled;
-remaining cleanup still runs.  Stopping an already stopped Scope returns nil.
-After stopping, SCOPE cannot be entered or accept effects or cleanup."
+  "Dispose SCOPE (children, effects, cleanups) and return collected errors."
   (etaf--assert-not-rendering 'stop-scope)
   (when (and (etaf-effect-scope-p scope) (etaf-effect-scope-active-p scope))
     (setf (etaf-effect-scope-active-p scope) nil)
@@ -898,6 +845,50 @@ After stopping, SCOPE cannot be entered or accept effects or cleanup."
               (delq scope (etaf-effect-scope-children parent))))
       (nreverse errors))))
 
+;;;###autoload
+(defun etaf-scoped-timer (delay repeat function &rest args)
+  "Create a `run-at-time' timer and cancel it automatically on Scope disposal."
+  (etaf--assert-not-rendering 'scoped-timer)
+  (unless (functionp function)
+    (signal 'wrong-type-argument (list 'functionp function)))
+  (etaf--check-scope etaf--active-scope)
+  (let ((tm (apply #'run-at-time delay repeat function args)))
+    (when (etaf-current-effect-scope)
+      (etaf-on-scope-dispose
+       (lambda ()
+         (when (timerp tm)
+           (cancel-timer tm)))))
+    tm))
+
+;;;###autoload
+(defun etaf-scoped-hook (hook function &optional depth local-buffer)
+  "Add FUNCTION to HOOK (globally or in LOCAL-BUFFER) with Scope auto-removal."
+  (etaf--assert-not-rendering 'scoped-hook)
+  (unless (and (symbolp hook) hook)
+    (signal 'wrong-type-argument (list 'symbolp hook)))
+  (unless (functionp function)
+    (signal 'wrong-type-argument (list 'functionp function)))
+  (etaf--check-scope etaf--active-scope)
+  (let ((cleanup
+         (if local-buffer
+             (let ((buf (if (eq local-buffer t)
+                            (current-buffer)
+                          (get-buffer local-buffer))))
+               (unless (buffer-live-p buf)
+                 (signal 'wrong-type-argument (list 'buffer-live-p local-buffer)))
+               (with-current-buffer buf
+                 (add-hook hook function depth t))
+               (lambda ()
+                 (when (buffer-live-p buf)
+                   (with-current-buffer buf
+                     (remove-hook hook function t)))))
+           (add-hook hook function depth)
+           (lambda ()
+             (remove-hook hook function)))))
+    (when (etaf-current-effect-scope)
+      (etaf-on-scope-dispose cleanup))
+    cleanup))
+
 (defvar etaf--transition-count 0
   "Number of deferred non-urgent transitions currently pending.")
 
@@ -920,10 +911,8 @@ Reads reactively so Views and effects update when deferred work settles."
 ;;;###autoload
 (cl-defun etaf-start-transition (function &key pending on-complete)
   "Schedule non-urgent state update FUNCTION on the next event-loop turn.
-Keeps high-priority input responsive while signaling pending state through
-`etaf-transition-pending-p' and optional writable ref PENDING.  When FUNCTION
-completes inside one reactive batch, clears pending state and invokes optional
-zero-argument ON-COMPLETE.  Return a zero-argument cancel function."
+Tracks pending status in `etaf-transition-pending-p' and optional ref PENDING,
+runs optional ON-COMPLETE after settling, and returns a cancel function."
   (etaf--assert-not-rendering 'start-transition)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))

@@ -12,10 +12,12 @@
 ;; in the pool so `etaf-db-close-all' releases every handle cleanly.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'sqlite)
+(require 'etaf-reactive)
 
 (define-error 'etaf-db-error "Invalid ETAF DB operation")
 (define-error 'etaf-db-schema-error "Invalid ETAF DB schema"
@@ -100,6 +102,9 @@
 
 (defvar etaf-db--memory-seq 0
   "Monotonic counter generating isolated keys for `:memory:' databases.")
+
+(defvar etaf-db--kill-hook-installed nil
+  "Non-nil once `etaf-db-close-all' has been attached to `kill-emacs-hook'.")
 
 (defun etaf-db--normalize-file (file)
   "Validate FILE and return `:memory:' or a canonical expanded file path."
@@ -211,6 +216,9 @@
     (unless (and entry (etaf-db--pool-entry-open entry))
       (let* ((raw (etaf-db--open-raw file))
              (inode (etaf-db--file-inode file)))
+        (unless etaf-db--kill-hook-installed
+          (setq etaf-db--kill-hook-installed t)
+          (add-hook 'kill-emacs-hook #'etaf-db-close-all))
         (if entry
             (setf (etaf-db--pool-entry-sqlite entry) raw
                   (etaf-db--pool-entry-open entry) t
@@ -309,13 +317,19 @@ Return the number of open connections that were closed."
         (cl-incf count)))))
 
 (defun etaf-db--make-handle (file schema)
-  "Construct a fresh `etaf-db--handle' for normalized FILE and optional SCHEMA."
+  "Construct a fresh `etaf-db--handle' for normalized FILE and optional SCHEMA.
+When FILE is `:memory:' and an `etaf-effect-scope' is active, register automatic
+`etaf-db-close' teardown on scope disposal."
   (let* ((norm (etaf-db--normalize-file file))
          (mem-p (eq norm :memory:))
          (key (if mem-p
                   (cons :memory (cl-incf etaf-db--memory-seq))
-                norm)))
-    (etaf-db--handle-create :key key :file norm :schema schema :memory-p mem-p)))
+                norm))
+         (handle (etaf-db--handle-create
+                  :key key :file norm :schema schema :memory-p mem-p)))
+    (when (and mem-p (etaf-current-effect-scope))
+      (etaf-on-scope-dispose (lambda () (etaf-db-close handle))))
+    handle))
 
 (provide 'etaf-db-conn)
 ;;; etaf-db-conn.el ends here

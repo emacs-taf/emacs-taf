@@ -7,6 +7,7 @@
 ;; cells.  This component owns layout and activation, not board state or timers.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 (require 'cl-lib)
 (require 'etaf-reactive)
 (require 'etaf-view)

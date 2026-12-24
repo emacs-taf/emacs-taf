@@ -11,6 +11,7 @@
 ;; transactional `PRAGMA user_version' migrations for `etaf-db'.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)

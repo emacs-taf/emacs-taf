@@ -10,6 +10,7 @@
 ;; and clean degradation when `egfx' or a GUI frame is unavailable.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -18,6 +19,7 @@
 (require 'etaf-component)
 (require 'etaf-context)
 (require 'etaf-runtime)
+(require 'etaf-viewport)
 (require 'etaf-color)
 (require 'etaf-gpu-backend)
 
@@ -64,7 +66,9 @@
       (when (or (null runtime) (eq (plist-get inst :runtime) runtime))
         (when-let* ((cv (plist-get inst :canvas)))
           (when (and (fboundp 'egfx-live-p) (egfx-live-p cv))
-            (ignore-errors (egfx-refresh cv))))))))
+            (condition-case err
+                (egfx-refresh cv)
+              (error (etaf--warn-error 'canvas-refresh err)))))))))
 
 (defun etaf-canvas--register-instance (inst)
   "Track live `etaf-canvas' INST for after-flush geometry updates."
@@ -89,77 +93,19 @@
 
 (defun etaf-canvas--span-rect (runtime canvas-ref columns rows)
   "Resolve frame-relative pixel rect and clip box for CANVAS-REF in RUNTIME."
-  (when (and runtime (etaf-runtime-mounted-p runtime))
-    (let* ((buf (etaf-runtime-buffer runtime))
-           (win (and buf (buffer-live-p buf) (get-buffer-window buf t)))
-           (frame (and win (window-live-p win) (window-frame win))))
-      (when (and win frame (frame-live-p frame) (eq (frame-visible-p frame) t))
-        (let* ((edges (window-inside-pixel-edges win))
-               (wl (nth 0 edges))
-               (wt (nth 1 edges))
-               (wr (nth 2 edges))
-               (wb (nth 3 edges))
-               (clip-w (max 0 (- wr wl)))
-               (clip-h (max 0 (- wb wt)))
-               (gpu-info (and (fboundp 'etaf-gpu-info) (etaf-gpu-info buf))))
-          (if (and gpu-info (plist-get gpu-info :active))
-              ;; Exclusive GPU buffer has 0 bytes of buffer text; read exact
-              ;; pixel geometry directly from the retained ETAF Host node.
-              (when-let* ((geo (etaf-host-ref-geometry runtime canvas-ref)))
-                (let* ((lh (float (max 1 (or (plist-get gpu-info :line-height) 16))))
-                       (sy (float (or (plist-get gpu-info :scroll-y) 0.0)))
-                       (fx (+ wl (round (plist-get geo :x))))
-                       (fy (+ wt (round (- (* (float (plist-get geo :y)) lh) sy))))
-                       (fw (max 1 (round (plist-get geo :width))))
-                       (fh (max 1 (round (* (float (plist-get geo :height)) lh))))
-                       (vx1 (max fx wl))
-                       (vy1 (max fy wt))
-                       (vx2 (min (+ fx fw) (+ wl clip-w)))
-                       (vy2 (min (+ fy fh) (+ wt clip-h)))
-                       (in-view (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))))
-                  (list :frame frame
-                        :window win
-                        :buffer buf
-                        :x fx :y fy :w fw :h fh
-                        :clip (list wl wt clip-w clip-h)
-                        :visible (and in-view t))))
-            (let* ((spans (ignore-errors (etaf-host-ref-row-spans runtime canvas-ref)))
-                   (dm (ignore-errors (etaf-display-metrics runtime)))
-                   (cw (max 1 (or (plist-get dm :char-width) 8)))
-                   (ch (max 1 (or (plist-get dm :line-height) 16)))
-                   (wstart (window-start win))
-                   (wend (window-end win t))
-                   (anchor-span nil)
-                   (anchor-row 0))
-              (when spans
-                (let ((idx 0))
-                  (dolist (sp spans)
-                    (when (and (null anchor-span)
-                               (>= (cadr sp) wstart)
-                               (< (cadr sp) wend))
-                      (setq anchor-span sp
-                            anchor-row idx))
-                    (cl-incf idx))))
-              (when anchor-span
-                (let* ((posn (with-current-buffer buf
-                               (posn-at-point (cadr anchor-span) win)))
-                       (xy (and posn (posn-x-y posn))))
-                  (when xy
-                    (let* ((fx (+ wl (car xy)))
-                           (fy (+ wt (- (cdr xy) (* anchor-row ch))))
-                           (fw (max 1 (* columns cw)))
-                           (fh (max 1 (* rows ch)))
-                           (vx1 (max fx wl))
-                           (vy1 (max fy wt))
-                           (vx2 (min (+ fx fw) (+ wl clip-w)))
-                           (vy2 (min (+ fy fh) (+ wt clip-h)))
-                           (in-view (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))))
-                      (list :frame frame
-                            :window win
-                            :buffer buf
-                            :x fx :y fy :w fw :h fh
-                            :clip (list wl wt clip-w clip-h)
-                            :visible (and in-view t)))))))))))))
+  (when-let* ((rect (etaf-host-surface-rect runtime canvas-ref)))
+    (let* ((buf (plist-get rect :buffer))
+           (gpu-p (and (featurep 'etaf-gpu-backend)
+                       (fboundp 'etaf-gpu-info)
+                       (plist-get (etaf-gpu-info buf) :active)))
+           (dm (and (not gpu-p) (etaf-display-metrics runtime)))
+           (fw (if gpu-p
+                   (plist-get rect :width)
+                 (max 1 (* columns (max 1 (or (plist-get dm :char-width) 8))))))
+           (fh (if gpu-p
+                   (plist-get rect :height)
+                 (max 1 (* rows (max 1 (or (plist-get dm :line-height) 16)))))))
+      (append rect (list :w fw :h fh)))))
 
 (defun etaf-canvas--apply-content (inst w h)
   "Push latest `:background', `:draw' or `:on-frame' on INST for size W x H."
@@ -172,21 +118,29 @@
         (when (and (stringp bg) (not (equal bg (plist-get inst :applied-bg))))
           (plist-put inst :applied-bg bg)
           (when (fboundp 'egfx-configure)
-            (ignore-errors (egfx-configure cv :background bg))))
+            (condition-case err
+                (egfx-configure cv :background bg)
+              (error (etaf--warn-error 'canvas-configure err)))))
         (unless (and (eq frame-fn (plist-get inst :applied-on-frame))
                      (eql fps (plist-get inst :applied-fps)))
           (plist-put inst :applied-on-frame frame-fn)
           (plist-put inst :applied-fps fps)
           (when (fboundp 'egfx-on-frame)
-            (ignore-errors (egfx-on-frame cv frame-fn fps)))
+            (condition-case err
+                (egfx-on-frame cv frame-fn fps)
+              (error (etaf--warn-error 'canvas-on-frame err))))
           (when (and (functionp frame-fn) (null draw-spec))
-            (ignore-errors (funcall frame-fn cv 0.0 (/ 1.0 (float (max 1 fps)))))))
+            (condition-case err
+                (funcall frame-fn cv 0.0 (/ 1.0 (float (max 1 fps))))
+              (error (etaf--warn-error 'canvas-frame-tick err)))))
         (when (and draw-spec (fboundp 'egfx-draw))
           (let ((cmds (if (functionp draw-spec)
                           (funcall draw-spec (max 1.0 (float w)) (max 1.0 (float h)))
                         draw-spec)))
             (when (listp cmds)
-              (ignore-errors (egfx-draw cv cmds)))))))))
+              (condition-case err
+                  (egfx-draw cv cmds)
+                (error (etaf--warn-error 'canvas-draw err))))))))))
 
 (defun etaf-canvas--placeholder-update (inst img)
   "Paint or clear occlusion snapshot IMG on INST's retained host cell."
@@ -194,14 +148,17 @@
          (ref (plist-get inst :canvas-ref))
          (cols (plist-get inst :columns))
          (rows (plist-get inst :rows)))
-    (when (and rt (etaf-runtime-mounted-p rt) ref
-               (not (and (fboundp 'etaf-gpu-info)
+    (when (and (etaf-host-ref-live-p rt ref)
+               (not (and (featurep 'etaf-gpu-backend)
+                         (fboundp 'etaf-gpu-info)
                          (plist-get (etaf-gpu-info (etaf-runtime-buffer rt)) :active))))
       (let ((content
              (if img
                  (propertize (make-string (max 1 cols) ?\s) 'display img)
                (etaf-canvas--blank-grid cols rows))))
-        (ignore-errors (etaf-runtime-update-host-content rt ref content))))))
+        (condition-case err
+            (etaf-runtime-update-host-content rt ref content)
+          (error (etaf--warn-error 'canvas-placeholder err)))))))
 
 (defun etaf-canvas--theme-color (key fallback)
   "Resolve Theme token KEY to a `#RRGGBB' string, or FALLBACK."
@@ -209,6 +166,70 @@
          (palette (and (proper-list-p raw) (zerop (% (length raw) 2)) raw))
          (val (and palette (plist-member palette key) (plist-get palette key))))
     (or (etaf-color-hex val) fallback)))
+
+(defun etaf-canvas--occluded-p (runtime canvas-ref)
+  "Return non-nil when CANVAS-REF in RUNTIME is covered by an active overlay."
+  (and (etaf-host-ref-live-p runtime canvas-ref)
+       (if-let* ((rect (etaf-host-surface-rect runtime canvas-ref)))
+           (plist-get rect :occluded)
+         (and (etaf-runtime-overlay-active-p runtime) t))))
+
+(defun etaf-canvas--mount-surface
+    (state prop-tick background eff-backend cols row-count canvas-ref
+           transparent eff-opacity eff-corner eff-z pan zoom eff-key-mode
+           on-click on-hover on-drag on-wheel on-key on-ready)
+  "Create and register the `egfx-canvas' instance for mounted STATE."
+  (let* ((rt (or (etaf-current-runtime)
+                 (etaf-runtime-for-buffer (current-buffer))))
+         (bg (or (plist-get state :bg)
+                 (etaf-color-hex (etaf-canvas--reactive-value background))
+                 (etaf-canvas--theme-color :ui-panel-bg "#0d1117"))))
+    (plist-put state :runtime rt)
+    (when (etaf-canvas--available-p eff-backend)
+      (let* ((gpu-active (and rt (featurep 'etaf-gpu-backend)
+                              (fboundp 'etaf-gpu-info)
+                              (plist-get (etaf-gpu-info (etaf-runtime-buffer rt))
+                                         :active)))
+             (cv (egfx-canvas
+                  :in (list :buffer (and rt (etaf-runtime-buffer rt))
+                            :rect-fn (lambda ()
+                                       (if (eq eff-backend 'mock)
+                                           (list :frame (selected-frame)
+                                                 :x 0 :y 0
+                                                 :w (* cols 8) :h (* row-count 16)
+                                                 :clip (list 0 0 (* cols 8)
+                                                             (* row-count 16))
+                                                 :visible t)
+                                         (etaf-canvas--span-rect
+                                          rt canvas-ref cols row-count)))
+                            :occluded-fn (lambda ()
+                                           (etaf-canvas--occluded-p rt canvas-ref))
+                            :placeholder-fn (lambda (img)
+                                              (etaf-canvas--placeholder-update
+                                               state img)))
+                  :backend eff-backend
+                  :width (plist-get state :width)
+                  :height (plist-get state :height)
+                  :transparent transparent
+                  :opacity eff-opacity
+                  :corner-radius eff-corner
+                  :background bg
+                  :z-index (if gpu-active (+ 10 eff-z) eff-z)
+                  :pan pan :zoom zoom :key-mode eff-key-mode
+                  :on-click on-click :on-hover on-hover :on-drag on-drag
+                  :on-wheel on-wheel :on-key on-key
+                  :on-resize (lambda (_c w h)
+                               (plist-put state :width w)
+                               (plist-put state :height h)
+                               (etaf-canvas--apply-content state w h)))))
+        (plist-put state :canvas cv)
+        (plist-put state :applied-bg bg)
+        (etaf-canvas--register-instance state)
+        (setf (etaf-value prop-tick) (1+ (etaf-value prop-tick)))
+        (when (functionp on-ready)
+          (condition-case err
+              (funcall on-ready cv)
+            (error (etaf--warn-error 'canvas-on-ready err))))))))
 
 (etaf-define-component etaf-canvas
     (&key columns rows background corner-radius opacity transparent z-index
@@ -279,58 +300,10 @@
   (progn
     (etaf-on-mounted
      (lambda ()
-       (let* ((rt (or (etaf-current-runtime)
-                      (etaf-runtime-for-buffer (current-buffer))))
-              (bg (or (plist-get state :bg)
-                      (etaf-color-hex (etaf-canvas--reactive-value background))
-                      (etaf-canvas--theme-color :ui-panel-bg "#0d1117"))))
-         (plist-put state :runtime rt)
-         (when (etaf-canvas--available-p eff-backend)
-           (let ((cv (egfx-canvas
-                      :in (list :buffer (and rt (etaf-runtime-buffer rt))
-                                :rect-fn (lambda ()
-                                           (if (eq eff-backend 'mock)
-                                               (list :frame (selected-frame)
-                                                     :x 0 :y 0
-                                                     :w (* cols 8) :h (* row-count 16)
-                                                     :clip (list 0 0 (* cols 8) (* row-count 16))
-                                                     :visible t)
-                                             (etaf-canvas--span-rect rt canvas-ref cols row-count)))
-                                :occluded-fn (lambda ()
-                                               (and rt (etaf-runtime-mounted-p rt)
-                                                    (etaf-runtime-overlay-active-p rt)
-                                                    t))
-                                :placeholder-fn (lambda (img)
-                                                  (etaf-canvas--placeholder-update state img)))
-                      :backend eff-backend
-                      :width (plist-get state :width)
-                      :height (plist-get state :height)
-                      :transparent transparent
-                      :opacity eff-opacity
-                      :corner-radius eff-corner
-                      :background bg
-                      :z-index (if (and rt (fboundp 'etaf-gpu-info)
-                                        (plist-get (etaf-gpu-info (etaf-runtime-buffer rt)) :active))
-                                   (+ 10 eff-z)
-                                 eff-z)
-                      :pan pan
-                      :zoom zoom
-                      :key-mode eff-key-mode
-                      :on-click on-click
-                      :on-hover on-hover
-                      :on-drag on-drag
-                      :on-wheel on-wheel
-                      :on-key on-key
-                      :on-resize (lambda (_c w h)
-                                   (plist-put state :width w)
-                                   (plist-put state :height h)
-                                   (etaf-canvas--apply-content state w h)))))
-             (plist-put state :canvas cv)
-             (plist-put state :applied-bg bg)
-             (etaf-canvas--register-instance state)
-             (setf (etaf-value prop-tick) (1+ (etaf-value prop-tick)))
-             (when (functionp on-ready)
-               (ignore-errors (funcall on-ready cv))))))))
+       (etaf-canvas--mount-surface
+        state prop-tick background eff-backend cols row-count canvas-ref
+        transparent eff-opacity eff-corner eff-z pan zoom eff-key-mode
+        on-click on-hover on-drag on-wheel on-key on-ready)))
     (etaf-on-updated
      (lambda ()
        (setf (etaf-value prop-tick) (1+ (etaf-value prop-tick)))))
@@ -339,7 +312,9 @@
        (etaf-canvas--unregister-instance state)
        (when-let* ((cv (plist-get state :canvas)))
          (when (and (fboundp 'egfx-close) (fboundp 'egfx-live-p) (egfx-live-p cv))
-           (ignore-errors (egfx-close cv)))
+           (condition-case err
+               (egfx-close cv)
+             (error (etaf--warn-error 'canvas-close err))))
          (plist-put state :canvas nil))))
     (etaf-watch-effect
      (lambda ()

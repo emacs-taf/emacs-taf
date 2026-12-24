@@ -11,6 +11,7 @@
 ;; buffer while the field keeps its padding, frame and wrapping.
 
 ;;; Code:
+(unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf-reactive)
