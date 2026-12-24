@@ -43,7 +43,7 @@
 
 (defun etaf-org--gallery-video-playable-p ()
   "Return non-nil when `etaf-media-viewer' can decode videos."
-  (or (and (fboundp 'etaf-video-available-p) (etaf-video-available-p))
+  (or (and (fboundp 'etaf-video-mpv-available-p) (etaf-video-mpv-available-p))
       (and (executable-find "ffmpeg") t)))
 
 (defun etaf-org--video-handle (session key)

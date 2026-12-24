@@ -514,7 +514,7 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
                (when (etaf-host-ref-position runtime target)
                  (condition-case nil
                      (progn (etaf-focus runtime target) (throw 'restored t))
-                   (etaf-event-error nil))))))))))
+                   ((etaf-event-error etaf-runtime-error) nil))))))))))
   :render
   (let* ((theme (etaf-ui--style-tokens :ui-panel-fg :ui-panel-bg :ui-panel-border :ui-accent))
          (runtime (etaf-current-runtime))

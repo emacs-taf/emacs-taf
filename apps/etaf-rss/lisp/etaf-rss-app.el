@@ -600,6 +600,7 @@ pending requests, so a later `etaf-rss-open' with the same MODEL works again."
            etaf-rss-buffer-name (etaf-rss--app-view model)
            :app 'etaf-rss
            :state model
+           :mode-line nil
            :background (lambda () (plist-get (etaf-rss--read model :theme) :ui-bg))
            :on-fit (lambda (window)
                      (plist-put model :buffer (current-buffer))

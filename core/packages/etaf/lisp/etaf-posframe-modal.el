@@ -285,7 +285,7 @@ flashes or triggers `delete-frame' churn."
                  panel-ref (null (etaf-focused-host-ref runtime)))
         (condition-case nil
             (etaf-focus-within runtime panel-ref)
-          (user-error nil)))
+          ((etaf-event-error etaf-runtime-error user-error) nil)))
       (etaf-posframe-refresh panel))))
 
 (defun etaf-posframe--open-modal (spec)
@@ -347,7 +347,7 @@ portals render in native child frames above their owning window."
                   (when (and panel-ref (etaf-runtime-mounted-p runtime))
                     (condition-case nil
                         (etaf-focus-within runtime panel-ref)
-                      (user-error nil)))
+                      ((etaf-event-error etaf-runtime-error user-error) nil)))
                   (with-current-buffer buffer
                     (setq etaf-posframe--theme-ref theme-ref
                           etaf-posframe--appearance-ref appearance-ref)

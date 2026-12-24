@@ -16,7 +16,7 @@ structure-check:
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py
 	python3 scripts/check-elisp-rules.py --workspace .
-	python3 scripts/check-keyboard-a11y.py --workspace . --active-only
+	python3 scripts/check-keyboard-a11y.py --workspace .
 	python3 scripts/refscope.py check-requires
 	python3 scripts/refscope.py check-rings
 setup-hooks:

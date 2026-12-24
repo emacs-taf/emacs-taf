@@ -151,7 +151,7 @@
       "swallowers": 2
     },
     "apps/etaf-translate/lisp/etaf-translate-session.el": {
-      "file_loc": 975,
+      "file_loc": 969,
       "max_def_loc": 136,
       "swallowers": 5
     },
@@ -204,7 +204,7 @@
       "swallowers": 1
     },
     "apps/maillist/lisp/maillist-service.el": {
-      "file_loc": 1016,
+      "file_loc": 1015,
       "swallowers": 4
     },
     "apps/tabella/lisp/tabella-app.el": {
@@ -318,7 +318,7 @@
       "swallowers": 1
     },
     "core/packages/etaf-install/lisp/etaf-install-manage.el": {
-      "file_loc": 1277,
+      "file_loc": 1265,
       "max_def_loc": 129,
       "max_depth": 17
     },
@@ -536,7 +536,7 @@
       "swallowers": 4
     },
     "incubating/etaf-devtools/lisp/etaf-devtools-view.el": {
-      "file_loc": 1323,
+      "file_loc": 1321,
       "max_def_loc": 158,
       "max_depth": 27,
       "swallowers": 4
@@ -554,11 +554,6 @@
       "swallowers": 2
     }
   },
-  "pkg_cycles": {
-    "apps/etaf-pomodoro": 2,
-    "apps/etaf-translate": 2,
-    "core/packages/etaf-install": 2,
-    "incubating/etaf-devtools": 4
-  },
+  "pkg_cycles": {},
   "schema": 2
 }

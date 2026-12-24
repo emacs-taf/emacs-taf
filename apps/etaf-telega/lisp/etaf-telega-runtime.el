@@ -274,7 +274,7 @@ When BUFFER is non-nil, only that buffer's session is consulted."
                (etaf-host-ref-position runtime ref))
       (condition-case nil
           (etaf-scroll-into-view runtime ref)
-        (etaf-runtime-error nil)))
+        ((etaf-event-error etaf-runtime-error) nil)))
     (when-let* ((position (etaf-host-ref-position runtime ref)))
       (with-current-buffer buffer (goto-char position))
       (when-let* ((window (etaf-telega--window buffer)))
@@ -520,7 +520,7 @@ opens it automatically; otherwise the wait times out cleanly."
                       (etaf-host-ref-position runtime anchor))
              (condition-case nil
                  (etaf-scroll-into-view runtime anchor 'start)
-               (etaf-runtime-error nil)))))))))
+               ((etaf-event-error etaf-runtime-error) nil)))))))))
 
 ;;;; Point tracking & navigation commands
 

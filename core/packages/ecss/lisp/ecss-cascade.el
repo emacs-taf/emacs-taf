@@ -48,6 +48,15 @@
               (funcall parent node))))
     copy))
 
+(defun ecss--scope-bounded-adapter (scope adapter)
+  "Return cached scoped adapter for mounted SCOPE and ADAPTER."
+  (let ((cached (ecss-scope-adapter-cache scope)))
+    (if (and cached (eq (car cached) adapter))
+        (cdr cached)
+      (let ((bounded (ecss--scoped-adapter adapter (ecss-scope-root scope))))
+        (setf (ecss-scope-adapter-cache scope) (cons adapter bounded))
+        bounded))))
+
 (defun ecss--scope-distance (scope subject adapter)
   "Return SUBJECT distance to matching SCOPE through ADAPTER, or nil."
   (if (null scope)
@@ -154,7 +163,7 @@ rule source order."
           (when-let* ((mount-distance
                        (ecss--mount-distance subject scope-root adapter)))
             (let ((ecss--scope-root scope-root)
-                  (scoped-adapter (ecss--scoped-adapter adapter scope-root)))
+                  (scoped-adapter (ecss--scope-bounded-adapter scope adapter)))
               (when-let* ((cands (ecss--collect-indexed-candidates
                                   index subject scoped-adapter
                                   scope-root mount-distance offset)))
@@ -572,25 +581,59 @@ facts."
          (active-mask (make-bool-vector count nil))
          (specified-mask (make-bool-vector count nil))
          (winners (make-vector count nil))
+         (same-parent-p (and (ecss-computed-style-p parent-style)
+                             (eq (ecss--computed-style-schemas parent-style)
+                                 schemas)))
+         (parent-values (and same-parent-p
+                             (ecss--computed-style-values parent-style)))
+         (parent-active (and same-parent-p
+                             (ecss--computed-style-active-mask parent-style)))
          provenance)
     (dotimes (slot count)
       (let* ((property (aref slot-order slot))
              (schema (aref slot-schemas slot))
              (cands (and table (gethash property table))))
         (if (null cands)
-            (pcase-let ((`(,value . ,source)
-                         (ecss--property-default
-                          schema slot schemas parent-style)))
-              (aset values slot value)
-              (when (and (ecss-property-schema-inherits schema)
-                         (ecss--parent-property-active-p
-                          parent-style schemas property slot))
-                (aset active-mask slot t))
+            (cond
+             ((null parent-style)
+              (aset values slot (ecss-property-schema-initial schema))
               (when provenance-p
                 (push property provenance)
-                (push (list :source source
-                            :origin (if (eq source 'initial) 'ua 'inherit))
-                      provenance)))
+                (push '(:source initial :origin ua) provenance)))
+             (same-parent-p
+              (if (ecss-property-schema-inherits schema)
+                  (let ((pval (aref parent-values slot)))
+                    (if (not (eq pval ecss--absent))
+                        (progn
+                          (aset values slot pval)
+                          (when (aref parent-active slot)
+                            (aset active-mask slot t))
+                          (when provenance-p
+                            (push property provenance)
+                            (push '(:source inherit :origin inherit)
+                                  provenance)))
+                      (aset values slot (ecss-property-schema-initial schema))
+                      (when provenance-p
+                        (push property provenance)
+                        (push '(:source initial :origin ua) provenance))))
+                (aset values slot (ecss-property-schema-initial schema))
+                (when provenance-p
+                  (push property provenance)
+                  (push '(:source initial :origin ua) provenance))))
+             (t
+              (pcase-let ((`(,value . ,source)
+                           (ecss--property-default
+                            schema slot schemas parent-style)))
+                (aset values slot value)
+                (when (and (ecss-property-schema-inherits schema)
+                           (ecss--parent-property-active-p
+                            parent-style schemas property slot))
+                  (aset active-mask slot t))
+                (when provenance-p
+                  (push property provenance)
+                  (push (list :source source
+                              :origin (if (eq source 'initial) 'ua 'inherit))
+                        provenance)))))
           (pcase-let ((`(,value ,winner ,invalid ,source)
                        (ecss--resolve-property-candidates
                         schema slot schemas cands parent-style custom-tables

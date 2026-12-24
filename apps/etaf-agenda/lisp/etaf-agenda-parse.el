@@ -158,7 +158,8 @@ whitespace or end of TEXT."
           (cons nil text))))
      (t
       (let ((next-week nil)
-            (probe text))
+            (probe text)
+            wday mend)
         (when (string-match "\\`[ \t]*下\\(?:个\\)?\\(周\\|星期\\|礼拜\\)" probe)
           (setq next-week t
                 probe (concat " " (match-string 1 probe)
@@ -169,12 +170,14 @@ whitespace or end of TEXT."
                               (substring probe (match-end 0)))))
         (if (and (string-match "\\`[ \t]*\\(?:周\\|星期\\|礼拜\\)\\([一二三四五六日天]\\)"
                                probe)
-                 (let ((tail (substring probe (match-end 0))))
-                   (or (string-empty-p tail)
-                       (string-match-p "\\`[ \t0-9]" tail))))
-            (let ((target (cdr (assoc (match-string 1 probe)
-                                      etaf-agenda--weekday-words)))
-                  (rest (concat " " (substring probe (match-end 0)))))
+                 (progn
+                   (setq wday (match-string 1 probe)
+                         mend (match-end 0))
+                   (let ((tail (substring probe mend)))
+                     (or (string-empty-p tail)
+                         (string-match-p "\\`[ \t0-9]" tail)))))
+            (let ((target (cdr (assoc wday etaf-agenda--weekday-words)))
+                  (rest (concat " " (substring probe mend))))
               (cons (etaf-agenda--next-weekday today target next-week)
                     rest))
           (let* ((trimmed (string-trim-left text))

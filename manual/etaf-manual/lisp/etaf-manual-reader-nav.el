@@ -35,8 +35,7 @@
         (if align
             (etaf-scroll-into-view runtime ref align)
           (etaf-scroll-into-view runtime ref))
-      (etaf-error nil)
-      (user-error nil))))
+      ((etaf-event-error etaf-runtime-error user-error) nil))))
 
 (defun etaf-manual-reader--scroll-to-node (session)
   "Scroll SESSION's article so its current section starts at the top.
@@ -56,8 +55,7 @@ the reading position."
         (when (etaf-runtime-host-props-for runtime etaf-manual-reader--article-ref)
           (condition-case _err
               (etaf-scroll-to runtime etaf-manual-reader--article-ref 0)
-            (etaf-error nil)
-            (user-error nil)))))))
+            ((etaf-event-error etaf-runtime-error user-error) nil)))))))
 
 (defun etaf-manual-reader--after-navigation (session)
   "Scroll SESSION after the pending render settles and remember its place."

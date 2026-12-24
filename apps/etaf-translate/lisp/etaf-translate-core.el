@@ -338,5 +338,17 @@ Inline placeholders such as `<1>' and `⟦c0⟧' are preserved untouched."
   "Return a stable SHA-256 hex digest for TEXT."
   (secure-hash 'sha256 (encode-coding-string (or text "") 'utf-8)))
 
+(defvar etaf-translate--ui-adapter nil
+  "Plist of UI callbacks (:panel :panel-close :panel-for-runtime-p :at-point).")
+
+(defun etaf-translate--register-ui-adapter (&rest plist)
+  "Register UI callbacks PLIST supplied by `etaf-translate-ui'."
+  (setq etaf-translate--ui-adapter plist))
+
+(defun etaf-translate--ui-call (key &rest args)
+  "Invoke registered UI callback KEY with ARGS when available."
+  (when-let* ((fn (plist-get etaf-translate--ui-adapter key)))
+    (apply fn args)))
+
 (provide 'etaf-translate-core)
 ;;; etaf-translate-core.el ends here

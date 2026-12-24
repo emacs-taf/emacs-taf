@@ -13,7 +13,8 @@
 (require 'etaf-install-catalog)
 (require 'etaf-install-native)
 
-(declare-function etaf-install--manage-invalidate "etaf-install-manage" ())
+(defvar etaf-install--doctor-recheck-functions nil
+  "Abnormal hook run with `(PACKAGE FACTS)' after `etaf-install--doctor-recheck'.")
 
 ;;; Interactive installation & doctor guide buffer
 
@@ -38,12 +39,7 @@
                      (user-error "No ETAF package in this buffer"))))
     (let ((facts (etaf-install-doctor package)))
       (etaf-install--render-doctor-buffer package facts)
-      (when-let* ((mgr (get-buffer "*ETAF Packages*"))
-                  ((buffer-live-p mgr)))
-        (with-current-buffer mgr
-          (when (derived-mode-p 'etaf-install--manage-mode)
-            (etaf-install--manage-invalidate)
-            (tabulated-list-revert))))
+      (run-hook-with-args 'etaf-install--doctor-recheck-functions package facts)
       (if (plist-get facts :ready)
           (message "ETAF: %s is ready%s"
                    package

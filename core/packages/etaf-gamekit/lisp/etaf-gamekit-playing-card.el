@@ -1,4 +1,4 @@
-;;; etaf-playing-card.el --- Controlled playing-card presentation -*- lexical-binding: t; -*-
+;;; etaf-gamekit-playing-card.el --- Controlled playing-card presentation -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -20,7 +20,7 @@
     :ui-playing-card-empty-bg "#E7EDF1"
     :ui-playing-card-empty-fg "#788B99"
     :ui-playing-card-selected-bg "#F6D994")
-  "Fallback colors for `etaf-playing-card' when the active Theme omits them.")
+  "Fallback colors for `etaf-gamekit-playing-card' when omitted by Theme.")
 
 (defun etaf-gamekit--playing-card-color (token)
   "Resolve playing-card color TOKEN from the active Theme or defaults."
@@ -37,20 +37,20 @@
         (etaf-color-mix background target (if dark-p 0.14 0.08))
       "#EAE4D5")))
 
-(etaf-define-component etaf-playing-card
+(etaf-define-component etaf-gamekit-playing-card
     (&key rank suit face-down empty selected disabled on-press label ref (columns 9) (lines 5))
   "Present one caller-owned card or pile placeholder, without game rules."
   :validate
   (progn
     (etaf-check-prop :rank rank (or (null rank) (and (stringp rank) (<= (string-width rank) 3)
                                                    (not (string-match-p "[\n\t]" rank))))
-                     "nil or a one-line rank up to three columns" 'etaf-playing-card)
+                     "nil or a one-line rank up to three columns" 'etaf-gamekit-playing-card)
     (etaf-check-prop :suit suit (memq suit '(nil spades hearts clubs diamonds))
-                     "nil or spades, hearts, clubs, diamonds" 'etaf-playing-card)
+                     "nil or spades, hearts, clubs, diamonds" 'etaf-gamekit-playing-card)
     (etaf-check-prop :columns columns (and (integerp columns) (>= columns 7))
-                     "an integer of at least seven character columns" 'etaf-playing-card)
+                     "an integer of at least seven character columns" 'etaf-gamekit-playing-card)
     (etaf-check-prop :lines lines (and (integerp lines) (>= lines 1))
-                     "a positive number of text rows" 'etaf-playing-card))
+                     "a positive number of text rows" 'etaf-gamekit-playing-card))
   :render
   (let* ((glyph (pcase suit ('spades "♠") ('hearts "♥") ('clubs "♣") ('diamonds "♦") (_ "·")))
          (caption (cond (face-down "Face-down card") (empty (format "Empty %s pile" (or suit 'card)))
@@ -95,5 +95,5 @@
        (column :width 'stretch
          (text :for (index (number-sequence 0 (1- lines))) :key index (expr (nth index content))))))))
 
-(provide 'etaf-playing-card)
-;;; etaf-playing-card.el ends here
+(provide 'etaf-gamekit-playing-card)
+;;; etaf-gamekit-playing-card.el ends here

@@ -295,7 +295,7 @@
 ;; WORKSPACE defaults to the active workspace.
 ;;
 ;; Function: etaf-desktop-toggle-layout-mode (desktop &optional workspace)
-;;;###autoload (autoload 'etaf-desktop-toggle-layout-mode "etaf-desktop" nil t)
+;;;###autoload (autoload 'etaf-desktop-toggle-layout-mode "etaf-desktop" nil nil)
 ;; Switch WORKSPACE between `floating' and `tiling' and return DESKTOP.
 ;;
 ;; This is the interactive counterpart of `etaf-desktop-set-layout-mode': the
@@ -434,7 +434,7 @@
 ;; Restore a session plist or saved FILE; unknown applications become isolated
 ;; error placeholders.
 
-;; Component: etaf-taskbar (&key items active on-select on-launch launcher-label ref-prefix class)
+;; Component: etaf-desktop-taskbar (&key items active on-select on-launch launcher-label ref-prefix class)
 ;; Parameters:
 ;; :items — List of plists; default nil ("No windows"). Unique scalar :key and nonempty string :label; optional :state (active/minimized/error/nil or reactive) and boolean :disabled.
 ;; :active — Scalar key/ref/computed or nil; default nil. Matching item is highlighted; no window focus state is created.
@@ -451,7 +451,7 @@
 ;; scalar key, nil, ref or computed; matching items show selection.  Colors
 ;; come from the Desktop Theme tokens below; provide a Theme to restyle.
 ;;
-;; Component: etaf-workspace-bar (&key workspaces active on-select on-add on-close add-label brand status layout-label layout-action settings-label settings-action ref-prefix class)
+;; Component: etaf-desktop-workspace-bar (&key workspaces active on-select on-add on-close add-label brand status layout-label layout-action settings-label settings-action ref-prefix class)
 ;; Parameters:
 ;; :workspaces — List; default nil (empty). Scalar keys or plists with :key/:label and optional :description/:disabled; keep keys distinct.
 ;; :active — Scalar key/ref/computed or nil; default nil. Marks the selected workspace.
@@ -480,9 +480,10 @@
 ;; changes.
 ;;
 
-;; Desktop Theme tokens.  The desktop Components (`etaf-taskbar',
-;; `etaf-workspace-bar', `etaf-ui-window', `etaf-splitter', `etaf-launcher',
-;; `etaf-switcher' and their pickers) read these semantic tokens through
+;; Desktop Theme tokens.  The desktop Components (`etaf-desktop-taskbar',
+;; `etaf-desktop-workspace-bar', `etaf-ui-window', `etaf-desktop-splitter',
+;; `etaf-desktop-launcher', `etaf-desktop-switcher' and their pickers) read
+;; these semantic tokens through
 ;; `etaf-theme-token' inside retained Host properties, so a Theme provided
 ;; with `etaf-theme-provide' (scalar, ref or computed) restyles the whole
 ;; shell through paint slots without re-rendering:
@@ -500,7 +501,7 @@
 ;;   backdrop dims the shell.  Without a provided Theme the Components paint
 ;;   their light fallback colors.
 ;;
-;; Component: etaf-launcher (&key open title items on-select on-close close-label backdrop)
+;; Component: etaf-desktop-launcher (&key open title items on-select on-close close-label backdrop)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed).
 ;; :title, :close-label — Strings; defaults "Applications" and "Close".
@@ -516,7 +517,7 @@
 ;; t and dims the application underneath while keeping it painted; nil paints
 ;; no backdrop at all, leaving the underlying surface fully visible.
 ;;
-;; Component: etaf-switcher (&key open title items selected on-select on-close close-label backdrop)
+;; Component: etaf-desktop-switcher (&key open title items selected on-select on-close close-label backdrop)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed).
 ;; :title, :close-label — Strings; defaults "Switch application" and "Close".
@@ -528,9 +529,9 @@
 ;;
 ;; Render a controlled modal application/window switcher.  SELECTED marks the
 ;; caller-owned active item and ON-SELECT receives a key.  Presentation,
-;; sizing and BACKDROP follow `etaf-launcher'.
+;; sizing and BACKDROP follow `etaf-desktop-launcher'.
 ;;
-;; Component: etaf-splitter (&key orientation ratio min-ratio max-ratio on-change use class overlay z-index divider-content overlay-rect visible)
+;; Component: etaf-desktop-splitter (&key orientation ratio min-ratio max-ratio on-change use class overlay z-index divider-content overlay-rect visible)
 ;; Parameters:
 ;; :orientation — horizontal (left/right) or vertical (top/bottom); default horizontal.
 ;; :ratio — Number/ref/computed; default 0.5. First pane's fraction within :min-ratio..:max-ratio.

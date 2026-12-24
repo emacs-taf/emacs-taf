@@ -384,7 +384,8 @@ Use this read-only query to prepare resources after layout, not per frame."
   "Return the Ebox node of HOST-REF in mounted RUNTIME or signal an error."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (or (etaf-runtime-host-node runtime host-ref)
-      (error "ETAF Host %S is not mounted" host-ref)))
+      (signal 'etaf-event-error
+              (list (format "ETAF Host %S is not mounted" host-ref) host-ref))))
 
 (defun etaf-scroll-offset (runtime host-ref)
   "Return the scroll offset in lines of HOST-REF in mounted RUNTIME."

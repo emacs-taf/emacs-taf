@@ -487,7 +487,7 @@ META is pre-probed audio metadata from `:setup' watchers (never in render)."
                (condition-case _err
                    (when-let* ((spec (if (stringp src) (create-image src) src)))
                      (image-size spec t))
-                 (file-error nil)))))
+                 ((file-error error) nil)))))
         ('video
          (unless (etaf-media--src-http-p src)
            (when-let* ((info (etaf-media--safe-call #'etaf-video-source-info src)))

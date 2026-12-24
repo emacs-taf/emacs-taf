@@ -28,7 +28,7 @@
          value)))))
   :view
   (column :width '(ch 80) :height '(lh 9) :item-gap '(lh 0)
-    (etaf-workspace-bar
+    (etaf-desktop-workspace-bar
      :workspaces '(main dev) :active 'main :status caption
      :layout-label "Floating" :layout-action #'ignore
      :settings-label "Settings" :settings-action #'ignore)
@@ -49,7 +49,7 @@
          :group 'focus-files-lights
          :on-close #'ignore :on-minimize #'ignore :on-maximize #'ignore)
         (text "Files content")))
-    (etaf-taskbar
+    (etaf-desktop-taskbar
      :active active :on-select #'ignore
      :items '((:key notes :label "Notes" :ref focus-notes-task)
               (:key files :label "Files" :ref focus-files-task)))))
@@ -160,9 +160,9 @@ ACTIVE, STATUS, NOTES-Z, FILES-Z and REJECT supply the current fixture state."
      (etaf-render
       (etaf-view
        (column :width '(ch 80)
-         (etaf-workspace-bar :workspaces '(main dev) :active 'main :status "Pure status")
+         (etaf-desktop-workspace-bar :workspaces '(main dev) :active 'main :status "Pure status")
          (etaf-ui-window-controls :active t :on-close #'ignore)
-         (etaf-taskbar :items '((:key notes :label "Notes")) :active 'notes)))))))
+         (etaf-desktop-taskbar :items '((:key notes :label "Notes")) :active 'notes)))))))
   (let ((buffer (generate-new-buffer " *etaf-ui-focus-composition*"))
         (fresh (generate-new-buffer " *etaf-ui-focus-composition-fresh*"))
         (active (etaf-ref 'notes)) (status (etaf-ref "Notes"))

@@ -531,12 +531,14 @@ Each entry carries `:time' (float seconds), `:mode' (integer),
         (goto-char (point-min))
         (while (re-search-forward
                 "<d p=\"\\([^\"]+\\)\">\\([^<]*\\)</d>" nil t)
-          (let* ((attrs (split-string (match-string 1) ","))
+          (let* ((raw-attrs (match-string 1))
+                 (raw-text (match-string 2))
+                 (attrs (split-string raw-attrs ","))
                  (time (string-to-number (or (nth 0 attrs) "0")))
                  (mode (string-to-number (or (nth 1 attrs) "1")))
                  (rgb (string-to-number (or (nth 3 attrs) "16777215")))
                  (color (format "#%06X" (logand rgb #xffffff)))
-                 (text (string-trim (etaf-bili-clean-title (match-string 2)))))
+                 (text (string-trim (etaf-bili-clean-title raw-text))))
             (unless (string-empty-p text)
               (push (list :time (float time) :mode mode
                           :color color :text text)

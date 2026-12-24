@@ -471,12 +471,13 @@ inherited properties of a tree, unlike ordinary attribute selectors."
 
 (defun ecss--specificity-greater-p (left right)
   "Return non-nil when specificity LEFT is greater than RIGHT."
-  (catch 'result
-    (cl-mapc (lambda (a b)
-               (cond ((> a b) (throw 'result t))
-                     ((< a b) (throw 'result nil))))
-             left right)
-    nil))
+  (let ((la (car left)) (ra (car right)))
+    (if (/= la ra)
+        (> la ra)
+      (let ((lb (cadr left)) (rb (cadr right)))
+        (if (/= lb rb)
+            (> lb rb)
+          (> (nth 2 left) (nth 2 right)))))))
 
 (defun ecss--specificity-max (values)
   "Return the lexicographically greatest specificity in VALUES."

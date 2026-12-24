@@ -17,7 +17,7 @@
 (declare-function etaf-data-memory-source "etaf" (items &rest plist))
 (declare-function etaf-data-controller "etaf" (source &rest plist))
 (declare-function etaf-data-items "etaf" (controller))
-(declare-function etaf-data-mutate "etaf" (controller operation &rest args))
+(declare-function etaf-data-mutate "etaf" (controller operation payload))
 (declare-function etaf-data-stop "etaf" (controller))
 (declare-function etaf-animation-example-open "etaf-animation-example" ())
 

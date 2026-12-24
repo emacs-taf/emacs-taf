@@ -253,22 +253,23 @@ Return `(:ok t :value VAL :exit 0 :stderr STDERR)' or an error plist."
 
 (defun etaf-cli-service--settle (service entry process)
   "Drain finished PROCESS streams and settle ENTRY."
-  (let ((stderr-buf (etaf-cli-service--entry-stderr entry)))
-    (unless (etaf-cli-service--entry-settled entry)
+  (unless (etaf-cli-service--entry-settled entry)
+    (let ((stderr-buf (etaf-cli-service--entry-stderr entry)))
       (while (accept-process-output process 0))
       (let ((pipe (and (buffer-live-p stderr-buf)
                        (get-buffer-process stderr-buf))))
-        (while (and pipe (accept-process-output pipe 0)))))
-    (let* ((stdout (etaf-cli-service--buffer-text
-                    (etaf-cli-service--entry-stdout entry)))
-           (stderr (etaf-cli-service--buffer-text stderr-buf))
-           (cmd (etaf-cli-service--entry-command entry))
-           (res (etaf-cli-service--build-exit-result
-                 service (process-status process) (process-exit-status process)
-                 stdout stderr cmd)))
-      (if (plist-get res :ok)
-          (etaf-cli-service--deliver-success service entry (plist-get res :value))
-        (etaf-cli-service--deliver-error service entry res)))))
+        (while (and pipe (accept-process-output pipe 0))))
+      (unless (etaf-cli-service--entry-settled entry)
+        (let* ((stdout (etaf-cli-service--buffer-text
+                        (etaf-cli-service--entry-stdout entry)))
+               (stderr (etaf-cli-service--buffer-text stderr-buf))
+               (cmd (etaf-cli-service--entry-command entry))
+               (res (etaf-cli-service--build-exit-result
+                     service (process-status process) (process-exit-status process)
+                     stdout stderr cmd)))
+          (if (plist-get res :ok)
+              (etaf-cli-service--deliver-success service entry (plist-get res :value))
+            (etaf-cli-service--deliver-error service entry res)))))))
 
 (defun etaf-cli-service--expire (service entry timeout)
   "Abort timed-out ENTRY after TIMEOUT seconds and report error."

@@ -125,32 +125,37 @@ bundled `backends/ebook-parse/ebook_parse.py' script."
                  (etaf-cli-service-p (cdr etaf-reader--parser-service-cache)))
         (etaf-cli-service-dispose (cdr etaf-reader--parser-service-cache)))
       (let* ((base-args (cdr spec))
-             (svc (etaf-cli-service-create
-                   :name "etaf-reader-parser"
-                   :program (car spec)
-                   :args-fn (lambda (args) (append base-args args))
-                   :timeout-seconds 120
-                   :decode-fn (lambda (stdout)
-                                (json-parse-string (string-trim stdout)
-                                                   :object-type 'plist
-                                                   :array-type 'list
-                                                   :null-object nil
-                                                   :false-object nil)))))
+             (svc (etaf-scope-run
+                   (etaf-effect-scope :detached t :name 'etaf-reader-parser)
+                   (lambda ()
+                     (etaf-cli-service-create
+                      :name "etaf-reader-parser"
+                      :program (car spec)
+                      :args-fn (lambda (args) (append base-args args))
+                      :timeout-seconds 120
+                      :decode-fn (lambda (stdout)
+                                   (json-parse-string (string-trim stdout)
+                                                      :object-type 'plist
+                                                      :array-type 'list
+                                                      :null-object nil
+                                                      :false-object nil)))))))
         (setq etaf-reader--parser-service-cache (cons spec svc))
         svc))))
 
 (defun etaf-reader--format-parser-failure (result)
   "Format an `etaf-cli-service' error RESULT as a readable reader error."
   (let ((status (plist-get result :status))
+        (exit-code (plist-get result :exit))
         (stderr (string-trim (or (plist-get result :stderr) "")))
-        (err (plist-get result :error)))
+        (err (or (plist-get result :message) (plist-get result :error))))
     (cond
      ((eq status 'timeout) "解析器超时")
      ((eq status 'decode-error)
       (format "解析器输出不是 JSON：%s" (or err "")))
      (t
       (format "解析器失败（退出码 %s）：%s"
-              status (if (string-empty-p stderr) (or err "无输出") stderr))))))
+              (or exit-code status)
+              (if (string-empty-p stderr) (or err "无输出") stderr))))))
 
 (defun etaf-reader--run-parser (arguments)
   "Run the discovered parser synchronously with ARGUMENTS; return JSON plist.
@@ -173,7 +178,7 @@ string.  Optional KEY supersedes earlier in-flight calls with the same key."
          svc
          :args arguments
          :key key
-         :on-success (lambda (value _res) (funcall on-success value))
+         :on-success (lambda (value) (funcall on-success value))
          :on-error (lambda (res)
                      (unless (eq (plist-get res :status) 'cancelled)
                        (when on-error

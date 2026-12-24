@@ -318,5 +318,38 @@ instead of fetching it again."
                 (should (file-equal-p elpa-backend (eval standard-expr t)))))))
       (delete-directory elpa-root t))))
 
+(ert-deftest etaf-bili-tests-danmaku-xml-sentinel-parses-without-clobber ()
+  "Async `:danmaku' curl sentinel parses XML entries without match-data loss."
+  (let* ((dir (make-temp-file "etaf-bili-dm-" t))
+         (fake-curl (expand-file-name "fake-curl.sh" dir))
+         (etaf-bili-curl-program fake-curl)
+         (client (etaf-bili-make-client :state-directory dir :timeout 5))
+         (reply nil))
+    (unwind-protect
+        (progn
+          (with-temp-file fake-curl
+            (insert "#!/bin/sh\n"
+                    "cat <<'XML'\n"
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><i>"
+                    "<d p=\"12.5,1,25,16711680,1700000000,0,abc,1\">  前方高能 &amp; 精彩  </d>"
+                    "<d p=\"3.2,5,25,16777215,1700000001,0,def,2\">第一条</d>"
+                    "</i>\n"
+                    "XML\n"))
+          (set-file-modes fake-curl #o755)
+          (etaf-bili-client-call client (list :op :danmaku :cid 12345)
+                                 (lambda (r) (setq reply r)))
+          (let ((deadline (+ (float-time) 5.0)))
+            (while (and (null reply) (< (float-time) deadline))
+              (accept-process-output nil 0.05)))
+          (should (listp reply))
+          (let ((items (plist-get reply :ok)))
+            (should (= 2 (length items)))
+            (should (= 3.2 (plist-get (nth 0 items) :time)))
+            (should (equal "第一条" (plist-get (nth 0 items) :text)))
+            (should (= 12.5 (plist-get (nth 1 items) :time)))
+            (should (equal "#FF0000" (plist-get (nth 1 items) :color)))
+            (should (equal "前方高能 & 精彩" (plist-get (nth 1 items) :text)))))
+      (delete-directory dir t))))
+
 (provide 'etaf-bili-tests)
 ;;; etaf-bili-tests.el ends here

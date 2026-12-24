@@ -4,8 +4,9 @@
 
 ;;; Commentary:
 ;;
-;; Desktop-specific shell presentation components (`etaf-taskbar',
-;; `etaf-workspace-bar', `etaf-launcher', `etaf-switcher' and `etaf-splitter').
+;; Desktop-specific shell presentation components (`etaf-desktop-taskbar',
+;; `etaf-desktop-workspace-bar', `etaf-desktop-launcher',
+;; `etaf-desktop-switcher' and `etaf-desktop-splitter').
 ;; Owned by `etaf-desktop' so `etaf-ui' stays focused on general-purpose UI
 ;; controls.
 
@@ -191,7 +192,7 @@ retained Text update instead of re-rendering the bar."
           (expr (let ((value (etaf-desktop-shell--reactive-value status)))
                   (etaf-check-prop :status value
                                    (or (null value) (stringp value))
-                                   "a string or nil" 'etaf-workspace-bar)
+                                   "a string or nil" 'etaf-desktop-workspace-bar)
                   (if (or (null value) (string-empty-p value)) " " value))))))
 
 (defconst etaf-desktop-shell--layout-label-width 13
@@ -205,10 +206,10 @@ text instead of laying out the bar again."
   :view
   (text (expr (let ((value (etaf-desktop-shell--reactive-value label)))
                 (etaf-check-prop :layout-label value (stringp value)
-                                 "a string" 'etaf-workspace-bar)
+                                 "a string" 'etaf-desktop-workspace-bar)
                 value))))
 
-(etaf-define-component etaf-taskbar
+(etaf-define-component etaf-desktop-taskbar
     (&key items active on-select on-launch (launcher-label "Applications")
           ref-prefix class)
   "Render a controlled TASKBAR for desktop windows.
@@ -223,32 +224,32 @@ so a caller can mount several taskbars in one ETAF Runtime.  Colors come from
 the inherited Theme's `:ui-shell-*' and `:ui-accent*' tokens."
   :validate
   (progn
-    (etaf-desktop-shell--items items 'etaf-taskbar)
+    (etaf-desktop-shell--items items 'etaf-desktop-taskbar)
     (dolist (item items)
       (etaf-check-prop :disabled (plist-get item :disabled)
                        (booleanp (plist-get item :disabled)) "a boolean"
-                       'etaf-taskbar)
+                       'etaf-desktop-taskbar)
       (let ((state (plist-get item :state)))
         (etaf-check-prop :state state
                          (or (etaf-ref-p state) (etaf-computed-p state)
                              (memq state '(nil active minimized error)))
                          "nil, active, minimized, error, ref or computed"
-                         'etaf-taskbar)))
+                         'etaf-desktop-taskbar)))
     (etaf-check-prop :active active
                      (or (etaf-ref-p active) (etaf-computed-p active)
                          (etaf-desktop-shell--scalar-key-p active))
-                     "a taskbar key, nil, ref or computed" 'etaf-taskbar)
+                     "a taskbar key, nil, ref or computed" 'etaf-desktop-taskbar)
     (etaf-check-prop :on-select on-select
                      (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-taskbar)
+                     "a function or nil" 'etaf-desktop-taskbar)
     (etaf-check-prop :on-launch on-launch
                      (or (null on-launch) (functionp on-launch))
-                     "a function or nil" 'etaf-taskbar)
+                     "a function or nil" 'etaf-desktop-taskbar)
     (etaf-check-prop :launcher-label launcher-label (stringp launcher-label)
-                     "a string" 'etaf-taskbar)
+                     "a string" 'etaf-desktop-taskbar)
     (etaf-check-prop :ref-prefix ref-prefix
                      (or (null ref-prefix) (stringp ref-prefix))
-                     "a string or nil" 'etaf-taskbar))
+                     "a string or nil" 'etaf-desktop-taskbar))
   :render
   (let ((shell (etaf-desktop-shell--tokens :ui-shell-bg :ui-shell-fg
                                       :ui-shell-muted-fg)))
@@ -284,51 +285,51 @@ the inherited Theme's `:ui-shell-*' and `:ui-accent*' tokens."
     (workspaces on-select on-add on-close add-label brand status
                 layout-label layout-action settings-label settings-action
                 ref-prefix)
-  "Validate props for `etaf-workspace-bar'."
+  "Validate props for `etaf-desktop-workspace-bar'."
   (etaf-check-prop :workspaces workspaces (proper-list-p workspaces)
                    "a list of workspace keys or item plists"
-                   'etaf-workspace-bar)
+                   'etaf-desktop-workspace-bar)
   (dolist (workspace workspaces)
     (if (listp workspace)
-        (etaf-desktop-shell--items (list workspace) 'etaf-workspace-bar)
+        (etaf-desktop-shell--items (list workspace) 'etaf-desktop-workspace-bar)
       (etaf-check-prop :workspace workspace
                        (etaf-desktop-shell--scalar-key-p workspace)
-                       "a scalar key or item plist" 'etaf-workspace-bar)))
+                       "a scalar key or item plist" 'etaf-desktop-workspace-bar)))
   (etaf-check-prop :on-select on-select
                    (or (null on-select) (functionp on-select))
-                   "a function or nil" 'etaf-workspace-bar)
+                   "a function or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :on-add on-add (or (null on-add) (functionp on-add))
-                   "a function or nil" 'etaf-workspace-bar)
+                   "a function or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :on-close on-close
                    (or (null on-close) (functionp on-close))
-                   "a function or nil" 'etaf-workspace-bar)
+                   "a function or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :add-label add-label (stringp add-label)
-                   "a string" 'etaf-workspace-bar)
+                   "a string" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :brand brand (or (null brand) (stringp brand))
-                   "a string or nil" 'etaf-workspace-bar)
+                   "a string or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :status status
                    (or (null status) (stringp status)
                        (etaf-ref-p status) (etaf-computed-p status))
-                   "a string, nil, ref or computed" 'etaf-workspace-bar)
+                   "a string, nil, ref or computed" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :layout-label layout-label
                    (or (null layout-label) (stringp layout-label)
                        (etaf-ref-p layout-label)
                        (etaf-computed-p layout-label))
-                   "a string, nil, ref or computed" 'etaf-workspace-bar)
+                   "a string, nil, ref or computed" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :layout-action layout-action
                    (or (null layout-action) (functionp layout-action))
-                   "a function or nil" 'etaf-workspace-bar)
+                   "a function or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :settings-label settings-label
                    (or (null settings-label) (stringp settings-label))
-                   "a string or nil" 'etaf-workspace-bar)
+                   "a string or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :settings-action settings-action
                    (or (null settings-action) (functionp settings-action))
-                   "a function or nil" 'etaf-workspace-bar)
+                   "a function or nil" 'etaf-desktop-workspace-bar)
   (etaf-check-prop :ref-prefix ref-prefix
                    (or (null ref-prefix) (stringp ref-prefix))
-                   "a string or nil" 'etaf-workspace-bar))
+                   "a string or nil" 'etaf-desktop-workspace-bar))
 
-(etaf-define-component etaf-workspace-bar
+(etaf-define-component etaf-desktop-workspace-bar
     (&key workspaces active on-select on-add on-close (add-label "New workspace")
           brand status layout-label layout-action settings-label settings-action
           ref-prefix class)
@@ -507,7 +508,7 @@ separated by one row; the card's header, body air and footer add five rows."
       (setq rows (+ rows (if (plist-get item :description) 2 1))))
     (list 'lh (+ rows (max 0 (1- (length items))) 5))))
 
-(etaf-define-component etaf-launcher
+(etaf-define-component etaf-desktop-launcher
     (&key open (title "Applications") items on-select on-close
           (close-label "Close") (backdrop t))
   "Render a controlled application LAUNCHER in a modal Dialog.
@@ -520,15 +521,15 @@ keeps the underlying surface painted; a Desktop then dims it through its own
 Theme while the launcher is open."
   :validate
   (progn
-    (etaf-desktop-shell--launcher-items items 'etaf-launcher)
-    (etaf-check-prop :backdrop backdrop (booleanp backdrop) "a boolean" 'etaf-launcher)
+    (etaf-desktop-shell--launcher-items items 'etaf-desktop-launcher)
+    (etaf-check-prop :backdrop backdrop (booleanp backdrop) "a boolean" 'etaf-desktop-launcher)
     (etaf-check-prop :on-select on-select (functionp on-select)
-                     "a function" 'etaf-launcher)
+                     "a function" 'etaf-desktop-launcher)
     (etaf-check-prop :on-close on-close (functionp on-close)
-                     "a function" 'etaf-launcher)
-    (etaf-check-prop :title title (stringp title) "a string" 'etaf-launcher)
+                     "a function" 'etaf-desktop-launcher)
+    (etaf-check-prop :title title (stringp title) "a string" 'etaf-desktop-launcher)
     (etaf-check-prop :close-label close-label (stringp close-label)
-                     "a string" 'etaf-launcher))
+                     "a string" 'etaf-desktop-launcher))
   :render
   (when (etaf-desktop-shell--reactive-value open)
     (etaf-node 'etaf-ui-dialog
@@ -538,32 +539,32 @@ Theme while the launcher is open."
                (list (etaf-desktop-shell--picker-body items on-select nil
                                                    "etaf-launcher-list")))))
 
-(etaf-define-component etaf-switcher
+(etaf-define-component etaf-desktop-switcher
     (&key open (title "Switch application") items selected on-select on-close
           (close-label "Close") (backdrop t))
   "Render a controlled application/window SWITCHER in a modal Dialog.
 
-The presentation is shared with `etaf-launcher', but SELECTED marks the
+The presentation is shared with `etaf-desktop-launcher', but SELECTED marks the
 currently focused item.  ON-SELECT receives a key and the caller controls
 whether the switcher closes, changes focus or changes workspace.  BACKDROP
-follows `etaf-launcher'."
+follows `etaf-desktop-launcher'."
   :validate
   (progn
-    (etaf-desktop-shell--launcher-items items 'etaf-switcher)
-    (etaf-check-prop :backdrop backdrop (booleanp backdrop) "a boolean" 'etaf-switcher)
+    (etaf-desktop-shell--launcher-items items 'etaf-desktop-switcher)
+    (etaf-check-prop :backdrop backdrop (booleanp backdrop) "a boolean" 'etaf-desktop-switcher)
     (let ((selected-value (etaf-desktop-shell--reactive-value selected)))
       (etaf-check-prop :selected selected-value
                        (or (null selected-value)
                            (cl-some (lambda (item)
                                      (equal selected-value (plist-get item :key))) items))
-                     "a key from :items or nil" 'etaf-switcher)
+                     "a key from :items or nil" 'etaf-desktop-switcher)
     (etaf-check-prop :on-select on-select (functionp on-select)
-                     "a function" 'etaf-switcher)
+                     "a function" 'etaf-desktop-switcher)
     (etaf-check-prop :on-close on-close (functionp on-close)
-                     "a function" 'etaf-switcher)
-    (etaf-check-prop :title title (stringp title) "a string" 'etaf-switcher)
+                     "a function" 'etaf-desktop-switcher)
+    (etaf-check-prop :title title (stringp title) "a string" 'etaf-desktop-switcher)
     (etaf-check-prop :close-label close-label (stringp close-label)
-                     "a string" 'etaf-switcher)))
+                     "a string" 'etaf-desktop-switcher)))
   :render
   (let ((selected (etaf-desktop-shell--reactive-value selected)))
     (when (etaf-desktop-shell--reactive-value open)
@@ -626,41 +627,41 @@ layout policy updates the divider through its retained bindings."
 (defun etaf-desktop-shell--validate-splitter
     (orientation ratio min-ratio max-ratio on-change overlay z-index
                  divider-content visible overlay-rect)
-  "Validate props for `etaf-splitter'."
+  "Validate props for `etaf-desktop-splitter'."
   (etaf-check-prop :orientation orientation (memq orientation '(horizontal vertical))
-                   "horizontal or vertical" 'etaf-splitter)
+                   "horizontal or vertical" 'etaf-desktop-splitter)
   (etaf-check-prop :ratio ratio
                    (and (numberp (etaf-desktop-shell--reactive-value ratio))
                         (<= min-ratio (etaf-desktop-shell--reactive-value ratio) max-ratio))
-                   "a ratio within the configured bounds" 'etaf-splitter)
+                   "a ratio within the configured bounds" 'etaf-desktop-splitter)
   (etaf-check-prop :min-ratio min-ratio (and (numberp min-ratio) (> min-ratio 0) (< min-ratio 1))
-                   "a fraction between zero and one" 'etaf-splitter)
+                   "a fraction between zero and one" 'etaf-desktop-splitter)
   (etaf-check-prop :max-ratio max-ratio (and (numberp max-ratio) (> max-ratio 0) (< max-ratio 1)
                                              (<= min-ratio max-ratio))
-                   "a fraction no smaller than min-ratio" 'etaf-splitter)
+                   "a fraction no smaller than min-ratio" 'etaf-desktop-splitter)
   (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
-                   "a function or nil" 'etaf-splitter)
+                   "a function or nil" 'etaf-desktop-splitter)
   (etaf-check-prop :overlay overlay (booleanp overlay)
-                   "a boolean" 'etaf-splitter)
+                   "a boolean" 'etaf-desktop-splitter)
   (etaf-check-prop :z-index z-index
                    (or (null z-index) (integerp z-index)
                        (etaf-desktop-shell--reactive-source-p z-index))
-                   "nil, an integer, a ref or a computed" 'etaf-splitter)
+                   "nil, an integer, a ref or a computed" 'etaf-desktop-splitter)
   (etaf-check-prop :divider-content divider-content
                    (or (null divider-content) (stringp divider-content)
                        (etaf-desktop-shell--reactive-source-p divider-content))
-                   "nil, a string, a ref or a computed" 'etaf-splitter)
+                   "nil, a string, a ref or a computed" 'etaf-desktop-splitter)
   (etaf-check-prop :visible visible
                    (or (booleanp visible) (etaf-desktop-shell--reactive-source-p visible))
-                   "a boolean, a ref or a computed" 'etaf-splitter)
+                   "a boolean, a ref or a computed" 'etaf-desktop-splitter)
   (etaf-check-prop :overlay-rect overlay-rect
                    (or (null overlay-rect)
                        (and overlay
                             (etaf-desktop-shell--splitter-overlay-rect-p overlay-rect)))
                    "nil or an overlay (:left (px N) :top (lh N) :width (px N) :height (lh N)) rectangle"
-                   'etaf-splitter))
+                   'etaf-desktop-splitter))
 
-(etaf-define-component etaf-splitter
+(etaf-define-component etaf-desktop-splitter
     (&key (orientation 'horizontal) (ratio 0.5) (min-ratio 0.1)
           (max-ratio 0.9) on-change use class overlay z-index divider-content
           overlay-rect (visible t))

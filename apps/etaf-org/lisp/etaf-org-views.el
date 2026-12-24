@@ -381,6 +381,7 @@
          (title-nodes (append
                        (unless (string-empty-p prefix-str)
                          (list (etaf-node 'text
+                                          ;; font-size-allow: document heading typography
                                           (list :font-size hsize :font-weight style-weight
                                                 :color (etaf-org--color env :muted))
                                           (list prefix-str))))
@@ -561,6 +562,7 @@ interacting with one block repaints only that block."
                                   (list :color (etaf-org--color env :heading)
                                         :font-weight 'bold)
                                   (unless (plist-get env :line-grid)
+                                    ;; font-size-allow: document heading typography
                                     (list :font-size (etaf-org--scaled 2.2))))
                                  (list title))
                       (when (and subtitle (not (string-empty-p subtitle)))

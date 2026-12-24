@@ -44,6 +44,7 @@ selected instead of creating a second one."
            (buffer (etaf-app-open etaf-pomodoro--buffer-name view
                                   :app 'etaf-pomodoro
                                   :state session
+                                  :mode-line nil
                                   :background #'etaf-pomodoro--surface-background
                                   :foreground #'etaf-pomodoro--surface-foreground
                                   :on-close (lambda ()
@@ -67,10 +68,12 @@ The View owns the session's tick only while it is mounted, so mounting it in a
 floating panel starts the countdown and unmounting the panel stops it.  QUIT
 adds a `q' key that closes the standalone window; leave it nil when embedding,
 where the host closes its own surface with its own key."
-  (let ((session (or session (etaf-pomodoro-create))))
+  (let ((session (or session (etaf-pomodoro-create)))
+        (on-stop (cond ((functionp quit) quit)
+                       (quit #'etaf-pomodoro-stop))))
     (etaf-view (etaf-pomodoro--root
                 :session session
-                :keys (etaf-pomodoro--keys session quit)))))
+                :keys (etaf-pomodoro--keys session on-stop)))))
 
 (provide 'etaf-pomodoro-app)
 ;;; etaf-pomodoro-app.el ends here

@@ -62,45 +62,34 @@
           (important (- (or rank 0)))
           (t (or rank 0)))))
 
-(defun ecss--compare-number (left right)
-  "Compare LEFT and RIGHT, returning 1, -1, or 0."
-  (cond ((> left right) 1) ((< left right) -1) (t 0)))
-
-(defun ecss--rank-list-comparison (left right)
-  "Compare numeric rank lists LEFT and RIGHT."
-  (catch 'comparison
-    (cl-mapc (lambda (a b)
-               (let ((value (ecss--compare-number a b)))
-                 (unless (zerop value) (throw 'comparison value))))
-             left right)
-    0))
-
-(defun ecss--candidate-primary-ranks (candidate)
-  "Return primary cascade ranks for CANDIDATE."
-  (list (ecss--cascade-level-rank candidate)
-        (ecss--candidate-cascade-layer-rank candidate)))
-
 (defun ecss--candidate-higher-p (left right)
   "Return non-nil when candidate LEFT outranks RIGHT."
-  (let ((rank (ecss--rank-list-comparison
-               (ecss--candidate-primary-ranks left)
-               (ecss--candidate-primary-ranks right))))
-    (cond ((not (zerop rank)) (> rank 0))
-          ((not (equal (ecss--candidate-specificity left)
-                       (ecss--candidate-specificity right)))
-           (ecss--specificity-greater-p
-            (ecss--candidate-specificity left)
-            (ecss--candidate-specificity right)))
-          ((/= (ecss--candidate-scope-distance left)
-               (ecss--candidate-scope-distance right))
-           (< (ecss--candidate-scope-distance left)
-              (ecss--candidate-scope-distance right)))
-          ((/= (ecss--candidate-source-order left)
-               (ecss--candidate-source-order right))
-           (> (ecss--candidate-source-order left)
-              (ecss--candidate-source-order right)))
-          (t (> (ecss--candidate-declaration-order left)
-                (ecss--candidate-declaration-order right))))))
+  (let ((l-level (ecss--cascade-level-rank left))
+        (r-level (ecss--cascade-level-rank right))
+        l-layer r-layer l-spec r-spec la ra lb rb lc rc
+        l-dist r-dist l-src r-src)
+    (cond
+     ((/= l-level r-level) (> l-level r-level))
+     ((/= (setq l-layer (ecss--candidate-cascade-layer-rank left))
+          (setq r-layer (ecss--candidate-cascade-layer-rank right)))
+      (> l-layer r-layer))
+     ((/= (setq l-spec (ecss--candidate-specificity left)
+                r-spec (ecss--candidate-specificity right)
+                la (car l-spec))
+          (setq ra (car r-spec)))
+      (> la ra))
+     ((/= (setq lb (cadr l-spec)) (setq rb (cadr r-spec)))
+      (> lb rb))
+     ((/= (setq lc (nth 2 l-spec)) (setq rc (nth 2 r-spec)))
+      (> lc rc))
+     ((/= (setq l-dist (ecss--candidate-scope-distance left))
+          (setq r-dist (ecss--candidate-scope-distance right)))
+      (< l-dist r-dist))
+     ((/= (setq l-src (ecss--candidate-source-order left))
+          (setq r-src (ecss--candidate-source-order right)))
+      (> l-src r-src))
+     (t (> (ecss--candidate-declaration-order left)
+           (ecss--candidate-declaration-order right))))))
 
 (defun ecss--computed-style-check (style)
   "Return STYLE or signal when it is not a computed style."

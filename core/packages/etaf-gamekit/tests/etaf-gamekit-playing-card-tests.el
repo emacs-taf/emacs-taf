@@ -15,7 +15,7 @@
                (etaf-runtime-for-buffer
                 (etaf-mount buffer
                   (etaf-view
-                   (etaf-playing-card :rank "Q" :suit 'hearts :ref 'card
+                   (etaf-gamekit-playing-card :rank "Q" :suit 'hearts :ref 'card
                      :selected (etaf-value selected) :face-down (etaf-value hidden)
                      :on-press (lambda () (cl-incf presses))))))))
           (etaf-runtime-refit runtime 800 40)
@@ -56,8 +56,8 @@
                         (etaf-mount buffer
                           (etaf-view
                            (row
-                             (etaf-playing-card :rank "10" :suit 'clubs :lines 1 :ref 'corner)
-                             (etaf-playing-card :empty t :suit 'spades :ref 'pile)))))))
+                             (etaf-gamekit-playing-card :rank "10" :suit 'clubs :lines 1 :ref 'corner)
+                             (etaf-gamekit-playing-card :empty t :suit 'spades :ref 'pile)))))))
           (etaf-runtime-refit runtime 500 20)
           (should (= 1 (cdr (etaf-host-ref-size runtime 'corner))))
           (should (= 5 (cdr (etaf-host-ref-size runtime 'pile))))
@@ -68,7 +68,7 @@
       (kill-buffer buffer)))
   (let ((buffer (generate-new-buffer " *playing-card-invalid*")))
     (unwind-protect
-        (should-error (etaf-mount buffer (etaf-view (etaf-playing-card :suit 'stars)))
+        (should-error (etaf-mount buffer (etaf-view (etaf-gamekit-playing-card :suit 'stars)))
                       :type 'etaf-component-call-error)
       (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
       (kill-buffer buffer))))

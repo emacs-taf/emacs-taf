@@ -314,14 +314,13 @@ message's thread, which public-inbox serves from any message of it."
       (insert (or html ""))
       (goto-char (point-min))
       (while (re-search-forward maillist--search-row nil t)
-        (let* ((id (maillist--decode-id
-                    (file-name-nondirectory
-                     (directory-file-name (match-string 1)))))
-               (subject (maillist-decode-entities
-                         (string-trim (match-string 2))))
-               (author (maillist-decode-entities
-                        (string-trim (or (match-string 4) ""))))
-               (date (maillist--search-stamp (match-string 5))))
+        (let* ((raw-href (match-string 1)) (raw-subject (match-string 2))
+               (raw-author (or (match-string 4) "")) (raw-date (match-string 5))
+               (id (maillist--decode-id
+                    (file-name-nondirectory (directory-file-name raw-href))))
+               (subject (maillist-decode-entities (string-trim raw-subject)))
+               (author (maillist-decode-entities (string-trim raw-author)))
+               (date (maillist--search-stamp raw-date)))
           (unless (or (null id) (string-empty-p id) (string-empty-p subject)
                       (gethash id seen))
             (puthash id t seen)

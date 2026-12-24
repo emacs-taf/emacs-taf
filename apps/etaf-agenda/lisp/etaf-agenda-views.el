@@ -45,7 +45,7 @@
      (when-let* ((rt (etaf-current-runtime)))
        (condition-case nil
            (etaf-scroll-to rt 'etaf-agenda-main 0)
-         (etaf-event-error nil))))
+         ((etaf-event-error etaf-runtime-error) nil))))
    :flush 'post :name 'etaf-agenda-reset-scroll)
   (etaf-watch
    (plist-get model :drafting)
@@ -54,7 +54,7 @@
        (when-let* ((rt (etaf-current-runtime)))
          (condition-case nil
              (etaf-scroll-into-view rt 'etaf-agenda-draft-row)
-           (etaf-event-error nil))
+           ((etaf-event-error etaf-runtime-error) nil))
          (condition-case nil
              (etaf-text-input-begin rt 'etaf-agenda-draft)
            (etaf-event-error nil)))))

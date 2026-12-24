@@ -177,7 +177,7 @@
 ;; and overlays; strip frames decode only changed rows and flush replaced
 ;; images in batches.
 
-;; Component: etaf-playing-card (&key rank suit face-down empty selected disabled on-press label ref columns lines)
+;; Component: etaf-gamekit-playing-card (&key rank suit face-down empty selected disabled on-press label ref columns lines)
 ;; Parameters:
 ;; :rank — Optional one-line string of at most 3 display columns; default nil. No tabs/newlines.
 ;; :suit — spades/hearts/clubs/diamonds/nil; default nil.
@@ -202,7 +202,7 @@
 ;; and empty piles derive a subtle tint from their own surface rather than
 ;; the face-up hover fill. Selected cards suppress hover paint.
 ;; Invalid rank/suit/dimensions signal
-;; etaf-component-call-error. Use (etaf-view (etaf-playing-card :rank "A"
+;; etaf-component-call-error. Use (etaf-view (etaf-gamekit-playing-card :rank "A"
 ;; :suit 'hearts :on-press (lambda () ...))). No game backend is required.
 ;;
 ;; Function: etaf-gamekit-canvas-available-p ()
@@ -282,6 +282,6 @@
   (require 'etaf-gamekit-game)
   (require 'etaf-gamekit-frame)
   (require 'etaf-gamekit-egfx)
-  (require 'etaf-playing-card))
+  (require 'etaf-gamekit-playing-card))
 (provide 'etaf-gamekit)
 ;;; etaf-gamekit.el ends here

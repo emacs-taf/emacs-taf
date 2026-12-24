@@ -115,6 +115,18 @@ def discover(root, extra):
     return list(dict.fromkeys(entries)), list(dict.fromkeys(packages))
 
 
+def expand_load_paths(paths):
+    """Include each package root and its `examples/` subdirectory when present."""
+    expanded = []
+    for path in paths:
+        root = Path(path)
+        expanded.append(root)
+        examples = root / "examples"
+        if examples.is_dir():
+            expanded.append(examples)
+    return list(dict.fromkeys(expanded))
+
+
 def source_snapshot(packages):
     result = {}
     for package in packages:
@@ -205,13 +217,13 @@ def native_preflight(args, paths, directory):
 
 
 def catalog(args, entries, paths, directory):
-    """Return (SCENARIOS, SKIPPED) for the selected scenario files.
-    SKIPPED names each scenario file that could not load, with its error, so a
-    package that cannot load reports itself instead of hiding the catalog."""
+    """Return (SCENARIOS, FAILURES) for the selected scenario files.
+    FAILURES names each scenario file that could not load, with its error."""
     output = directory / "catalog.json"
     configuration = directory / "catalog-configuration.json"
+    load_paths = expand_load_paths(paths)
     write_json(configuration, {"output": str(output), "scenario_files": list(map(str, entries)),
-                               "load_paths": list(map(str, paths)), "code_roots": list(map(str, paths))})
+                               "load_paths": list(map(str, load_paths)), "code_roots": list(map(str, paths))})
     command = [args.emacs, "-Q", "--batch", "--eval", "(setq load-prefer-newer t native-comp-jit-compilation nil)",
                "--eval", form("taf-benchmark-catalog", configuration)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
@@ -220,7 +232,7 @@ def catalog(args, entries, paths, directory):
         raise ValueError(f"Scenario catalog failed; see {directory / 'catalog.log'}")
     catalogued = read_json(output)
     for failure in catalogued.get("failures", []):
-        print(f"WARNING: scenario file skipped: {failure['file']}: {failure['error']}", file=sys.stderr)
+        print(f"ERROR: scenario file failed to load: {failure['file']}: {failure['error']}", file=sys.stderr)
     return catalogued.get("cases", []), catalogued.get("failures", [])
 
 
@@ -909,10 +921,11 @@ def main():
         parser.error("No benchmarks/performance-scenarios.el entries found")
     if args.command == "list":
         with tempfile.TemporaryDirectory(prefix="taf-perf-catalog-") as directory:
-            for case in catalog(args, entries, paths, Path(directory))[0]:
+            cases, failures = catalog(args, entries, paths, Path(directory))
+            for case in cases:
                 if any(fnmatch.fnmatchcase(case["id"], pattern) for pattern in (args.scenario or ["*"])):
                     print(f"{case['id']:40} {','.join(case['modes']):10} {case['budget_ms']:5}ms {case['description']}")
-        return 0
+        return 1 if failures else 0
     if not args.scenario:
         parser.error("Select --scenario PATTERN explicitly; use list to inspect coverage")
     if not (1 <= args.samples <= 1000 and 1 <= args.sets <= 20 and 0 <= args.warmups <= 1000
@@ -926,7 +939,11 @@ def main():
     if any(output.iterdir()):
         parser.error("Output directory must be empty; evidence is never overwritten")
     try:
-        descriptors = [case for case in catalog(args, entries, paths, output)[0]
+        cases, failures = catalog(args, entries, paths, output)
+        if failures:
+            raise ValueError("; ".join(f"Scenario file failed to load: {f['file']}: {f['error']}"
+                                       for f in failures))
+        descriptors = [case for case in cases
                        if args.mode in case["modes"] and any(fnmatch.fnmatchcase(case["id"], p) for p in args.scenario)]
     except (OSError, ValueError, subprocess.SubprocessError) as failure:
         report = {"schema": 1, "status": "unverified", "valid": False, "acceptance_eligible": False,
@@ -982,9 +999,10 @@ def main():
             # every package's file would pull in unrelated packages, and a
             # package that cannot load would pollute the run's library record.
             run_entries = sorted({case["source"] for group in groups for case in group})
+            load_paths = expand_load_paths(paths)
             write_json(configuration, {"output": str(output / (label + ".json")), "mode": args.mode,
                                        "run_id": uuid.uuid4().hex,
-                                       "scenario_files": run_entries, "load_paths": list(map(str, paths)),
+                                       "scenario_files": run_entries, "load_paths": list(map(str, load_paths)),
                                        "code_roots": list(map(str, paths)), "jobs": jobs, "timeout": args.timeout,
                                        "require_foreground": settings["focus_policy"] == "foreground" and not diagnostic,
                                        "foreground": bool(args.foreground and kind == "latency" and number == 1)})

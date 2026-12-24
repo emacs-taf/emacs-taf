@@ -47,11 +47,11 @@
 ;; Tear down the runtime and kill the client buffer.
 ;;
 ;; Function: etaf-bili-create ()
-;;;###autoload (autoload 'etaf-bili-create "etaf-bili" nil t)
+;;;###autoload (autoload 'etaf-bili-create "etaf-bili" nil nil)
 ;; Create a headless client session to mount through `etaf-bili-view'.
 ;;
 ;; Function: etaf-bili-view (session)
-;;;###autoload (autoload 'etaf-bili-view "etaf-bili" nil t)
+;;;###autoload (autoload 'etaf-bili-view "etaf-bili" nil nil)
 ;; Return SESSION's embeddable View, adapting to `(etaf-viewport)'.
 ;;
 ;; Function: etaf-bili-login (&optional session)

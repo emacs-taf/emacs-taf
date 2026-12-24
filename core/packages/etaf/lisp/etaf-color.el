@@ -15,13 +15,14 @@
 
 (defun etaf-color--channels (color)
   "Return COLOR's (RED GREEN BLUE) channels as numbers, or nil."
-  (when (and (stringp color)
-             (string-match
-              "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'"
-              color))
-    (list (string-to-number (match-string 1 color) 16)
-          (string-to-number (match-string 2 color) 16)
-          (string-to-number (match-string 3 color) 16))))
+  (save-match-data
+    (when (and (stringp color)
+               (string-match
+                "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'"
+                color))
+      (list (string-to-number (match-string 1 color) 16)
+            (string-to-number (match-string 2 color) 16)
+            (string-to-number (match-string 3 color) 16)))))
 
 ;;;###autoload
 (defun etaf-color-hex (color)
@@ -32,7 +33,7 @@ colour table; that table answers in a terminal's own colours, which is why the
 hex form is read directly instead of through it."
   (when (stringp color)
     (cond
-     ((string-match "\\`#[0-9a-fA-F]\\{6\\}\\'" color) (upcase color))
+     ((string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" color) (upcase color))
      (t (when-let* ((channels (ignore-errors (color-name-to-rgb color))))
           (when (cl-every #'numberp channels)
             (apply #'format "#%02X%02X%02X"

@@ -59,7 +59,7 @@
 ;; closes the panel with its own key before the application key runs.
 ;;
 ;; Function: etaf-pomodoro-create (&key minutes style)
-;;;###autoload (autoload 'etaf-pomodoro-create "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-create "etaf-pomodoro" nil nil)
 ;; Return a new paused session.
 ;; MINUTES is the focus length, `etaf-pomodoro-default-minutes' by default, and
 ;; STYLE is `minimal' (default), `ring' or `card'.  A non-positive length or an
@@ -67,7 +67,7 @@
 ;; mounting `etaf-pomodoro-view' starts its tick and unmounting stops it.
 ;;
 ;; Function: etaf-pomodoro-view (&optional session quit)
-;;;###autoload (autoload 'etaf-pomodoro-view "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-view "etaf-pomodoro" nil nil)
 ;; Return SESSION's View for mounting in another host.
 ;; SESSION defaults to a new session.  The View paints the timer surface with
 ;; its own keys and follows the appearance the embedding host provides, so the
@@ -77,32 +77,32 @@
 ;; a surface key would consume `q' before the host could act on it.
 ;;
 ;; Function: etaf-pomodoro-state (session)
-;;;###autoload (autoload 'etaf-pomodoro-state "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-state "etaf-pomodoro" nil nil)
 ;; Return SESSION's public state as a plist.
 ;; The keys are `:remaining' (seconds left), `:total' (seconds the session
 ;; started with), `:running' (non-nil while counting) and `:style'.  Reading
 ;; the state does not change the session.
 ;;
 ;; Function: etaf-pomodoro-toggle (session)
-;;;###autoload (autoload 'etaf-pomodoro-toggle "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-toggle "etaf-pomodoro" nil nil)
 ;; Start or pause SESSION's countdown and return the new running state.
 ;;
 ;; Function: etaf-pomodoro-reset (session)
-;;;###autoload (autoload 'etaf-pomodoro-reset "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-reset "etaf-pomodoro" nil nil)
 ;; Return SESSION's countdown to its full length and pause it.
 ;;
 ;; Function: etaf-pomodoro-extend (session &optional minutes)
-;;;###autoload (autoload 'etaf-pomodoro-extend "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-extend "etaf-pomodoro" nil nil)
 ;; Add MINUTES of focus, five by default, to SESSION.
 ;; The extension also lengthens the session's full length, so the progress line
 ;; keeps measuring the whole countdown.
 ;;
 ;; Function: etaf-pomodoro-next-style (session)
-;;;###autoload (autoload 'etaf-pomodoro-next-style "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-next-style "etaf-pomodoro" nil nil)
 ;; Switch SESSION to the next of `minimal', `ring' and `card', returning it.
 ;;
 ;; Function: etaf-pomodoro-stop-session (session)
-;;;###autoload (autoload 'etaf-pomodoro-stop-session "etaf-pomodoro" nil t)
+;;;###autoload (autoload 'etaf-pomodoro-stop-session "etaf-pomodoro" nil nil)
 ;; Stop SESSION's one-second tick and return SESSION.
 ;; The countdown keeps its values, so mounting the session again continues from
 ;; where it stopped.  A host that keeps a session alive after hiding its

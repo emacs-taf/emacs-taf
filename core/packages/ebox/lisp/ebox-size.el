@@ -148,6 +148,107 @@ The result is (DIMENSION PIXELS DEPENDENCIES); nil PIXELS is unresolved."
       (ebox-size--fail value "A size expression must produce a length"))
     result))
 
+(defun ebox-size--try-unit (value allowed)
+  "Validate unit VALUE against optional ALLOWED unit list without signaling.
+Return `(length PIXELS-OR-NIL HAS-PERCENT-P)', or nil when invalid."
+  (when (and (consp (cdr value))
+             (null (cddr value))
+             (ebox-size--finite-number-p (cadr value))
+             (or (null allowed) (memq (car value) allowed)))
+    (let ((unit (car value))
+          (amount (cadr value)))
+      (list 'length
+            (and (eq unit 'px) amount)
+            (eq unit '%)))))
+
+(defun ebox-size--try-math (value allowed)
+  "Validate mathematical VALUE against optional ALLOWED units without signaling.
+Return `(DIMENSION NUMBER-OR-NIL HAS-PERCENT-P)', or nil when invalid."
+  (let* ((operator (car value))
+         (tail (cdr value))
+         (count (and (proper-list-p tail) (length tail))))
+    (when (and count
+               (pcase operator
+                 ((or '* '/) (= count 2))
+                 ('clamp (= count 3))
+                 ('calc (= count 1))
+                 (_ (> count 0))))
+      (let ((rest tail)
+            (ok t)
+            (has-percent nil)
+            (all-numbers t)
+            (length-count 0)
+            arguments numbers dimensions)
+        (while (and rest ok)
+          (let ((parsed (ebox-size--try-read (car rest) t allowed)))
+            (if (null parsed)
+                (setq ok nil)
+              (push parsed arguments)
+              (push (car parsed) dimensions)
+              (if (numberp (cadr parsed))
+                  (push (cadr parsed) numbers)
+                (setq all-numbers nil)
+                (push nil numbers))
+              (when (eq (car parsed) 'length)
+                (setq length-count (1+ length-count)))
+              (when (nth 2 parsed)
+                (setq has-percent t))))
+          (setq rest (cdr rest)))
+        (when ok
+          (setq arguments (nreverse arguments)
+                numbers (nreverse numbers)
+                dimensions (nreverse dimensions))
+          (let ((dimension
+                 (pcase operator
+                   ('*
+                    (and (<= length-count 1)
+                         (if (> length-count 0) 'length 'number)))
+                   ('/
+                    (and (eq (cadr dimensions) 'number)
+                         (numberp (cadr numbers))
+                         (not (zerop (cadr numbers)))
+                         (car dimensions)))
+                   (_
+                    (let ((first-dim (car dimensions)))
+                      (and (cl-every (lambda (d) (eq d first-dim))
+                                     (cdr dimensions))
+                           first-dim))))))
+            (when dimension
+              (if (not all-numbers)
+                  (list dimension nil has-percent)
+                (let ((computed
+                       (pcase operator
+                         ('calc (car numbers))
+                         ('+ (apply #'+ numbers))
+                         ('- (apply #'- numbers))
+                         ('* (apply #'* numbers))
+                         ('/ (/ (float (car numbers)) (cadr numbers)))
+                         ('min (apply #'min numbers))
+                         ('max (apply #'max numbers))
+                         ('clamp (max (nth 0 numbers)
+                                      (min (nth 1 numbers) (nth 2 numbers)))))))
+                  (when (ebox-size--finite-number-p computed)
+                    (list dimension computed has-percent)))))))))))
+
+(defun ebox-size--try-read (value in-math allowed)
+  "Validate VALUE against ALLOWED units without signaling.
+Permit bare finite scalars when IN-MATH is non-nil."
+  (cond
+   ((and in-math (ebox-size--finite-number-p value))
+    (list 'number value nil))
+   ((not (consp value)) nil)
+   ((memq (car value) '(px % vw vh ch lh))
+    (ebox-size--try-unit value allowed))
+   ((or (memq (car value) '(calc min max clamp))
+        (and in-math (memq (car value) '(+ - * /))))
+    (ebox-size--try-math value allowed))
+   (t nil)))
+
+(defun ebox-size--try-parse (value &optional allowed)
+  "Validate length VALUE against optional ALLOWED units without signaling."
+  (let ((result (ebox-size--try-read value nil allowed)))
+    (and (eq (car-safe result) 'length) result)))
+
 (cl-defun ebox-size-value-p (value &optional allow-negative (allow-percent t))
   "Return non-nil when VALUE is a supported length or size expression.
 Supported units are px, %, vw, vh, ch, and lh, each written (UNIT NUMBER).
@@ -159,14 +260,37 @@ ALLOW-NEGATIVE permits negative literal lengths; arithmetic intermediates
 may always be negative.  Callers enforce the resolved property range.
 ALLOW-PERCENT defaults to t; explicit nil forbids percentages anywhere
 in the expression, for properties such as border widths."
-  (condition-case nil
-      (let ((result (ebox-size--parse value nil)))
-        (and (or allow-negative
-                 (not (memq (car value) '(px % vw vh ch lh)))
-                 (>= (cadr value) 0))
-             (or allow-percent (not (memq 'percent (caddr result))))
-             t))
-    (ebox-size-error nil)))
+  (cond
+   ((not (consp value)) nil)
+   ((memq (car value) '(px % vw vh ch lh))
+    (and (consp (cdr value))
+         (null (cddr value))
+         (let ((n (cadr value)))
+           (and (ebox-size--finite-number-p n)
+                (or allow-negative (>= n 0))))
+         (or allow-percent (not (eq (car value) '%)))
+         t))
+   (t
+    (let ((result (ebox-size--try-parse value nil)))
+      (and result
+           (or allow-percent (not (nth 2 result)))
+           t)))))
+
+(defun ebox-size-value-for-axis-p (value axis)
+  "Return non-nil when length VALUE is valid for size AXIS."
+  (let ((allowed (or (cdr (assq axis ebox-size-axis-units))
+                     (error "Unknown Ebox size axis: %S" axis))))
+    (cond
+     ((not (consp value)) nil)
+     ((memq (car value) '(px % vw vh ch lh))
+      (and (memq (car value) allowed)
+           (consp (cdr value))
+           (null (cddr value))
+           (let ((n (cadr value)))
+             (and (ebox-size--finite-number-p n) (>= n 0)))
+           t))
+     (t
+      (and (ebox-size--try-parse value allowed) t)))))
 
 (defun ebox-size-validate-for-axis (value property axis)
   "Return length VALUE after validating PROPERTY's size AXIS.
@@ -178,24 +302,12 @@ negative literals, and forbidden units signal `ebox-size-error' with the
 property name and allowed units.  Keywords are validated by the property."
   (let ((allowed (or (cdr (assq axis ebox-size-axis-units))
                      (error "Unknown Ebox size axis: %S" axis))))
-    (cl-labels ((units-valid-p (expression)
-                  (or (atom expression)
-                      (if (memq (car expression) '(px ch vw lh vh %))
-                          (memq (car expression) allowed)
-                        (cl-every #'units-valid-p (cdr expression))))))
-      (unless (and (ebox-size-value-p value nil (memq '% allowed))
-                   (units-valid-p value))
-        (signal 'ebox-size-error
-                (list (format "Invalid value for %S; allowed units: %S"
-                              property allowed)
-                      value)))))
+    (unless (ebox-size-value-for-axis-p value axis)
+      (signal 'ebox-size-error
+              (list (format "Invalid value for %S; allowed units: %S"
+                            property allowed)
+                    value))))
   value)
-
-(defun ebox-size-value-for-axis-p (value axis)
-  "Return non-nil when length VALUE is valid for size AXIS."
-  (condition-case nil
-      (progn (ebox-size-validate-for-axis value 'size axis) t)
-    (ebox-size-error nil)))
 
 (defun ebox-size-resolve (value context)
   "Resolve length VALUE to pixels using CONTEXT, or nil if unresolved.

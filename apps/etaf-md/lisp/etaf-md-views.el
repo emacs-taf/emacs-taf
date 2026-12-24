@@ -70,6 +70,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
                   (list
                    (etaf-node 'text
                               (list :font-weight 'bold
+                                    ;; font-size-allow: document heading typography
                                     :font-size 2.2
                                     :color (etaf-md--env-color env :heading))
                               (list title)))

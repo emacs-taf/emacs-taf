@@ -335,11 +335,12 @@ entry the block belongs to, if any."
                        (cond
                         ((memq level '(2 3)) (cl-incf node) (setq definition nil))
                         ((= (or level 0) 4)
-                         (setq definition
-                               (and (string-match
-                                     "\\`[A-Za-z]+: \\([^ \t\n]+\\)"
-                                     (string-trim text))
-                                    (intern (match-string 1 (string-trim text)))))))
+                         (let ((trimmed (string-trim text)))
+                           (setq definition
+                                 (and (string-match
+                                       "\\`[A-Za-z]+: \\([^ \t\n]+\\)"
+                                       trimmed)
+                                      (intern (match-string 1 trimmed)))))))
                        (unless (string-empty-p text)
                          (push (list :chapter chapter-id
                                      :node (and (>= node 0) node)

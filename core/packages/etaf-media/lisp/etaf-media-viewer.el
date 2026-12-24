@@ -521,7 +521,7 @@
                                 (etaf-runtime-for-buffer buffer)))
                    ((etaf-runtime-mounted-p runtime)))
          (condition-case nil (etaf-focus runtime panel)
-           (etaf-event-error nil)))
+           ((etaf-event-error etaf-runtime-error) nil)))
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
            (setq cursor-restore (list (local-variable-p 'cursor-type) cursor-type))
@@ -549,7 +549,7 @@
          (dolist (target return-focus)
            (when (etaf-host-ref-position runtime target)
              (condition-case nil (etaf-focus runtime target)
-               (etaf-event-error nil)))))
+               ((etaf-event-error etaf-runtime-error) nil)))))
        (unless in-portal
          (etaf-media--restore-window-state buffer saved-win saved-point saved-win-start)
          (etaf-next-tick

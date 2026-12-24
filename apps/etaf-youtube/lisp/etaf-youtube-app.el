@@ -290,7 +290,7 @@
       (user-error "The YouTube session is not mounted"))
     (condition-case nil
         (etaf-pane-focus region-id runtime)
-      ((etaf-event-error etaf-runtime-error)
+      ((etaf-event-error etaf-runtime-error user-error)
        (user-error "当前页面没有%s" label)))))
 
 (defun etaf-youtube-focus-sidebar-command ()

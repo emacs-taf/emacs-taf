@@ -426,25 +426,46 @@ or change VALUE, and errors from PREDICATE propagate."
   (ecss--schema-set-check schemas)
   (unless (ecss--declaration-list-p declarations)
     (signal 'ecss-invalid-declaration (list :declarations declarations)))
-  (let ((seen (make-hash-table :test #'eq)) result)
-    (cl-loop
-     for (source-property source-value) on declarations by #'cddr
-     for expanded = (ecss--expand-declaration
-                     schemas source-property source-value)
-     do
-     (cl-loop
-      for (property value) on expanded by #'cddr
-      for previous = (gethash property seen)
-      do
-      (when previous
-        (signal 'ecss-invalid-declaration
-                (list :duplicate-property property
-                      :first-source previous
-                      :second-source source-property)))
-      (puthash property source-property seen)
-      (push property result)
-      (push value result)))
-    (nreverse result)))
+  (when declarations
+    (if (null (nthcdr 16 declarations))
+        (let (seen result)
+          (cl-loop
+           for (source-property source-value) on declarations by #'cddr
+           for expanded = (ecss--expand-declaration
+                           schemas source-property source-value)
+           do
+           (cl-loop
+            for (property value) on expanded by #'cddr
+            for previous = (cdr (assq property seen))
+            do
+            (when previous
+              (signal 'ecss-invalid-declaration
+                      (list :duplicate-property property
+                            :first-source previous
+                            :second-source source-property)))
+            (push (cons property source-property) seen)
+            (push property result)
+            (push value result)))
+          (nreverse result))
+      (let ((seen (make-hash-table :test #'eq)) result)
+        (cl-loop
+         for (source-property source-value) on declarations by #'cddr
+         for expanded = (ecss--expand-declaration
+                         schemas source-property source-value)
+         do
+         (cl-loop
+          for (property value) on expanded by #'cddr
+          for previous = (gethash property seen)
+          do
+          (when previous
+            (signal 'ecss-invalid-declaration
+                    (list :duplicate-property property
+                          :first-source previous
+                          :second-source source-property)))
+          (puthash property source-property seen)
+          (push property result)
+          (push value result)))
+        (nreverse result)))))
 
 ;;;###autoload
 (defun ecss-merge-declarations (schemas &rest declaration-groups)

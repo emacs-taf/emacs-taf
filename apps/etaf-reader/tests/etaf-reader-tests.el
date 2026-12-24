@@ -959,5 +959,53 @@ mode cell, so the paper repaints instead of only the frame chrome."
           (etaf-reader-close))
         (delete-directory folder t)))))
 
+(ert-deftest etaf-reader-tests-default-parser-async-scan-succeeds-and-formats-errors ()
+  "Default `etaf-cli-service' async scan handles 1-arg success and formats errors."
+  (etaf-reader-tests--with-environment
+    (let* ((dir (make-temp-file "etaf-reader-cli-" t))
+           (ok-script (expand-file-name "ok.sh" dir))
+           (fail-script (expand-file-name "fail.sh" dir))
+           (book-path (expand-file-name "demo.epub" dir))
+           (etaf-reader-library-directories (list dir))
+           (buffer nil))
+      (unwind-protect
+          (progn
+            (with-temp-file ok-script
+              (insert (format "#!/bin/sh\nprintf '{\"failed\":0,\"books\":[{\"path\":\"%s\",\"title\":\"Async Book\",\"author\":\"A\",\"format\":\"epub\",\"size\":1,\"mtime\":1}]}\\n'\n"
+                              book-path)))
+            (with-temp-file fail-script
+              (insert "#!/bin/sh\necho 'boom stderr' >&2\nexit 7\n"))
+            (set-file-modes ok-script #o755)
+            (set-file-modes fail-script #o755)
+            ;; 1. Async scan via default parser succeeds cleanly.
+            (let* ((etaf-reader-parser-command (list ok-script))
+                   (session (etaf-reader-create)))
+              (setq buffer (etaf-reader-open session))
+              (let ((noninteractive nil))
+                (should (null (etaf-reader-refresh-library session))))
+              (let ((deadline (+ (float-time) 5.0)))
+                (while (and (< (float-time) deadline)
+                            (null (etaf-reader-books session)))
+                  (accept-process-output nil 0.05)))
+              (should (= 1 (length (etaf-reader-books session))))
+              (should (equal "Async Book"
+                             (plist-get (car (etaf-reader-books session)) :title)))
+              ;; 2. Failing async scan reports real exit code and stderr.
+              (let ((etaf-reader-parser-command (list fail-script)))
+                (let ((noninteractive nil))
+                  (etaf-reader-refresh-library session))
+                (let ((deadline (+ (float-time) 5.0)))
+                  (while (and (< (float-time) deadline)
+                              (not (string-match-p
+                                    "boom stderr"
+                                    (or (plist-get (etaf-reader-state session) :message) ""))))
+                    (accept-process-output nil 0.05)))
+                (let ((msg (or (plist-get (etaf-reader-state session) :message) "")))
+                  (should (string-match-p "7" msg))
+                  (should (string-match-p "boom stderr" msg))))))
+        (when (and buffer (buffer-live-p buffer))
+          (etaf-reader-close))
+        (delete-directory dir t)))))
+
 (provide 'etaf-reader-tests)
 ;;; etaf-reader-tests.el ends here

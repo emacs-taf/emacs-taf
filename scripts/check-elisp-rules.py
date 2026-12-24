@@ -3,9 +3,9 @@
 
 Replaces unstructured prose rules with executable checks over Emacs Lisp source:
   1. lexical-binding: every maintained .el file declares `lexical-binding: t`.
-  2. view-font-size: app/game views avoid `:font-size` (shrink-only legacy ratchet).
-  3. app-open-mode-line: `(etaf-app-open ...)` explicitly passes `:mode-line`
-     (shrink-only legacy ratchet for pre-existing call sites).
+  2. view-font-size: app/game views avoid `:font-size` except explicit
+     `; font-size-allow:` document typography.
+  3. app-open-mode-line: `(etaf-app-open ...)` explicitly passes `:mode-line`.
   4. display-capabilities: ETAF apps/games use `etaf-display-capabilities`
      instead of bare `(display-graphic-p)`.
   5. no-emulation-keymap: apps/games do not touch `emulation-mode-map-alists`.
@@ -13,8 +13,10 @@ Replaces unstructured prose rules with executable checks over Emacs Lisp source:
   7. face-attribute-4arg: reject `(face-attribute FACE ATTR nil FRAME)` arg-order bug.
   8. cl-defstruct-generic-slot: reject `(:conc-name nil)` structs claiming
      generic slot names (`keymap`, `map`, `state`, ...).
-  9. replace-regexp-match-data: lambda REP in `replace-regexp-in-string` does not
-     clobber match-data outside `save-match-data`.
+  9. match-data-clobber: lambda REP in `replace-regexp-in-string` AND match-data
+     readers (`match-string`/`match-beginning`/`match-end`/`replace-match`)
+     never run after unguarded match-data clobberers (`split-string`, `string-trim*`,
+     etc.) outside `save-match-data`.
  10. call-process-stderr-buffer: `(call-process ... (list OUT STDERR))` never passes
      `t` or a buffer symbol as STDERR (Emacs expects a filename or nil).
  11. encode-coding-nocopy: reject `(encode-coding-string STR CODING t)` mixing
@@ -25,9 +27,9 @@ Replaces unstructured prose rules with executable checks over Emacs Lisp source:
  14. emacs29-string-pixel-width-2arg: reject 2-arg `(string-pixel-width STR BUF)`
      outside `ebox-measure.el` (Emacs 30+ only; breaks Emacs 29).
  15. autoload-interactive-mismatch: explicit `;;;###autoload (autoload 'SYM ... t)`
-     cookies must match genuinely interactive definitions (shrink-only ratchet).
+     cookies must match genuinely interactive definitions.
  16. docstring-width-80: runtime defun/defmacro docstrings stay <= 80 columns
-     so `byte-compile-error-on-warn` passes cleanly (shrink-only ratchet).
+     so `byte-compile-error-on-warn` passes cleanly.
  17. defcustom-no-mode-suffix: non-mode `defcustom` must never end in `-mode`.
  18. no-personal-path-leak: runtime source never embeds `~/.pi/`, `PI_CODING_AGENT_DIR`,
      `pi-skill`, or private hostnames (`vhkd.top`).
@@ -39,6 +41,10 @@ Replaces unstructured prose rules with executable checks over Emacs Lisp source:
      side effects (0 on new files; shrink-only ratchet on legacy files).
  22. intra-pkg-module-dag-ratchet: `lisp/*.el` avoids mutual require/declare-function
      cycles (0 on new packages; shrink-only ratchet on legacy packages).
+ 25. cli-service-callback-arity: `:on-success` and `:on-error` lambdas passed to
+     `etaf-cli-service-call` must accept 1 argument.
+ 26. undefined-error-condition: `condition-case` handlers in full-workspace scans
+     must reference real Emacs or workspace `define-error` condition symbols.
 """
 from __future__ import annotations
 
@@ -57,9 +63,44 @@ SKIP_PARTS = frozenset({".git", ".jj", "vendor", "node_modules", "site", "fixtur
 GENERIC_STRUCT_SLOTS = frozenset({
     "keymap", "map", "state", "buffer", "window", "frame", "name", "type", "value", "id",
 })
-MATCH_DATA_CLOBBERERS = frozenset({
-    "string-match", "string-match-p", "string-trim", "string-trim-left",
-    "string-trim-right", "string-replace",
+MATCH_SETTERS = frozenset({
+    "string-match", "posix-string-match",
+    "re-search-forward", "re-search-backward",
+    "search-forward", "search-backward",
+    "search-forward-regexp", "search-backward-regexp",
+    "word-search-forward", "word-search-backward",
+    "looking-at", "looking-back",
+    "posix-search-forward", "posix-search-backward",
+})
+MATCH_READERS = frozenset({
+    "match-string", "match-string-no-properties",
+    "match-beginning", "match-end",
+    "match-data", "replace-match", "match-substitute-replacement",
+})
+MATCH_DATA_STDLIB_CLOBBERERS = frozenset({
+    "set-match-data",
+    "split-string", "string-split", "split-string-and-unquote", "string-lines",
+    "string-trim", "string-trim-left", "string-trim-right",
+    "string-clean-whitespace", "org-trim",
+    "url-unhex-string", "url-generic-parse-url",
+    "format-spec", "xml-substitute-special",
+})
+MATCH_DATA_FLOW_CLOBBERERS = MATCH_DATA_STDLIB_CLOBBERERS | frozenset({
+    "string-match-p", "string-replace", "replace-regexp-in-string",
+})
+MATCH_DATA_CLOBBERERS = MATCH_SETTERS | MATCH_DATA_FLOW_CLOBBERERS
+BUILTIN_ERROR_CONDITIONS = frozenset({
+    "error", "t", "quit", "user-error", "file-error", "file-missing",
+    "file-already-exists", "file-locked", "permission-denied", "file-notify-error",
+    "wrong-type-argument", "args-out-of-range", "void-function", "void-variable",
+    "invalid-function", "wrong-number-of-arguments", "setting-constant",
+    "invalid-read-syntax", "end-of-file", "json-error", "json-parse-error",
+    "json-end-of-file", "json-trailing-content", "sqlite-error", "sqlite-locked-error",
+    "dbus-error", "arith-error", "range-error", "domain-error", "overflow-error",
+    "search-failed", "invalid-regexp", "buffer-read-only", "beginning-of-buffer",
+    "end-of-buffer", "mark-inactive", "coding-system-error", "module-open-failed",
+    "text-read-only", "cl-assertion-failed", "scan-error", "ftp-error", "url-http-error",
+    "remote-file-error", "file-supersession", "invalid-operation", "process-error",
 })
 SYNC_MINIBUFFER_PROMPTS = frozenset({
     "y-or-n-p", "yes-or-no-p", "read-string", "read-passwd",
@@ -67,34 +108,6 @@ SYNC_MINIBUFFER_PROMPTS = frozenset({
 })
 DEFER_FORMS = frozenset({"run-at-time", "run-with-timer", "run-with-idle-timer"})
 
-# Shrink-only legacy / document-typography exceptions: pre-existing sites are
-# tolerated; zero new app/game views may introduce `:font-size` without explicit
-# `; font-size-allow:` rationale.
-LEGACY_VIEW_FONT_SIZE_FILES = frozenset({
-    "apps/etaf-md/lisp/etaf-md-views.el",
-    "apps/etaf-ncm/lisp/etaf-ncm-views.el",
-    "apps/etaf-org/lisp/etaf-org-views.el",
-    "apps/etaf-pomodoro/lisp/etaf-pomodoro-views.el",
-})
-LEGACY_APP_OPEN_OMITTED_MODE_LINE_FILES = frozenset({
-    "apps/etaf-pomodoro/lisp/etaf-pomodoro-app.el",
-    "apps/etaf-rss/lisp/etaf-rss-app.el",
-    "apps/etaf-telega/lisp/etaf-telega-app.el",
-    "apps/etaf-weread/lisp/etaf-weread-app.el",
-})
-LEGACY_AUTOLOAD_INTERACTIVE_FILES = frozenset({
-    "apps/etaf-bili/etaf-bili.el",
-    "apps/etaf-desktop/etaf-desktop.el",
-    "apps/etaf-ncm/etaf-ncm.el",
-    "apps/etaf-pomodoro/etaf-pomodoro.el",
-    "apps/etaf-rss/etaf-rss.el",
-    "apps/etaf-telega/etaf-telega.el",
-    "games/etaf-tanks/etaf-tanks.el",
-    "games/etaf-xiangqi/etaf-xiangqi.el",
-})
-LEGACY_WIDE_DOCSTRING_FILES = frozenset({
-    "apps/etaf-rss/lisp/etaf-rss-miniflux.el",
-})
 AUTOLOAD_COOKIE_RE = re.compile(
     r"^;;;###autoload\s+\(autoload\s+'([^\s()]+)\s+\"[^\"]+\"\s+\S+\s+(t|nil)\)",
     re.M,
@@ -104,12 +117,12 @@ SIZE_CHECK_FORMS = DEFUN_LIKE_FORMS | frozenset({"etaf-define-component", "etaf-
 VIEW_IMPURE_CALLS = frozenset({
     "make-process", "call-process", "start-process", "start-file-process",
     "insert-file-contents", "insert-file-contents-literally", "write-region",
-    "run-at-time", "run-with-timer", "sqlite-open", "create-image",
+    "run-at-time", "run-with-timer", "sqlite-open", "sqlite-select",
+    "sqlite-execute", "etaf-db-select", "etaf-db-fts-search", "create-image",
 })
-SINGLE_PREFIX_ENFORCED_PKGS = frozenset({
-    "ecss", "ebox", "ekp", "etaf-ui", "etaf-ext", "etaf-doc", "etaf-install",
-    "etaf-telega",
-})
+PKG_EXTRA_PREFIXES: dict[str, tuple[str, ...]] = {
+    "etaf-media": ("etaf-video-", "etaf-animated-", "etaf-pip-", "etaf-fullscreen-"),
+}
 PREFIX_DEF_FORMS = frozenset({
     "defun", "cl-defun", "defmacro", "cl-defmacro", "defsubst",
     "defvar", "defconst", "defcustom", "defvar-local",
@@ -315,13 +328,17 @@ def _tarjan_sccs(edges: dict[str, set[str]]) -> list[list[str]]:
     return sccs
 
 
-def _collect_pkg_cycles(root: pathlib.Path) -> dict[str, int]:
+def _collect_pkg_cycles(root: pathlib.Path,
+                        target_pkg_rels: set[str] | None = None) -> dict[str, int]:
     """Return {pkg_relpath: cyclic_node_count} via Tarjan SCC across lisp/*.el."""
     import workspace_layout
     req_re = re.compile(r"\(require\s+'([^\s()]+)")
     decl_re = re.compile(r'\(declare-function\s+[^\s()]+\s+"([^"\\]+)"')
     out: dict[str, int] = {}
     for _name, pkg_dir in sorted(workspace_layout.package_dirs(root).items()):
+        pkg_rel = pkg_dir.relative_to(root).as_posix()
+        if target_pkg_rels is not None and pkg_rel not in target_pkg_rels:
+            continue
         lisp_dir = pkg_dir / "lisp"
         if not lisp_dir.is_dir():
             continue
@@ -404,6 +421,297 @@ def _find_match_data_clobber(node) -> tuple[int, str] | None:
         if hit is not None:
             return hit
     return None
+
+
+def _lambda_accepts_arity(lam: SexpList, n: int) -> bool:
+    """Return True if `(lambda ARGS ...)` can be called with N arguments."""
+    if not isinstance(lam, SexpList) or len(lam.items) < 2 or atom_name(lam.items[0]) != "lambda":
+        return True
+    arg_node = lam.items[1]
+    if atom_name(arg_node) == "nil":
+        return n == 0
+    if not isinstance(arg_node, SexpList):
+        return True
+    lo = 0
+    hi: int | None = 0
+    mode = "req"
+    for it in arg_node.items:
+        nm = atom_name(it)
+        if nm == "&optional":
+            mode = "opt"
+        elif nm in ("&rest", "&body", "&key"):
+            hi = None
+            break
+        elif nm == "&aux":
+            break
+        elif mode == "req":
+            lo += 1
+            if hi is not None:
+                hi += 1
+        elif mode == "opt":
+            if hi is not None:
+                hi += 1
+    return n >= lo and (hi is None or n <= hi)
+
+
+def _norm_match_target(node) -> str:
+    """Return canonical target string key for match-data setter/reader args."""
+    if isinstance(node, SexpList) and node.items:
+        head = atom_name(node.items[0])
+        if head in ("downcase", "upcase") and len(node.items) == 2:
+            return _norm_match_target(node.items[1])
+        if (head == "or" and len(node.items) == 3
+                and _is_string_atom(node.items[2])
+                and _string_content(node.items[2]) == ""):
+            return _norm_match_target(node.items[1])
+        return "(" + " ".join(_norm_match_target(c) for c in node.items) + ")"
+    if isinstance(node, Atom):
+        return node.value
+    return "?"
+
+
+def _count_elisp_regexp_groups(node) -> int | None:
+    """Count max capture group index in a literal Elisp regexp string atom."""
+    if not _is_string_atom(node):
+        return None
+    s = _string_content(node)
+    el: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s):
+            el.append(s[i + 1])
+            i += 2
+        else:
+            el.append(s[i])
+            i += 1
+    pat = "".join(el)
+    cnt = 0
+    max_g = 0
+    in_charset = False
+    charset_start = 0
+    j = 0
+    while j < len(pat):
+        c = pat[j]
+        if in_charset:
+            if c == "]" and j > charset_start + 1:
+                in_charset = False
+            j += 1
+            continue
+        if c == "[":
+            in_charset = True
+            charset_start = j + 1 if (j + 1 < len(pat) and pat[j + 1] == "^") else j
+            j += 1
+            continue
+        if c == "\\" and j + 1 < len(pat):
+            if pat[j + 1] == "(":
+                if pat[j + 2:j + 4] == "?:":
+                    j += 4
+                    continue
+                m = re.match(r"\?([0-9]+):", pat[j + 2:])
+                if m:
+                    g = int(m.group(1))
+                    if g > max_g:
+                        max_g = g
+                    if g > cnt:
+                        cnt = g
+                    j += 2 + m.end()
+                    continue
+                cnt += 1
+                if cnt > max_g:
+                    max_g = cnt
+            j += 2
+            continue
+        j += 1
+    return max_g
+
+
+def _check_match_data_flow(forms: list, lines: list[str], add) -> None:
+    """Detect match-data readers executed after clobberers without save-match-data."""
+    seen: set[tuple[int, str, int, str]] = set()
+
+    def clobber(st, line: int, fn: str):
+        if st is None:
+            return None
+        if st[0] == "matched":
+            return ("clobbered", st[1], line, fn)
+        return st
+
+    def merge(s1, s2):
+        if s1 == s2:
+            return s1
+        if s1 is None:
+            return s2
+        if s2 is None:
+            return s1
+        if s1[0] == "clobbered":
+            return s1
+        if s2[0] == "clobbered":
+            return s2
+        return s1
+
+    def eval_seq(items, st):
+        cur = st
+        for it in items:
+            cur = ev(it, cur)
+        return cur
+
+    def eval_bindings(bnode, st, allow_single: bool = False):
+        if not isinstance(bnode, SexpList):
+            return st
+        cur = st
+        for b in bnode.items:
+            if isinstance(b, SexpList):
+                if len(b.items) >= 2:
+                    cur = ev(b.items[1], cur)
+                elif allow_single and len(b.items) == 1:
+                    cur = ev(b.items[0], cur)
+        return cur
+
+    def ev(node, st):
+        if not isinstance(node, SexpList) or not node.items or node.kind == "quote":
+            return st
+        if node.kind == "vec":
+            return eval_seq(node.items, st)
+        head = atom_name(node.items[0])
+        args = node.items[1:]
+        if head in ("quote", "function", "declare", "interactive"):
+            return st
+        if head == "lambda":
+            eval_seq(args[1:], None)
+            return st
+        if head in DEFUN_LIKE_FORMS:
+            eval_seq(args[2:], None)
+            return None
+        if head == "save-match-data":
+            eval_seq(args, st)
+            return st
+        if head == "replace-regexp-in-string":
+            cur = st
+            for idx, arg in enumerate(args):
+                if idx == 1 and isinstance(arg, SexpList) and arg.items and atom_name(arg.items[0]) == "lambda":
+                    eval_seq(arg.items[2:], ("matched", arg.line, None, None, None))
+                else:
+                    cur = ev(arg, cur)
+            return clobber(cur, node.line, head)
+        if head in ("let", "let*"):
+            return eval_seq(args[1:], eval_bindings(args[0], st, False)) if args else st
+        if head in ("when-let", "when-let*", "if-let", "if-let*", "and-let*"):
+            if not args:
+                return st
+            cur = eval_bindings(args[0], st, True)
+            if head.startswith(("when", "and")):
+                return merge(cur, eval_seq(args[1:], cur))
+            ts = ev(args[1], cur) if len(args) >= 2 else cur
+            es = eval_seq(args[2:], st) if len(args) >= 3 else st
+            return merge(ts, es)
+        if head == "if" and args:
+            cs = ev(args[0], st)
+            ts = ev(args[1], cs) if len(args) >= 2 else cs
+            ein = st if (cs and cs[0] == "matched" and (st is None or st[1] != cs[1])) else cs
+            es = eval_seq(args[2:], ein) if len(args) >= 3 else ein
+            return merge(ts, es)
+        if head == "when" and args:
+            cs = ev(args[0], st)
+            bs = eval_seq(args[1:], cs)
+            return merge(st if (cs and cs[0] == "matched" and st is None) else cs, bs)
+        if head == "unless" and args:
+            cs = ev(args[0], st)
+            ein = st if (cs and cs[0] == "matched" and (st is None or st[1] != cs[1])) else cs
+            return merge(cs, eval_seq(args[1:], ein))
+        if head == "cond":
+            cur_t = st
+            res = None
+            for cl in args:
+                if isinstance(cl, SexpList) and cl.items:
+                    ts = ev(cl.items[0], cur_t)
+                    bs = eval_seq(cl.items[1:], ts)
+                    res = merge(res, bs)
+                    if ts and ts[0] in ("clobbered", "matched"):
+                        cur_t = ts
+            return res
+        if head == "while" and args:
+            cs = ev(args[0], st)
+            bs = eval_seq(args[1:], cs)
+            cs2 = ev(args[0], bs)
+            if cs2 != cs:
+                eval_seq(args[1:], cs2)
+            return merge(st, bs)
+        if head in ("dolist", "dotimes") and args:
+            cur = ev(args[0].items[1], st) if (isinstance(args[0], SexpList) and len(args[0].items) >= 2) else st
+            s1 = eval_seq(args[1:], cur)
+            s2 = eval_seq(args[1:], s1)
+            return merge(cur, s2)
+        if head == "setq":
+            cur = st
+            for i in range(1, len(args), 2):
+                cur = ev(args[i], cur)
+            return cur
+        if head == "or":
+            cur = st
+            res = None
+            for a in args:
+                as_ = ev(a, cur)
+                res = merge(res, as_)
+                if as_ and as_[0] == "clobbered":
+                    cur = as_
+            return res
+        if head == "condition-case" and len(args) >= 2:
+            res = ev(args[1], st)
+            for h in args[2:]:
+                if isinstance(h, SexpList) and len(h.items) >= 2:
+                    res = merge(res, eval_seq(h.items[1:], st))
+            return res
+        if head in ("pcase", "cl-case") and args:
+            cur = ev(args[0], st)
+            res = cur
+            for cl in args[1:]:
+                if isinstance(cl, SexpList) and len(cl.items) >= 2:
+                    res = merge(res, eval_seq(cl.items[1:], cur))
+            return res
+        if head in ("pcase-let", "pcase-let*") and args:
+            return eval_seq(args[1:], eval_bindings(args[0], st, False))
+
+        cur = eval_seq(args, st)
+        if head in MATCH_READERS:
+            if cur is not None and cur[0] == "clobbered":
+                key = (node.line, head, cur[2], cur[3])
+                if key not in seen and not _has_inline_opt_out(lines, node.line, "match-data-allow:"):
+                    seen.add(key)
+                    add(node.line, "match-data-clobber",
+                        f"`{head}` reads match-data clobbered by `{cur[3]}` on line {cur[2]}; capture match strings/offsets before calling `{cur[3]}` or wrap in `save-match-data`")
+            elif cur is not None and cur[0] == "matched":
+                reader_target = None
+                if head in ("match-string", "match-string-no-properties"):
+                    reader_target = _norm_match_target(args[1]) if len(args) >= 2 else "__buf__"
+                elif head == "replace-match":
+                    reader_target = _norm_match_target(args[3]) if len(args) >= 4 else "__buf__"
+                setter_line, setter_target, max_groups, setter_fn = cur[1], cur[2], cur[3], cur[4]
+                req_group = None
+                if head in ("match-string", "match-string-no-properties", "match-beginning", "match-end") and args:
+                    g_atom = atom_name(args[0])
+                    if g_atom and g_atom.isdigit():
+                        req_group = int(g_atom)
+                mismatch = (
+                    (reader_target is not None and setter_target is not None and reader_target != setter_target)
+                    or (req_group is not None and max_groups is not None and req_group > max_groups)
+                )
+                if mismatch and setter_fn:
+                    key = (node.line, head, setter_line, setter_fn)
+                    if key not in seen and not _has_inline_opt_out(lines, node.line, "match-data-allow:"):
+                        seen.add(key)
+                        add(node.line, "match-data-clobber",
+                            f"`{head}` reads match-data clobbered by `{setter_fn}` on line {setter_line}; capture match strings/offsets before calling `{setter_fn}` or wrap in `save-match-data`")
+            return cur
+        if head in MATCH_SETTERS:
+            target = _norm_match_target(args[1]) if (head in ("string-match", "posix-string-match") and len(args) >= 2) else "__buf__"
+            max_g = _count_elisp_regexp_groups(args[0]) if args else None
+            return ("matched", node.line, target, max_g, head)
+        if head in MATCH_DATA_FLOW_CLOBBERERS:
+            return clobber(cur, node.line, head)
+        return cur
+
+    for form in forms:
+        ev(form, None)
 
 
 def _find_sync_prompt(node) -> tuple[int, str] | None:
@@ -513,7 +821,7 @@ def check_runtime_ast(
             return
 
         # Rule 2: no :font-size in app/game views.
-        if in_view and is_app_or_game and rel not in LEGACY_VIEW_FONT_SIZE_FILES:
+        if in_view and is_app_or_game:
             for item in node.items:
                 if atom_name(item) == ":font-size":
                     if not _has_inline_opt_out(lines, item.line, "font-size-allow:"):
@@ -521,14 +829,14 @@ def check_runtime_ast(
                             "avoid `:font-size` in app/game views; express hierarchy via color, weight, and spacing")
 
         # Rule 3: explicit :mode-line in etaf-app-open.
-        if head == "etaf-app-open" and is_app_or_game and rel not in LEGACY_APP_OPEN_OMITTED_MODE_LINE_FILES:
+        if head == "etaf-app-open" and is_app_or_game:
             keys = {atom_name(it) for it in node.items[1:] if atom_name(it) and atom_name(it).startswith(":")}
             if ":mode-line" not in keys:
                 add(node.line, "app-open-mode-line",
                     "`etaf-app-open` must pass `:mode-line t` (or explicit `:mode-line nil` for frameless overlays)")
 
-        # Rule 4: no bare (display-graphic-p) in active ETAF apps/games.
-        if head == "display-graphic-p" and is_etaf_app_or_game and not is_incubating:
+        # Rule 4: no bare (display-graphic-p) in ETAF apps/games.
+        if head == "display-graphic-p" and is_etaf_app_or_game:
             if not _has_inline_opt_out(lines, node.line, "display-graphic-allow:"):
                 add(node.line, "display-capabilities",
                     "use `etaf-display-capabilities` instead of bare `(display-graphic-p)` in ETAF apps/games")
@@ -620,6 +928,21 @@ def check_runtime_ast(
                 add(node.line, "emacs29-string-pixel-width-2arg",
                     "2-arg `(string-pixel-width STR BUF)` fails on Emacs 29; probe arity or use `ebox`/single-arg fallback")
 
+        # Rule 25: etaf-cli-service-call :on-success / :on-error lambdas receive 1 arg.
+        if head == "etaf-cli-service-call":
+            i = 1
+            while i + 1 < len(node.items):
+                kw = atom_name(node.items[i])
+                if kw in (":on-success", ":on-error"):
+                    cb = node.items[i + 1]
+                    if isinstance(cb, SexpList) and cb.items and atom_name(cb.items[0]) == "lambda":
+                        if not _lambda_accepts_arity(cb, 1):
+                            add(cb.line, "cli-service-callback-arity",
+                                f"`etaf-cli-service-call` `{kw}` lambda must accept 1 argument")
+                    i += 2
+                else:
+                    i += 1
+
         if head == "expr" and in_view:
             for child in node.items[1:]:
                 walk(child, in_view=False)
@@ -629,19 +952,18 @@ def check_runtime_ast(
             walk(child, in_view=in_view)
 
     # Rule 16: docstring width <= 80 columns on runtime definitions.
-    if rel not in LEGACY_WIDE_DOCSTRING_FILES:
-        for form in forms:
-            if (isinstance(form, SexpList) and len(form.items) >= 4
-                    and atom_name(form.items[0]) in DEFUN_LIKE_FORMS):
-                doc_node = form.items[3]
-                if _is_string_atom(doc_node):
-                    raw = _string_content(doc_node)
-                    unescaped = raw.replace('\\"', '"').replace('\\\\', '\\')
-                    for dline in unescaped.splitlines():
-                        if len(dline) > 80 and "http://" not in dline and "https://" not in dline:
-                            add(doc_node.line, "docstring-width-80",
-                                f"docstring line for `{atom_name(form.items[1])}` is {len(dline)} chars (> 80); wrap for `byte-compile-error-on-warn`")
-                            break
+    for form in forms:
+        if (isinstance(form, SexpList) and len(form.items) >= 4
+                and atom_name(form.items[0]) in DEFUN_LIKE_FORMS):
+            doc_node = form.items[3]
+            if _is_string_atom(doc_node):
+                raw = _string_content(doc_node)
+                unescaped = raw.replace('\\"', '"').replace('\\\\', '\\')
+                for dline in unescaped.splitlines():
+                    if len(dline) > 80 and "http://" not in dline and "https://" not in dline:
+                        add(doc_node.line, "docstring-width-80",
+                            f"docstring line for `{atom_name(form.items[1])}` is {len(dline)} chars (> 80); wrap for `byte-compile-error-on-warn`")
+                        break
 
     # Rule 17: non-mode `defcustom` must never end in `-mode`.
     for form in forms:
@@ -665,27 +987,33 @@ def check_runtime_ast(
         add(line_no, "no-autoload-load-path-pollution",
             "never tag `(eval-and-compile ... load-path ...)` with `;;;###autoload`; keep it load-time only")
 
-    # Rule 24 (G-13): single-package single-prefix namespace ownership.
+    # Rule 24 (G-13): single-package single-prefix namespace ownership across all packages.
     parts = pathlib.PurePosixPath(rel).parts
     pkg_name = None
     if len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages":
         pkg_name = parts[2]
-    elif len(parts) >= 3 and parts[0] in ("apps", "games", "incubating", "manual"):
+    elif len(parts) >= 3 and parts[0] in ("apps", "games", "incubating", "manual", "libs"):
         pkg_name = parts[1]
-    if pkg_name in SINGLE_PREFIX_ENFORCED_PKGS:
+    if pkg_name:
         prefix = pkg_name + "-"
+        extra_prefixes = PKG_EXTRA_PREFIXES.get(pkg_name, ())
+        allowed_prefixes = (prefix,) + extra_prefixes
+        allowed_exact = {pkg_name} | {ep.rstrip("-") for ep in extra_prefixes}
         for form in forms:
             if (isinstance(form, SexpList) and len(form.items) >= 2
                     and atom_name(form.items[0]) in PREFIX_DEF_FORMS):
                 if atom_name(form.items[0]) == "defvar" and len(form.items) == 2:
                     continue
                 sym = atom_name(form.items[1])
-                if sym and not (sym == pkg_name or sym.startswith(prefix)):
+                if sym and not (sym in allowed_exact or sym.startswith(allowed_prefixes)):
                     add(form.line, "single-package-prefix",
                         f"symbol `{sym}` in package `{pkg_name}` must use `{prefix}` prefix (G-13)")
 
     for form in forms:
         walk(form, in_view=False)
+
+    # Rule 9b: flow-sensitive match-data clobbering across match readers.
+    _check_match_data_flow(forms, lines, add)
 
     return violations
 
@@ -693,8 +1021,6 @@ def check_runtime_ast(
 def check_autoload_interactive(root: pathlib.Path, entry: pathlib.Path) -> list[tuple[str, int, str]]:
     """Rule 15: explicit autoload interactive flag must match defun/cl-defun."""
     rel = entry.relative_to(root).as_posix()
-    if rel in LEGACY_AUTOLOAD_INTERACTIVE_FILES:
-        return []
     text = entry.read_text(encoding="utf-8", errors="replace")
     cookies: dict[str, tuple[bool, int]] = {}
     for m in AUTOLOAD_COOKIE_RE.finditer(text):
@@ -836,7 +1162,47 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
                             f"[view-purity-ratchet] {m['view_impure']} impure side-effect call(s) in view file exceeds ceiling {max_vi}",
                         ))
 
-    # Rule 22 (Tarjan SCC) & Rule 18 (backends/ personal leaks): full workspace scan.
+    # Rule 26: undefined condition-case error symbols across full workspace.
+    if not paths:
+        defined_errors = set(BUILTIN_ERROR_CONDITIONS)
+        runtime_parsed: list[tuple[str, list]] = []
+        for p in files:
+            rel = p.relative_to(root).as_posix()
+            text = p.read_text(encoding="utf-8", errors="replace")
+            for m in re.finditer(r"\(define-error\s+'([^\s()\"']+)", text):
+                defined_errors.add(m.group(1))
+            parts = pathlib.PurePosixPath(rel).parts
+            is_rt = (
+                (len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages" and (len(parts) == 4 or parts[3] == "lisp"))
+                or (len(parts) >= 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
+            )
+            if is_rt:
+                runtime_parsed.append((rel, parse(tokenize(text))))
+
+        def _check_cc_syms(node, rel_path: str) -> None:
+            if not isinstance(node, SexpList) or not node.items or node.kind == "quote":
+                return
+            if atom_name(node.items[0]) == "condition-case" and len(node.items) >= 4:
+                for h in node.items[3:]:
+                    if isinstance(h, SexpList) and h.items:
+                        cond = h.items[0]
+                        syms = ([cond.value] if isinstance(cond, Atom)
+                                else [atom_name(x) for x in cond.items] if isinstance(cond, SexpList)
+                                else [])
+                        for sym in syms:
+                            if sym and sym not in defined_errors:
+                                violations.append((
+                                    rel_path, h.line,
+                                    f"[undefined-error-condition] `condition-case` catches undefined error symbol `{sym}`",
+                                ))
+            for ch in node.items[1:]:
+                _check_cc_syms(ch, rel_path)
+
+        for rel_path, pforms in runtime_parsed:
+            for pf in pforms:
+                _check_cc_syms(pf, rel_path)
+
+    # Rule 22 (Tarjan SCC) & Rule 18 (backends/ personal leaks).
     if not paths and (ratchet or write_ratchet):
         cycles = _collect_pkg_cycles(root)
         backend_leaks = _collect_backend_leaks(root)
@@ -879,6 +1245,26 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
                     violations.append((
                         b_rel, 1,
                         f"[no-personal-path-leak] {count} personal/private path or local proxy leak(s) in backend exceeds ceiling {lim}",
+                    ))
+    elif paths and ratchet and not write_ratchet:
+        import workspace_layout
+        resolved_targets = [
+            (pathlib.Path(raw) if pathlib.Path(raw).is_absolute() else (root / raw)).resolve()
+            for raw in paths
+        ]
+        touched_pkgs: set[str] = set()
+        for _name, pkg_dir in workspace_layout.package_dirs(root).items():
+            pkg_res = pkg_dir.resolve()
+            if any(tp == pkg_res or pkg_res in tp.parents or tp in pkg_res.parents
+                   for tp in resolved_targets):
+                touched_pkgs.add(pkg_dir.relative_to(root).as_posix())
+        if touched_pkgs:
+            for pkg_rel, count in sorted(_collect_pkg_cycles(root, touched_pkgs).items()):
+                lim = ratchet_cycles.get(pkg_rel, 0)
+                if count > lim:
+                    violations.append((
+                        pkg_rel, 1,
+                        f"[intra-pkg-module-dag-ratchet] {count} lisp/ module(s) trapped in Tarjan SCC cycle(s) exceeds ceiling {lim}",
                     ))
 
     return violations, len(files)

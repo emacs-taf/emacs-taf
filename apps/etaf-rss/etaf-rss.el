@@ -63,7 +63,7 @@
 ;; session itself stays usable for a later mount.
 ;;
 ;; Function: etaf-rss-view (&optional model)
-;;;###autoload (autoload 'etaf-rss-view "etaf-rss" nil t)
+;;;###autoload (autoload 'etaf-rss-view "etaf-rss" nil nil)
 ;; Return the reader View for MODEL, defaulting to a new session.
 ;; Use it to embed the reader in your own `etaf-mount' call, for example
 ;; inside a tab or a larger layout; `etaf-rss-open' is the shortcut that also

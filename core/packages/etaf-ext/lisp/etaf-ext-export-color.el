@@ -263,7 +263,8 @@ Handles `#rrggbb', `#rgb', `rgb(r,g,b)' and common CSS neutral color names."
          (let* ((prop (downcase (match-string 1 match)))
                 (sep (match-string 2 match))
                 (tok (match-string 3 match))
-                (mapped (etaf-ext-export--remap-svg-token prop tok canvas-hex)))
+                (mapped (save-match-data
+                          (etaf-ext-export--remap-svg-token prop tok canvas-hex))))
            (concat prop sep (or mapped tok))))
        svg-text t t))))
 

@@ -67,12 +67,12 @@
               (ref (intern (concat "agenda-row-" id))))
     (condition-case nil
         (etaf-scroll-into-view rt ref)
-      (etaf-event-error nil))
+      ((etaf-event-error etaf-runtime-error) nil))
     (let ((sname (etaf-agenda--focused-ref-name rt)))
       (unless (and sname (string-prefix-p "agenda-row-" sname))
         (condition-case nil
             (etaf-focus rt ref)
-          (etaf-event-error nil))))))
+          ((etaf-event-error etaf-runtime-error) nil))))))
 
 (defun etaf-agenda--focused-sidebar-container ()
   "Return (KIND . CONTAINER-ID) when focus sits on a sidebar area or project."
@@ -388,7 +388,7 @@
     (unless (eq chip 'trigger)
       (condition-case nil
           (etaf-focus rt (etaf-agenda--chip-ref chip))
-        (etaf-event-error nil)))))
+        ((etaf-event-error etaf-runtime-error) nil)))))
 
 (defun etaf-agenda--with-draft-picker (model fn &optional keep-chip)
   "Run picker FN while protecting MODEL's inline draft from blur cancellation.

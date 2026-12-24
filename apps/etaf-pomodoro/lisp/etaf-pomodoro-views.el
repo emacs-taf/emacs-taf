@@ -21,8 +21,6 @@
 (require 'etaf-pomodoro-theme)
 (require 'etaf-pomodoro-session)
 
-(declare-function etaf-pomodoro-stop "etaf-pomodoro-app" ())
-
 (defconst etaf-pomodoro--progress-columns 38
   "Columns of the progress line.")
 
@@ -41,11 +39,10 @@
          (rest (- etaf-pomodoro--progress-columns filled)))
     (etaf-view
      (flex :column-gap '(ch 0) :justify-content 'center :align-items 'center
-           (text :font-size 0.65 :font-weight 'bold
+           (text :font-weight 'bold
                  :color (etaf-theme-token :ui-accent)
                  (expr (make-string filled 9473)))
-           (text :font-size 0.65
-                 :color (etaf-theme-token :ui-disabled-bg)
+           (text :color (etaf-theme-token :ui-disabled-bg)
                  (expr (make-string rest 9472)))))))
 
 (defun etaf-pomodoro--buttons (session)
@@ -92,11 +89,10 @@
   (etaf-view
    (flex :flex-direction 'column :height '(lh 4) :justify-content 'center
          :align-items 'center
-           (text :font-size 2 :font-weight 'bold
+           (text :font-weight 'bold
                  :color (etaf-theme-token :ui-panel-fg)
                  (expr (etaf-pomodoro--clock left)))
-           (text :font-size 0.7
-                 :color (etaf-theme-token :ui-muted-fg)
+           (text :color (etaf-theme-token :ui-muted-fg)
                  (expr (etaf-pomodoro--status left on))))))
 
 (defun etaf-pomodoro--ring-body (left on fraction palette)
@@ -107,11 +103,10 @@
         (image :src (etaf-pomodoro--ring-image fraction palette)
                :columns 8 :rows 4)
         (column :item-gap '(lh 0)
-                (text :font-size 1.6 :font-weight 'bold
+                (text :font-weight 'bold
                       :color (etaf-theme-token :ui-panel-fg)
                       (expr (etaf-pomodoro--clock left)))
-                (text :font-size 0.7
-                      :color (etaf-theme-token :ui-muted-fg)
+                (text :color (etaf-theme-token :ui-muted-fg)
                       (expr (format "%d%% · %s"
                                     (round (* 100 fraction))
                                     (if on "专注中" "已暂停"))))))))
@@ -126,29 +121,29 @@
                  :border-radius '(px 6)
                  :align-items 'center
                    (flex :column-gap '(ch 1) :align-items 'center
-                        (text :font-size 0.7
+                        (text :font-weight 'bold
                               :color (etaf-theme-token :ui-accent)
                               "专注")
-                        (text :font-size 1.5 :font-weight 'bold
+                        (text :font-weight 'bold
                               :color (etaf-theme-token :ui-panel-fg)
                               (expr (etaf-pomodoro--clock left))))
-                   (text :font-size 0.65
-                         :color (etaf-theme-token :ui-muted-fg)
+                   (text :color (etaf-theme-token :ui-muted-fg)
                          (expr (format "%d%%" (round (* 100 fraction)))))))))
 
-(defun etaf-pomodoro--keys (session &optional quit)
+(defun etaf-pomodoro--keys (session &optional on-stop)
   "Return the root keys of SESSION's surface.
 The renderer's own map keeps scrolling and closes a floating panel, so these
-keys only drive the timer.  QUIT adds `q' for the standalone application
-window; a floating panel leaves `q' to the renderer, because a key of the
-surface would consume it before the renderer could close the panel."
+keys only drive the timer.  ON-STOP, when a function, adds `q' invoking it for
+the standalone application window; a floating panel leaves `q' to the
+renderer, because a key of the surface would consume it before the renderer
+could close the panel."
   (append
    (list (list "p" (lambda () (etaf-pomodoro-toggle session)) "暂停 / 继续")
          (list "r" (lambda () (etaf-pomodoro-reset session)) "重置")
          (list "+" (lambda () (etaf-pomodoro-extend session)) "加 5 分钟")
          (list "t" (lambda () (etaf-pomodoro-next-style session)) "换风格"))
-   (when quit
-     (list (list "q" (lambda () (interactive) (etaf-pomodoro-stop)) "关闭")))))
+   (when (functionp on-stop)
+     (list (list "q" (lambda () (interactive) (funcall on-stop)) "关闭")))))
 
 (etaf-define-component etaf-pomodoro--root (&key session keys)
   "Render SESSION's timer surface and own its tick.

@@ -43,12 +43,12 @@
            buffer
            (etaf-view
            (column :width '(ch 80) :height '(lh 25)
-             (etaf-taskbar
+             (etaf-desktop-taskbar
               :items '((:key notes :label "Notes" :state active)
                        (:key files :label "Files" :state minimized))
               :active 'notes
               :on-select (lambda (key) (setq selected key)))
-             (etaf-workspace-bar
+             (etaf-desktop-workspace-bar
               :workspaces '(main dev)
              :active 'main
               :on-select (lambda (key) (setq workspace key))
@@ -100,19 +100,19 @@
               (etaf-render
                (etaf-view
                 (column
-                 (etaf-taskbar :items '((:key notes :label "Notes")) :active value)
-                 (etaf-workspace-bar :workspaces '(main dev) :active 'main
+                 (etaf-desktop-taskbar :items '((:key notes :label "Notes")) :active value)
+                 (etaf-desktop-workspace-bar :workspaces '(main dev) :active 'main
                                      :status "Pure status"))))))))
           (etaf-mount
            buffer
            (etaf-view
             (column :width '(ch 80)
-             (etaf-taskbar
+             (etaf-desktop-taskbar
               :items '((:key notes :label "Notes" :ref notes-button)
                        (:key files :label "Files" :ref files-button :state minimized)
                        (:key locked :label "Locked" :ref locked-button :disabled t))
               :active selected-source :on-select (lambda (key) (setq selected key)))
-             (etaf-workspace-bar :workspaces '(main dev) :active workspace :status status))))
+             (etaf-desktop-workspace-bar :workspaces '(main dev) :active workspace :status status))))
           (let* ((runtime (etaf-runtime-for-buffer buffer))
                  (notes-position (etaf-host-ref-position runtime 'notes-button))
                  (files-position (etaf-host-ref-position runtime 'files-button)))
@@ -163,7 +163,7 @@
              (etaf-render
               (etaf-view
                (box :width '(ch 80)
-                 (etaf-workspace-bar
+                 (etaf-desktop-workspace-bar
                   :workspaces '(main dev) :status "Pure title"
                   :layout-label "Floating" :layout-action #'ignore
                   :settings-label "Settings" :settings-action #'ignore)))))))
@@ -171,7 +171,7 @@
            buffer
            (etaf-view
             (box :width '(ch 80)
-              (etaf-workspace-bar
+              (etaf-desktop-workspace-bar
                :workspaces '(main dev) :status status
                :layout-label "Floating" :layout-action (lambda () (cl-incf layouts))
                :settings-label "Settings" :settings-action (lambda () (cl-incf settings))))))
@@ -222,7 +222,7 @@
            buffer
            (etaf-view
             (column :width '(ch 80) :height '(lh 6) :item-gap '(lh 0)
-              (etaf-workspace-bar
+              (etaf-desktop-workspace-bar
                :workspaces '(main dev) :status "Ready"
                :layout-label label :layout-action (lambda () (cl-incf layouts))
                :settings-label "Settings" :settings-action #'ignore)
@@ -252,7 +252,7 @@
             (should (= layouts 1))
             (should-error
              (etaf-render
-              (etaf-view (etaf-workspace-bar :workspaces '(main) :layout-label 'tiled
+              (etaf-view (etaf-desktop-workspace-bar :workspaces '(main) :layout-label 'tiled
                                              :layout-action #'ignore)))
              :type 'etaf-component-call-error)))
       (etaf-ui-desktop-test--cleanup buffer))))
@@ -268,12 +268,12 @@
            buffer
            (etaf-view
             (column :width '(ch 80) :height '(lh 25)
-             (etaf-launcher :open launcher-open
+             (etaf-desktop-launcher :open launcher-open
                             :items '((:key editor :label "Editor" :description "Code")
                                      (:key terminal :label "Terminal"))
                             :on-select (lambda (key) (setq picked key))
                             :on-close (lambda () (setf (etaf-value launcher-open) nil)))
-             (etaf-switcher :open switcher-open :selected selected
+             (etaf-desktop-switcher :open switcher-open :selected selected
                             :items '((:key editor :label "Editor")
                                      (:key terminal :label "Terminal"))
                             :on-select (lambda (key) (setq picked key))
@@ -298,7 +298,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-splitter :orientation 'horizontal :ratio ratio
+            (etaf-desktop-splitter :orientation 'horizontal :ratio ratio
                            :on-change (lambda (event) (setq gesture event))
                            (slot :name 'first (etaf-ui-label :text "Files"))
                            (slot :name 'second (etaf-ui-label :text "Preview")))))
@@ -321,7 +321,7 @@
            buffer
            (etaf-view
             (box :position 'relative :width '(px 80) :height '(lh 8)
-              (etaf-splitter
+              (etaf-desktop-splitter
                :orientation 'vertical :ratio 0.5 :overlay t
                :overlay-rect '(:left (px 5) :top (lh 3)
                                :width (px 30) :height (lh 1))
@@ -494,14 +494,14 @@ each other."
            buffer
            (etaf-view
             (column :width '(ch 70) :height '(lh 12)
-              (etaf-workspace-bar
+              (etaf-desktop-workspace-bar
                :workspaces '(main)
                :ref-prefix "outer-"
                :layout-label "Floating"
                :layout-action (lambda () (cl-incf outer-pressed))
                :settings-label "Settings"
                :settings-action (lambda () (cl-incf outer-pressed)))
-              (etaf-workspace-bar
+              (etaf-desktop-workspace-bar
                :workspaces '(main)
                :ref-prefix "inner-"
                :layout-label "Floating"
@@ -542,7 +542,7 @@ each other."
                 (etaf-ui-pane-resizer :ref 'tty-resizer :size 12)
                 (box :flex-grow 1 :min-width '(ch 0) "right"))
               (box :width 'stretch :height '(lh 2)
-                (etaf-splitter :orientation 'horizontal :ratio 0.5
+                (etaf-desktop-splitter :orientation 'horizontal :ratio 0.5
                   (slot :name 'first (box "a"))
                   (slot :name 'second (box "b"))))))
            '(:viewport-width 40 :viewport-height 4))

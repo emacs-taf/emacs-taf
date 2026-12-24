@@ -361,7 +361,7 @@ SIZE is the unibyte buffer size in bytes."
                       (when-let* ((img (create-image path nil nil))
                                   (sz (image-size img t)))
                         (list :width (car sz) :height (cdr sz) :animated nil)))
-                  (file-error nil))))))))))
+                  ((file-error error) nil))))))))))
 
 (defun etaf-media--video-playable-p ()
   "Return non-nil when `etaf-video' can decode video on this host."

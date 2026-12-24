@@ -592,6 +592,18 @@ installed.  With NO-CONFIRM, skip the prompt."
   (setq etaf-install--manage-cache nil
         etaf-install--manage-last-width nil))
 
+(defun etaf-install--manage-on-doctor-recheck (&rest _)
+  "Refresh `*ETAF Packages*' when a doctor recheck completes."
+  (when-let* ((mgr (get-buffer "*ETAF Packages*"))
+              ((buffer-live-p mgr)))
+    (with-current-buffer mgr
+      (when (derived-mode-p 'etaf-install--manage-mode)
+        (etaf-install--manage-invalidate)
+        (tabulated-list-revert)))))
+
+(add-hook 'etaf-install--doctor-recheck-functions
+          #'etaf-install--manage-on-doctor-recheck)
+
 (defun etaf-install--manage-window-width (&optional window)
   "Return effective column width for `*ETAF Packages*' in WINDOW."
   (cond
@@ -1298,38 +1310,16 @@ reopened."
 (defvar etaf-install--manage-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
-    (define-key map (kbd "i")
-      (lambda () "Install the target at point." (interactive)
-        (etaf-install--manage-install)))
-    (define-key map (kbd "n")
-      (lambda (&optional force)
-        "Install prebuilt native module(s) for the target at point."
-        (interactive "P")
-        (etaf-install--manage-install-native force)))
-    (define-key map (kbd "u")
-      (lambda () "Update the target at point." (interactive)
-        (etaf-install--manage-update)))
-    (define-key map (kbd "U")
-      (lambda () "Update every installed target and the installer." (interactive)
-        (etaf-install--manage-update-all)))
-    (define-key map (kbd "d")
-      (lambda () "Remove the target at point." (interactive)
-        (etaf-install--manage-remove)))
-    (define-key map (kbd "RET")
-      (lambda () "Open the installed target at point." (interactive)
-        (etaf-install--manage-open)))
-    (define-key map (kbd "?")
-      (lambda () "Show the doctor report for the target at point." (interactive)
-        (etaf-install--manage-doctor)))
-    (define-key map (kbd "g")
-      (lambda () "Refresh the ETAF and installed targets' standard archives." (interactive)
-        (etaf-install--manage-refresh-archives)))
-    (define-key map (kbd "l")
-      (lambda () "Open the standard package menu beside the ETAF list." (interactive)
-        (etaf-install--manage-list-packages)))
-    (define-key map (kbd "q")
-      (lambda () "Quit the ETAF Packages window." (interactive)
-        (etaf-install--manage-quit)))
+    (define-key map (kbd "i") (lambda () "Install the target at point." (interactive) (etaf-install--manage-install)))
+    (define-key map (kbd "n") (lambda (&optional force) "Install prebuilt native module(s) for the target at point." (interactive "P") (etaf-install--manage-install-native force)))
+    (define-key map (kbd "u") (lambda () "Update the target at point." (interactive) (etaf-install--manage-update)))
+    (define-key map (kbd "U") (lambda () "Update every installed target and the installer." (interactive) (etaf-install--manage-update-all)))
+    (define-key map (kbd "d") (lambda () "Remove the target at point." (interactive) (etaf-install--manage-remove)))
+    (define-key map (kbd "RET") (lambda () "Open the installed target at point." (interactive) (etaf-install--manage-open)))
+    (define-key map (kbd "?") (lambda () "Show the doctor report for the target at point." (interactive) (etaf-install--manage-doctor)))
+    (define-key map (kbd "g") (lambda () "Refresh the ETAF and installed targets' standard archives." (interactive) (etaf-install--manage-refresh-archives)))
+    (define-key map (kbd "l") (lambda () "Open the standard package menu beside the ETAF list." (interactive) (etaf-install--manage-list-packages)))
+    (define-key map (kbd "q") (lambda () "Quit the ETAF Packages window." (interactive) (etaf-install--manage-quit)))
     map)
   "Key map for `etaf-install--manage-mode'.")
 

@@ -85,7 +85,8 @@ Set to nil to keep history in memory only."
             (setq etaf-term--store-cmd-source (etaf-db-source cmd-db)
                   etaf-term--store-out-source (etaf-db-source out-db))))
       (etaf-db-unavailable nil)
-      (etaf-db-error nil))))
+      (etaf-db-error nil)
+      (file-error nil))))
 
 (defun etaf-term--store-ignored-p (command)
   "Return non-nil when COMMAND matches `etaf-term-history-ignore-patterns'."

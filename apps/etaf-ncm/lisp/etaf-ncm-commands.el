@@ -660,7 +660,7 @@ scrolling canvas follows the bar so arrow keys never select an off-screen row."
               (etaf-focus-within runtime host-ref)
             (etaf-focus runtime host-ref))
           t)
-      (user-error nil))))
+      ((etaf-event-error etaf-runtime-error user-error) nil))))
 
 (defun etaf-ncm--settle-focus (session)
   "Keep keyboard focus inside a visible region of SESSION.

@@ -20,8 +20,17 @@
 (declare-function etaf-posframe-show "etaf" (view &rest options))
 (declare-function etaf-posframe-hide "etaf" (&optional panel))
 (declare-function etaf-posframe-panel-frame "etaf" (panel))
-(declare-function etaf-devtools--register-own-buffer "etaf-devtools-target" (buffer))
-(defvar etaf-devtools--creating-own-surface)
+
+(defvar etaf-devtools--own-buffers (make-hash-table :test #'eq :weakness 'key)
+  "Weak set of buffers owned by `etaf-devtools' itself (never inspected).")
+
+(defvar etaf-devtools--creating-own-surface nil
+  "Dynamically non-nil while `etaf-devtools' mounts its own posframe or badge.")
+
+(defun etaf-devtools--register-own-buffer (buffer)
+  "Mark BUFFER as owned by `etaf-devtools' so it is never inspected."
+  (when (buffer-live-p buffer)
+    (puthash buffer t etaf-devtools--own-buffers)))
 
 (defvar etaf-devtools--selection-overlays nil
   "Active Emacs overlays highlighting the currently inspected Host.")

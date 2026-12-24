@@ -23,11 +23,6 @@
 (require 'etaf-translate-render)
 (require 'etaf-translate-scheduler)
 
-(declare-function etaf-translate-panel "etaf-translate-ui" (&optional runtime))
-(declare-function etaf-translate-panel-close "etaf-translate-ui" ())
-(declare-function etaf-translate--panel-for-runtime-p "etaf-translate-ui" (runtime))
-(declare-function etaf-translate-at-point "etaf-translate-ui" (&optional text engine))
-
 ;;;; Provider extension protocol (for pre-wrapped virtualized readers)
 
 (defvar etaf-translate--providers nil
@@ -640,14 +635,12 @@ Zero network calls; switches modes in one atomic Ebox flush."
     (when (etaf-translate-session-p session)
       (etaf-translate--stop-session session t))
     (when (and (not etaf-translate--keep-panel-open)
-               (fboundp 'etaf-translate--panel-for-runtime-p)
-               (etaf-translate--panel-for-runtime-p rt))
-      (ignore-errors (etaf-translate-panel-close)))))
+               (etaf-translate--ui-call :panel-for-runtime-p rt))
+      (ignore-errors (etaf-translate--ui-call :panel-close)))))
 
 (defun etaf-translate--ext-popup (ctx)
   "Open the interactive translation control panel for CTX's Runtime."
-  (when (fboundp 'etaf-translate-panel)
-    (etaf-translate-panel (etaf-ext-ctx-runtime ctx)))
+  (etaf-translate--ui-call :panel (etaf-ext-ctx-runtime ctx))
   nil)
 
 ;;;; Public commands and APIs
@@ -911,7 +904,7 @@ translate the paragraph at point in the floating pure-translation popup."
                     nil)
                 (signal 'etaf-translate-error
                         (list "No paragraph at point to translate")))
-            (etaf-translate-at-point para)))
+            (etaf-translate--ui-call :at-point para)))
       (let* ((buf (etaf-runtime-buffer rt))
              (line (with-current-buffer buf
                      (1- (line-number-at-pos (point) t))))
@@ -1049,7 +1042,7 @@ Keys: `:active', `:site', `:mode', `:style', `:scope', `:engine',
               :subkey "p"
               :label "翻译控制面板"
               :fn (lambda (ctx)
-                    (etaf-translate-panel (etaf-ext-ctx-runtime ctx))))
+                    (etaf-translate--ui-call :panel (etaf-ext-ctx-runtime ctx))))
         (list 'mode-cycle
               :subkey "m"
               :label "循环双语/替换"

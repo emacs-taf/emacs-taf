@@ -471,7 +471,8 @@ that line's link run instead of failing."
   (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
          (sref (etaf-web--active-scroll-ref rt)))
     (when sref
-      (condition-case _err (etaf-scroll-to rt sref 'start) (etaf-runtime-error nil)))
+      (condition-case _err (etaf-scroll-to rt sref 'start)
+        ((etaf-event-error etaf-runtime-error) nil)))
     (let ((pt (or (and sref (etaf-web--first-content-pos-in-pane rt sref nil))
                   (point-min))))
       (goto-char pt)
@@ -484,7 +485,8 @@ that line's link run instead of failing."
   (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
          (sref (etaf-web--active-scroll-ref rt)))
     (when sref
-      (condition-case _err (etaf-scroll-to rt sref 'end) (etaf-runtime-error nil)))
+      (condition-case _err (etaf-scroll-to rt sref 'end)
+        ((etaf-event-error etaf-runtime-error) nil)))
     (let ((pt (or (and sref (etaf-web--first-content-pos-in-pane rt sref t))
                   (point-max))))
       (goto-char pt)

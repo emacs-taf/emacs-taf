@@ -496,15 +496,24 @@ Grid track wrappers are traversed after their structural validator succeeds."
 (cl-defstruct (ebox-style-scope (:constructor ebox-style--make-scope)
                                 (:copier nil))
   "Shared author scope: a stable membership identity and one rule snapshot."
-  identity stylesheet rules origin)
+  identity stylesheet rules origin locality explicit-inherit mounted)
 
 (defconst ebox-style--inherit-values
   (list (ecss-wide-value 'inherit) (ecss-important (ecss-wide-value 'inherit)))
   "Declaration values that copy a parent value explicitly.")
 
+(defconst ebox-style--structural-pseudos
+  '("first-child" "last-child" "only-child" "empty" "root"
+    "first-of-type" "last-of-type" "only-of-type")
+  "Nonfunctional pseudo-classes that depend on tree or sibling structure.")
+
 (defvar ebox-style--stylesheet-inherit-cache
   (make-hash-table :test #'eq :weakness 'key)
   "Weak cache mapping compiled `ecss-stylesheet' objects to explicit-inherit flag.")
+
+(defvar ebox-style--stylesheet-locality-cache
+  (make-hash-table :test #'eq :weakness 'key)
+  "Weak cache mapping compiled `ecss-stylesheet' objects to locality symbol.")
 
 (defvar ebox-style--stylesheets (make-hash-table :test 'equal)
   "Compiled stylesheets keyed by (ORIGIN . RULES).")
@@ -519,6 +528,91 @@ Grid track wrappers are traversed after their structural validator succeeds."
   "Return non-nil when STYLESHEET contains any rule with explicit `inherit'."
   (and stylesheet
        (gethash stylesheet ebox-style--stylesheet-inherit-cache)))
+
+(defun ebox-style--selector-uses-key-attr-p (selector)
+  "Return non-nil when validated SELECTOR inspects `[key=...]'."
+  (and (consp selector)
+       (if (eq (car selector) :attr)
+           (equal (nth 1 selector) "key")
+         (cl-some #'ebox-style--selector-uses-key-attr-p (cdr selector)))))
+
+(defun ebox-style--selector-ancestor-only-p (selector)
+  "Return non-nil when validated SELECTOR reads only subject and ancestors.
+Rejects sibling combinators (`+', `~'), `:has', `:anchor', structural or
+positional pseudo-classes, and `[key=...]' attribute selectors."
+  (and (consp selector)
+       (pcase (car selector)
+         ((or :universal :type :id :class :scope-root) t)
+         (:attr (not (equal (nth 1 selector) "key")))
+         (:state
+          (let ((state (nth 1 selector)))
+            (if (consp state)
+                (not (null (member (car state) '("lang" "dir"))))
+              (not (member state ebox-style--structural-pseudos)))))
+         ((or :and :list :is :where :not)
+          (cl-every #'ebox-style--selector-ancestor-only-p (cdr selector)))
+         ((or :descendant :child)
+          (and (ebox-style--selector-ancestor-only-p (nth 1 selector))
+               (ebox-style--selector-ancestor-only-p (nth 2 selector))))
+         (_ nil))))
+
+(defun ebox-style--stylesheet-locality (stylesheet)
+  "Return `'local', `'ancestor', or `'structural' for STYLESHEET."
+  (or (gethash stylesheet ebox-style--stylesheet-locality-cache)
+      (let ((rules (ecss-stylesheet-rules stylesheet))
+            (all-local t)
+            (all-ancestor t))
+        (dolist (rule rules)
+          (let ((sel (ecss-rule-selector rule))
+                (sc (ecss-rule-scope rule)))
+            (when (or sc
+                      (ebox-style--selector-uses-key-attr-p sel)
+                      (not (ecss-selector-subject-local-p sel t)))
+              (setq all-local nil))
+            (unless (and (ebox-style--selector-ancestor-only-p sel)
+                         (or (null sc)
+                             (ebox-style--selector-ancestor-only-p sc)))
+              (setq all-local nil
+                    all-ancestor nil))))
+        (puthash stylesheet
+                 (cond (all-local 'local)
+                       (all-ancestor 'ancestor)
+                       (t 'structural))
+                 ebox-style--stylesheet-locality-cache))))
+
+(defun ebox-style--scope-sync (scope)
+  "Ensure cached flags and weak mount table on SCOPE match its stylesheet."
+  (let* ((sheet (ebox-style-scope-stylesheet scope))
+         (cell (ebox-style-scope-mounted scope)))
+    (if (and cell (eq (car cell) sheet))
+        (cdr cell)
+      (let ((fresh (make-hash-table :test #'eq :weakness 'key)))
+        (setf (ebox-style-scope-locality scope)
+              (ebox-style--stylesheet-locality sheet)
+              (ebox-style-scope-explicit-inherit scope)
+              (ebox-style--stylesheet-explicit-inherit-p sheet)
+              (ebox-style-scope-mounted scope)
+              (cons sheet fresh))
+        fresh))))
+
+(defun ebox-style--scope-locality (scope)
+  "Return `'local', `'ancestor', or `'structural' for Ebox style SCOPE."
+  (ebox-style--scope-sync scope)
+  (ebox-style-scope-locality scope))
+
+(defun ebox-style--scope-explicit-inherit-p (scope)
+  "Return non-nil when Ebox style SCOPE contains an explicit `inherit' rule."
+  (ebox-style--scope-sync scope)
+  (ebox-style-scope-explicit-inherit scope))
+
+(defun ebox-style--mounted-ecss-scope (scope root)
+  "Return cached compiled `ecss-scope' for Ebox style SCOPE mounted at ROOT."
+  (let ((table (ebox-style--scope-sync scope)))
+    (or (gethash root table)
+        (puthash root
+                 (ecss-scope-create root (ebox-style-scope-stylesheet scope)
+                                    :subjects t)
+                 table))))
 
 (defun ebox-style--shared-stylesheet (rules origin)
   "Return the compiled stylesheet of RULES at ORIGIN, shared across scopes.
@@ -546,11 +640,14 @@ RULES use the same syntax and Ebox schema as `ebox-style-compile-rules'.
 Attach the returned object to source bindings through `:ecss-scopes' for
 membership and `:ecss-scope-roots' for roots.  Each root mounts independently;
 only members within that root can receive rules.  No roots means no rules."
-  (ebox-style--make-scope :identity (make-symbol "ebox-style-scope")
-                          :stylesheet (ebox-style--shared-stylesheet
-                                       rules origin)
-                          :rules rules
-                          :origin origin))
+  (let* ((sheet (ebox-style--shared-stylesheet rules origin))
+         (scope (ebox-style--make-scope
+                 :identity (make-symbol "ebox-style-scope")
+                 :stylesheet sheet
+                 :rules rules
+                 :origin origin)))
+    (ebox-style--scope-sync scope)
+    scope))
 
 (cl-defun ebox-style-scope-with-rules (scope rules &key (origin 'author))
   "Return a new RULES snapshot preserving SCOPE's membership identity.

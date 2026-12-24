@@ -839,5 +839,11 @@ enables vertical scrolling when a long selection exceeds that budget."
               (funcall run-translate eng-name)
               buf)))))))
 
+(etaf-translate--register-ui-adapter
+ :panel #'etaf-translate-panel
+ :panel-close #'etaf-translate-panel-close
+ :panel-for-runtime-p #'etaf-translate--panel-for-runtime-p
+ :at-point #'etaf-translate-at-point)
+
 (provide 'etaf-translate-ui)
 ;;; etaf-translate-ui.el ends here

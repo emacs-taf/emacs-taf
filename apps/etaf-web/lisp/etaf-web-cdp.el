@@ -282,9 +282,15 @@ When INCLUDE-HTML is non-nil, requests the post-hydration DOM HTML alongside IR.
       (setq etaf-web-cdp--proc nil
             etaf-web-cdp--line-buf "")
       (when (process-live-p proc)
-        (condition-case _err
+        (condition-case err
             (process-send-string proc "{\"id\":0,\"op\":\"shutdown\"}\n")
-          (file-error nil)))
+          ((file-error error)
+           (when (process-live-p proc)
+             (display-warning
+              'etaf-web
+              (format "CDP shutdown send failed: %s" (error-message-string err))
+              :warning))
+           nil)))
       (while (and (process-live-p proc) (< (float-time) deadline))
         (accept-process-output proc 0.05))
       (when (process-live-p proc)

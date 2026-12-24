@@ -348,7 +348,7 @@
   "Project STATE's taskbar membership with a live ACTIVE selection source."
   (let* ((grouping (plist-get (etaf-desktop--settings desktop) :taskbar-grouping))
          (items (etaf-desktop--taskbar-items (etaf-desktop--state-windows state) grouping)))
-    (etaf-node 'etaf-taskbar
+    (etaf-node 'etaf-desktop-taskbar
                (list :items items
                      :ref-prefix (concat (etaf-desktop--controller-token desktop) "-")
                      :active active
@@ -366,7 +366,7 @@
 
 (defun etaf-desktop--workspace-node (desktop state status)
   "Project STATE's workspace controls with a live focused-window STATUS."
-  (etaf-node 'etaf-workspace-bar
+  (etaf-node 'etaf-desktop-workspace-bar
              (list :ref-prefix (concat (etaf-desktop--controller-token desktop) "-")
                    :workspaces (etaf-desktop--state-workspaces state)
                    :active (etaf-desktop--state-active-workspace-source state)
@@ -422,7 +422,7 @@
      (let ((path (car entry))
            (divider (cdr entry)))
        (etaf-node
-        'etaf-splitter
+        'etaf-desktop-splitter
         (list :key (format "desktop-splitter-%S-%S" workspace path)
               :orientation (etaf-desktop--layout-divider-orientation divider)
               :class "etaf-desktop-layout-splitter"
@@ -474,7 +474,7 @@
            (items (mapcar (lambda (app)
                             (etaf-desktop--launcher-item desktop app instances))
                           (etaf-desktop-apps))))
-      (etaf-node 'etaf-launcher
+      (etaf-node 'etaf-desktop-launcher
                  (list :open (etaf-desktop--controller-launcher-ref desktop)
                        :items items
                        :on-select
@@ -499,7 +499,7 @@
                                                (etaf-desktop--state-active-window state))
                                     'active)))
                    (etaf-desktop--state-windows state))))
-      (etaf-node 'etaf-switcher
+      (etaf-node 'etaf-desktop-switcher
                  (list :open (etaf-desktop--controller-switcher-ref desktop)
                        :selected (etaf-desktop--state-active-window state)
                        :items items

@@ -489,5 +489,20 @@
             (when (get-buffer "*Zettel-Idx*")
               (zettel-close))))))))
 
+(ert-deftest zettel-tests-padded-wikilinks-and-trailing-slash-tags-terminate ()
+  "Padded wiki-links and trailing-slash tags parse cleanly without match-data loops."
+  (zettel-test--with-temp-dir dir
+    (let ((file (expand-file-name "20261224-010203-pad.md" dir)))
+      (with-temp-file file
+        (insert "---\nid: 20261224-010203-pad\ntitle: Pad\n---\n\n"
+                "See [[ note1 ]] and [[  note2 | Alias ]].\n"
+                "Check #foo/ and #bar/baz// tags.\n"))
+      (let ((s (zettel-create :directory dir :seed nil)))
+        (unwind-protect
+            (let ((card (car (plist-get (zettel-state s) :cards))))
+              (should (equal '("note1" "note2") (plist-get card :links)))
+              (should (equal '("#foo" "#bar/baz") (plist-get card :tags))))
+          (zettel-destroy s))))))
+
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

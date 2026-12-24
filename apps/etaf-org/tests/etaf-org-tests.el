@@ -2224,5 +2224,34 @@ lightbox gallery."
                 (kill-buffer src-buf)))))
       (delete-directory dir t))))
 
+(ert-deftest etaf-org-tests-match-data-safe-description-list-citation-and-bib ()
+  "Description lists, citations, and BibTeX parsing preserve match-data cleanly."
+  (let* ((dir (make-temp-file "etaf-org-md-" t))
+         (bib (expand-file-name "refs.bib" dir))
+         (org (expand-file-name "doc.org" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file bib
+            (insert "@article{ knuth1984 ,\n  author = {Donald Knuth},\n  title = {Literate Programming},\n  year = {1984}\n}\n"))
+          (with-temp-file org
+            (insert "#+BIBLIOGRAPHY: refs.bib\n\n"
+                    "* Demo\n"
+                    "- *Bold Term* :: Definition body text\n\n"
+                    "See [cite: cf. @knuth1984, p. 42].\n\n"
+                    "#+PRINT_BIBLIOGRAPHY:\n"))
+          (let ((buf (etaf-org-open org)))
+            (unwind-protect
+                (with-current-buffer buf
+                  (let ((txt (etaf-org-tests--text)))
+                    (should (string-match-p "Bold Term" txt))
+                    (should (string-match-p "Definition body text" txt))
+                    (should (string-match-p "cf\\." txt))
+                    (should (string-match-p "Donald Knuth, 1984" txt))
+                    (should (string-match-p "p\\. 42" txt))
+                    (should (string-match-p "Literate Programming" txt))))
+              (when (buffer-live-p buf)
+                (with-current-buffer buf (ignore-errors (etaf-org-close)))))))
+      (delete-directory dir t))))
+
 (provide 'etaf-org-tests)
 ;;; etaf-org-tests.el ends here

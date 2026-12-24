@@ -34,7 +34,7 @@
 
 (cl-defstruct (ecss-scope (:constructor ecss--make-scope))
   "A stylesheet mounted at a subject tree root."
-  root stylesheet parent subjects compiled-index)
+  root stylesheet parent subjects compiled-index adapter-cache)
 
 (cl-defstruct (ecss-rule (:constructor ecss--make-rule))
   "One validated stylesheet rule."

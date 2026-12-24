@@ -255,11 +255,12 @@ subscripts, then resolves any remaining Org entity macros."
   "Expand link abbreviation TARGET through CTX, or return it unchanged."
   (if (string-match "\\`\\([A-Za-z][A-Za-z0-9+.-]*\\)::?\\(.*\\)\\'" target)
       (let* ((scheme (match-string 1 target))
+             (rest (match-string 2 target))
              (abbrev (cdr (assoc scheme (etaf-org-ctx-link-abbrevs ctx)))))
         (if abbrev
             (if (string-match-p "%s" abbrev)
-                (replace-regexp-in-string "%s" (match-string 2 target) abbrev t t)
-              (concat abbrev (match-string 2 target)))
+                (replace-regexp-in-string "%s" rest abbrev t t)
+              (concat abbrev rest))
           target))
     target))
 
@@ -428,9 +429,11 @@ Tracks balanced nested brackets so inline links inside `[fn::...]' work."
       (dolist (seg segs)
         (let ((s (string-trim seg)))
           (when (string-match "@\\([A-Za-z0-9_:.#$-]+\\)" s)
-            (let ((k (match-string 1 s))
-                  (pre (string-trim (substring s 0 (match-beginning 0))))
-                  (suf (string-trim (substring s (match-end 0)))))
+            (let* ((k (match-string 1 s))
+                   (mbeg (match-beginning 0))
+                   (mend (match-end 0))
+                   (pre (string-trim (substring s 0 mbeg)))
+                   (suf (string-trim (substring s mend))))
               (push k keys)
               (push (list :key k
                           :prefix (unless (string-empty-p pre) pre)

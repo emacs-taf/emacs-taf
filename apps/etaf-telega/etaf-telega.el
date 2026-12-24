@@ -63,14 +63,14 @@
 ;; mode line (`:mode-line t') and registering Runtime `:meta' for `etaf-telega'.
 ;; Starting uses the configured backend without displaying Telega's own buffers.
 ;; Function: etaf-telega-create ()
-;;;###autoload (autoload 'etaf-telega-create "etaf-telega" nil t)
+;;;###autoload (autoload 'etaf-telega-create "etaf-telega" nil nil)
 ;; Create a client session without mounting it.
 ;; The session owns the model and one backend; no request is sent until its
 ;; View is mounted by `etaf-telega-open' or by a host of your own.  Every host
 ;; gets its own session, and one TDLib data directory still serves one client.
 ;;
 ;; Function: etaf-telega-view (&optional session)
-;;;###autoload (autoload 'etaf-telega-view "etaf-telega" nil t)
+;;;###autoload (autoload 'etaf-telega-view "etaf-telega" nil nil)
 ;; Return SESSION's View for mounting in a host of your own; creates a fresh
 ;; session when SESSION is nil.  The View lays out for the region it is given,
 ;; adopts the host buffer on mount and repaints reactively on theme changes.

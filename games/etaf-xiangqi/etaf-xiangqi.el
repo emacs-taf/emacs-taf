@@ -31,7 +31,7 @@
 ;; dialog changes it for a running match.
 ;;
 ;; Function: etaf-xiangqi-create (&optional seed)
-;;;###autoload (autoload 'etaf-xiangqi-create "etaf-xiangqi" nil t)
+;;;###autoload (autoload 'etaf-xiangqi-create "etaf-xiangqi" nil nil)
 ;; Create an independent match whose single host renders it.
 ;; SEED is an optional integer; omitted creates a fresh random opening. The
 ;; session owns state and the backend process but mounts no presentation of its
@@ -40,7 +40,7 @@
 ;; with etaf-gamekit-close.
 ;;
 ;; Function: etaf-xiangqi-view (session)
-;;;###autoload (autoload 'etaf-xiangqi-view "etaf-xiangqi" nil t)
+;;;###autoload (autoload 'etaf-xiangqi-view "etaf-xiangqi" nil nil)
 ;; Return the reactive View for SESSION, suitable for embedding in a host such
 ;; as an etaf-desktop window. The caller owns SESSION's display and lifecycle.
 ;;

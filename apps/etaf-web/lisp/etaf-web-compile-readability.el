@@ -92,10 +92,11 @@
                     (string-match-p "[>/›»]" non-link))
                (and (string-match "\\`\\([ \t>/›»·|]+\\)\\([^>/›»]+\\)\\'"
                                   non-link)
-                    (>= (length (replace-regexp-in-string
-                                 "[^>/›»]" "" (match-string 1 non-link)))
-                        2)
-                    (<= (length (string-trim (match-string 2 non-link))) 40)))))))
+                    (let ((sep (match-string 1 non-link))
+                          (tail (match-string 2 non-link)))
+                      (and (>= (length (replace-regexp-in-string "[^>/›»]" "" sep))
+                               2)
+                           (<= (length (string-trim tail)) 40)))))))))
 
 (defun etaf-web--decorative-anchor-block-p (node)
   "Return non-nil when NODE is a short block of only in-page `#anchor' link(s)."

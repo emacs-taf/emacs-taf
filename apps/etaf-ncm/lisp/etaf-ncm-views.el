@@ -337,7 +337,7 @@ application."
       ;; the first entry.
       (box :if (and (not compact) (not tight) (not (eq group (car groups)))) :height '(lh 1))
       (box :if (and (not compact) (not tight) (not (eq group (car groups)))) :height '(lh 1)
-           :padding '((lh 0) (ch 2)) :font-size etaf-ncm-font-meta :font-weight 'bold
+           :padding '((lh 0) (ch 2)) :font-weight 'bold
            :color (etaf-ncm-color :muted)
         (text (expr (format "%s" (car group)))))
       (box :if (and (not compact) (not tight) (not (eq group (car groups)))) :height '(lh 1))
@@ -367,7 +367,7 @@ application."
            :font-weight 'bold :color (etaf-ncm-color :gold)
         (text "VIP"))
       (box :if (and (not compact) (not account)) :height '(lh 1) :flex-shrink 0
-           :font-size etaf-ncm-font-meta :color (etaf-ncm-color :dim)
+           :color (etaf-ncm-color :dim)
         (text "L 登录")))))))
 
 (etaf-define-component etaf-ncm--view-chips
@@ -444,7 +444,7 @@ private FM, where the backend answers with a new batch, and `刷新` elsewhere."
            :height '(lh 1) :overflow 'hidden :font-weight 'bold
         (text (expr (or (etaf-value title) ""))))
       (box :if show-subtitle :height '(lh 1) :overflow 'hidden :flex-shrink 0
-           :color (etaf-ncm-color :muted) :font-size etaf-ncm-font-meta
+           :color (etaf-ncm-color :muted)
         (text (expr (or (etaf-value subtitle) ""))))
       (etaf-ncm--view-header-action
        :label refresh-label :help-echo refresh-label :on-press on-refresh))
@@ -467,7 +467,7 @@ private FM, where the backend answers with a new batch, and `刷新` elsewhere."
         ;; The subtitle follows the title on the same row, one gap column
         ;; apart; the row below stays clear so the header keeps its air.
         (box :if show-subtitle :height '(lh 1) :flex-shrink 0 :overflow 'hidden
-             :color (etaf-ncm-color :muted) :font-size etaf-ncm-font-meta
+             :color (etaf-ncm-color :muted)
           (text (expr (or (etaf-value subtitle) ""))))
         (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1))
         (box :width search-width :height '(lh 1) :flex-shrink 1 :min-width search-min
@@ -532,7 +532,7 @@ rebuilding the view."
         (text (expr (nth 1 tab))))))
     (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
          :height '(lh 1) :text-align 'right :color (etaf-ncm-color :dim)
-         :font-size etaf-ncm-font-meta :overflow 'hidden
+         :overflow 'hidden
       (text (expr (let ((list-p (etaf-value pane-list))
                         (lyrics-p (etaf-value lyrics))
                         (queue-p (etaf-value queue)))
@@ -645,7 +645,7 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
              :flex-direction 'column
              :width 'stretch :height (list 'lh footer-rows)
              :flex-shrink 0 :gap '((lh 0) (px 0))
-             :color (etaf-ncm-color :dim) :font-size etaf-ncm-font-meta
+             :color (etaf-ncm-color :dim)
          (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
            (box :height '(lh 1) :flex-shrink 0
              ;; The row stays painted and each label reads its own sources

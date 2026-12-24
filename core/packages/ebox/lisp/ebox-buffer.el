@@ -94,6 +94,30 @@
         (set (make-local-variable variable) value)
       (kill-local-variable variable))))
 
+(defun ebox--sole-flow-child (node)
+  "Return NODE's sole non-absolute flow child, or nil when zero or multiple."
+  (let ((seq (ebox-node-kids node))
+        (sole nil)
+        (multi nil))
+    (when seq
+      (let ((runs (ebox-seq-runs seq))
+            (nr (ebox-seq-nr seq))
+            (r 0))
+        (while (and (< r nr) (not multi))
+          (let* ((run (aref runs r))
+                 (vec (ebox-run-vec run))
+                 (n (ebox-run-n run))
+                 (i 0))
+            (while (and (< i n) (not multi))
+              (let ((kid (aref vec i)))
+                (unless (ebox--abs-p kid)
+                  (if sole
+                      (setq multi t sole nil)
+                    (setq sole kid))))
+              (setq i (1+ i))))
+          (setq r (1+ r)))))
+    sole))
+
 (defun ebox--root-surface-bg (root)
   "Return the effective surface background of ROOT."
   (let ((node root) (bg nil))
@@ -102,11 +126,11 @@
                             (ebox-cs-bg (ebox-node-cs node)))))
         (if (stringp candidate)
             (setq bg candidate)
-          (let ((kids (cl-remove-if #'ebox--abs-p (ebox-node-children node))))
-            (if (and (= (length kids) 1)
-                     (eql (ebox-node-w (car kids)) (ebox-node-w node))
-                     (eql (ebox-node-h (car kids)) (ebox-node-h node)))
-                (setq node (car kids))
+          (let ((kid (ebox--sole-flow-child node)))
+            (if (and kid
+                     (eql (ebox-node-w kid) (ebox-node-w node))
+                     (eql (ebox-node-h kid) (ebox-node-h node)))
+                (setq node kid)
               (setq node nil))))))
     bg))
 
@@ -134,11 +158,11 @@
                           (b (cadr filter))
                           ((and (numberp b) (/= b 1))))
                 (setq factor (* factor b))))))
-        (let ((kids (cl-remove-if #'ebox--abs-p (ebox-node-children node))))
-          (if (and (= (length kids) 1)
-                   (eql (ebox-node-w (car kids)) rw)
-                   (eql (ebox-node-h (car kids)) rh))
-              (setq node (car kids))
+        (let ((kid (ebox--sole-flow-child node)))
+          (if (and kid
+                   (eql (ebox-node-w kid) rw)
+                   (eql (ebox-node-h kid) rh))
+              (setq node kid)
             (setq node nil)))))
     factor))
 
@@ -276,19 +300,32 @@
 
 (defun ebox--style-pass (node parent-cs force)
   "Restyle NODE's dirty path under PARENT-CS; FORCE recomputes NODE."
-  (let ((changed nil) (old-cs (ebox-node-cs node)) (old-env (ebox-node-env node)))
+  (let* ((changed nil)
+         (old-cs (ebox-node-cs node))
+         (old-env (ebox-node-env node))
+         (old-asig (let ((a (and old-cs (ebox-node-asig node))))
+                     (and a (aref a 2))))
+         (restyled nil))
     (when (or force (/= 0 (logand (ebox-node-dirty node) ebox--d-style))
-              (null (ebox-node-cs node)))
-      (let ((old (ebox-node-cs node))
+              (null old-cs))
+      (setq restyled t)
+      (let ((old old-cs)
             (new (ebox--node-style node parent-cs)))
         (setf (ebox-node-dirty node) (logand (ebox-node-dirty node) (lognot ebox--d-style)))
         (unless (eq old new)
           (setq changed t)
           (ebox--style-apply-diff node old new))))
-    (let ((cs (ebox-node-cs node))
-          (mount (ebox--ctx-mount)))
+    (let* ((cs (ebox-node-cs node))
+           (mount (ebox--ctx-mount))
+           (asig-changed
+            (and restyled old-cs
+                 (ebox--env-has-descendant-rules-p (ebox-node-env node))
+                 (not (eq old-asig
+                          (let ((a (ebox-node-asig node)))
+                            (and a (aref a 2))))))))
       (cond
-       ((or (and changed
+       ((or asig-changed
+            (and changed
                  (not (and old-cs
                            (not (and mount (ebox-mount-explicit-inherit mount)))
                            (eq (ebox-cs-ikey old-cs) (ebox-cs-ikey cs)))))

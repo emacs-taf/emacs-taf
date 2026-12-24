@@ -163,7 +163,7 @@
                     (etaf-host-ref-position rt target-ref))
            (condition-case nil
                (etaf-focus-within rt target-ref)
-             (user-error nil))))))
+             ((etaf-event-error etaf-runtime-error user-error) nil))))))
     nil)
   :render nil)
 

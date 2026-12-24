@@ -403,7 +403,9 @@ Each REQUEST is (KEY METHOD PATH &optional QUERY BODY); the reply is
                              (or starred 0)))))))))
 
 (defun etaf-rss-miniflux--with-sidebar (state reply callback)
-  "Append the current sidebar to REPLY's data and deliver it to CALLBACK.\nREPLY is the (:ok DATA) of a mutation; a failed sidebar load keeps the\nmutation itself reported as the failure that matters."
+  "Append the current sidebar to REPLY's data and deliver it to CALLBACK.
+REPLY is the (:ok DATA) of a mutation; a failed sidebar load keeps the
+mutation itself reported as the failure that matters."
   (if (not (eq (car reply) :ok))
       (funcall callback reply)
     (etaf-rss-miniflux--load-sidebar
@@ -429,7 +431,8 @@ Each REQUEST is (KEY METHOD PATH &optional QUERY BODY); the reply is
          (funcall callback (list :ok table)))))))
 
 (defun etaf-rss-miniflux--category-id (state name callback)
-  "Deliver the id of the category NAME, creating it when absent.\nNAME is a folder title; an empty NAME means the root category (id 0)."
+  "Deliver the id of the category NAME, creating it when absent.
+NAME is a folder title; an empty NAME means the root category (id 0)."
   (if (string-empty-p (or name ""))
       (funcall callback (list :ok 0))
     (etaf-rss-miniflux--categories

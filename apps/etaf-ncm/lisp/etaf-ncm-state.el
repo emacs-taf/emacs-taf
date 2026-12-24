@@ -355,7 +355,7 @@ failure the reader still has to act on survives them."
                        (condition-case nil
                            (let ((image (create-image file type nil)))
                              (and image (image-size image t)))
-                         (file-error nil)))))
+                         ((file-error error) nil)))))
           (puthash file (or size :unreadable) etaf-ncm--cover-size-cache)
           size))
        (t

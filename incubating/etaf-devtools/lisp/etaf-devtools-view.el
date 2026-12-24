@@ -23,9 +23,6 @@
 (require 'etaf-devtools-target)
 (require 'etaf-devtools-model)
 
-(declare-function etaf-devtools-inspect "etaf-devtools-ui" (&optional runtime))
-(declare-function etaf-devtools-toggle-dock "etaf-devtools-ui" ())
-
 ;;;; Tree flattening & filtering helpers (pure functions)
 
 (defun etaf-devtools--node-matches-query-p (node query)
@@ -240,7 +237,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                :aria-selected picking
                :pointer (unless picking 'hand)
                :help-echo "进入元素拾取器 (i)"
-               :on-press (lambda () (etaf-devtools-inspect target))
+               :on-press (lambda () (etaf-devtools--session-inspect session target))
                (text :color (if picking (plist-get pal :accent-fg) (plist-get pal :accent))
                      :font-weight 'bold
                      (expr (if compact "拾取" "拾取 i"))))
@@ -256,7 +253,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                    "开关重绘热区闪框 (h)")))
           (expr (etaf-devtools--chip
                  dock-label nil pal
-                 (lambda () (etaf-devtools-toggle-dock))
+                 (lambda () (etaf-devtools--session-toggle-dock session))
                  nil
                  "切换右侧停靠 / 底部停靠 / 浮动 Posframe (d)"))))))
 
@@ -1288,7 +1285,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                 ("5" ,(lambda () (etaf-set-value (etaf-devtools-session-tab-ref session) 'keys)
                                  (etaf-devtools--refresh-focus session)) "Keys 与焦点面板")
                 ("6" ,(lambda () (etaf-set-value (etaf-devtools-session-tab-ref session) 'runtime)) "Runtime 面板")
-                ("i" ,(lambda () (etaf-devtools-inspect target)) "元素拾取器")
+                ("i" ,(lambda () (etaf-devtools--session-inspect session target)) "元素拾取器")
                 ("h" ,(lambda ()
                         (when target
                           (let ((next (not (etaf-devtools--highlight-enabled-p target))))
@@ -1301,7 +1298,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                                            (lambda (cur) (if (eq cur 'full) 'components 'full))))
                      "切换组件/完整树")
                 ("p" ,(lambda () (etaf-update-value (etaf-devtools-session-pinned-ref session) #'not)) "钉住/跟随目标")
-                ("d" ,(lambda () (etaf-devtools-toggle-dock)) "切换停靠与浮窗")
+                ("d" ,(lambda () (etaf-devtools--session-toggle-dock session)) "切换停靠与浮窗")
                 ("j" ,(lambda () (etaf-devtools--step-selection session 1)) "下一个节点")
                 ("k" ,(lambda () (etaf-devtools--step-selection session -1)) "上一个节点")
                 ("g" ,(lambda ()

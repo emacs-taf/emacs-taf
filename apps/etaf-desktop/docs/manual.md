@@ -387,8 +387,8 @@ workspace's layout mode exits the temporary maximized view and publishes the
 new mode and window rectangles together, so all tiles become visible.
 
 The title bar uses a macOS-style traffic-light control group on the left:
-close is red, minimize is yellow and maximize/restore is green. `etaf-taskbar`,
-`etaf-workspace-bar`, `etaf-launcher`, `etaf-switcher` and `etaf-splitter` are
+close is red, minimize is yellow and maximize/restore is green. `etaf-desktop-taskbar`,
+`etaf-desktop-workspace-bar`, `etaf-desktop-launcher`, `etaf-desktop-switcher` and `etaf-desktop-splitter` are
 desktop-owned shell components exported by `etaf-desktop`
 (`lisp/etaf-desktop-shell.el`), while `etaf-window`, `etaf-resizable-panel` and
 `etaf-dialog` come from `etaf-ui`; their callbacks call these desktop APIs while

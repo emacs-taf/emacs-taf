@@ -123,7 +123,7 @@
           (etaf-runtime-flush rt)
           (condition-case _err
               (etaf-focus rt (intern (format "discourse-topic-%d" next)))
-            (etaf-runtime-error nil)))))))
+            ((etaf-event-error etaf-runtime-error) nil)))))))
 
 (defun etaf-web-discourse--make-list-controller (st buf focus-input toggle-sidebar
                                                     step-sidebar load-list-fn cancel-all-fn)

@@ -110,14 +110,15 @@ so typing `测试@' triggers immediately without needing a space."
   (let ((active-row (etaf-value (plist-get model :draft-chip))))
     (when (or (null active-row) (eq active-row 'trigger))
       (let ((raw (or (etaf-value (plist-get model :draft)) "")))
-        (when (and (string-match
-                    "\\(?:\\`\\|[^[:ascii:]]\\|[ \t,;，；。！？、（）()]\\)\\([@+#]\\)\\([^@+#\n]*\\)\\'"
-                    raw)
-                   (let ((q (match-string 2 raw)))
-                     (or (string-empty-p q) (not (string-match-p "\\`[ \t]" q)))))
-          (let* ((sigil (match-string 1 raw))
-                 (query (string-trim-right (match-string 2 raw)))
-                 (tok-beg (match-beginning 1))
+        (when-let* (((string-match
+                      "\\(?:\\`\\|[^[:ascii:]]\\|[ \t,;，；。！？、（）()]\\)\\([@+#]\\)\\([^@+#\n]*\\)\\'"
+                      raw))
+                    (sigil (match-string 1 raw))
+                    (raw-query (match-string 2 raw))
+                    (tok-beg (match-beginning 1))
+                    ((or (string-empty-p raw-query)
+                         (not (string-match-p "\\`[ \t]" raw-query)))))
+          (let* ((query (string-trim-right raw-query))
                  (snapshot (etaf-agenda--read model))
                  (eff (etaf-agenda-effective-draft model))
                  (cands

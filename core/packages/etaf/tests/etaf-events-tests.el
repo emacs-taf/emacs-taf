@@ -186,7 +186,8 @@
       (etaf-set-value items (number-sequence 1 7))
       (should (equal (etaf-test-lines) '("head" "item 6" "item 7" "foot")))
       (should-error (etaf-scroll-to runtime 'log 'middle) :type 'wrong-type-argument)
-      (should-error (etaf-scroll-offset runtime 'missing)))))
+      (should-error (etaf-scroll-offset runtime 'missing) :type 'etaf-event-error)
+      (should-error (etaf-scroll-into-view runtime 'missing) :type 'etaf-event-error))))
 
 (ert-deftest etaf-events-on-scroll-loads-older-rows-in-place ()
   "A history Host loads older rows at offset 0 and keeps its reading position."

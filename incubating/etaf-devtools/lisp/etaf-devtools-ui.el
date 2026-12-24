@@ -118,8 +118,18 @@
         (etaf-devtools--register-own-buffer pbuf))
       panel)))
 
+(defun etaf-devtools--bind-ui-callbacks (session)
+  "Attach UI callbacks (`on-inspect', `on-toggle-dock') to SESSION."
+  (when (etaf-devtools-session-p session)
+    (unless (etaf-devtools-session-on-inspect session)
+      (setf (etaf-devtools-session-on-inspect session) #'etaf-devtools-inspect))
+    (unless (etaf-devtools-session-on-toggle-dock session)
+      (setf (etaf-devtools-session-on-toggle-dock session) #'etaf-devtools-toggle-dock)))
+  session)
+
 (defun etaf-devtools--mount-session (session)
   "Display SESSION using its configured dock placement."
+  (etaf-devtools--bind-ui-callbacks session)
   (let ((dock (etaf-value (etaf-devtools-session-dock-ref session))))
     (pcase dock
       ('posframe (etaf-devtools--mount-posframe session))
@@ -130,14 +140,16 @@
 (defun etaf-devtools-create (&optional target)
   "Create a standalone headless `etaf-devtools-session' for TARGET Runtime.
 Intended for embedding or `etaf-posframe-register-app'."
-  (etaf-devtools--session-create
-   (or target (etaf-runtime-for-buffer (current-buffer)))))
+  (etaf-devtools--bind-ui-callbacks
+   (etaf-devtools--session-create
+    (or target (etaf-runtime-for-buffer (current-buffer))))))
 
 ;;;###autoload
 (defun etaf-devtools-view (session)
   "Return the root ETAF View for `etaf-devtools' SESSION."
   (unless (etaf-devtools-session-p session)
     (signal 'wrong-type-argument (list 'etaf-devtools-session-p session)))
+  (etaf-devtools--bind-ui-callbacks session)
   (etaf-devtools--root-view session))
 
 ;;;###autoload

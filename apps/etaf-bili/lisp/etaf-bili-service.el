@@ -76,10 +76,13 @@ STATE-DIRECTORY and TIMEOUT default to `etaf-bili-state-directory' and
   "Return CLIENT's `etaf-cli-service', creating one lazily if missing."
   (or (plist-get client :cli-service)
       (let* ((to (or (plist-get client :timeout) etaf-bili-request-timeout))
-             (svc (etaf-cli-service-create
-                   :name "etaf-bili-curl"
-                   :timeout-seconds (+ to 5)
-                   :decode-fn #'identity)))
+             (svc (etaf-scope-run
+                   (etaf-effect-scope :detached t :name 'etaf-bili-curl)
+                   (lambda ()
+                     (etaf-cli-service-create
+                      :name "etaf-bili-curl"
+                      :timeout-seconds (+ to 5)
+                      :decode-fn #'identity)))))
         (plist-put client :cli-service svc)
         svc)))
 

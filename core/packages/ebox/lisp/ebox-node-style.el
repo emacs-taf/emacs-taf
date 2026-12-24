@@ -67,18 +67,82 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
 (defvar ebox--root-cs-table (make-hash-table :test 'equal)
   "Computed styles of nodes without a parent style.")
 
-(defvar ebox--subject-local-cache (make-hash-table :test 'eq :weakness 'key)
-  "Stylesheet identity to non-nil when every selector is subject-local.")
+(defvar ebox--next-sig-id 0
+  "Monotonic integer tag assigned to interned selector signatures.")
 
-(defun ebox--stylesheet-local-p (sheet)
-  "Return non-nil when every rule selector of SHEET is subject-local."
-  (let ((cached (gethash sheet ebox--subject-local-cache 'none)))
-    (if (not (eq cached 'none)) cached
-      (puthash sheet
-               (cl-every (lambda (rule)
-                           (ecss-selector-subject-local-p (ecss-rule-selector rule) t))
-                         (ecss-stylesheet-rules sheet))
-               ebox--subject-local-cache))))
+(defvar ebox--own-sig-table (make-hash-table :test 'equal :weakness 'value)
+  "Hash-consed per-node local selector signatures `(ID . FACTS)'.")
+
+(defvar ebox--asig-table (make-hash-table :test 'equal :weakness 'value)
+  "Hash-consed ancestor-chain selector signatures `(ID . (P-ASIG . OWN-SIG))'.")
+
+(defun ebox--intern-own-sig (facts)
+  "Return shared canonical `(ID . FACTS)' entry for selector FACTS."
+  (or (gethash facts ebox--own-sig-table)
+      (puthash facts (cons (cl-incf ebox--next-sig-id) facts)
+               ebox--own-sig-table)))
+
+(defun ebox--node-effective-own-sig (node)
+  "Return hash-consed local selector signature of NODE, including derived states."
+  (let ((base (or (ebox-node-own-sig node)
+                  (setf (ebox-node-own-sig node)
+                        (ebox--intern-own-sig
+                         (list (ebox-node-tag node)
+                               (ebox-node-id node)
+                               (ebox-node-classes node)
+                               (ebox-node-attributes node)
+                               (ebox-node-states node))))))
+        (derived (and ebox--derived-states-function
+                      (funcall ebox--derived-states-function node))))
+    (if derived
+        (ebox--intern-own-sig
+         (list (ebox-node-tag node)
+               (ebox-node-id node)
+               (ebox-node-classes node)
+               (ebox-node-attributes node)
+               (append (ebox-node-states node) derived)))
+      base)))
+
+(defun ebox--node-asig (node)
+  "Return hash-consed ancestry selector signature from tree root through NODE."
+  (when node
+    (let* ((p-asig (ebox--node-asig (ebox-node-parent node)))
+           (own (ebox--node-effective-own-sig node))
+           (cached (ebox-node-asig node)))
+      (if (and cached
+               (eq (aref cached 0) own)
+               (eq (aref cached 1) p-asig))
+          (aref cached 2)
+        (let* ((key (cons (and p-asig (car p-asig)) (car own)))
+               (full (or (gethash key ebox--asig-table)
+                         (puthash key
+                                  (cons (cl-incf ebox--next-sig-id)
+                                        (cons p-asig own))
+                                  ebox--asig-table))))
+          (if cached
+              (progn
+                (aset cached 0 own)
+                (aset cached 1 p-asig)
+                (aset cached 2 full))
+            (setf (ebox-node-asig node) (vector own p-asig full)))
+          full)))))
+
+(defun ebox--ancestor-depth (node ancestor)
+  "Return number of parent hops from NODE up to ANCESTOR, or nil."
+  (let ((cur node) (d 0))
+    (while (and cur (not (eq cur ancestor)))
+      (setq cur (ebox-node-parent cur)
+            d (1+ d)))
+    (and cur d)))
+
+(defun ebox--env-has-descendant-rules-p (env)
+  "Return non-nil when ENV contains any non-local style scope."
+  (let ((found nil))
+    (while (and env (not found))
+      (unless (eq (ebox-style--scope-locality (caar env)) 'local)
+        (setq found t))
+      (setq env (cdr env)))
+    found))
 
 (defun ebox--node-env (node)
   "Return NODE's active scope environment: a list of (SCOPE ROOT ALL)."
@@ -116,51 +180,72 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
   "Return the style cache key of NODE with applicable SCOPES, or nil."
   (if (null scopes)
       (list (ebox-node-tag node) (ebox-node-decls node))
-    (when (cl-every (lambda (entry)
-                      (ebox--stylesheet-local-p
-                       (ebox-style-scope-stylesheet (car entry))))
-                    scopes)
-      (list (ebox-node-tag node) (ebox-node-decls node)
-            (mapcar (lambda (entry)
-                      (cons (ebox-style-scope-stylesheet (car entry))
-                            (eq (nth 1 entry) node)))
-                    scopes)
-            (ebox-node-id node) (ebox-node-classes node)
-            (ebox-node-attributes node) (ebox--node-all-states node)))))
+    (let ((rest scopes)
+          (ok t)
+          (need-ancestor nil))
+      (while (and rest ok)
+        (pcase (ebox-style--scope-locality (caar rest))
+          ('local nil)
+          ('ancestor (setq need-ancestor t))
+          (_ (setq ok nil)))
+        (setq rest (cdr rest)))
+      (when ok
+        (if (not need-ancestor)
+            (list (ebox-node-tag node) (ebox-node-decls node)
+                  (mapcar (lambda (entry)
+                            (cons (ebox-style-scope-stylesheet (car entry))
+                                  (eq (nth 1 entry) node)))
+                          scopes)
+                  (ebox--node-effective-own-sig node))
+          (list (ebox-node-tag node) (ebox-node-decls node)
+                (ebox--node-asig (ebox-node-parent node))
+                (mapcar (lambda (entry)
+                          (cons (ebox-style-scope-stylesheet (car entry))
+                                (ebox--ancestor-depth node (nth 1 entry))))
+                        scopes)
+                (ebox--node-effective-own-sig node)))))))
 
 (defconst ebox--edge-pairs
-  '((ebox/padding-top    . ebox/padding-block-start)
-    (ebox/padding-right  . ebox/padding-inline-end)
-    (ebox/padding-bottom . ebox/padding-block-end)
-    (ebox/padding-left   . ebox/padding-inline-start)
-    (ebox/margin-top     . ebox/margin-block-start)
-    (ebox/margin-right   . ebox/margin-inline-end)
-    (ebox/margin-bottom  . ebox/margin-block-end)
-    (ebox/margin-left    . ebox/margin-inline-start))
+  '((ebox/padding-top    ebox/padding-top    ebox/padding-block-start)
+    (ebox/padding-right  ebox/padding-right  ebox/padding-inline-end)
+    (ebox/padding-bottom ebox/padding-bottom ebox/padding-block-end)
+    (ebox/padding-left   ebox/padding-left   ebox/padding-inline-start)
+    (ebox/margin-top     ebox/margin-top     ebox/margin-block-start)
+    (ebox/margin-right   ebox/margin-right   ebox/margin-inline-end)
+    (ebox/margin-bottom  ebox/margin-bottom  ebox/margin-block-end)
+    (ebox/margin-left    ebox/margin-left    ebox/margin-inline-start))
   "Physical/logical edge pairs arbitrated by ECSS cascade precedence.")
 
 (defun ebox--compute-values (node parent-cs scopes)
   "Run the ECSS cascade for NODE with PARENT-CS and SCOPES.
-Resolves physical vs logical edge conflicts using ECSS cascade precedence."
+Return `(VALS . RAW)' where RAW is the unmodified `ecss-computed-style' or nil
+when post-cascade logical-edge arbitration altered VALS."
   (let* ((computed
           (ecss-compute-style
            ebox-style-schemas node
            :declarations (ebox-node-decls node)
-           :parent-style (and parent-cs (ebox-cs-vals parent-cs))
+           :parent-style (and parent-cs
+                              (or (ebox-cs-raw parent-cs)
+                                  (ebox-cs-vals parent-cs)))
            :adapter ebox--ecss-adapter
            :scopes (mapcar (lambda (entry)
-                             (ecss-scope-create (nth 1 entry)
-                                                (ebox-style-scope-stylesheet (car entry))
-                                                :subjects t))
+                             (ebox-style--mounted-ecss-scope
+                              (car entry) (nth 1 entry)))
                            scopes)))
-         (vals (ecss-computed-style-values computed)))
+         (vals (ecss-computed-style-values computed))
+         (overridden nil))
     (dolist (pair ebox--edge-pairs)
       (let* ((phys (car pair))
-             (log (cdr pair))
-             (winner (ecss-computed-style-precedence-winner computed (list phys log))))
-        (when (eq winner log)
-          (setq vals (plist-put vals phys (plist-get vals log))))))
-    vals))
+             (candidates (cdr pair))
+             (log (cadr candidates)))
+        (when (and (ecss-computed-style-specified-p computed log)
+                   (or (not (ecss-computed-style-specified-p computed phys))
+                       (eq (ecss-computed-style-precedence-winner
+                            computed candidates)
+                           log)))
+          (setq vals (plist-put vals phys (plist-get vals log))
+                overridden t))))
+    (cons vals (and (not overridden) computed))))
 
 (defconst ebox--hover-properties
   '(:color :background-color :font-weight :font-style :text-decoration-line
@@ -190,10 +275,12 @@ unsupported property signals `ebox-error'."
 (defun ebox--node-uses-explicit-inherit-p (node scopes)
   "Return non-nil when NODE's declarations or SCOPES use explicit `inherit'."
   (or (ebox-style--decls-explicit-inherit-p (ebox-node-decls node))
-      (cl-some (lambda (entry)
-                 (ebox-style--stylesheet-explicit-inherit-p
-                  (ebox-style-scope-stylesheet (car entry))))
-               scopes)))
+      (let ((found nil))
+        (while (and scopes (not found))
+          (when (ebox-style--scope-explicit-inherit-p (caar scopes))
+            (setq found t))
+          (setq scopes (cdr scopes)))
+        found)))
 
 (defun ebox--node-style (node parent-cs)
   "Return the shared computed style of NODE under PARENT-CS.
@@ -202,6 +289,8 @@ merges its :hover-style declarations into the computed paint."
   (let* ((env (let ((env (ebox--node-env node)) (old (ebox-node-env node)))
                 (if (ebox--env-equal env old) old env)))
          (_ (setf (ebox-node-env node) env))
+         (_ (when (ebox--env-has-descendant-rules-p env)
+              (ebox--node-asig node)))
          (scopes (and env (ebox--applicable-scopes node env)))
          (hover (ebox-node-hover node))
          (key (ebox--style-key node scopes))
@@ -218,9 +307,9 @@ merges its :hover-style declarations into the computed paint."
     (when (and uses-inherit mount ebox--mark-explicit-inherit-fn)
       (funcall ebox--mark-explicit-inherit-fn mount))
     (or (and (not hover) key (gethash key table))
-        (let* ((vals (ebox--compute-values node parent-cs scopes))
-               (vals (if hover (ebox--hover-values node vals) vals))
-               (cs (ebox--make-cs vals parent-cs)))
+        (pcase-let* ((`(,vals . ,raw) (ebox--compute-values node parent-cs scopes))
+                     (vals (if hover (ebox--hover-values node vals) vals))
+                     (cs (ebox--make-cs vals parent-cs (and (not hover) raw))))
           (when (and key (not hover))
             (when (> (hash-table-count table) 2048) (clrhash table))
             (puthash key cs table))
@@ -307,14 +396,15 @@ plist containing `:values', `:specified', `:custom-properties', `:provenance',
            (scopes (and env (ebox--applicable-scopes node env)))
            (ecss-scopes
             (mapcar (lambda (entry)
-                      (ecss-scope-create (nth 1 entry)
-                                         (ebox-style-scope-stylesheet (car entry))
-                                         :subjects t))
+                      (ebox-style--mounted-ecss-scope
+                       (car entry) (nth 1 entry)))
                     scopes))
            (style (ecss-compute-style
                    ebox-style-schemas node
                    :declarations (ebox-node-decls node)
-                   :parent-style (and parent-cs (ebox-cs-vals parent-cs))
+                   :parent-style (and parent-cs
+                                      (or (ebox-cs-raw parent-cs)
+                                          (ebox-cs-vals parent-cs)))
                    :adapter ebox--ecss-adapter
                    :provenance t
                    :scopes ecss-scopes))
@@ -592,9 +682,11 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
                                 (and (eq (car-safe pb) 'lh) (integerp (cadr pb))))))
                    t))))))
 
-(defun ebox--make-cs (vals parent)
-  "Build a computed style from ECSS VALS under PARENT."
-  (let* ((vals (ebox--text-size-emphasis vals parent))
+(defun ebox--make-cs (vals parent &optional raw)
+  "Build a computed style from ECSS VALS under PARENT and optional RAW style."
+  (let* ((pre-vals vals)
+         (vals (ebox--text-size-emphasis vals parent))
+         (raw (and (eq vals pre-vals) raw))
          (font (ebox--font-group vals parent))
          (vals (ebox--hot-first (plist-put vals 'ebox--css-weight (cdr font))))
          (color (plist-get vals 'ebox/color))
@@ -607,7 +699,7 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
          (fontface (ebox--intern-face (car font)))
          (lkey (ebox--layout-key vals))
          (cs (ebox-cs--make
-              :vals vals :hidden hidden :bg bg :deco deco
+              :vals vals :raw raw :hidden hidden :bg bg :deco deco
               :ikey (ebox--inheritance-key vals bg deco hidden)
               :fontface fontface
               :face (ebox--face-from-groups

@@ -65,12 +65,20 @@
   "Return MOUNT's innermost visible `:focus-scope modal' node, or its root."
   (or (ebox-mount-scope-cache mount)
       (let ((root (ebox-mount-root mount)) found)
-        (ebox-node-walk
-         root
-         (lambda (node)
-           (when (and (eq (plist-get (ebox-node-inter node) :focus-scope) 'modal)
-                      (ebox--node-visible-p node))
-             (setq found node))))
+        (when (> (hash-table-count ebox--modal-nodes) 0)
+          (let (has-modal)
+            (maphash (lambda (node _)
+                       (when (and (not has-modal)
+                                  (eq (ebox-node-root node) root))
+                         (setq has-modal t)))
+                     ebox--modal-nodes)
+            (when has-modal
+              (ebox-node-walk
+               root
+               (lambda (node)
+                 (when (and (gethash node ebox--modal-nodes)
+                            (ebox--node-visible-p node))
+                   (setq found node)))))))
         (setf (ebox-mount-scope-cache mount) (or found root)))))
 
 (defun ebox--local-scope (node limit)

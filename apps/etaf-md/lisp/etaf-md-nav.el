@@ -38,11 +38,12 @@
   "Search forward for heading TEXT at the start of a line."
   (let ((found nil))
     (while (and (not found) (search-forward text nil t))
-      (let ((line-start (line-beginning-position)))
+      (let ((line-start (line-beginning-position))
+            (beg (match-beginning 0)))
         (when (string-match-p
                "\\`[ \t│]*\\'"
-               (buffer-substring-no-properties line-start (match-beginning 0)))
-          (setq found (match-beginning 0)))))
+               (buffer-substring-no-properties line-start beg))
+          (setq found beg))))
     found))
 
 (defun etaf-md--heading-position-from-bounds (bounds text)
@@ -295,7 +296,7 @@
 
 (defun etaf-md--gallery-video-playable-p ()
   "Return non-nil when `etaf-media-viewer' can decode videos in this session."
-  (or (and (fboundp 'etaf-video-available-p) (etaf-video-available-p))
+  (or (and (fboundp 'etaf-video-mpv-available-p) (etaf-video-mpv-available-p))
       (and (executable-find "ffmpeg") t)))
 
 (defun etaf-md--gallery-add-item (url caption declared-kind loop-p dir video-ok seen)
@@ -346,9 +347,9 @@
     (let ((pos 0) (case-fold-search t))
       (while (string-match "<\\(img\\|video\\|audio\\)\\b[^>]*>" text pos)
         (let* ((tag (match-string 0 text))
+               (tag-end (match-end 0))
                (is-video (string-match-p "\\`<video\\b" tag))
                (is-audio (string-match-p "\\`<audio\\b" tag))
-               (tag-end (match-end 0))
                (src (or (etaf-md--gallery-html-attr tag "src")
                         (when (and (or is-video is-audio)
                                    (string-match "<source\\b[^>]*>" text tag-end))

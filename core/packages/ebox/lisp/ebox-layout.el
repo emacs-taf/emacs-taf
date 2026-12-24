@@ -369,7 +369,7 @@ geometry or its children's sizes may have changed."
   "Return NODE's scroll offset for CONTENT lines shown in VIEWPORT lines."
   (let ((limit (max 0 (- content viewport))))
     (if (and (ebox-node-pinned node)
-             (eq (plist-get (ebox-cs-vals (ebox-node-cs node)) 'ebox/scroll-anchor)
+             (eq (ebox--cv (ebox-node-cs node) 'ebox/scroll-anchor)
                  'end))
         (setf (ebox-node-scroll node) limit)
       (max 0 (min (ebox-node-scroll node) limit)))))

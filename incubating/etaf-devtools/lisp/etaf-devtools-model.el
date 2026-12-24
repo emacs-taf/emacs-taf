@@ -51,7 +51,19 @@
   listener
   refresh-timer
   window-hook
+  on-inspect
+  on-toggle-dock
   alive-p)
+
+(defun etaf-devtools--session-inspect (session &optional target)
+  "Invoke SESSION's registered inspect callback on TARGET when available."
+  (when-let* ((fn (etaf-devtools-session-on-inspect session)))
+    (funcall fn target)))
+
+(defun etaf-devtools--session-toggle-dock (session)
+  "Invoke SESSION's registered dock-toggle callback when available."
+  (when-let* ((fn (etaf-devtools-session-on-toggle-dock session)))
+    (funcall fn)))
 
 (defun etaf-devtools--node-uid (kind id)
   "Return stable composite key `(KIND . ID)' for tree expansion/selection."

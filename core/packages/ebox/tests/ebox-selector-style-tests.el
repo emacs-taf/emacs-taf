@@ -167,4 +167,73 @@ B "))
         (ebox-node-remove (node "d"))
         (should (equal (ids ".item:last-child") '("b")))))))
 
+(ert-deftest ebox-ancestor-selector-cache-matches-fresh-render-across-mutations ()
+  "Ancestor/child ECSS scopes share styles across sibling subtrees and track ancestor mutations."
+  (let ((rules '(("& > .row" :background-color "#112233")
+                 (".row .lbl" :color "#ddeeff" :padding-left (ch 1))
+                 (".row.selected .lbl" :color "#ffcc00")
+                 (".row:is(.hot, .pinned) > .lbl:not(.muted)" :background-color "#224466"))))
+    (cl-labels ((make-tree (sel-idx hot-idx)
+                  `(column :id "list" :width (ch 30) :ecss ,rules
+                     ,@(cl-loop for i from 1 to 6
+                                collect
+                                `(row :id ,(format "r%d" i)
+                                      :key ,i
+                                      :class ,(string-join
+                                               (delq nil
+                                                     (list "row"
+                                                           (and (= i sel-idx) "selected")
+                                                           (and (= i hot-idx) "hot")))
+                                               " ")
+                                      (box :id ,(format "l%d" i)
+                                           :class ,(if (= i 5) "lbl muted" "lbl")
+                                           ,(format "Item %d" i))))))
+                (matches-fresh-p (buf tree)
+                  (let ((actual (with-current-buffer buf (buffer-string)))
+                        (expected (with-current-buffer (generate-new-buffer " *ebox-fresh*")
+                                    (unwind-protect
+                                        (progn
+                                          (ebox-mount (current-buffer) tree :width 300 :height 10)
+                                          (buffer-string))
+                                      (kill-buffer)))))
+                    (and (equal (substring-no-properties actual)
+                                (substring-no-properties expected))
+                         (cl-loop for pos below (length actual)
+                                  always (cl-every
+                                          (lambda (prop)
+                                            (equal (get-text-property pos prop actual)
+                                                   (get-text-property pos prop expected)))
+                                          '(face display mouse-face pointer help-echo)))))))
+      (ebox-test-with-mounted (buffer root (make-tree 2 4) :width 300 :height 10)
+        (should (matches-fresh-p buffer (make-tree 2 4)))
+        (let ((r2 (car (ebox-selector-query root "#r2")))
+              (r3 (car (ebox-selector-query root "#r3")))
+              (r4 (car (ebox-selector-query root "#r4")))
+              (r5 (car (ebox-selector-query root "#r5"))))
+          (ebox-with-batch
+            (ebox-node-put r2 :class "row")
+            (ebox-node-put r3 :class "row selected")
+            (ebox-node-put r4 :class "row")
+            (ebox-node-put r5 :class "row hot"))
+          (should (matches-fresh-p buffer (make-tree 3 5))))))))
+
+(ert-deftest ebox-nested-structural-pseudos-inside-is-and-not-stay-exact ()
+  "Structural or sibling branches nested in `:is', `:where', or `:not' never over-cache."
+  (let* ((rendered
+          (ebox-render
+           '(column :ecss ((".item:not(:first-child)" :color "#112233")
+                           (":is(.lead, .lead + .item) > .lbl" :color "#445566"))
+                    (box :class "item lead" (box :class "lbl" "First"))
+                    (box :class "item" (box :class "lbl" "Second"))
+                    (box :class "item" (box :class "lbl" "Third")))))
+         (lines (let (acc (start 0))
+                  (while (string-match "\n" rendered start)
+                    (push (substring rendered start (match-beginning 0)) acc)
+                    (setq start (match-end 0)))
+                  (push (substring rendered start) acc)
+                  (nreverse acc))))
+    (should (equal (get-text-property 0 'face (nth 0 lines)) '(:foreground "#445566")))
+    (should (equal (get-text-property 0 'face (nth 1 lines)) '(:foreground "#445566")))
+    (should (equal (get-text-property 0 'face (nth 2 lines)) '(:foreground "#112233")))))
+
 ;;; ebox-selector-style-tests.el ends here

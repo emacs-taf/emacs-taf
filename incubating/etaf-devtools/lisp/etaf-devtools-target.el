@@ -18,12 +18,6 @@
 (defconst etaf-devtools--buffer-name "*etaf-devtools*"
   "Buffer name of the docked `etaf-devtools' panel.")
 
-(defvar etaf-devtools--own-buffers (make-hash-table :test #'eq :weakness 'key)
-  "Weak set of buffers owned by `etaf-devtools' itself (never inspected).")
-
-(defvar etaf-devtools--creating-own-surface nil
-  "Dynamically non-nil while `etaf-devtools' mounts its own posframe or badge.")
-
 (defvar etaf-devtools--highlight-buffers (make-hash-table :test #'eq :weakness 'key)
   "Buffers with Highlight Updates currently enabled.")
 
@@ -32,11 +26,6 @@
 
 (defvar etaf-devtools--hooks-installed nil
   "Non-nil while global ETAF Runtime observation hooks are installed.")
-
-(defun etaf-devtools--register-own-buffer (buffer)
-  "Mark BUFFER as owned by `etaf-devtools' so it is never inspected."
-  (when (buffer-live-p buffer)
-    (puthash buffer t etaf-devtools--own-buffers)))
 
 (defun etaf-devtools--own-buffer-p (buffer)
   "Return non-nil when BUFFER belongs to `etaf-devtools' itself."

@@ -255,7 +255,7 @@ a transient visual override for `:hover-content' without mutating TEXT."
   tag parent kids krun (kpos 0) irun (ipos 0)
   text hover-text image props decls defaults
   id classes attributes states key
-  inter ecss scopes roots env
+  inter ecss scopes roots env own-sig asig
   cs (dirty 15)
   (w 0) (h 0) (x 0) (y 0)
   meas intr contrib seen avail layout lines
@@ -264,7 +264,7 @@ a transient visual override for `:hover-content' without mutating TEXT."
 
 (ebox--defstruct (ebox-cs (:constructor ebox-cs--make) (:copier nil))
   "Hash-consed computed style of one node."
-  vals ikey hidden bg face padface fontface deco
+  vals raw ikey hidden bg face padface fontface deco
   width min-width max-width height min-height max-height
   pt pr pb pl mt mr mb ml bl br btop bbot btc bbc blc brc
   box-sizing position outer overflow wrap align gap cross
@@ -280,6 +280,9 @@ a transient visual override for `:hover-content' without mutating TEXT."
 
 (defvar ebox--viewport-nodes (make-hash-table :test 'eq :weakness 'key)
   "Nodes whose geometry reads viewport units, mapped to the units they use.")
+
+(defvar ebox--modal-nodes (make-hash-table :test 'eq :weakness 'key)
+  "Nodes whose interaction plist declares `:focus-scope modal'.")
 
 (defvar ebox--vacated (make-hash-table :test 'eq :weakness 'key)
   "Host border-box line spans, (Y . H), that departed overlays covered.")
@@ -489,10 +492,16 @@ a transient visual override for `:hover-content' without mutating TEXT."
   (pcase-let* ((tag (ebox-node-tag node))
                (`(,style ,meta ,inter) (ebox--split-props props)))
     (when inter (ebox--check-inter inter))
+    (if (and inter (eq (plist-get inter :focus-scope) 'modal))
+        (puthash node t ebox--modal-nodes)
+      (when (> (hash-table-count ebox--modal-nodes) 0)
+        (remhash node ebox--modal-nodes)))
     (setf (ebox-node-props node) props
           (ebox-node-decls node) (ebox--compile-decls tag style)
           (ebox-node-inter node) inter
           (ebox-node-inter-cache node) nil
+          (ebox-node-own-sig node) nil
+          (ebox-node-asig node) nil
           (ebox-node-key node) (plist-get meta :key)
           (ebox-node-id node) (ebox--token (plist-get meta :id))
           (ebox-node-classes node) (ebox--class-list (plist-get meta :class))
@@ -561,7 +570,8 @@ can be rendered with `ebox-render' as a snapshot."
   (let ((kids (or (ebox-node-kids parent)
                   (setf (ebox-node-kids parent) (ebox-seq--make)))))
     (ebox--seq-insert kids (max 0 (min index (ebox-seq-n kids))) child #'ebox--kid-ref)
-    (setf (ebox-node-parent child) parent)
+    (setf (ebox-node-parent child) parent
+          (ebox-node-asig child) nil)
     child))
 
 (defun ebox--detach (child)
@@ -569,7 +579,9 @@ can be rendered with `ebox-render' as a snapshot."
   (when-let* ((parent (ebox-node-parent child)))
     (ebox--seq-delete (ebox-node-kids parent) (ebox-node-krun child)
                       (ebox-node-kpos child) #'ebox--kid-ref)
-    (setf (ebox-node-parent child) nil (ebox-node-krun child) nil)))
+    (setf (ebox-node-parent child) nil
+          (ebox-node-krun child) nil
+          (ebox-node-asig child) nil)))
 
 (defun ebox--set-kids (parent children)
   "Make the list CHILDREN, already parented to PARENT, its children."
@@ -716,6 +728,8 @@ Overlays in NODE's subtree hosted outside it vacate their host's lines."
                (delq n (ebox-node-overlays host)))))
      (remhash n ebox--viewport-nodes)
      (setf (ebox-node-cs n) nil
+           (ebox-node-own-sig n) nil
+           (ebox-node-asig n) nil
            (ebox-node-hover-text n) nil
            (ebox-node-layout n) nil (ebox-node-avail n) nil
            (ebox-node-dkids n) nil (ebox-node-ops n) nil
@@ -871,7 +885,9 @@ CHILD may be a string, which becomes a text node."
     (ebox--check-node node)
     (let ((tokens (mapcar #'ebox--token states)))
       (unless (equal tokens (ebox-node-states node))
-        (setf (ebox-node-states node) tokens)
+        (setf (ebox-node-states node) tokens
+              (ebox-node-own-sig node) nil
+              (ebox-node-asig node) nil)
         (ebox--mark node ebox--d-style)))
     node))
 

@@ -33,7 +33,7 @@
     (when (and rt (etaf-runtime-host-node rt ref))
       (condition-case nil
           (etaf-focus rt ref)
-        (etaf-event-error nil)))))
+        ((etaf-event-error etaf-runtime-error) nil)))))
 
 (defun etaf-balatro--format-int (n)
   "Format integer N with thousands separators."

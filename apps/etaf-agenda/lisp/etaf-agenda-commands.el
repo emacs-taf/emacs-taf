@@ -426,7 +426,7 @@ ETAF's spatial region navigation can move to adjacent regions."
              (not (and sname (string-prefix-p "agenda-row-" sname))))
         (condition-case nil
             (etaf-activate rt)
-          ((etaf-event-error user-error)
+          ((etaf-event-error etaf-runtime-error user-error)
            (etaf-agenda-open-inspector model)))
       (etaf-agenda-open-inspector model))))
 
@@ -465,7 +465,7 @@ ETAF's spatial region navigation can move to adjacent regions."
       (when (etaf-runtime-mounted-p rt)
         (condition-case nil
             (etaf-scroll-by rt 'etaf-agenda-main step)
-          (etaf-event-error nil))))
+          ((etaf-event-error etaf-runtime-error) nil))))
     (when id (etaf-agenda--reveal-row id))))
 
 (defun etaf-agenda--open-item-actions (model)
@@ -476,11 +476,11 @@ ETAF's spatial region navigation can move to adjacent regions."
           (etaf-item-actions-close rt t)
         (or (condition-case nil
                 (etaf-item-actions-open-current rt)
-              (etaf-event-error nil))
+              ((etaf-event-error etaf-runtime-error user-error) nil))
             (when-let* ((sel (etaf-value (plist-get model :selected))))
               (condition-case nil
                   (etaf-item-actions-open (intern (concat "agenda-row-" sel)) rt)
-                (etaf-event-error nil))))))))
+                ((etaf-event-error etaf-runtime-error user-error) nil))))))))
 
 (defun etaf-agenda--begin-draft-and-focus (model &optional target stage-id)
   "Open inline capture draft in MODEL and focus its text input."
@@ -488,7 +488,7 @@ ETAF's spatial region navigation can move to adjacent regions."
   (when-let* ((rt (etaf-agenda--runtime)))
     (condition-case nil
         (etaf-scroll-into-view rt 'etaf-agenda-draft-row)
-      (etaf-event-error nil))
+      ((etaf-event-error etaf-runtime-error) nil))
     (unless (etaf-text-input-active-p rt)
       (condition-case nil
           (etaf-text-input-begin rt 'etaf-agenda-draft)
@@ -540,7 +540,7 @@ ETAF's spatial region navigation can move to adjacent regions."
                      (unless (memq (etaf-active-pane rt) '(main sidebar rail))
                        (condition-case nil
                            (etaf-pane-focus 'main rt)
-                         (etaf-event-error nil)))
+                         ((etaf-event-error etaf-runtime-error user-error) nil)))
                      (etaf-quick-jump t rt))))
    :quick-jump-all (lambda ()
                      (when-let* ((rt (etaf-agenda--runtime)))

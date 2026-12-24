@@ -68,7 +68,7 @@
 ;; player the app started as well, so mpv never survives the app as an orphan.
 ;;
 ;; Function: etaf-ncm-view (&optional model)
-;;;###autoload (autoload 'etaf-ncm-view "etaf-ncm" nil t)
+;;;###autoload (autoload 'etaf-ncm-view "etaf-ncm" nil nil)
 ;; Return the player View for MODEL, defaulting to a new session.
 ;; Use it to embed the player in your own `etaf-mount' call, for example inside a
 ;; tab or a larger layout; `etaf-ncm-open' is the shortcut that also owns the

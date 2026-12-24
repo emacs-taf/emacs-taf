@@ -24,7 +24,7 @@ def code_root(name):
 
 
 class BrokenScenarioFile(unittest.TestCase):
-    def test_a_scenario_file_that_cannot_load_is_reported_and_skipped(self):
+    def test_a_scenario_file_that_cannot_load_is_reported_and_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as directory:
             # A dedicated root keeps a test off the live workspace: the run's
             # source digest covers whatever the root registers.
@@ -35,10 +35,39 @@ class BrokenScenarioFile(unittest.TestCase):
                 [sys.executable, str(COMMAND), "list", "--root", str(root),
                  "--scenario-file", str(FIXTURE), "--scenario-file", str(broken)],
                 capture_output=True, text=True, timeout=90)
-            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            self.assertNotEqual(0, process.returncode, process.stdout + process.stderr)
             self.assertIn("fixture.counter", process.stdout)
             self.assertIn(str(broken), process.stderr)
             self.assertIn("Blocked provider is not merged yet", process.stderr)
+
+    def test_package_examples_directory_is_included_on_load_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.fixture_root(Path(directory))
+            pkg = Path(directory) / "demo-pkg"
+            examples = pkg / "examples"
+            benchmarks = pkg / "benchmarks"
+            examples.mkdir(parents=True)
+            benchmarks.mkdir(parents=True)
+            (pkg / "demo-pkg.el").write_text(";;; -*- lexical-binding: t; -*-\n(provide 'demo-pkg)\n")
+            (examples / "demo-example.el").write_text(";;; -*- lexical-binding: t; -*-\n(provide 'demo-example)\n")
+            scenario = benchmarks / "performance-scenarios.el"
+            scenario.write_text(
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(require 'demo-pkg)\n"
+                "(require 'demo-example)\n"
+                '(taf-benchmark-register "demo.example" :modes \'(batch) :budget-ms 10 :impact \'local\n'
+                ' :description "Demo example scenario"\n'
+                ' :setup (lambda (_mode) (list :buffer (generate-new-buffer " *demo*")\n'
+                '                              :invoke #\'ignore :verify (lambda () t)\n'
+                '                              :cleanup #\'ignore)))\n'
+            )
+            process = subprocess.run(
+                [sys.executable, str(COMMAND), "list", "--root", str(root),
+                 "--load-path", str(pkg), "--scenario-file", str(scenario)],
+                capture_output=True, text=True, timeout=90)
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            self.assertIn("demo.example", process.stdout)
+            self.assertEqual("", process.stderr.strip())
 
     def fixture_root(self, directory):
         """Return an empty workspace root, so no checkout is digested."""
