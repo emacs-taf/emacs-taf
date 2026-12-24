@@ -558,6 +558,7 @@ A Scope is the unit of reactive ownership. The *active Scope* owns what is creat
 | `etaf-watch`, `etaf-watch-effect`, `etaf-selector` | The effect, or the selector's watcher |
 | `etaf-effect-scope` without `:detached` | The child Scope |
 | `etaf-on-scope-dispose` | The cleanup function |
+| `etaf-scoped-timer`, `etaf-scoped-hook` | Timer cancellation or hook removal |
 | `etaf-ref` | Nothing: refs are not owned |
 
 Each Component instance has a Scope. Its `:bindings` and setup run with that Scope active, and unmounting the instance stops it. Code outside Components creates a Scope with `etaf-effect-scope`, enters it with `etaf-scope-run` and stops it with `etaf-scope-stop`.
@@ -624,6 +625,34 @@ Register the zero-argument FUNCTION to run when the active Scope stops, and retu
   (nreverse log))
 ;; ⇒ (0 1 released)
 ```
+
+#### Function: etaf-scoped-timer (delay repeat function &rest args)
+
+Schedule a timer with `run-at-time` and cancel it automatically when the active Scope stops.
+
+**Arguments.** DELAY, REPEAT, FUNCTION and ARGS match `run-at-time`.
+
+**Semantics.** Starts the timer immediately via `run-at-time`. When an active Scope exists (`etaf-current-effect-scope`), registers a cleanup with `etaf-on-scope-dispose` that cancels the timer on Scope teardown. Outside an active Scope, starts an ordinary timer whose cancellation stays with the caller.
+
+**Returns.** The Emacs timer object.
+
+**Errors.** `error→ etaf-render-side-effect-error` with data `(scoped-timer)` during rendering. `error→ wrong-type-argument` with data `(functionp FUNCTION)` when FUNCTION is not callable. `error→ etaf-reactive-error` when the active Scope has already stopped.
+
+**See also.** `etaf-on-scope-dispose`, `etaf-scoped-hook`.
+
+#### Function: etaf-scoped-hook (hook function &optional depth local-buffer)
+
+Add FUNCTION to HOOK and remove it automatically when the active Scope stops.
+
+**Arguments.** HOOK is a non-nil hook variable symbol. FUNCTION is a callable hook function. Optional DEPTH sets hook ordering as for `add-hook`. Optional LOCAL-BUFFER installs a buffer-local hook entry: `t` selects `(current-buffer)`, or a live buffer or buffer name targets that buffer; nil installs globally.
+
+**Semantics.** Installs FUNCTION on HOOK immediately and builds an idempotent removal closure (checking `buffer-live-p` before removing buffer-local hooks so killed buffers never signal during teardown). When an active Scope exists (`etaf-current-effect-scope`), registers that closure with `etaf-on-scope-dispose`.
+
+**Returns.** A zero-argument closure that removes FUNCTION from HOOK.
+
+**Errors.** `error→ etaf-render-side-effect-error` with data `(scoped-hook)` during rendering. `error→ wrong-type-argument` when HOOK is not a non-nil symbol, FUNCTION is not callable, or LOCAL-BUFFER is non-nil and does not resolve to a live buffer. `error→ etaf-reactive-error` when the active Scope has already stopped.
+
+**See also.** `etaf-on-scope-dispose`, `etaf-scoped-timer`.
 
 ### Reactive phase and scope ports
 

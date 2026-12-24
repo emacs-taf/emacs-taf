@@ -414,6 +414,18 @@ Returns nil when markers are missing or count does not match."
 
 ;;;; Shared SSE streaming transport (used by both OpenAI and Anthropic)
 
+(defun etaf-translate--delete-temp-file (path)
+  "Delete temporary payload file PATH when present, ignoring missing-file errors."
+  (when (and (stringp path) (file-exists-p path))
+    (condition-case nil (delete-file path) (file-error nil))))
+
+(defun etaf-translate--parse-json-plist (text)
+  "Parse JSON TEXT into a plist, returning nil on syntax error."
+  (condition-case nil
+      (json-parse-string text :object-type 'plist :array-type 'array
+                         :null-object nil :false-object :false)
+    (json-error nil)))
+
 (defun etaf-translate--run-sse-request
     (name cmd payload-file timeout count extract-delta extract-full extract-error
           on-unit-done on-done on-error)
@@ -437,10 +449,10 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
             (when timer
               (cancel-timer timer)
               (setq timer nil))
-            (when (and payload-file (file-exists-p payload-file))
-              (ignore-errors (delete-file payload-file)))
+            (etaf-translate--delete-temp-file payload-file)
             (when (buffer-live-p stderr-buf)
-              (ignore-errors (kill-buffer stderr-buf)))))
+              (let ((kill-buffer-query-functions nil))
+                (kill-buffer stderr-buf)))))
          (read-stderr
           (lambda ()
             (if (buffer-live-p stderr-buf)
@@ -457,8 +469,8 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
                      (lambda ()
                        (unless done-p
                          (setq done-p t)
-                         (when (and proc (process-live-p proc))
-                           (ignore-errors (delete-process proc)))
+                         (when (process-live-p proc)
+                           (delete-process proc))
                          (funcall cleanup)
                          (funcall on-error "Translation request timed out"))))))))
          (emit-ready
@@ -480,13 +492,7 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
                 (let ((payload (string-trim (substring trimmed 5))))
                   (unless (or (string-empty-p payload)
                               (string= payload "[DONE]"))
-                    (when-let* ((parsed (ignore-errors
-                                          (json-parse-string
-                                           payload
-                                           :object-type 'plist
-                                           :array-type 'array
-                                           :null-object nil
-                                           :false-object :false))))
+                    (when-let* ((parsed (etaf-translate--parse-json-plist payload)))
                       (if-let* ((emsg (funcall extract-error parsed)))
                           (setq stream-err emsg)
                         (when-let* ((delta (funcall extract-delta parsed)))
@@ -510,13 +516,8 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
                  (stream-err
                   (funcall on-error stream-err))
                  ((not saw-sse)
-                  (let ((parsed (ignore-errors
-                                  (json-parse-string
-                                   (string-trim raw-buf)
-                                   :object-type 'plist
-                                   :array-type 'array
-                                   :null-object nil
-                                   :false-object :false))))
+                  (let ((parsed (etaf-translate--parse-json-plist
+                                 (string-trim raw-buf))))
                     (cond
                      ((and (listp parsed) (funcall extract-error parsed))
                       (funcall on-error (funcall extract-error parsed)))
@@ -571,8 +572,8 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
       (lambda ()
         (unless done-p
           (setq done-p t)
-          (when (and proc (process-live-p proc))
-            (ignore-errors (delete-process proc)))
+          (when (process-live-p proc)
+            (delete-process proc))
           (funcall cleanup))))))
 
 ;;;; Built-in engine: OpenAI-compatible Chat Completions
@@ -675,8 +676,7 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
                          (list "-H" (format "Authorization: Bearer %s" api-key)))
                        (list "--data-binary" (concat "@" payload-file))))
                  (cleanup (lambda ()
-                            (when (file-exists-p payload-file)
-                              (ignore-errors (delete-file payload-file)))))
+                            (etaf-translate--delete-temp-file payload-file)))
                  (job (etaf-process-run
                        cmd
                        :output 'json
@@ -845,8 +845,7 @@ EXTRACT-ERROR parses any JSON plist into an error string or nil."
                         "-H" (format "Authorization: DeepL-Auth-Key %s" api-key)
                         "--data-binary" (concat "@" payload-file)))
              (cleanup (lambda ()
-                        (when (file-exists-p payload-file)
-                          (ignore-errors (delete-file payload-file))))))
+                        (etaf-translate--delete-temp-file payload-file))))
         (let ((coding-system-for-write 'utf-8-unix))
           (write-region body nil payload-file nil 'silent))
         (let ((job (etaf-process-run

@@ -343,6 +343,18 @@ Return a plist fitting AVAILABLE canvas cells into columns.
 
 **See also.** `etaf-canvas-columns`, `etaf-canvas-cell`.
 
+#### Function: etaf-host-surface-rect (runtime ref &optional window)
+
+Return unified frame-relative surface geometry and clip bounds for Host REF in RUNTIME, or nil.
+
+**Arguments.** RUNTIME is a Runtime object or nil. REF is a Host reference symbol. Optional WINDOW selects a specific display window showing RUNTIME's buffer.
+
+**Semantics.** Resolves frame-relative pixel coordinates uniformly across both text-buffer mounts and GPU mounts when `(etaf-host-ref-live-p runtime ref)` holds and a visible live window displays RUNTIME's buffer. Computes whether the Host's bounding box intersects the window's inner pixel clip rectangle and whether an active modal or root overlay occludes REF. Never signals on unmounted Runtimes, missing refs or hidden buffers.
+
+**Returns.** A plist `(:frame FRAME :window WIN :buffer BUF :x X :y Y :width W :height H :clip (CX CY CW CH) :visible BOOL :occluded BOOL)`, or nil when RUNTIME, REF or its display window is not live.
+
+**See also.** `etaf-host-ref-live-p`, `etaf-host-ref-row-spans`, `etaf-runtime-overlay-active-p`.
+
 ## Errors and recovery
 
 <!-- index: viewport errors; indefinite height; first flush -->

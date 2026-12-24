@@ -141,6 +141,7 @@
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | 用 Emacs 模式着色围栏代码的语言表。 |
 | [`etaf-doc-markdown-gfm-features`](ui-composite-components.md#variable-etaf-doc-markdown-gfm-features) | GitHub Flavored Markdown 启用的特性 plist。 |
 | [`etaf-doc-widget-components`](ui-composite-components.md#variable-etaf-doc-widget-components) | 将符号化文档部件名映射到自定义渲染器或 ETAF 组件符号的 alist。 |
+| [`etaf-doc-standard-catalog-types`](ui-composite-components.md#variable-etaf-doc-standard-catalog-types) | 标准共享容器与活文档部件 schema 符号的有序列表。 |
 
 ## 参数参考
 

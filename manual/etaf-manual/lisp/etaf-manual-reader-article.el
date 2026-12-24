@@ -191,6 +191,127 @@ example reruns in place."
                                     (etaf-manual-reader--run-example example result code)))
                  nil)))))
 
+(defun etaf-manual-reader--example-toolbar
+    (session example result source editing current mode env)
+  "Return the toolbar View for EXAMPLE in ENV.
+SESSION owns editing state, RESULT holds evaluation output, SOURCE is the
+active code string, EDITING flags active inline editing, CURRENT names the
+displayed tab key, and MODE is the tab state ref."
+  (let* ((id (plist-get example :id))
+         (run-ref (intern (format "etaf-manual-example-run-%s" id)))
+         (stop-ref (intern (format "etaf-manual-example-stop-%s" id)))
+         (running (etaf-value result)))
+    (etaf-node
+     'flex
+     (list :width 'stretch
+           :flex-direction 'row
+           :flex-wrap 'wrap
+           :justify-content 'space-between
+           :background-color (etaf-manual-reader--color env :panel2)
+           :border-bottom (etaf-manual-reader--border env)
+           :box-sizing 'border-box
+           :padding '((lh 0) (ch 1))
+           :column-gap '(ch 2)
+           :row-gap '(lh 0)
+           :align-items 'center)
+     (list
+      ;; Title and view tabs; action buttons wrap below them as a group when
+      ;; the article is narrow, never inside a button.
+      (etaf-node
+       'flex
+       (list :flex-direction 'row
+             :align-items 'center
+             :column-gap '(ch 2)
+             :min-width '(px 0))
+       (list
+        (etaf-manual-reader--label env (format "示例 · %s" id))
+        ;; The Tabs strip stretches to its own row; a max-content wrapper keeps
+        ;; that row's width out of the toolbar's wrap decision.
+        (etaf-node
+         'box
+         (list :width 'max-content :flex-shrink 0)
+         (list
+          (etaf-node
+           'etaf-ui-tabs
+           (list :items
+                 (list (list :key "source" :label "源码"
+                             :ref (intern (format "etaf-manual-example-source-%s" id)))
+                       (list :key "preview" :label "预览"
+                             :ref (intern (format "etaf-manual-example-preview-%s" id)))
+                       (list :key "split" :label "并排"
+                             :ref (intern (format "etaf-manual-example-split-%s" id))))
+                 :active current
+                 :variant 'underline
+                 :width 'max-content
+                 :on-change (lambda (key) (etaf-set-value mode key)))
+           nil)))))
+      (etaf-node
+       'flex
+       (list :flex-direction 'row
+             :align-items 'center
+             :column-gap '(ch 2)
+             :flex-shrink 0)
+       (list
+        (when session
+          (etaf-node 'etaf-ui-button
+                     (list :ref (intern (format "etaf-manual-example-edit-button-%s" id))
+                           :label (if editing "完成" "编辑")
+                           :variant 'ghost
+                           :on-press (lambda ()
+                                       (etaf-set-value
+                                        (etaf-manual-reader--ref session :editing)
+                                        (unless editing id))))
+                     nil))
+        (etaf-node 'etaf-ui-button
+                   (list :ref run-ref
+                         :label "▶ 运行"
+                         :variant 'primary
+                         :on-press (lambda ()
+                                     (etaf-manual-reader--run-example
+                                      example result source)))
+                   nil)
+        ;; The stop control keeps its slot while idle so starting an example
+        ;; never changes the toolbar's width or height.
+        (etaf-node 'etaf-ui-button
+                   (list :ref stop-ref
+                         :label "■ 停止"
+                         :variant 'ghost
+                         :disabled (not running)
+                         :on-press (lambda () (etaf-set-value result nil)))
+                   nil)))))))
+
+(defun etaf-manual-reader--example-body (current code preview env)
+  "Return the body Views for mode CURRENT (`source', `preview' or `split').
+CODE and PREVIEW are the rendered source and preview panes in ENV."
+  (pcase current
+    ("source" (list code))
+    ("preview" (list (etaf-node 'box
+                                (list :width 'stretch
+                                      :box-sizing 'border-box
+                                      :padding '((lh 1) (ch 2)))
+                                (list preview))))
+    (_ (list
+        (etaf-node 'flex
+                   (list :width 'stretch
+                         :flex-wrap 'wrap
+                         :align-items 'flex-start
+                         :gap '((lh 1) (ch 2)))
+                   (list
+                    (etaf-node 'column
+                               (list :flex-grow 1 :flex-basis '(ch 40)
+                                     :min-width '(ch 32)
+                                     :item-gap '(lh 0))
+                               (list
+                                (etaf-manual-reader--label env "源码")
+                                code))
+                    (etaf-node 'column
+                               (list :flex-grow 1 :flex-basis '(ch 40)
+                                     :min-width '(ch 32)
+                                     :item-gap '(lh 0))
+                               (list
+                                (etaf-manual-reader--label env "预览")
+                                preview))))))))
+
 (etaf-define-component etaf-manual-reader--example
     (&key example env)
   "Render one runnable EXAMPLE with source, preview and split modes.
@@ -206,8 +327,6 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                        (equal id (etaf-value (etaf-manual-reader--ref session :editing)))))
          ;; Editing always shows the editor beside the preview.
          (current (if editing "split" selected))
-         (run-ref (intern (format "etaf-manual-example-run-%s" id)))
-         (stop-ref (intern (format "etaf-manual-example-stop-%s" id)))
          (source (if session
                      (etaf-manual-reader--example-code session example)
                    (plist-get example :code)))
@@ -216,113 +335,9 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                    (etaf-manual-reader--example-editor session example result source env)
                  (etaf-manual-reader--code-pane env source language)))
          (preview (etaf-manual-reader--example-preview example result source))
-         (running (etaf-value result))
-         (toolbar
-          (etaf-node 'flex
-                     (list :width 'stretch
-                           :flex-direction 'row
-                           :flex-wrap 'wrap
-                           :justify-content 'space-between
-                           :background-color (etaf-manual-reader--color env :panel2)
-                           :border-bottom (etaf-manual-reader--border env)
-                           :box-sizing 'border-box
-                           :padding '((lh 0) (ch 1))
-                           :column-gap '(ch 2)
-                           :row-gap '(lh 0)
-                           :align-items 'center)
-                     (list
-                      ;; Title and view tabs; the action buttons wrap below them
-                      ;; as a group when the article is narrow, never inside a
-                      ;; button.
-                      (etaf-node 'flex
-                                 (list :flex-direction 'row
-                                       :align-items 'center
-                                       :column-gap '(ch 2)
-                                       :min-width '(px 0))
-                                 (list
-                                  (etaf-manual-reader--label
-                                   env (format "示例 · %s" (plist-get example :id)))
-                                  ;; The Tabs strip stretches to its own row; a
-                                  ;; max-content wrapper keeps that row's width
-                                  ;; out of the toolbar's wrap decision.
-                                  (etaf-node 'box
-                                             (list :width 'max-content :flex-shrink 0)
-                                             (list
-                                              (etaf-node 'etaf-ui-tabs
-                                                         (list :items (list (list :key "source" :label "源码"
-                                                                                  :ref (intern (format "etaf-manual-example-source-%s" id)))
-                                                                            (list :key "preview" :label "预览"
-                                                                                  :ref (intern (format "etaf-manual-example-preview-%s" id)))
-                                                                            (list :key "split" :label "并排"
-                                                                                  :ref (intern (format "etaf-manual-example-split-%s" id))))
-                                                               :active current
-                                                               :variant 'underline
-                                                               :width 'max-content
-                                                               :on-change (lambda (key) (etaf-set-value mode key)))
-                                                         nil)))))
-                      (etaf-node 'flex
-                                 (list :flex-direction 'row
-                                       :align-items 'center
-                                       :column-gap '(ch 2)
-                                       :flex-shrink 0)
-                                 (list
-                                  (when session
-                                    (etaf-node 'etaf-ui-button
-                                               (list :ref (intern (format "etaf-manual-example-edit-button-%s" id))
-                                                     :label (if editing "完成" "编辑")
-                                                     :variant 'ghost
-                                                     :on-press (lambda ()
-                                                                 (etaf-set-value
-                                                                  (etaf-manual-reader--ref session :editing)
-                                                                  (unless editing id))))
-                                               nil))
-                                  (etaf-node 'etaf-ui-button
-                                             (list :ref run-ref
-                                                   :label "▶ 运行"
-                                                   :variant 'primary
-                                                   :on-press (lambda ()
-                                                               (etaf-manual-reader--run-example
-                                                                example result source)))
-                                             nil)
-                                  ;; The stop control keeps its slot while idle so
-                                  ;; starting an example never changes the
-                                  ;; toolbar's width or height.
-                                  (etaf-node 'etaf-ui-button
-                                             (list :ref stop-ref
-                                                   :label "■ 停止"
-                                                   :variant 'ghost
-                                                   :disabled (not running)
-                                                   :on-press (lambda () (etaf-set-value result nil)))
-                                             nil))))))
-         (content
-          (pcase current
-            ("source" (list code))
-            ("preview" (list (etaf-node 'box
-                                       (list :width 'stretch
-                                             :box-sizing 'border-box
-                                             :padding '((lh 1) (ch 2)))
-                                       (list preview))))
-            (_ (list
-                (etaf-node 'flex
-                           (list :width 'stretch
-                                 :flex-wrap 'wrap
-                                 :align-items 'flex-start
-                                 :gap '((lh 1) (ch 2)))
-                           (list
-                            (etaf-node 'column
-                                       (list :flex-grow 1 :flex-basis '(ch 40)
-                                             :min-width '(ch 32)
-                                             :item-gap '(lh 0))
-                                       (list
-                                        (etaf-manual-reader--label env "源码")
-                                        code))
-                            (etaf-node 'column
-                                       (list :flex-grow 1 :flex-basis '(ch 40)
-                                             :min-width '(ch 32)
-                                             :item-gap '(lh 0))
-                                       (list
-                                        (etaf-manual-reader--label env "预览")
-                                        preview)))))))))
+         (toolbar (etaf-manual-reader--example-toolbar
+                   session example result source editing current mode env))
+         (content (etaf-manual-reader--example-body current code preview env)))
     (etaf-node 'column
                (list :ref (intern (format "etaf-manual-example-%s" id))
                      :width 'stretch

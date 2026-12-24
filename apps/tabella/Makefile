@@ -10,7 +10,8 @@ LOAD_PATH += -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-media
 SOURCES = lisp/tabella-theme.el lisp/tabella-frontmatter.el lisp/tabella-schema.el
 SOURCES += lisp/tabella-query.el lisp/tabella-store.el lisp/tabella-model.el
 SOURCES += lisp/tabella-keys.el lisp/tabella-views-page.el lisp/tabella-views-table.el
-SOURCES += lisp/tabella-views-board.el lisp/tabella-views-shell.el lisp/tabella-app.el
+SOURCES += lisp/tabella-views-board.el lisp/tabella-views-modals.el
+SOURCES += lisp/tabella-views-shell.el lisp/tabella-actions.el lisp/tabella-app.el
 SOURCES += tabella.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

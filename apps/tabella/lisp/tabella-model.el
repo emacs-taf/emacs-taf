@@ -35,9 +35,7 @@
 (defcustom tabella-peek-style 'side-peek
   "Default opening style for database records.
 One of `side-peek', `center-peek', or `full-page'."
-  :type '(choice (const :tag "Side Peek" side-peek)
-                 (const :tag "Center Peek" center-peek)
-                 (const :tag "Full Page" full-page))
+  :type '(choice (const :tag "Side Peek" side-peek) (const :tag "Center Peek" center-peek) (const :tag "Full Page" full-page))
   :group 'tabella)
 
 (defcustom tabella-peek-width-ratio 0.44
@@ -65,47 +63,37 @@ One of `side-peek', `center-peek', or `full-page'."
 ;;; ---------------------------------------------------------------------------
 
 (defun tabella-model--peek-string (sym)
-  (pcase sym
-    ('center-peek "center_peek")
-    ('full-page "full_page")
-    (_ "side_peek")))
+  "Convert peek style symbol SYM to persisted JSON string."
+  (pcase sym ('center-peek "center_peek") ('full-page "full_page") (_ "side_peek")))
 
 (defun tabella-model--peek-symbol (str)
-  (pcase str
-    ("center_peek" 'center-peek)
-    ("full_page" 'full-page)
-    (_ 'side-peek)))
+  "Convert persisted JSON peek style STR to symbol."
+  (pcase str ("center_peek" 'center-peek) ("full_page" 'full-page) (_ 'side-peek)))
 
 (defun tabella-model--find-page (snap id)
-  (seq-find (lambda (pg) (equal (plist-get pg :id) id))
-            (plist-get snap :pages)))
+  "Find page plist with ID inside snapshot SNAP."
+  (seq-find (lambda (pg) (equal (plist-get pg :id) id)) (plist-get snap :pages)))
 
 (defun tabella-model--find-base (snap id)
-  (seq-find (lambda (b) (equal (alist-get 'id b) id))
-            (plist-get snap :bases)))
+  "Find base alist with ID inside snapshot SNAP."
+  (seq-find (lambda (b) (equal (alist-get 'id b) id)) (plist-get snap :bases)))
 
 (defun tabella-model--find-record (snap id)
-  (seq-find (lambda (r) (equal (plist-get r :id) id))
-            (plist-get snap :records)))
+  "Find record plist with ID inside snapshot SNAP."
+  (seq-find (lambda (r) (equal (plist-get r :id) id)) (plist-get snap :records)))
 
 (defun tabella-model--active-view (base &optional view-id)
+  "Resolve active view alist in BASE for optional VIEW-ID."
   (let* ((views (alist-get 'views base))
          (vid (or view-id (alist-get 'active_view_id base))))
-    (or (seq-find (lambda (v) (equal (alist-get 'id v) vid)) views)
-        (car views))))
-
-(defun tabella-model--parse-doc (body)
-  "Parse Markdown BODY safely via `etaf-doc-markdown-parse'."
-  (condition-case nil
-      (etaf-doc-markdown-parse (or body ""))
-    (error (list :meta nil :title nil :children nil :outline nil :footnotes nil))))
+    (or (seq-find (lambda (v) (equal (alist-get 'id v) vid)) views) (car views))))
 
 (defun tabella-model--load-page-content (store snap page-id)
   "Preload Markdown body and parsed AST for PAGE-ID outside render."
   (when-let* ((pg (tabella-model--find-page snap page-id))
-              (rel (plist-get pg :relpath)))
-    (let ((body (tabella-store-read-page-body store rel)))
-      (list :page pg :body body :doc (tabella-model--parse-doc body)))))
+              (rel (plist-get pg :relpath))
+              (body (tabella-store-read-page-body store rel)))
+    (list :page pg :body body :doc (etaf-doc-markdown-parse (or body "")))))
 
 (defun tabella-model--load-record-content (store snap record-id)
   "Preload record plist, optional materialized page, body, and parsed AST."
@@ -113,10 +101,7 @@ One of `side-peek', `center-peek', or `full-page'."
     (let* ((pid (plist-get rec :page-id))
            (pg (and pid (tabella-model--find-page snap pid)))
            (body (if pg (tabella-store-read-page-body store (plist-get pg :relpath)) "")))
-      (list :record rec
-            :page pg
-            :body body
-            :doc (tabella-model--parse-doc body)))))
+      (list :record rec :page pg :body body :doc (etaf-doc-markdown-parse (or body ""))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Responsive Layout Metrics
@@ -133,26 +118,75 @@ One of `side-peek', `center-peek', or `full-page'."
          (avail (max 40 (- cols sb-cols (if show-sidebar 1 0))))
          (side-peek-p (and peek-open (eq peek-kind 'side-peek)))
          (peek-full-p (and peek-open (eq tier 'narrow)))
-         (peek-cols (cond
-                     ((not side-peek-p) 0)
-                     (peek-full-p avail)
-                     (t (max 34 (min (- avail 36)
-                                     (round (* avail tabella-peek-width-ratio)))))))
-         (main-cols (cond
-                     (peek-full-p 0)
-                     (side-peek-p (max 34 (- avail peek-cols 1)))
-                     (t avail))))
-    (list :tier tier
-          :cols cols
-          :rows rows
-          :short short-p
-          :show-sidebar show-sidebar
-          :sidebar-cols sb-cols
-          :show-main (> main-cols 0)
-          :main-cols main-cols
+         (peek-cols (cond ((not side-peek-p) 0)
+                          (peek-full-p avail)
+                          (t (max 34 (min (- avail 36)
+                                          (round (* avail tabella-peek-width-ratio)))))))
+         (main-cols (cond (peek-full-p 0)
+                          (side-peek-p (max 34 (- avail peek-cols 1)))
+                          (t avail))))
+    (list :tier tier :cols cols :rows rows :short short-p
+          :show-sidebar show-sidebar :sidebar-cols sb-cols
+          :show-main (> main-cols 0) :main-cols main-cols
           :show-side-peek (and side-peek-p (> peek-cols 0))
           :peek-cols peek-cols
-          :show-center-peek (and peek-open (eq peek-kind 'center-peek) (not peek-full-p)))))
+          :show-center-peek (and peek-open (eq peek-kind 'center-peek)
+                                 (not peek-full-p)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Pure Reactive Base Projection (Zero SQLite in `:render')
+;;; ---------------------------------------------------------------------------
+
+(defun tabella-model--compute-base-projection (snap bid vid search)
+  "Project Base BID and view VID purely from in-memory snapshot SNAP."
+  (let* ((base (and bid (tabella-model--find-base snap bid)))
+         (view (and base (tabella-model--active-view base vid)))
+         (trimmed (string-trim (or search ""))))
+    (when (and base view)
+      (let* ((raw-recs (seq-filter
+                        (lambda (r)
+                          (and (equal (plist-get r :base-id) bid)
+                               (not (plist-get r :archived))))
+                        (plist-get snap :records)))
+             (filtered (tabella-query-filter-records
+                        raw-recs base (alist-get 'filters view) trimmed))
+             (sorted (tabella-query-sort-records
+                      filtered base (alist-get 'sorts view)))
+             (vtype (or (alist-get 'type view) "table"))
+             (vis-fields (tabella-schema-visible-fields
+                          base view
+                          (if (equal vtype "board") "hide_when_empty" "always_shown")))
+             (calcs-spec (alist-get 'calculations view))
+             (calcs (mapcar
+                     (lambda (pair)
+                       (let* ((prop (car pair))
+                              (key (alist-get 'key prop))
+                              (ct (alist-get (intern key) calcs-spec)))
+                         (cons key (tabella-query-calculate sorted prop ct))))
+                     vis-fields))
+             (groups (when (equal vtype "board")
+                       (tabella-query-group-records
+                        sorted base
+                        (or (alist-get 'group_by view) "status")
+                        (alist-get 'board_settings view)))))
+        (list :base base :view view :view-type vtype
+              :fields vis-fields :records sorted
+              :total-count (length raw-recs)
+              :calculations calcs :groups groups)))))
+
+(defun tabella-model-base-projection (model &optional base-id view-id)
+  "Return filtered, sorted, grouped, and calculated projection for Base.
+With no explicit BASE-ID or VIEW-ID override, reads the memoized
+`etaf-computed' `:base-projection' with zero recomputation on cursor moves."
+  (if (and (null base-id) (null view-id) (plist-get model :base-projection))
+      (etaf-value (plist-get model :base-projection))
+    (let* ((snap (etaf-value (plist-get model :snapshot)))
+           (target (etaf-value (plist-get model :target)))
+           (bid (or base-id (and (eq (plist-get target :kind) 'base)
+                                 (plist-get target :id))))
+           (vid (or view-id (plist-get target :view-id)))
+           (search (etaf-value (plist-get model :search))))
+      (tabella-model--compute-base-projection snap bid vid search))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Model Creation & Refresh
@@ -168,49 +202,44 @@ One of `side-peek', `center-peek', or `full-page'."
          (first-base (car (plist-get snap :bases)))
          (home-id (or (alist-get 'home_page_id ws)
                       (plist-get (car (plist-get snap :pages)) :id)))
-         ;; Default opening target: first Base if present, else Home page
-         (init-target (if first-base
-                          (list :kind 'base
-                                :id (alist-get 'id first-base)
-                                :view-id (alist-get 'active_view_id first-base))
-                        (if home-id
-                            (list :kind 'page :id home-id)
-                          (list :kind 'empty :id nil))))
+         (init-target (cond
+                       (first-base
+                        (list :kind 'base
+                              :id (alist-get 'id first-base)
+                              :view-id (alist-get 'active_view_id first-base)))
+                       (home-id (list :kind 'page :id home-id))
+                       (t (list :kind 'empty :id nil))))
          (init-page-data (when (eq (plist-get init-target :kind) 'page)
                            (tabella-model--load-page-content
                             store snap (plist-get init-target :id))))
-         (model
-          (list :store store
-                :snapshot (etaf-ref snap)
-                :theme-mode (etaf-ref 'auto)
-                :width (etaf-ref 140)
-                :width-px (etaf-ref 1120)
-                :height (etaf-ref 42)
-                :sidebar-open (etaf-ref t)
-                :sidebar-width (etaf-ref tabella-sidebar-width)
-                :sidebar-drawer (etaf-ref nil)
-                :collapsed-pages (etaf-ref nil)
-                :target (etaf-ref init-target)
-                :history-back (etaf-ref nil)
-                :history-fwd (etaf-ref nil)
-                :page-data (etaf-ref init-page-data)
-                :peek (etaf-ref nil)      ; nil or (:record-id :base-id :style :data)
-                :search (etaf-ref "")
-                :search-active (etaf-ref nil)
-                :palette-open (etaf-ref nil)
-                :palette-query (etaf-ref "")
-                :palette-idx (etaf-ref 0)
-                :block-menu-open (etaf-ref nil)
-                :popover (etaf-ref nil)   ; nil or (:kind 'status|'select|'calc|'filter|'sort|'view-opts ...)
-                :table-sel (etaf-ref (list :mode 'area :row 0 :col 0 :editing nil))
-                :board-sel (etaf-ref (list :mode 'card :col 0 :row 0 :show-hidden nil))
-                :editing-title (etaf-ref nil)
-                :inline-draft (etaf-ref nil) ; nil or (:kind 'row|'card|'page :col-val VAL :text "")
-                :reading-width (etaf-ref 78)
-                :undo-stack (etaf-ref nil)
-                :status-msg (etaf-ref nil)
-                :revision (etaf-ref 0))))
-    model))
+         (snap-ref (etaf-ref snap))
+         (target-ref (etaf-ref init-target))
+         (search-ref (etaf-ref ""))
+         (base-proj-ref
+          (etaf-computed
+           (lambda ()
+             (let ((tgt (etaf-value target-ref)))
+               (when (eq (plist-get tgt :kind) 'base)
+                 (tabella-model--compute-base-projection
+                  (etaf-value snap-ref) (plist-get tgt :id)
+                  (plist-get tgt :view-id) (etaf-value search-ref)))))
+           :name 'tabella-base-projection)))
+    (list :store store :snapshot snap-ref :base-projection base-proj-ref
+          :theme-mode (etaf-ref 'auto) :width (etaf-ref 140)
+          :width-px (etaf-ref 1120) :height (etaf-ref 42)
+          :sidebar-open (etaf-ref t) :sidebar-width (etaf-ref tabella-sidebar-width)
+          :sidebar-drawer (etaf-ref nil) :collapsed-pages (etaf-ref nil)
+          :target target-ref :history-back (etaf-ref nil) :history-fwd (etaf-ref nil)
+          :page-data (etaf-ref init-page-data) :peek (etaf-ref nil)
+          :search search-ref :search-active (etaf-ref nil)
+          :palette-open (etaf-ref nil) :palette-query (etaf-ref "")
+          :palette-idx (etaf-ref 0) :palette-items (etaf-ref :unset)
+          :block-menu-open (etaf-ref nil) :popover (etaf-ref nil)
+          :table-sel (etaf-ref (list :mode 'area :row 0 :col 0 :editing nil))
+          :board-sel (etaf-ref (list :mode 'card :col 0 :row 0 :show-hidden nil))
+          :editing-title (etaf-ref nil) :inline-draft (etaf-ref nil)
+          :reading-width (etaf-ref 78) :undo-stack (etaf-ref nil)
+          :status-msg (etaf-ref nil) :revision (etaf-ref 0))))
 
 (defun tabella-model-release (model)
   "Release underlying store held by MODEL."
@@ -218,7 +247,7 @@ One of `side-peek', `center-peek', or `full-page'."
     (tabella-store-close store)))
 
 (defun tabella-model-refresh (model &optional force)
-  "Re-sync disk truth into SQLite and refresh MODEL snapshot and preloaded bodies."
+  "Re-sync disk truth into SQLite and refresh MODEL snapshot and bodies."
   (let* ((store (plist-get model :store))
          (_ (tabella-store-sync store force))
          (snap (tabella-store-snapshot store))
@@ -242,9 +271,8 @@ One of `side-peek', `center-peek', or `full-page'."
 
 (defun tabella-model-push-undo (model entry)
   "Push undo ENTRY onto MODEL's bounded undo stack."
-  (let ((cur (etaf-value (plist-get model :undo-stack))))
-    (etaf-set-value (plist-get model :undo-stack)
-                    (seq-take (cons entry cur) 40))))
+  (etaf-set-value (plist-get model :undo-stack)
+                  (seq-take (cons entry (etaf-value (plist-get model :undo-stack))) 40)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Navigation & History
@@ -259,13 +287,14 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
          (resolved
           (if (eq (plist-get target :kind) 'base)
               (let* ((base (tabella-model--find-base snap (plist-get target :id)))
-                     (v (and base (tabella-model--active-view base (plist-get target :view-id)))))
-                (list :kind 'base
-                      :id (plist-get target :id)
+                     (v (and base (tabella-model--active-view
+                                   base (plist-get target :view-id)))))
+                (list :kind 'base :id (plist-get target :id)
                       :view-id (and v (alist-get 'id v))))
             target))
          (pdata (when (eq (plist-get resolved :kind) 'page)
-                  (tabella-model--load-page-content store snap (plist-get resolved :id)))))
+                  (tabella-model--load-page-content
+                   store snap (plist-get resolved :id)))))
     (etaf-batch
      (unless (or no-history (equal prev resolved))
        (etaf-set-value (plist-get model :history-back)
@@ -273,34 +302,26 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
        (etaf-set-value (plist-get model :history-fwd) nil))
      (etaf-set-value (plist-get model :target) resolved)
      (etaf-set-value (plist-get model :page-data) pdata)
-     (etaf-set-value (plist-get model :peek) nil)
-     (etaf-set-value (plist-get model :popover) nil)
-     (etaf-set-value (plist-get model :sidebar-drawer) nil)
-     (etaf-set-value (plist-get model :editing-title) nil)
-     (etaf-set-value (plist-get model :inline-draft) nil)
+     (dolist (k '(:peek :popover :sidebar-drawer :editing-title :inline-draft :search-active))
+       (etaf-set-value (plist-get model k) nil))
      (etaf-set-value (plist-get model :search) "")
-     (etaf-set-value (plist-get model :search-active) nil)
      (etaf-set-value (plist-get model :table-sel) (list :mode 'area :row 0 :col 0 :editing nil))
      (etaf-set-value (plist-get model :board-sel) (list :mode 'card :col 0 :row 0 :show-hidden nil)))))
 
 (defun tabella-model-go-back (model)
   "Navigate backward in MODEL's history."
-  (when-let* ((back (etaf-value (plist-get model :history-back)))
-              (prev (car back)))
+  (when-let* ((back (etaf-value (plist-get model :history-back))) (prev (car back)))
     (let ((cur (etaf-value (plist-get model :target))))
       (etaf-set-value (plist-get model :history-back) (cdr back))
-      (etaf-set-value (plist-get model :history-fwd)
-                      (cons cur (etaf-value (plist-get model :history-fwd))))
+      (etaf-set-value (plist-get model :history-fwd) (cons cur (etaf-value (plist-get model :history-fwd))))
       (tabella-model-navigate model prev t))))
 
 (defun tabella-model-go-forward (model)
   "Navigate forward in MODEL's history."
-  (when-let* ((fwd (etaf-value (plist-get model :history-fwd)))
-              (nxt (car fwd)))
+  (when-let* ((fwd (etaf-value (plist-get model :history-fwd))) (nxt (car fwd)))
     (let ((cur (etaf-value (plist-get model :target))))
       (etaf-set-value (plist-get model :history-fwd) (cdr fwd))
-      (etaf-set-value (plist-get model :history-back)
-                      (cons cur (etaf-value (plist-get model :history-back))))
+      (etaf-set-value (plist-get model :history-back) (cons cur (etaf-value (plist-get model :history-back))))
       (tabella-model-navigate model nxt t))))
 
 (defun tabella-model-switch-base-view (model view-id)
@@ -308,8 +329,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
   (let ((target (etaf-value (plist-get model :target))))
     (when (eq (plist-get target :kind) 'base)
       (etaf-batch
-       (etaf-set-value (plist-get model :target)
-                       (plist-put (copy-sequence target) :view-id view-id))
+       (etaf-set-value (plist-get model :target) (plist-put (copy-sequence target) :view-id view-id))
        (etaf-set-value (plist-get model :popover) nil)
        (etaf-set-value (plist-get model :table-sel) (list :mode 'area :row 0 :col 0 :editing nil))
        (etaf-set-value (plist-get model :board-sel) (list :mode 'card :col 0 :row 0 :show-hidden nil))))))
@@ -339,29 +359,23 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
             (etaf-batch
              (etaf-set-value (plist-get model :popover) nil)
              (etaf-set-value (plist-get model :peek)
-                             (list :record-id record-id
-                                   :base-id bid
-                                   :style style
-                                   :data rdata)))))))))
+                             (list :record-id record-id :base-id bid
+                                   :style style :data rdata)))))))))
 
 (defun tabella-model-close-peek (model)
   "Close active Side Peek or Center Peek drawer."
-  (etaf-batch
-   (etaf-set-value (plist-get model :popover) nil)
-   (etaf-set-value (plist-get model :peek) nil)))
+  (etaf-batch (etaf-set-value (plist-get model :popover) nil)
+              (etaf-set-value (plist-get model :peek) nil)))
 
 (defun tabella-model-cycle-peek-style (model)
   "Cycle active Peek between `side-peek', `center-peek', and `full-page'."
   (when-let* ((peek (etaf-value (plist-get model :peek))))
-    (let* ((cur (plist-get peek :style))
-           (next (pcase cur
-                   ('side-peek 'center-peek)
-                   ('center-peek 'full-page)
-                   (_ 'side-peek))))
+    (let ((next (pcase (plist-get peek :style)
+                  ('side-peek 'center-peek) ('center-peek 'full-page) (_ 'side-peek))))
       (tabella-model-open-record model (plist-get peek :record-id) next))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Computed Base Projection (Table Rows / Board Columns / Calculations)
+;;; Command Palette Workspace Search (invoked from event handlers, not render)
 ;;; ---------------------------------------------------------------------------
 
 (defun tabella-model-search-workspace (model query &optional limit)
@@ -375,8 +389,6 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
                    (plist-get snap :pages) bases (plist-get snap :records) "")
                   cap)
       (let* ((hits (tabella-store-search (plist-get model :store) trimmed cap))
-             (fts-pages (plist-get hits :pages))
-             (fts-recs (plist-get hits :records))
              (q (downcase trimmed))
              (items nil))
         (dolist (b bases)
@@ -387,14 +399,14 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
                 (push (list :kind 'base :id (alist-get 'id b)
                             :label (format "▤ %s" title) :detail "Base · 数据表")
                       items)))))
-        (dolist (pg fts-pages)
+        (dolist (pg (plist-get hits :pages))
           (unless (plist-get pg :archived)
             (push (list :kind 'page :id (plist-get pg :id)
                         :base-id (plist-get pg :base-id)
                         :label (format "◫ %s" (or (plist-get pg :title) ""))
                         :detail (or (plist-get pg :relpath) "Page"))
                   items)))
-        (dolist (rec fts-recs)
+        (dolist (rec (plist-get hits :records))
           (unless (or (plist-get rec :archived) (plist-get rec :page-id))
             (push (list :kind 'record :id (plist-get rec :id)
                         :base-id (plist-get rec :base-id)
@@ -407,58 +419,6 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
             (seq-take (tabella-query-search-workspace
                        (plist-get snap :pages) bases (plist-get snap :records) trimmed)
                       cap)))))))
-
-(defun tabella-model-base-projection (model &optional base-id view-id)
-  "Compute filtered, sorted, grouped, and calculated projection for current Base."
-  (let* ((store (plist-get model :store))
-         (snap (etaf-value (plist-get model :snapshot)))
-         (target (etaf-value (plist-get model :target)))
-         (bid (or base-id (and (eq (plist-get target :kind) 'base)
-                               (plist-get target :id))))
-         (base (and bid (tabella-model--find-base snap bid)))
-         (view (and base (tabella-model--active-view
-                          base (or view-id (plist-get target :view-id)))))
-         (search (string-trim (or (etaf-value (plist-get model :search)) ""))))
-    (when (and base view)
-      (let* ((raw-recs (tabella-store-records-for-base store bid))
-             (fts-recs (when (not (string-empty-p search))
-                         (seq-filter
-                          (lambda (r)
-                            (and (equal (plist-get r :base-id) bid)
-                                 (not (plist-get r :archived))))
-                          (plist-get (tabella-store-search store search 200)
-                                     :records))))
-             (candidates (if fts-recs fts-recs raw-recs))
-             (filtered (tabella-query-filter-records
-                        candidates base (alist-get 'filters view)
-                        (unless fts-recs search)))
-             (sorted (tabella-query-sort-records
-                      filtered base (alist-get 'sorts view)))
-             (vtype (or (alist-get 'type view) "table"))
-             (vis-fields (tabella-schema-visible-fields
-                          base view
-                          (if (equal vtype "board") "hide_when_empty" "always_shown")))
-             (calcs-spec (alist-get 'calculations view))
-             (calcs (mapcar
-                     (lambda (pair)
-                       (let* ((prop (car pair))
-                              (key (alist-get 'key prop))
-                              (ct (alist-get (intern key) calcs-spec)))
-                         (cons key (tabella-query-calculate sorted prop ct))))
-                     vis-fields))
-             (groups (when (equal vtype "board")
-                       (tabella-query-group-records
-                        sorted base
-                        (or (alist-get 'group_by view) "status")
-                        (alist-get 'board_settings view)))))
-        (list :base base
-              :view view
-              :view-type vtype
-              :fields vis-fields
-              :records sorted
-              :total-count (length raw-recs)
-              :calculations calcs
-              :groups groups)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Domain Mutations (with Undo support)
@@ -486,7 +446,6 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
          (snap (etaf-value (plist-get model :snapshot)))
          (base (tabella-model--find-base snap base-id))
          (defaults nil))
-    ;; Populate sensible schema defaults (e.g. first status)
     (dolist (prop (tabella-schema-properties base))
       (let ((k (alist-get 'key prop)))
         (unless (equal k "title")
@@ -583,9 +542,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
          (favs (copy-sequence (alist-get 'favorites ws)))
          (tid (plist-get target :id)))
     (when tid
-      (if (member tid favs)
-          (setq favs (delete tid favs))
-        (setq favs (append favs (list tid))))
+      (setq favs (if (member tid favs) (delete tid favs) (append favs (list tid))))
       (setf (alist-get 'favorites ws) favs)
       (tabella-store-save-workspace store ws)
       (tabella-model-refresh model))))
@@ -599,8 +556,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
       (let* ((rel (plist-get pg :relpath))
              (body (tabella-store-read-page-body store rel))
              (next (tabella-fm-toggle-checkbox body checkbox-index)))
-        (tabella-model-push-undo
-         model (list :kind 'page-body :relpath rel :body body))
+        (tabella-model-push-undo model (list :kind 'page-body :relpath rel :body body))
         (tabella-store-write-page-body store rel next)
         (tabella-model-refresh model)))))
 
@@ -609,17 +565,15 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
   (let* ((store (plist-get model :store))
          (snap (etaf-value (plist-get model :snapshot)))
          (pg (tabella-model--find-page snap page-id)))
-    (unless pg
-      (when (tabella-model--find-record snap page-id)
-        (tabella-store-materialize-record store page-id)
-        (setq snap (tabella-model-refresh model))
-        (setq pg (tabella-model--find-page snap page-id))))
+    (when (and (not pg) (tabella-model--find-record snap page-id))
+      (tabella-store-materialize-record store page-id)
+      (setq snap (tabella-model-refresh model)
+            pg (tabella-model--find-page snap page-id)))
     (when pg
       (let* ((rel (plist-get pg :relpath))
              (body (tabella-store-read-page-body store rel))
              (next (tabella-fm-append-block body kind title)))
-        (tabella-model-push-undo
-         model (list :kind 'page-body :relpath rel :body body))
+        (tabella-model-push-undo model (list :kind 'page-body :relpath rel :body body))
         (tabella-store-write-page-body store rel next)
         (etaf-set-value (plist-get model :block-menu-open) nil)
         (tabella-model-refresh model)))))
@@ -665,24 +619,18 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
          (snap (etaf-value (plist-get model :snapshot)))
          (base (tabella-model--find-base snap base-id)))
     (when base
-      (let* ((key (replace-regexp-in-string
-                   "[^a-z0-9_-]+" "_"
-                   (downcase (tabella-slugify name))))
-             (key (if (tabella-schema-valid-key-p key)
-                      key
+      (let* ((raw-key (replace-regexp-in-string
+                       "[^a-z0-9_-]+" "_" (downcase (tabella-slugify name))))
+             (key (if (tabella-schema-valid-key-p raw-key)
+                      raw-key
                     (format "col_%x" (mod (random 65535) 65535))))
-             (new-prop `((id . ,(tabella-new-id "prop"))
-                         (key . ,key)
-                         (name . ,name)
-                         (type . ,type)
-                         ,@(when (member type '("select" "multi_select"))
-                             '((options . nil)))
-                         ,@(when (equal type "status")
-                             '((options . (((id . "opt_todo") (name . "Todo") (group . "todo") (tone . "muted"))
-                                           ((id . "opt_done") (name . "Done") (group . "done") (tone . "ok"))))))))
+             (status-opts '(((id . "opt_todo") (name . "Todo") (group . "todo") (tone . "muted"))
+                            ((id . "opt_done") (name . "Done") (group . "done") (tone . "ok"))))
+             (new-prop `((id . ,(tabella-new-id "prop")) (key . ,key) (name . ,name) (type . ,type)
+                         ,@(when (member type '("select" "multi_select")) '((options . nil)))
+                         ,@(when (equal type "status") `((options . ,status-opts)))))
              (cp (copy-alist base)))
-        (setf (alist-get 'properties cp)
-              (append (alist-get 'properties cp) (list new-prop)))
+        (setf (alist-get 'properties cp) (append (alist-get 'properties cp) (list new-prop)))
         (tabella-store-save-base store cp)
         (tabella-model-refresh model)
         key))))
@@ -776,7 +724,8 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
           (let* ((dst-col (nth dst-idx cols))
                  (view (plist-get proj :view))
                  (gkey (or (alist-get 'group_by view) "status"))
-                 (new-val (if (plist-get dst-col :ungrouped) nil (plist-get dst-col :name))))
+                 (new-val (unless (plist-get dst-col :ungrouped)
+                            (plist-get dst-col :name))))
             (tabella-model-update-record-field model (plist-get card :id) gkey new-val)
             (etaf-set-value (plist-get model :board-sel)
                             (plist-put (plist-put (copy-sequence sel) :col dst-idx) :row 0))
@@ -842,65 +791,65 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
 ;;; Table / Board Cursor Movement
 ;;; ---------------------------------------------------------------------------
 
+(defun tabella-model--move-table-cursor (model proj dir)
+  "Move cursor in Table PROJ of MODEL by DIR."
+  (let* ((rows (plist-get proj :records))
+         (cols (plist-get proj :fields))
+         (sel (copy-sequence (etaf-value (plist-get model :table-sel))))
+         (r (or (plist-get sel :row) 0))
+         (c (or (plist-get sel :col) 0))
+         (max-r (max 0 (1- (length rows))))
+         (max-c (max 0 (1- (length cols)))))
+    (pcase dir
+      ('down (setq r (min max-r (1+ r)))) ('up (setq r (max 0 (1- r))))
+      ('right (setq c (min max-c (1+ c)))) ('left (setq c (max 0 (1- c)))))
+    (etaf-set-value (plist-get model :table-sel) (plist-put (plist-put sel :row r) :col c))
+    (when-let* ((peek (etaf-value (plist-get model :peek)))
+                (rec (nth r rows))
+                ((not (equal (plist-get peek :record-id) (plist-get rec :id)))))
+      (tabella-model-open-record model (plist-get rec :id) (plist-get peek :style)))))
+
+(defun tabella-model--move-board-cursor (model proj dir)
+  "Move cursor in Board PROJ of MODEL by DIR."
+  (let* ((sel (copy-sequence (etaf-value (plist-get model :board-sel))))
+         (cols (tabella-model--board-columns proj sel))
+         (c (max 0 (min (max 0 (1- (length cols))) (or (plist-get sel :col) 0))))
+         (r (or (plist-get sel :row) 0)))
+    (pcase dir
+      ('left (setq c (max 0 (1- c)) r 0))
+      ('right (setq c (min (max 0 (1- (length cols))) (1+ c)) r 0))
+      ('down
+       (let ((cards (plist-get (nth c cols) :records)))
+         (setq r (min (max 0 (1- (length cards))) (1+ r)))))
+      ('up (setq r (max 0 (1- r)))))
+    (setq sel (plist-put (plist-put sel :col c) :row r))
+    (etaf-set-value (plist-get model :board-sel) sel)
+    (when-let* ((peek (etaf-value (plist-get model :peek)))
+                (cards (plist-get (nth c cols) :records))
+                (rec (nth r cards))
+                ((not (equal (plist-get peek :record-id) (plist-get rec :id)))))
+      (tabella-model-open-record model (plist-get rec :id) (plist-get peek :style)))))
+
 (defun tabella-model-move-cursor (model dir)
   "Move cursor in active Table or Board view by DIR (`up' `down' `left' `right')."
   (when-let* ((proj (tabella-model-base-projection model)))
     (pcase (plist-get proj :view-type)
-      ("table"
-       (let* ((rows (plist-get proj :records))
-              (cols (plist-get proj :fields))
-              (sel (copy-sequence (etaf-value (plist-get model :table-sel))))
-              (r (or (plist-get sel :row) 0))
-              (c (or (plist-get sel :col) 0))
-              (max-r (max 0 (1- (length rows))))
-              (max-c (max 0 (1- (length cols)))))
-         (pcase dir
-           ('down (setq r (min max-r (1+ r))))
-           ('up (setq r (max 0 (1- r))))
-           ('right (setq c (min max-c (1+ c))))
-           ('left (setq c (max 0 (1- c)))))
-         (setq sel (plist-put (plist-put sel :row r) :col c))
-         (etaf-set-value (plist-get model :table-sel) sel)
-         ;; If Side Peek is open, live-sync Peek to newly focused row!
-         (when-let* ((peek (etaf-value (plist-get model :peek)))
-                     (rec (nth r rows))
-                     ((not (equal (plist-get peek :record-id) (plist-get rec :id)))))
-           (tabella-model-open-record model (plist-get rec :id) (plist-get peek :style)))))
-      ("board"
-       (let* ((sel (copy-sequence (etaf-value (plist-get model :board-sel))))
-              (cols (tabella-model--board-columns proj sel))
-              (c (max 0 (min (max 0 (1- (length cols))) (or (plist-get sel :col) 0))))
-              (r (or (plist-get sel :row) 0)))
-         (pcase dir
-           ('left (setq c (max 0 (1- c)) r 0))
-           ('right (setq c (min (max 0 (1- (length cols))) (1+ c)) r 0))
-           ('down
-            (let ((cards (plist-get (nth c cols) :records)))
-              (setq r (min (max 0 (1- (length cards))) (1+ r)))))
-           ('up (setq r (max 0 (1- r)))))
-         (setq sel (plist-put (plist-put sel :col c) :row r))
-         (etaf-set-value (plist-get model :board-sel) sel)
-         (when-let* ((peek (etaf-value (plist-get model :peek)))
-                     (cards (plist-get (nth c cols) :records))
-                     (rec (nth r cards))
-                     ((not (equal (plist-get peek :record-id) (plist-get rec :id)))))
-           (tabella-model-open-record model (plist-get rec :id) (plist-get peek :style))))))))
+      ("table" (tabella-model--move-table-cursor model proj dir))
+      ("board" (tabella-model--move-board-cursor model proj dir)))))
 
 (defun tabella-model-focused-record (model)
   "Return focused record plist in current Table or Board view, or nil."
   (when-let* ((proj (tabella-model-base-projection model)))
     (pcase (plist-get proj :view-type)
       ("table"
-       (let* ((sel (etaf-value (plist-get model :table-sel)))
-              (r (or (plist-get sel :row) 0)))
-         (nth r (plist-get proj :records))))
+       (nth (or (plist-get (etaf-value (plist-get model :table-sel)) :row) 0)
+            (plist-get proj :records)))
       ("board"
        (let* ((sel (etaf-value (plist-get model :board-sel)))
               (cols (tabella-model--board-columns proj sel))
               (c (max 0 (min (max 0 (1- (length cols))) (or (plist-get sel :col) 0))))
-              (cards (plist-get (nth c cols) :records))
-              (r (max 0 (min (max 0 (1- (length cards))) (or (plist-get sel :row) 0)))))
-         (nth r cards))))))
+              (cards (plist-get (nth c cols) :records)))
+         (nth (max 0 (min (max 0 (1- (length cards))) (or (plist-get sel :row) 0))) cards))))))
 
 (provide 'tabella-model)
 ;;; tabella-model.el ends here

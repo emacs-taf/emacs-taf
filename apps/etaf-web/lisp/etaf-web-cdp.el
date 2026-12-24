@@ -46,8 +46,8 @@
 (defvar etaf-web-cdp--tab-handlers (make-hash-table :test #'equal)
   "Map from logical tab id string to push-event handler `(MSG)'.")
 
-(defvar etaf-web-cdp--node-ok-cache 'unknown
-  "Cached result of Node.js 22+ availability probe (`t', `nil' or `unknown').")
+(defvar etaf-web-cdp--node-probe-cache (make-hash-table :test #'equal)
+  "Per-session memo table mapping `etaf-web-node-program' to `(EXE . OK-P)'.")
 
 ;;; ---------------------------------------------------------------------------
 ;;; Resource discovery & availability check
@@ -71,21 +71,32 @@
                            (expand-file-name "../backends/cdp-bridge/bridge.mjs" lib-dir))))))
     (cl-find-if #'file-readable-p candidates)))
 
+(defun etaf-web-cdp--probe-node (&optional program)
+  "Return memoized `(EXE . OK-P)' for NodeJS PROGRAM or default."
+  (let* ((prog-name (or program etaf-web-node-program))
+         (cached (gethash prog-name etaf-web-cdp--node-probe-cache 'miss)))
+    (if (not (eq cached 'miss))
+        cached
+      (let* ((exe (and (stringp prog-name)
+                       (not (string-empty-p prog-name))
+                       (executable-find prog-name)))
+             (ok (and exe
+                      (condition-case _err
+                          (with-temp-buffer
+                            (when (eql 0 (call-process exe nil t nil "-v"))
+                              (let ((ver (string-trim (buffer-string))))
+                                (and (string-match "\\`v\\([0-9]+\\)" ver)
+                                     (>= (string-to-number (match-string 1 ver))
+                                         22)))))
+                        (file-error nil))
+                      t))
+             (entry (cons exe ok)))
+        (puthash prog-name entry etaf-web-cdp--node-probe-cache)
+        entry))))
+
 (defun etaf-web-cdp--node-supported-p ()
   "Return non-nil when `etaf-web-node-program' is installed and >= Node 22."
-  (if (not (eq etaf-web-cdp--node-ok-cache 'unknown))
-      etaf-web-cdp--node-ok-cache
-    (let* ((exe (and (stringp etaf-web-node-program)
-                     (executable-find etaf-web-node-program)))
-           (ok (when exe
-                 (condition-case _err
-                     (with-temp-buffer
-                       (when (eql 0 (call-process exe nil t nil "-v"))
-                         (let ((ver (string-trim (buffer-string))))
-                           (and (string-match "\\`v\\([0-9]+\\)" ver)
-                                (>= (string-to-number (match-string 1 ver)) 22)))))
-                   (file-error nil)))))
-      (setq etaf-web-cdp--node-ok-cache (and ok t)))))
+  (cdr (etaf-web-cdp--probe-node)))
 
 (defun etaf-web-cdp-available-p ()
   "Return non-nil when Tier 3 live CDP rendering can run on this machine."
@@ -171,10 +182,11 @@
   "Ensure the shared CDP bridge subprocess is running and return it."
   (if (and etaf-web-cdp--proc (process-live-p etaf-web-cdp--proc))
       etaf-web-cdp--proc
-    (let ((node (executable-find etaf-web-node-program))
-          (script (etaf-web-cdp--bridge-script))
-          (chrome (etaf-web--browser-program)))
-      (unless (and node (etaf-web-cdp--node-supported-p))
+    (let* ((probed (etaf-web-cdp--probe-node))
+           (node (car probed))
+           (script (etaf-web-cdp--bridge-script))
+           (chrome (etaf-web--browser-program)))
+      (unless (and node (cdr probed))
         (signal 'etaf-web-error '("Tier 3 live mode requires Node.js 22 or newer")))
       (unless script
         (signal 'etaf-web-error '("Cannot locate etaf-web CDP bridge script")))

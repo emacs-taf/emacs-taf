@@ -862,6 +862,152 @@ Playback rate cycling callback of `etaf-media-watch-hud`.
 
 **See also.** `etaf-media-watch-hud`, `etaf-media-watch-set-speed`.
 
+#### Property: :on-prev
+
+Previous-item transport callback of `etaf-media-watch-hud`, `etaf-media-watch-keys` and `etaf-media-pip-standard-keys`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Invoked when switching to the previous playlist or queue item from the watch HUD, `P`/`<` in `etaf-media-watch-keys`, or `[` in `etaf-media-pip-standard-keys`.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-keys`, `etaf-media-pip-standard-keys`, `:on-next`.
+
+## Media image cache
+
+<!-- index: etaf-media-image-cache-create; etaf-media-image-cache-get; thumbnail cache -->
+
+Media feeds and video browsers load remote cover art and thumbnails asynchronously while bounding memory and disk usage. The `etaf-media-image-cache-*` interface pairs SHA-1 disk files with coalesced detached `curl` downloads, a 60-second negative retry cooldown, modification-time disk pruning, and an LRU in-memory Emacs image descriptor cache backed by `etaf-list-cache-create`.
+
+#### Function: etaf-media-image-cache-create (&rest options)
+
+Create a bounded asynchronous HTTP and LRU memory/disk image cache from keyword OPTIONS.
+
+**Arguments.** OPTIONS requires nonempty string `:cache-dir` and accepts `:max-memory-entries` (positive integer, default 256), `:max-disk-files` (positive integer, default 512), `:headers-fn` (zero- or one-argument callback returning HTTP headers), `:proxy-fn` (zero- or one-argument callback returning a proxy URL or nil), `:config-ttl` (nonnegative seconds memoizing zero-argument header/proxy callbacks, default 30.0), `:curl-program` (default `"curl"`), `:timeout` (positive seconds per download, default 15) and `:default-ext` (fallback extension, default `"jpg"`).
+
+**Returns.** An image cache handle.
+
+**Errors.** `user-error` when `:cache-dir` is missing or empty, or when numeric bounds are out of range.
+
+#### Function: etaf-media-image-cache-get (cache url &optional on-ready)
+
+Return the cached local file path for URL in CACHE immediately when present on disk, or start an asynchronous download.
+
+**Arguments.** CACHE is an image cache handle; URL is a remote image URL string; optional ON-READY is a one-argument callback `(PATH)` invoked once the download completes.
+
+**Semantics.** On a disk hit, updates the file modification time and LRU position and returns the path immediately. On a miss outside the 60-second negative failure window, coalesces concurrent requests for URL onto one detached `curl` process, renames the completed temporary file atomically, prunes excess disk files, and invokes queued ON-READY callbacks.
+
+**Returns.** Local file path string on an immediate hit, or nil while downloading or suppressed.
+
+#### Function: etaf-media-image-cache-file (cache url)
+
+Return the deterministic SHA-1 local file path under CACHE for URL without performing disk or network I/O.
+
+**Returns.** Expanded file path string, or nil when URL is empty.
+
+#### Function: etaf-media-image-cache-image (cache url &rest image-props)
+
+Return a bounded LRU-cached Emacs image descriptor for downloaded URL with IMAGE-PROPS, or nil when not yet on disk.
+
+**Semantics.** Forwards IMAGE-PROPS (such as `:max-width` and `:max-height`) to `create-image` and caches the resulting descriptor under `(URL IMAGE-PROPS)`.
+
+**Returns.** An Emacs image descriptor or nil.
+
+#### Function: etaf-media-image-cache-prune (cache)
+
+Delete the oldest cached files on disk in CACHE beyond `:max-disk-files` and evict matching descriptors from memory.
+
+**Returns.** The number of deleted files.
+
+#### Function: etaf-media-image-cache-clear (cache &optional delete-disk)
+
+Clear CACHE's in-memory descriptors, negative failure entries and cached header/proxy values, also deleting cached disk files when DELETE-DISK is non-nil.
+
+**Returns.** `t`.
+
+## Playback history and preference store
+
+<!-- index: etaf-media-history-open; etaf-media-history-save-position; playback history -->
+
+Media applications share per-item resume positions, recent watch lists and JSON-encoded user preferences through `etaf-media-history-*`. Stores persist via `etaf-db-open` when native SQLite is available and degrade transparently to in-memory hash tables when DB-PATH is nil, `:memory` or SQLite is unavailable.
+
+#### Function: etaf-media-history-open (db-path &rest options)
+
+Open a playback progress and preference store at DB-PATH.
+
+**Arguments.** DB-PATH is a SQLite file path, `":memory:"`, `:memory` or nil. OPTIONS accepts `:namespace` (string or symbol isolating records within a shared database, default `"default"`) and `:max-entries` (positive integer cap per namespace, default 1000).
+
+**Returns.** A media history store handle.
+
+#### Function: etaf-media-history-close (store)
+
+Close media history STORE idempotently, closing the underlying SQLite connection once no other open store shares its path.
+
+**Returns.** `t` on first close, nil when already closed.
+
+#### Function: etaf-media-history-save-position (store item-id position &optional duration metadata)
+
+Upsert playback POSITION (seconds), optional DURATION and JSON-serializable METADATA for ITEM-ID in STORE, pruning oldest entries beyond `:max-entries`.
+
+**Returns.** The saved progress plist `(:item-id :position :duration :updated-at :metadata)`.
+
+#### Function: etaf-media-history-get-position (store item-id)
+
+Return the saved progress plist `(:item-id :position :duration :updated-at :metadata)` for ITEM-ID in STORE, or nil when absent.
+
+**Returns.** Progress plist or nil.
+
+#### Function: etaf-media-history-recent (store &optional limit)
+
+Return recent item progress plists from STORE ordered from most recently updated to oldest, capped at optional nonnegative integer LIMIT (default `:max-entries`).
+
+**Returns.** A list of progress plists.
+
+#### Function: etaf-media-history-remove (store item-id)
+
+Remove ITEM-ID from STORE's playback progress table.
+
+**Returns.** Non-nil when an entry was removed, nil otherwise.
+
+#### Function: etaf-media-history-put-pref (store key value)
+
+Persist JSON-encoded preference VALUE under string or symbol KEY in STORE's namespace and return VALUE.
+
+**Returns.** VALUE.
+
+#### Function: etaf-media-history-get-pref (store key &optional default)
+
+Read preference KEY from STORE's namespace, returning DEFAULT when unset.
+
+**Returns.** Decoded Lisp value or DEFAULT.
+
+## Background headless audio
+
+<!-- index: etaf-media-bg-audio-start; etaf-media-bg-audio-stop; background audio -->
+
+Audio players and background listening modes run detached headless audio streams without a video canvas via `etaf-media-bg-audio-*`, preferring `mpv --no-video` and falling back to `ffplay -nodisp -autoexit`.
+
+#### Function: etaf-media-bg-audio-start (&rest spec)
+
+Start a detached headless audio-only subprocess from keyword SPEC and return its handle.
+
+**Arguments.** SPEC supplies `:audio-url`, `:file` or `:url` (required) and optional `:headers`, `:proxy`, `:start-seconds`, `:volume`, `:speed` and `:on-exit` (called with zero arguments or the process result plist on natural completion).
+
+**Returns.** An opaque background audio handle.
+
+**Errors.** `user-error` when no media source is supplied or neither `mpv` nor `ffplay` is installed.
+
+#### Function: etaf-media-bg-audio-stop (handle)
+
+Stop background audio subprocess HANDLE idempotently without running `:on-exit`.
+
+**Returns.** Non-nil when a live job was cancelled, nil otherwise.
+
+#### Function: etaf-media-bg-audio-live-p (handle)
+
+Return non-nil while background audio subprocess HANDLE is actively running.
+
+**Returns.** `t` while live, nil otherwise.
+
 ## Errors and recovery
 
 <!-- index: video failures; optional dependency degradation -->

@@ -39,16 +39,34 @@
   "Close current docked window or floating posframe without disposing session."
   (let ((etaf-devtools--remounting t))
     (when (and etaf-devtools--active-posframe
+               (fboundp 'etaf-posframe-live-p)
+               (etaf-posframe-live-p etaf-devtools--active-posframe)
                (fboundp 'etaf-posframe-hide))
-      (ignore-errors (etaf-posframe-hide etaf-devtools--active-posframe)))
+      (etaf-posframe-hide etaf-devtools--active-posframe))
     (setq etaf-devtools--active-posframe nil)
     (when-let* ((buf (get-buffer etaf-devtools--buffer-name)))
       (dolist (win (get-buffer-window-list buf nil t))
-        (when (window-live-p win)
-          (ignore-errors (delete-window win))))
-      (ignore-errors (etaf-app-close buf))
+        (when (and (window-live-p win) (eq (window-deletable-p win) t))
+          (delete-window win)))
+      (when (etaf-app-buffer etaf-devtools--buffer-name)
+        (etaf-app-close etaf-devtools--buffer-name))
       (when (buffer-live-p buf)
         (kill-buffer buf)))))
+
+(defun etaf-devtools--display-docked-buffer (buf params)
+  "Display DevTools BUF in side window PARAMS when splittable, else fallback."
+  (etaf-devtools--register-own-buffer buf)
+  (let* ((fr (selected-frame))
+         (can-side (and (frame-live-p fr)
+                        (not (frame-parameter fr 'unsplittable))
+                        (not (window-minibuffer-p (frame-root-window fr)))
+                        (>= (frame-width fr) 56)
+                        (>= (frame-height fr) 16)))
+         (win (or (and can-side (display-buffer-in-side-window buf params))
+                  (display-buffer buf))))
+    (when (window-live-p win)
+      (select-window win))
+    win))
 
 (defun etaf-devtools--mount-docked (session side)
   "Mount SESSION into a docked Emacs side window on SIDE (`right' or `bottom')."
@@ -58,34 +76,25 @@
          (rw (min etaf-devtools-right-width (max 28 (- fw 24))))
          (bh (min etaf-devtools-bottom-height (max 8 (/ fh 2))))
          (params (if (eq side 'bottom)
-                     `((side . bottom)
-                       (slot . 0)
-                       (window-height . ,bh))
-                   `((side . right)
-                     (slot . 0)
-                     (window-width . ,rw))))
+                     `((side . bottom) (slot . 0) (window-height . ,bh))
+                   `((side . right) (slot . 0) (window-width . ,rw))))
          (buf (etaf-app-open
                etaf-devtools--buffer-name
                (etaf-devtools--root-view session)
                :state session
                :mode-line t
                :display (lambda (b)
-                          (etaf-devtools--register-own-buffer b)
-                          (let ((win (or (ignore-errors
-                                           (display-buffer-in-side-window b params))
-                                         (display-buffer b))))
-                            (when (window-live-p win)
-                              (select-window win))
-                            win))
+                          (etaf-devtools--display-docked-buffer b params))
                :on-close (lambda ()
                            (when (and (not etaf-devtools--remounting)
                                       (eq etaf-devtools--active-session session))
                              (setq etaf-devtools--active-session nil)
                              (etaf-devtools--session-dispose session))))))
     (etaf-devtools--register-own-buffer buf)
-    (when-let* ((win (get-buffer-window buf t))
-                (rt (etaf-runtime-for-buffer buf)))
-      (ignore-errors (etaf-refit rt win)))
+    (let ((win (get-buffer-window buf t))
+          (rt (etaf-runtime-for-buffer buf)))
+      (when (and (window-live-p win) rt (etaf-runtime-mounted-p rt))
+        (etaf-refit rt win)))
     buf))
 
 (defun etaf-devtools--mount-posframe (session)
@@ -124,7 +133,8 @@
     (unless (etaf-devtools-session-on-inspect session)
       (setf (etaf-devtools-session-on-inspect session) #'etaf-devtools-inspect))
     (unless (etaf-devtools-session-on-toggle-dock session)
-      (setf (etaf-devtools-session-on-toggle-dock session) #'etaf-devtools-toggle-dock)))
+      (setf (etaf-devtools-session-on-toggle-dock session)
+            #'etaf-devtools-toggle-dock)))
   session)
 
 (defun etaf-devtools--mount-session (session)
@@ -135,6 +145,17 @@
       ('posframe (etaf-devtools--mount-posframe session))
       ('bottom (etaf-devtools--mount-docked session 'bottom))
       (_ (etaf-devtools--mount-docked session 'right)))))
+
+(defun etaf-devtools--resolve-command-target (&optional runtime)
+  "Resolve target ETAF Runtime for interactive commands from RUNTIME or context."
+  (or (and runtime (etaf-runtime-mounted-p runtime) runtime)
+      (let ((cur (etaf-runtime-for-buffer (current-buffer))))
+        (and cur (not (etaf-devtools--own-runtime-p cur)) cur))
+      (and etaf-devtools--active-session
+           (etaf-devtools-session-alive-p etaf-devtools--active-session)
+           (etaf-value
+            (etaf-devtools-session-target-ref etaf-devtools--active-session)))
+      (car (etaf-devtools--candidate-runtimes))))
 
 ;;;###autoload
 (defun etaf-devtools-create (&optional target)
@@ -173,7 +194,8 @@ Intended for embedding or `etaf-posframe-register-app'."
             (if (eq dock 'posframe)
                 (unless (and etaf-devtools--active-posframe
                              (fboundp 'etaf-posframe-live-p)
-                             (etaf-posframe-live-p etaf-devtools--active-posframe))
+                             (etaf-posframe-live-p
+                              etaf-devtools--active-posframe))
                   (etaf-devtools--mount-posframe session))
               (if-let* ((buf (get-buffer etaf-devtools--buffer-name))
                         (win (get-buffer-window buf t)))
@@ -203,34 +225,32 @@ Intended for embedding or `etaf-posframe-register-app'."
 (defun etaf-devtools-toggle-dock ()
   "Cycle `etaf-devtools' placement between right, bottom and floating posframe."
   (interactive)
-  (let ((session (or (and etaf-devtools--active-session
-                          (etaf-devtools-session-alive-p etaf-devtools--active-session)
-                          etaf-devtools--active-session)
-                     (etaf-devtools-open))))
-    (let* ((cur (etaf-value (etaf-devtools-session-dock-ref session)))
-           (next (pcase cur
-                   ('right 'bottom)
-                   ('bottom (if (etaf-devtools--posframe-ready-p) 'posframe 'right))
-                   (_ 'right))))
-      (etaf-set-value (etaf-devtools-session-dock-ref session) next)
-      (etaf-devtools--mount-session session)
-      next)))
+  (let* ((session (or (and etaf-devtools--active-session
+                           (etaf-devtools-session-alive-p
+                            etaf-devtools--active-session)
+                           etaf-devtools--active-session)
+                      (etaf-devtools-open)))
+         (cur (etaf-value (etaf-devtools-session-dock-ref session)))
+         (next (pcase cur
+                 ('right 'bottom)
+                 ('bottom (if (etaf-devtools--posframe-ready-p)
+                              'posframe
+                            'right))
+                 (_ 'right))))
+    (etaf-set-value (etaf-devtools-session-dock-ref session) next)
+    (etaf-devtools--mount-session session)
+    next))
 
 ;;;###autoload
 (defun etaf-devtools-inspect (&optional runtime)
   "Start interactive Element Picker on RUNTIME (or current ETAF buffer)."
   (interactive)
-  (let* ((rt (or (and runtime (etaf-runtime-mounted-p runtime) runtime)
-                 (let ((cur (etaf-runtime-for-buffer (current-buffer))))
-                   (and cur (not (etaf-devtools--own-runtime-p cur)) cur))
-                 (and etaf-devtools--active-session
-                      (etaf-devtools-session-alive-p etaf-devtools--active-session)
-                      (etaf-value (etaf-devtools-session-target-ref etaf-devtools--active-session)))
-                 (car (etaf-devtools--candidate-runtimes)))))
+  (let ((rt (etaf-devtools--resolve-command-target runtime)))
     (unless (and rt (etaf-runtime-mounted-p rt))
       (user-error "没有已挂载的 ETAF 应用可供拾取"))
     (let ((session (or (and etaf-devtools--active-session
-                            (etaf-devtools-session-alive-p etaf-devtools--active-session)
+                            (etaf-devtools-session-alive-p
+                             etaf-devtools--active-session)
                             etaf-devtools--active-session)
                        (etaf-devtools-open rt))))
       (etaf-devtools--picker-start
@@ -248,24 +268,19 @@ Intended for embedding or `etaf-posframe-register-app'."
   "Toggle Highlight Updates flash overlays on RUNTIME (or current ETAF buffer).
 With positive ARG enable, non-positive disable, nil toggle."
   (interactive "P")
-  (let* ((rt (or (and runtime (etaf-runtime-mounted-p runtime) runtime)
-                 (let ((cur (etaf-runtime-for-buffer (current-buffer))))
-                   (and cur (not (etaf-devtools--own-runtime-p cur)) cur))
-                 (and etaf-devtools--active-session
-                      (etaf-devtools-session-alive-p etaf-devtools--active-session)
-                      (etaf-value (etaf-devtools-session-target-ref etaf-devtools--active-session)))
-                 (car (etaf-devtools--candidate-runtimes)))))
+  (let ((rt (etaf-devtools--resolve-command-target runtime)))
     (unless (and rt (etaf-runtime-mounted-p rt))
       (user-error "当前没有已挂载的 ETAF 应用"))
     (let* ((cur (etaf-devtools--highlight-enabled-p rt))
            (next (cond ((null arg) (not cur))
                        ((> (prefix-numeric-value arg) 0) t)
-                       (t nil))))
+                       (t nil)))
+           (sess etaf-devtools--active-session))
       (etaf-devtools--set-highlight-updates rt next)
-      (when (and etaf-devtools--active-session
-                 (etaf-devtools-session-alive-p etaf-devtools--active-session)
-                 (eq rt (etaf-value (etaf-devtools-session-target-ref etaf-devtools--active-session))))
-        (etaf-set-value (etaf-devtools-session-highlight-ref etaf-devtools--active-session) next))
+      (when (and sess
+                 (etaf-devtools-session-alive-p sess)
+                 (eq rt (etaf-value (etaf-devtools-session-target-ref sess))))
+        (etaf-set-value (etaf-devtools-session-highlight-ref sess) next))
       (when (called-interactively-p 'interactive)
         (message "%s 重绘热区闪框: %s"
                  (etaf-devtools--runtime-label rt)
@@ -275,7 +290,8 @@ With positive ARG enable, non-positive disable, nil toggle."
 ;;;###autoload
 (defun etaf-devtools-doctor ()
   "Report runtime prerequisites and optional capabilities for `etaf-devtools'."
-  (let ((has-posframe (and (ignore-errors (and (require 'etaf nil t) (require 'posframe nil t)))
+  (let ((has-posframe (and (require 'etaf nil t)
+                           (require 'posframe nil t)
                            (fboundp 'etaf-posframe-show))))
     (list :required
           (list (list :name "ETAF Runtime introspection"

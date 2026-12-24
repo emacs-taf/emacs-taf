@@ -29,6 +29,8 @@
 (require 'seq)
 (require 'subr-x)
 (require 'json)
+(require 'parse-time)
+(require 'time-date)
 (require 'url)
 (require 'url-parse)
 (require 'etaf-rss-theme)
@@ -58,11 +60,10 @@ such item from growing the store without bound.")
   "Parse TEXT as XML and return its tree, or nil when it is not XML.
 The parse runs in a temporary buffer; malformed documents return nil instead
 of signalling, because a caller decides whether that means autodiscovery."
-  (condition-case nil
-      (with-temp-buffer
-        (insert text)
-        (libxml-parse-xml-region (point-min) (point-max)))
-    (error nil)))
+  (when (stringp text)
+    (with-temp-buffer
+      (insert text)
+      (libxml-parse-xml-region (point-min) (point-max)))))
 
 (defun etaf-rss--children (node)
   "Return NODE's children, or nil when it is not an element."
@@ -215,7 +216,7 @@ TEXT may be a single feed or an array of feeds; the first one is used."
   (let* ((data (condition-case nil
                    (json-parse-string text :object-type 'alist
                                       :false-object :false :null-object nil)
-                 (error (signal 'etaf-rss-error '("无法解析的 JSON 订阅")))))
+                 (json-error (signal 'etaf-rss-error '("无法解析的 JSON 订阅")))))
          (data (if (vectorp data) (aref data 0) data)))
     (unless (listp data)
       (signal 'etaf-rss-error '("JSON 订阅不是对象")))
@@ -374,6 +375,15 @@ that advertise a feed but are themselves folders are also walked."
 ;;; Times and text
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-rss--encode-parsed-time (text)
+  "Parse time string TEXT via `parse-time-string'; return float time or nil."
+  (let ((pt (parse-time-string text)))
+    (when (and (nth 3 pt) (nth 4 pt) (nth 5 pt)
+               (<= 1 (nth 4 pt) 12) (<= 1 (nth 3 pt) 31))
+      (condition-case nil
+          (float-time (encode-time (decoded-time-set-defaults pt)))
+        ((range-error arith-error wrong-type-argument) nil)))))
+
 (defun etaf-rss-parse-time (value)
   "Return VALUE as a float time, or nil when it carries no date.
 RFC 822 (`Mon, 02 Oct 2023 15:04:05 GMT'), ISO 8601 and plain
@@ -390,10 +400,8 @@ instead of signalling, so one bad item never fails a whole feed."
                         "\\1 " text))
            (normalized (replace-regexp-in-string
                         "\\(Z\\|[+-][0-9][0-9]:?[0-9][0-9]\\)\\'" "" normalized)))
-      (or (ignore-errors (float-time (date-to-time text)))
-          (ignore-errors (float-time (encode-time (parse-time-string text))))
-          (ignore-errors (float-time (encode-time (parse-time-string normalized))))
-          (ignore-errors (float-time (date-to-time normalized))))))))
+      (or (etaf-rss--encode-parsed-time text)
+          (etaf-rss--encode-parsed-time normalized))))))
 
 (defun etaf-rss-format-time (time)
   "Return TIME as a sortable `YYYY-MM-DD HH:MM' string, or an empty string."
@@ -437,11 +445,10 @@ instead of signalling, so one bad item never fails a whole feed."
 
 (defun etaf-rss--html-tree (html)
   "Parse HTML and return its tree, or nil when it cannot be parsed."
-  (condition-case nil
-      (with-temp-buffer
-        (insert (or html ""))
-        (libxml-parse-html-region (point-min) (point-max)))
-    (error nil)))
+  (when (stringp html)
+    (with-temp-buffer
+      (insert html)
+      (libxml-parse-html-region (point-min) (point-max)))))
 
 (defun etaf-rss-render-html (html)
   "Render article HTML into reading blocks.

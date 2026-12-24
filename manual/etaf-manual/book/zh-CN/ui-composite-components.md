@@ -137,6 +137,10 @@ Markdown 正文渲染把 Markdown 文本转换成普通 ETAF View，供 Markdown
 
 按文档顺序返回 BLOCKS 的 View 列表，空输入返回 nil。相邻块之间隔一个空行，TIGHT 非 nil 时去掉。返回列表不带容器，调用方自行包裹；需要脚注定义时再渲染 `:footnotes` 的 View 并追加。环境 plist 的 `:palette` 必需，它是语义颜色键到颜色的 alist（`:ink`、`:muted`、`:faint`、`:heading`、`:accent`、`:accent-soft`、`:panel`、`:code-bg`（可选；行内代码与代码块有它时用它，否则回退 `:panel`）、`:border`、`:quote-bg`、`:quote-bar`、`:table-header`、`:table-stripe`、`:heading-rule`（可选；一级与二级标题下方的分隔线缺省时用 `:border`）、`:ok`、`:ok-soft`、`:warn`、`:warn-soft`、`:danger`、`:danger-soft`、`:important` 与 `:important-soft`）；每个颜色都经它读取，因此换调色板不会漏出半更新的颜色，未知键报 `error→ etaf-doc-markdown-error`。其余可选项都是回调：`:open-link` 收到链接 URL，每个渲染出的链接还以 `:accent-soft` 调色板颜色作为指针悬停底色；`:footnote-jump` 收到脚注标签；`:footnote-ref (label)` 返回挂到脚注定义盒上的宿主 `:ref` 符号；`:footnote-back (label)` 在每条脚注定义末尾追加可点击的 `↩` 返回控件；`:on-copy (kind text lines)` 在代码块复制按钮写入剪贴板后收到通知；`:render-media (kind node env)` 返回媒体的 View，KIND 为 `image`、`video`、`inline-image`、`table-image` 或 `html-media`（`table-image` 时 ENV 提供 `:table-cell` t、等于单元格内容宽度的 `:width` 与 `:table-cell-width` 以及 `:table-cell-align`），没有它时媒体退化为 alt 文本或 URL；`:render-code-block (block env)` 可为代码块返回 View，返回 nil 保留默认围栏块；`:code-link (text)` 以每个 code span 的文本调用，可返回 URL 或 (URL . HELP) cons 把该 span 变成链接，它保留代码样式，激活时用 URL 调 `:open-link`，帮助回显为 HELP 或 URL；`:alert-labels` 按种类覆盖告警标签；`:features` 是文档解析出的扩展 plist，控制告警块是否渲染为 callout；`:line-grid` 非 nil 时每一行都保持标准行高，供与其他内容并排滚动的文档使用：标题与脚注引用沿用正文字号，一级标题改用强调色，二级标题加左侧强调条，滚动时显露的行不会改变高度。没有 `:line-grid` 时，一级与二级标题在文字下方画一条 `:heading-rule` 的分隔线，标题色与正文同色的主题里也能分出层级；带语言的围栏块以一条包含语言名的标题条开始，标题条下压一条分隔线，标签因此框住整块而不是浮在第一行上；引用块的正文字用 `:muted` 上色，链接与代码保留各自设的颜色。表格整张是一个 grid：列轨道只解析一次，所有行共用同一组列边界，所以横竖都对齐，任何一行的长单元格都不会把该行挤出列线。各列按最宽单元格的内容分配宽度，并为每列保留一个不可再窄的下限：窄字符组成的一个词（单词、标识符、代码片段）整词保留，含宽字符的一段按固定上限（12 格）计入下限——中文可在字间断行，长句不必撑宽整列。较长的单元格在词边界换行。容器装不下各列下限时表格按底线上限溢出，而不是把列压到词以下。表格画外框，列与列之间、行与行之间统一画细线，表头行通过底色与加粗字重区分（不加粗表头底线，也不画正文行斑马纹）。HTML 注释渲染为空。
 
+#### Function: etaf-doc-markdown-render (source env &optional flavor tight)
+
+在渲染环境 ENV 中解析并渲染 Markdown SOURCE，返回单个 ETAF View（无有效块时返回 nil）。SOURCE 可为 Markdown 字符串（按可选 FLAVOR 解析）、`etaf-doc-markdown-parse` 返回的文档 plist 或块 plist 列表；ENV 可为渲染环境 plist（`:palette` 同时接受双主题调色板 plist 与语义颜色 alist）或直接传入调色板；TIGHT 非 nil 时省略块间空行。
+
 #### Variable: etaf-doc-markdown-flavor
 
 `etaf-doc-markdown-parse` 的默认方言。
@@ -277,6 +281,14 @@ Markdown 文档操作被拒绝时的条件。
 
 ### 文档缓存
 
+#### Function: etaf-doc-cache-directory (&optional subdir)
+
+返回统一的 `~/.cache/etaf-doc/` 缓存根目录（尊重非空的 `XDG_CACHE_HOME`），或返回其下以路径分隔符结尾的 SUBDIR 子目录（`images`、`qrcode`、`typeset` 或 `diagrams`，支持符号或字符串）。
+
+#### Function: etaf-doc-cache-schedule-refresh (session on-refresh &optional pending-key delay timer-key)
+
+将 plist 会话 SESSION 的异步资产重绘请求合并到单个 DELAY 秒（默认 0.12 秒）定时器上；触发时若 SESSION 的 `:buffer`（当存在该键时）仍存活则调用 `(ON-REFRESH SESSION)`。PENDING-KEY 默认为 `:asset-refresh-pending`；可选 TIMER-KEY 在 SESSION 上记录定时器句柄。
+
 #### Function: etaf-doc-cache-prune-directory (directory &optional max-bytes max-files)
 
 调度 DIRECTORY 的延迟空闲 LRU 清理，使磁盘总占用不超过 MAX-BYTES 且文件数不超过 MAX-FILES。同一目录的重复调用合并到同一个空闲定时器上，避免缓存写入阻塞渲染。
@@ -357,6 +369,34 @@ Markdown 文档操作被拒绝时的条件。
 
 按 INK 与 PAGE-BG 调整 SVG 中的单色黑白填充与描边。
 
+#### Function: etaf-doc-typeset-failed-p (key &optional ttl)
+
+若排版缓存键 KEY 在最近 TTL 秒（默认 120 秒）内记录过失败，返回对应的失败原因字符串，否则返回 nil。
+
+#### Function: etaf-doc-typeset-record-failure (key &optional message)
+
+以当前时间戳记录排版缓存键 KEY 的失败消息 MESSAGE，防止坏公式或坏图表在冷却窗口内反复重试。
+
+#### Function: etaf-doc-typeset-clear-failed (&optional key)
+
+清除排版缓存键 KEY 的失败记录；KEY 为 nil 时清空全部排版失败记录。
+
+#### Function: etaf-doc-typeset-page-colors (palette &optional background)
+
+从 PALETTE（语义颜色 alist、双主题调色板 plist 或渲染环境 plist）与可选覆盖色 BACKGROUND 中提取 12 个 `#rrggbb` 页面颜色角色（`:ink`、`:panel`、`:panel2`、`:border`、`:muted`、`:quote`、`:accent`、`:ok`、`:warn`、`:important`、`:danger` 与 `:page`）。
+
+#### Function: etaf-doc-typeset-external-available-p (kind)
+
+当外部图表引擎可执行文件 KIND（`dot`、`graphviz` 或 `plantuml`）在 `exec-path` 中可用时返回非 nil。
+
+#### Function: etaf-doc-typeset-request-external (key kind source palette &optional cache-dir on-done on-error options)
+
+异步运行 `dot`/`graphviz` 或 `plantuml` 将 SOURCE 渲染并按 PALETTE 着色后写入 `CACHE-DIR/KEY.svg`，成功时调用 `(ON-DONE PATH)`，失败时记录 120 秒失败冷却并调用 `(ON-ERROR MESSAGE)`。OPTIONS 接受 `:timeout`（默认 20）、`:live-p` 与 `:force`。
+
+#### Function: etaf-doc-typeset-figure-view (kind path &optional options)
+
+将已缓存的 KIND（`math`、`mermaid`、`dot` 或 `plantuml`）公式或图表 SVG 文件 PATH 渲染为定尺 ETAF View。OPTIONS 接受 `:width`、`:viewport-width`、`:scale`、`:pixels`、`:max-rows`、`:cell-metrics`、`:palette`、`:eq-number`、`:caption`、`:on-activate` 与 `:help-echo`。
+
 #### Function: etaf-doc-typeset-write-svg (cache-dir key svg)
 
 清理并原子写出 SVG 至 `CACHE-DIR/KEY.svg`，返回写入路径。
@@ -366,6 +406,14 @@ Markdown 文档操作被拒绝时的条件。
 #### Variable: etaf-doc-theme-palettes
 
 跨文档应用共享的精选阅读调色板（`dark`、`light`、`sepia`）。
+
+#### Function: etaf-doc-theme-color (palette key &optional fallback)
+
+从 PALETTE（双主题调色板 plist 或文档语义颜色 alist）读取语义颜色键 KEY，未定义时返回 FALLBACK。
+
+#### Function: etaf-doc-theme-palette (palette)
+
+将 PALETTE（双主题调色板 plist 或语义颜色 alist）归一化为完整的文档语义颜色 alist。
 
 #### Function: etaf-doc-theme-hex-color (color)
 
@@ -437,6 +485,10 @@ Markdown 文档操作被拒绝时的条件。
 
 对 DIR 所在工作区异步执行 Git 或 Jujutsu 差异查询，完成后调用 `(ON-DONE RESULT)`。OPTIONS 接受 `:rev` 与 `:path`。
 
+#### Function: etaf-doc-assets-run-command (dir command on-state &optional options)
+
+经确认后在沙箱工作区 DIR 内异步执行 Runbook 命令 COMMAND，在启动与结束时向 ON-STATE 推送 `(:status :exit :duration :output :lines)` 状态 plist。OPTIONS 接受 `:cwd`（限制在工作区根目录内）、`:policy`（默认 `ask`、或 `t` / nil）、`:confirm-fn`、`:on-action`、`:timeout`（默认 25）、`:max-lines`（默认 80）与 `:name`。
+
 ### 文档节点协议
 
 #### Function: etaf-doc-protocol-convert (type value)
@@ -462,6 +514,78 @@ Markdown 文档操作被拒绝时的条件。
 #### Function: etaf-doc-protocol-load-directory (directory &optional label)
 
 按文件名排序加载 DIRECTORY 下的所有 `.el` 扩展文件，诊断信息中使用 LABEL 标识来源。
+
+#### Function: etaf-doc-registry-create (&rest options)
+
+根据关键字参数 OPTIONS（`:name`、`:contract`、`:error-symbol`、`:diagnostic-style`、`:allow-nil-default`、`:strict-rules`、`:syntax-prefix`、`:describe-style` 与自定义节点读取器 `:node-type-fn`、`:node-attrs-fn`、`:node-derived-fn`、`:node-children-fn`、`:node-line-fn`、`:node-errors-fn`）创建参数化文档节点 schema 与样式规则注册表。
+
+#### Function: etaf-doc-registry-define (registry type &rest args)
+
+使用关键字参数 ARGS（`:shipped`、`:extends`、`:replace`、`:name`、`:summary`、`:attrs`、`:derived`、`:accepts`、`:child-syntax`、`:contract` 与 `:view`）在 REGISTRY 中注册或更新节点类型 TYPE，并递增注册表修订号。
+
+#### Function: etaf-doc-registry-undefine (registry type)
+
+恢复内置节点类型 TYPE 的出厂定义，或从 REGISTRY 中移除用户自定义节点类型 TYPE 与对应的标签样式规则，同时递增修订号。
+
+#### Function: etaf-doc-registry-get (registry type-or-name)
+
+按符号或文档名字符串 TYPE-OR-NAME 查找并返回 REGISTRY 中的节点定义 plist，未知时返回 nil。
+
+#### Function: etaf-doc-registry-find-by-name (registry name)
+
+在 REGISTRY 中忽略大小写查找 `:name` 与字符串 NAME 匹配的节点，返回 `(TYPE . DEFINITION)` 或 nil。
+
+#### Function: etaf-doc-registry-list (registry)
+
+按字母顺序返回 REGISTRY 中已注册的全部节点类型符号列表。
+
+#### Function: etaf-doc-registry-revision (registry)
+
+返回 REGISTRY 的单调递增整数修订号。
+
+#### Function: etaf-doc-registry-styles (registry)
+
+按安装顺序返回 REGISTRY 中的 `(SELECTOR (KEY VAL) ...)` 样式规则列表。
+
+#### Function: etaf-doc-registry-derived-attributes (registry type)
+
+以非关键字符号列表返回节点类型 TYPE 在 REGISTRY 中声明的派生属性名。
+
+#### Function: etaf-doc-registry-set-attr (registry selector rules)
+
+在 REGISTRY 中为 SELECTOR（标签符号、支持 `tag`/`.class`/`#id`/`[attr=val]` 的 CSS 选择器字符串或 `(TYPE ...)` 列表）安装或替换样式规则 RULES；RULES 为 nil 时移除匹配规则。
+
+#### Function: etaf-doc-registry-clear-attrs (registry &optional selector)
+
+清空 REGISTRY 中的全部样式规则，或仅清除与可选 SELECTOR 匹配的规则，并返回剩余规则列表。
+
+#### Function: etaf-doc-registry-set-view (registry type function &rest args)
+
+在 REGISTRY 中为节点类型 TYPE 设置绘制函数 FUNCTION（传入 nil 时恢复默认或内置视图），ARGS 支持 `:style-keys` 与 `:replace`。
+
+#### Function: etaf-doc-registry-resolve-attr (registry node key &optional parent-node)
+
+按 REGISTRY 的层叠顺序（派生属性、匹配样式规则、节点显式属性、schema `:default`）解析 NODE（结合可选父节点 PARENT-NODE 的子属性声明）上属性 KEY 的最终生效值。
+
+#### Function: etaf-doc-registry-resolve-attrs (registry node &optional parent-node)
+
+将 NODE（结合可选 PARENT-NODE）在 REGISTRY 中的全部声明属性、派生属性与样式规则属性解析为全新 plist。
+
+#### Function: etaf-doc-registry-validate (registry node &optional parent-node format)
+
+对照 REGISTRY 与可选 PARENT-NODE 校验 NODE；合法返回 nil，有误时按 FORMAT（默认 `strings`，可选 `pairs` 或 `plists`）返回诊断列表。
+
+#### Function: etaf-doc-registry-describe (registry &optional type)
+
+将 REGISTRY 中的全部节点定义（或指定节点类型 TYPE）格式化为可读检视文本，列出文档写法、派生属性、常规属性、可接受子节点与活动样式规则。
+
+#### Variable: etaf-doc-standard-catalog-types
+
+由 `etaf-doc-install-standard-catalog` 安装的标准共享容器、提示块、集合、可视化与活文档部件 schema 符号有序列表。
+
+#### Function: etaf-doc-install-standard-catalog (registry &rest hooks)
+
+将 `etaf-doc-standard-catalog-types` 中的全部标准共享容器与活文档部件 schema 一次性安装进 REGISTRY，由格式适配关键字参数 HOOKS（`:dialect`、`:include-child-nodes`、`:ctx-fn`、`:render-children`、`:inline-text`、`:asset-data`、`:typeset-view` 与各部件数据提取钩子）配置格式差异，并返回 REGISTRY。
 
 ### 编辑类组件
 
@@ -806,6 +930,10 @@ Markdown 文档操作被拒绝时的条件。
 #### Function: etaf-doc-node-link-card-view (ctx &optional opts)
 
 在 CTX 中按可选 OPTS 渲染可点击的 `link-card` 链接卡 View。
+
+#### Function: etaf-doc-node-image-card-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染带图片预览、标题、描述及可选跳转或灯箱查看动作的 `image-card` 图文卡片 View。
 
 #### Function: etaf-doc-node-qrcode-view (ctx &optional opts)
 

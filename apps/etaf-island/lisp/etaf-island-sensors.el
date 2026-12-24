@@ -103,8 +103,11 @@
            (org-clocking-p))
       (let* ((heading (or (and (boundp 'org-clock-heading) org-clock-heading)
                           "Org 计时任务"))
-             (mins (if (fboundp 'org-clock-get-clocked-time)
-                       (or (ignore-errors (org-clock-get-clocked-time)) 0)
+             (mins (if (and (fboundp 'org-clock-get-clocked-time)
+                            (bound-and-true-p org-clock-start-time))
+                       (condition-case nil
+                           (or (org-clock-get-clocked-time) 0)
+                         ((wrong-type-argument arith-error) 0))
                      0))
              (clock-str (format "%02d:%02d" (/ mins 60) (% mins 60))))
         (etaf-activity-publish

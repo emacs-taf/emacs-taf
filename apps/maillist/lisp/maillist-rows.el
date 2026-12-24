@@ -104,14 +104,14 @@ and capped at this count."
 
 (defun maillist--store-try (label fn &rest args)
   "Call FN with ARGS against the local store, returning nil on failure.
-LABEL names the store operation for debug diagnostics."
+LABEL names the store operation for diagnostics."
   (condition-case err
       (apply fn args)
-    (error
+    ((etaf-db-error sqlite-error file-error)
      (display-warning 'maillist
                       (format "Store %s failed: %s"
                               label (error-message-string err))
-                      :debug)
+                      :warning)
      nil)))
 
 ;;; ---------------------------------------------------------------------------

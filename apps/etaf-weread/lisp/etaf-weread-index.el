@@ -162,9 +162,7 @@ an indexed highlight rather than a book."
 (defun etaf-weread--index-dispose (app)
   "Stop APP's local-index controller and release its scope."
   (when-let* ((controller (plist-get app :index-controller)))
-    (condition-case nil
-        (etaf-data-stop controller)
-      (error nil))
+    (etaf-data-stop controller)
     (setf (plist-get app :index-controller) nil)))
 
 (provide 'etaf-weread-index)

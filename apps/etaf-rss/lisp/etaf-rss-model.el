@@ -271,9 +271,9 @@ canvas and shrinks both panes by the excess rows, at most twice."
              (eq (window-buffer window) (plist-get app :buffer)))
     ;; The fit counts rows on the canvas that was painted, so its row height
     ;; is the canvas's line, not the frame's own face.
-    (let ((row (max 1 (or (plist-get (ignore-errors (etaf-display-metrics)) :line-height)
-                         (frame-char-height (window-frame window)))))
-          (attempts 0))
+    (let* ((rt (etaf-runtime-for-buffer (plist-get app :buffer)))
+           (row (max 1 (or (and rt (etaf-runtime-mounted-p rt) (plist-get (etaf-display-metrics rt) :line-height)) (frame-char-height (window-frame window)))))
+           (attempts 0))
       (while (< attempts 2)
         (setq attempts (1+ attempts))
         (let* ((body (window-body-height window t))

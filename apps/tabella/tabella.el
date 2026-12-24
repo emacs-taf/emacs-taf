@@ -157,7 +157,9 @@
 (require 'tabella-views-page)
 (require 'tabella-views-table)
 (require 'tabella-views-board)
+(require 'tabella-views-modals)
 (require 'tabella-views-shell)
+(require 'tabella-actions)
 (require 'tabella-app)
 
 ;;;###autoload

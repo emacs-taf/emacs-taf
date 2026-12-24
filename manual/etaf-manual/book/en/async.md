@@ -99,7 +99,7 @@ Discarding is silent when the request was replaced or released, and records the 
 
 Many applications talk to a backend through a command-line program that prints one answer and exits. `etaf-process-run` runs such a program without blocking Emacs and reports one result, after which the job is gone. The protocol, the meaning of the exit code and of the output fields, stays with the caller; the job only guarantees how the result is collected and delivered.
 
-#### Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name)
+#### Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name input detached)
 
 Run COMMAND without blocking and return a job.
 
@@ -113,8 +113,10 @@ Run COMMAND without blocking and return a job.
 - OUTPUT is `string` (the default) or `json`.
 - CODING is the coding system used to decode both streams, `utf-8-unix` by default; use `binary` for raw bytes.
 - NAME is nil or the process name shown in `list-processes`.
+- INPUT is nil or a string written to standard input followed immediately by end-of-file.
+- DETACHED, when non-nil, keeps the job independent of any active Scope; when nil and an active Scope exists (`etaf-current-effect-scope`), disposing that Scope cancels the job automatically via `etaf-process-cancel`.
 
-**Semantics.** The program runs with separate standard output and standard error. When it exits, both streams are read to the end before the result is delivered, so the result never misses output that was still in flight when the exit was reported. CALLBACK receives a plist:
+**Semantics.** The program runs with separate standard output and standard error. When INPUT is supplied, it is sent to standard input and the input pipe is closed. When it exits, both streams are read to the end before the result is delivered, so the result never misses output that was still in flight when the exit was reported. CALLBACK receives a plist:
 
 - `:status` is `exit`, `signal`, `timeout` or `failed`, where `failed` means the program could not start.
 - `:exit` is the exit code, or the signal number for `signal`.
@@ -122,11 +124,11 @@ Run COMMAND without blocking and return a job.
 - `:stderr` is the complete standard error text.
 - `:message` describes a timeout or a failure to start.
 
-CALLBACK never runs before `etaf-process-run` returns, even when the program cannot start, so the caller can store the job first. It runs at most once. When TIMEOUT expires first, the process is stopped and the result has status `timeout`.
+CALLBACK never runs before `etaf-process-run` returns, even when the program cannot start, so the caller can store the job first. It runs at most once. When TIMEOUT expires first, the process is stopped and the result has status `timeout`. Unless DETACHED is non-nil, an active Scope registers `etaf-process-cancel` on `etaf-on-scope-dispose`.
 
 **Returns.** A job, to be passed to `etaf-process-cancel` and `etaf-process-live-p`.
 
-**Errors.** `error→ wrong-type-argument` when COMMAND is not a non-empty list of strings, when TIMEOUT is not a positive number, or when OUTPUT is neither `string` nor `json`. Problems of the program itself are results, not errors.
+**Errors.** `error→ wrong-type-argument` when COMMAND is not a non-empty list of strings, when TIMEOUT is not a positive number, when OUTPUT is neither `string` nor `json`, or when INPUT is non-nil and not a string. Problems of the program itself are results, not errors.
 
 **Example.** A Data Controller loads a feed through a command-line client, and replacing or stopping the Controller stops the process.
 

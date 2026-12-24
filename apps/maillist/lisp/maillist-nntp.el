@@ -132,14 +132,17 @@ Subsequent syncs fetch only articles newer than the stored high-water mark."
                       raw
                     (decode-coding-string raw 'utf-8)))
          (clean (string-trim (replace-regexp-in-string "[ \t\r\n]+" " " unibyte)))
-         (decoded (or (ignore-errors (rfc2047-decode-string clean)) clean)))
+         (decoded (condition-case nil
+                      (or (rfc2047-decode-string clean) clean)
+                    ((args-out-of-range wrong-type-argument coding-system-error)
+                     clean))))
     (string-trim (replace-regexp-in-string "[ \t\r\n]+" " " decoded))))
 
 (defun maillist-nntp--iso-date (text)
   "Convert RFC 5322 date TEXT to an ISO-8601 UTC timestamp, or empty string."
   (if-let* ((raw (and (stringp text) (string-trim text)))
             ((not (string-empty-p raw)))
-            (time (ignore-errors (date-to-time raw))))
+            (time (maillist--time-value raw)))
       (format-time-string "%Y-%m-%dT%H:%M:%SZ" time t)
     ""))
 
@@ -148,7 +151,9 @@ Subsequent syncs fetch only articles newer than the stored high-water mark."
   (let ((decoded (maillist-nntp--decode-header text)))
     (if (string-empty-p decoded)
         (cons "" "")
-      (let* ((parsed (ignore-errors (mail-header-parse-address decoded)))
+      (let* ((parsed (condition-case nil
+                         (mail-header-parse-address decoded)
+                       ((scan-error args-out-of-range wrong-type-argument) nil)))
              (first (car parsed))
              (second (cdr parsed))
              (email "")
@@ -313,18 +318,16 @@ matches the shape of `maillist-parse-index' plus `:author' and `:participants'."
             (set-buffer-multibyte nil)
             (insert (or raw ""))
             (let ((inhibit-message t))
-              (condition-case nil
-                  (cond
-                   ((equal enc "base64")
-                    (base64-decode-region (point-min) (point-max)))
-                   ((equal enc "quoted-printable")
-                    (quoted-printable-decode-region (point-min) (point-max))))
-                (error nil)))
+              (cond
+               ((equal enc "base64")
+                (base64-decode-region (point-min) (point-max) nil t))
+               ((equal enc "quoted-printable")
+                (quoted-printable-decode-region (point-min) (point-max)))))
             (buffer-string)))
          (cs (or (and (stringp charset)
                       (not (string-empty-p charset))
-                      (let ((c (ignore-errors (mm-charset-to-coding-system charset))))
-                        (and (coding-system-p c) c)))
+                      (let ((c (mm-charset-to-coding-system charset)))
+                        (and c (coding-system-p c) c)))
                  'utf-8))
          (decoded (if (multibyte-string-p bytes)
                       bytes
@@ -369,10 +372,17 @@ matches the shape of `maillist-parse-index' plus `:author' and `:participants'."
             (equal type "text/x-patch")
             (equal type "text/x-diff")
             (equal type "message/rfc822"))
-        (let* ((raw (condition-case nil (mm-get-part handle) (error "")))
-               (cs (or (and charset
-                            (let ((c (ignore-errors (mm-charset-to-coding-system charset))))
-                              (and (coding-system-p c) c)))
+        (let* ((raw (condition-case err
+                        (mm-get-part handle)
+                      (error
+                       (display-warning 'maillist
+                                        (format "MIME part decode failed: %s"
+                                                (error-message-string err))
+                                        :warning)
+                       "")))
+               (cs (or (and (stringp charset)
+                            (let ((c (mm-charset-to-coding-system charset)))
+                              (and c (coding-system-p c) c)))
                        'utf-8))
                (text (if (multibyte-string-p raw)
                          raw
@@ -382,7 +392,14 @@ matches the shape of `maillist-parse-index' plus `:author' and `:participants'."
               (format "[附件: %s]\n%s" fname clean)
             clean)))
        ((equal type "text/html")
-        (let* ((raw (condition-case nil (mm-get-part handle) (error "")))
+        (let* ((raw (condition-case err
+                        (mm-get-part handle)
+                      (error
+                       (display-warning 'maillist
+                                        (format "MIME HTML decode failed: %s"
+                                                (error-message-string err))
+                                        :warning)
+                       "")))
                (text (if (multibyte-string-p raw) raw (decode-coding-string raw 'utf-8))))
           (maillist-nntp--strip-html text)))
        ((member type '("application/pgp-signature" "application/pkcs7-signature"))
@@ -400,14 +417,20 @@ matches the shape of `maillist-parse-index' plus `:author' and `:participants'."
           (insert (replace-regexp-in-string "\r\n" "\n" raw-bytes t t))
           (goto-char (point-min))
           (let* ((inhibit-message t)
-                 (handles (condition-case nil
+                 (handles (condition-case err
                               (mm-dissect-buffer t t)
-                            (error nil))))
+                            (error
+                             (display-warning
+                              'maillist
+                              (format "MIME dissect failed: %s"
+                                      (error-message-string err))
+                              :warning)
+                             nil))))
             (unwind-protect
                 (or (and handles (maillist-nntp--collect-mime handles))
                     "")
               (when handles
-                (ignore-errors (mm-destroy-parts handles))))))
+                (mm-destroy-parts handles)))))
       ;; Fast path for single-part text/plain (most mailing-list traffic).
       (let* ((charset
               (let ((case-fold-search t))
@@ -484,13 +507,13 @@ When MARK-COOLDOWN is non-nil, record a fallback cooldown for CONN's host."
     (plist-put conn :current nil)
     (plist-put conn :queue nil)
     (plist-put conn :process nil)
-    (when (and proc (process-live-p proc))
+    (when (process-live-p proc)
       (set-process-filter proc nil)
       (set-process-sentinel proc nil)
-      (ignore-errors (delete-process proc)))
+      (delete-process proc))
     (when (buffer-live-p buf)
       (let ((kill-buffer-query-functions nil))
-        (ignore-errors (kill-buffer buf))))
+        (kill-buffer buf)))
     (when error-text
       (let ((all (append (and current (list current)) queue)))
         (dolist (req all)

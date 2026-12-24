@@ -182,7 +182,7 @@ FILE defaults to `etaf-reader-store-file'."
   (when etaf-reader--store
     (dolist (entry etaf-reader--table-builders)
       (when-let* ((controller (plist-get etaf-reader--store (car entry))))
-        (ignore-errors (etaf-data-stop controller))))
+        (etaf-data-stop controller)))
     (setq etaf-reader--store nil)))
 
 (defun etaf-reader--controller (table)

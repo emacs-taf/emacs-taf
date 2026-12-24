@@ -348,6 +348,18 @@ Host 查询看到的是至少带一个非空语义属性（例如 `:ref`、`:rol
 
 **参见。** [Host](hosts.md#host-引用)。
 
+#### Function: etaf-host-ref-live-p (runtime ref)
+
+当 RUNTIME 是存活的已挂载 Runtime 且 REF 解析为当前已挂载的 Host 节点时返回非 nil。
+
+**参数。** RUNTIME 为任意对象（通常为 Runtime 或 nil）；REF 为 Host 引用符号或 nil。
+
+**语义。** 不抛异常的全定义域存活谓词：同时核对 RUNTIME 已挂载、目标 buffer 存活，且 REF 对应当前已提交的活 Host 节点。延迟定时器与异步回调在调用 `etaf-text-input-begin` 或 `etaf-scroll-into-view` 等 Host 操作前先用它做前置判定，避免用宽泛异常捕获吞掉错误。
+
+**返回。** RUNTIME 与 REF 均存活时返回 `t`，否则返回 nil。
+
+**参见。** `etaf-runtime-mounted-p`、`etaf-host-ref-row-spans`、`etaf-host-surface-rect`。
+
 #### Function: etaf-host-ref-row-spans (runtime host-ref)
 
 返回 RUNTIME 中 HOST-REF 已提交的 Ebox `(ROW BEG END)` 行跨度列表。

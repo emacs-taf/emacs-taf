@@ -71,7 +71,8 @@ standard ETAF application buffers."
       (or (when-let* ((dom (buffer-local-value 'etaf-translate-buffer-domain buf)))
             (and (stringp dom) (not (string-empty-p dom)) (downcase dom)))
           (cl-loop for fn in etaf-translate--site-resolvers
-                   for res = (ignore-errors (funcall fn rt buf))
+                   for res = (etaf-translate--safe-hook-call
+                              "site resolver" fn rt buf)
                    when (and (stringp res) (not (string-empty-p res)))
                    return (downcase res))
           (when (and rt (etaf-runtime-mounted-p rt))
@@ -151,10 +152,17 @@ standard ETAF application buffers."
         (when (and (consp entry) (stringp (car entry)) (proper-list-p (cdr entry)))
           (push (cons (car entry) (copy-sequence (cdr entry)))
                 etaf-translate--persisted-site-rules)
-          (ignore-errors
-            (apply #'etaf-translate-register-rule
-                   (etaf-translate--site-rule-name (car entry))
-                   (cdr entry))))))))
+          (condition-case err
+              (apply #'etaf-translate-register-rule
+                     (etaf-translate--site-rule-name (car entry))
+                     (cdr entry))
+            (etaf-translate-error
+             (display-warning
+              'etaf-translate
+              (format "Invalid persisted site rule for %s: %s"
+                      (car entry) (error-message-string err))
+              :warning)
+             nil)))))))
 
 (defun etaf-translate--active-prefs ()
   "Return active sparse preferences plist for `etaf-translate-state-file'."
@@ -263,7 +271,8 @@ Supported keys:
          (or (null modes)
              (if (listp modes) (memq buf-mode modes) (eq buf-mode modes)))
          (or (null pred)
-             (ignore-errors (funcall pred runtime buffer))))))
+             (etaf-translate--safe-hook-call
+              "rule predicate" pred runtime buffer)))))
 
 (defun etaf-translate-resolve-policy (runtime &optional overrides)
   "Return effective translation policy plist for RUNTIME merged with OVERRIDES.

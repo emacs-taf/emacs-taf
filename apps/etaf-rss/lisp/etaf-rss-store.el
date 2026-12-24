@@ -76,7 +76,7 @@ overwritten by the next save."
           (etaf-rss-store-normalize data))
       (error
        (let ((backup (concat file ".bad")))
-         (ignore-errors (rename-file file backup t))
+         (condition-case nil (rename-file file backup t) (file-error nil))
          (etaf-rss-store-default)))))))
 
 (defun etaf-rss-store-normalize (data)

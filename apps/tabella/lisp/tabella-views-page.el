@@ -50,7 +50,8 @@
   "Return a crisp 1px solid border spec using semantic colour ROLE."
   (list '(px 1) 'solid (tabella-color role mode)))
 
-(defun tabella-views-pill (label tone &optional mode dot-p on-press active-p trim-bg bordered-p)
+(defun tabella-views-pill
+    (label tone &optional mode dot-p on-press active-p trim-bg bordered-p)
   "Render a compact 1-line modern semantic badge pill.
 When BORDERED-P is nil, a 1px top/bottom trim matching TRIM-BG prevents pills
 on consecutive rows from welding vertically."
@@ -123,84 +124,75 @@ TARGET-BLOCK is the list AST node and ITEM-INDEX is 1-based inside it."
 ;;; Inline Framed Two-Column Property Panel
 ;;; ---------------------------------------------------------------------------
 
+(defun tabella-views--prop-checkbox-node (checked record-id key mode on-toggle)
+  "Render checkbox property toggle for RECORD-ID and KEY."
+  (etaf-node
+   'flex
+   (list :flex-direction 'row :align-items 'center :gap '((lh 0) (ch 1))
+         :role 'button :tab-index 0 :pointer 'hand
+         :help-echo "点击切换完成状态"
+         :on-press (lambda () (when on-toggle (funcall on-toggle record-id key))))
+   (list
+    (etaf-node 'box
+               (list :color (if checked (tabella-color :ok mode)
+                              (tabella-color :ink-3 mode))
+                     :font-weight 'bold)
+               (list (etaf-node 'text nil (list (if checked "[✓]" "[ ]")))))
+    (etaf-node 'box
+               (list :color (if checked (tabella-color :ink-1 mode)
+                              (tabella-color :ink-3 mode)))
+               (list (etaf-node 'text nil (list (if checked "已完成" "未完成"))))))))
+
 (defun tabella-views--prop-value-node (prop val mode record-id panel-bg actions)
   "Render value cell for PROP with VAL inside Page/Peek property panel."
   (let* ((key (alist-get 'key prop))
          (type (alist-get 'type prop))
          (on-edit (plist-get actions :on-edit-prop))
-         (on-toggle (plist-get actions :on-toggle-check)))
+         (on-toggle (plist-get actions :on-toggle-check))
+         (edit-fn (lambda () (when on-edit (funcall on-edit record-id key)))))
     (pcase type
       ("status"
        (let* ((name (or (and (stringp val) val) "Todo"))
               (tone (tabella-schema-option-tone prop name)))
          (etaf-node
-          'flex
-          (list :flex-direction 'row :align-items 'center :width 'stretch)
-          (list
-           (tabella-views-pill
-            name tone mode t
-            (lambda () (when on-edit (funcall on-edit record-id key)))
-            nil panel-bg nil)
-           (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil)))))
+          'flex (list :flex-direction 'row :align-items 'center :width 'stretch)
+          (list (tabella-views-pill name tone mode t edit-fn nil panel-bg nil)
+                (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil)))))
       ("select"
        (if (and (stringp val) (not (string-empty-p val)))
            (let ((tone (tabella-schema-option-tone prop val)))
              (etaf-node
-              'flex
-              (list :flex-direction 'row :align-items 'center :width 'stretch)
-              (list
-               (tabella-views-pill
-                val tone mode nil
-                (lambda () (when on-edit (funcall on-edit record-id key)))
-                nil panel-bg nil)
-               (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil))))
+              'flex (list :flex-direction 'row :align-items 'center :width 'stretch)
+              (list (tabella-views-pill val tone mode nil edit-fn nil panel-bg nil)
+                    (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil))))
          (etaf-node 'box
                     (list :role 'button :tab-index 0 :pointer 'hand
                           :color (tabella-color :ink-3 mode)
                           :hover-style (list :color (tabella-color :accent mode))
-                          :help-echo "点击选择"
-                          :on-press (lambda () (when on-edit (funcall on-edit record-id key))))
+                          :help-echo "点击选择" :on-press edit-fn)
                     (list (etaf-node 'text nil (list "未设置"))))))
       ("multi_select"
        (if (and (listp val) val)
            (etaf-node
             'flex
             (list :flex-direction 'row :align-items 'center :gap '((lh 0) (ch 1))
-                  :width 'stretch
-                  :role 'button :tab-index 0 :pointer 'hand
-                  :help-echo "点击编辑标签"
-                  :on-press (lambda () (when on-edit (funcall on-edit record-id key))))
+                  :width 'stretch :role 'button :tab-index 0 :pointer 'hand
+                  :help-echo "点击编辑标签" :on-press edit-fn)
             (append
              (mapcar (lambda (tag)
                        (tabella-views-pill
-                        tag (tabella-schema-option-tone prop tag) mode nil nil nil panel-bg nil))
+                        tag (tabella-schema-option-tone prop tag)
+                        mode nil nil nil panel-bg nil))
                      val)
              (list (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil))))
          (etaf-node 'box
                     (list :role 'button :tab-index 0 :pointer 'hand
                           :color (tabella-color :ink-3 mode)
                           :hover-style (list :color (tabella-color :accent mode))
-                          :help-echo "点击添加标签"
-                          :on-press (lambda () (when on-edit (funcall on-edit record-id key))))
+                          :help-echo "点击添加标签" :on-press edit-fn)
                     (list (etaf-node 'text nil (list "添加标签"))))))
       ("checkbox"
-       (let ((checked (eq val t)))
-         (etaf-node
-          'flex
-          (list :flex-direction 'row :align-items 'center :gap '((lh 0) (ch 1))
-                :role 'button :tab-index 0 :pointer 'hand
-                :help-echo "点击切换完成状态"
-                :on-press (lambda () (when on-toggle (funcall on-toggle record-id key))))
-          (list
-           (etaf-node 'box
-                      (list :color (if checked (tabella-color :ok mode)
-                                     (tabella-color :ink-3 mode))
-                            :font-weight 'bold)
-                      (list (etaf-node 'text nil (list (if checked "[✓]" "[ ]")))))
-           (etaf-node 'box
-                      (list :color (if checked (tabella-color :ink-1 mode)
-                                     (tabella-color :ink-3 mode)))
-                      (list (etaf-node 'text nil (list (if checked "已完成" "未完成")))))))))
+       (tabella-views--prop-checkbox-node (eq val t) record-id key mode on-toggle))
       (_
        (let ((display (cond
                        ((null val) "未填写")
@@ -213,9 +205,46 @@ TARGET-BLOCK is the list AST node and ITEM-INDEX is 1-based inside it."
                                      (tabella-color :ink-3 mode)
                                    (tabella-color :ink-1 mode))
                           :hover-style (list :color (tabella-color :accent mode))
-                          :help-echo "点击编辑"
-                          :on-press (lambda () (when on-edit (funcall on-edit record-id key))))
+                          :help-echo "点击编辑" :on-press edit-fn)
                     (list (etaf-node 'text nil (list display)))))))))
+
+(defun tabella-views--schema-prop-row (prop vals record-id panel-bg mode actions)
+  "Render one two-column schema property row inside the property panel."
+  (let* ((key (alist-get 'key prop))
+         (name (or (alist-get 'name prop) key))
+         (icon (tabella-schema-type-icon (alist-get 'type prop)))
+         (val (alist-get (intern key) vals)))
+    (etaf-node
+     'flex
+     (list :flex-direction 'row :align-items 'center
+           :width 'stretch :min-height '(lh 1)
+           :padding '((lh 0) (ch 0)) :gap '((lh 0) (ch 2)))
+     (list
+      (etaf-node 'box
+                 (list :width '(ch 14) :flex-shrink 0
+                       :color (tabella-color :ink-3 mode))
+                 (list (etaf-node 'text nil (list (format "%s %s" icon name)))))
+      (etaf-node 'flex
+                 (list :flex-direction 'row :align-items 'center
+                       :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0))
+                 (list (tabella-views--prop-value-node
+                        prop val mode record-id panel-bg actions)))))))
+
+(defun tabella-views--raw-prop-row (pair mode)
+  "Render one plain frontmatter key-value PAIR row."
+  (etaf-node
+   'flex
+   (list :flex-direction 'row :align-items 'center
+         :width 'stretch :min-height '(lh 1) :gap '((lh 0) (ch 2)))
+   (list
+    (etaf-node 'box
+               (list :width '(ch 14) :flex-shrink 0
+                     :color (tabella-color :ink-3 mode))
+               (list (etaf-node 'text nil (list (format "≡ %s" (car pair))))))
+    (etaf-node 'box
+               (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                     :color (tabella-color :ink-1 mode))
+               (list (etaf-node 'text nil (list (format "%s" (or (cdr pair) "")))))))))
 
 (defun tabella-views--inline-properties (base record page mode actions)
   "Render a calm, framed two-column property panel under the page title."
@@ -237,45 +266,11 @@ TARGET-BLOCK is the list AST node and ITEM-INDEX is 1-based inside it."
              :border (tabella-views-border :line-soft mode))
        (append
         (if props
-            (mapcar
-             (lambda (prop)
-               (let* ((key (alist-get 'key prop))
-                      (name (or (alist-get 'name prop) key))
-                      (icon (tabella-schema-type-icon (alist-get 'type prop)))
-                      (val (alist-get (intern key) vals)))
-                 (etaf-node
-                  'flex
-                  (list :flex-direction 'row :align-items 'center
-                        :width 'stretch :min-height '(lh 1)
-                        :padding '((lh 0) (ch 0)) :gap '((lh 0) (ch 2)))
-                  (list
-                   (etaf-node 'box
-                              (list :width '(ch 14) :flex-shrink 0
-                                    :color (tabella-color :ink-3 mode))
-                              (list (etaf-node 'text nil
-                                               (list (format "%s %s" icon name)))))
-                   (etaf-node 'flex
-                              (list :flex-direction 'row :align-items 'center
-                                    :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0))
-                              (list (tabella-views--prop-value-node
-                                     prop val mode record-id panel-bg actions)))))))
-             props)
-          (mapcar
-           (lambda (pair)
-             (etaf-node
-              'flex
-              (list :flex-direction 'row :align-items 'center
-                    :width 'stretch :min-height '(lh 1) :gap '((lh 0) (ch 2)))
-              (list
-               (etaf-node 'box
-                          (list :width '(ch 14) :flex-shrink 0
-                                :color (tabella-color :ink-3 mode))
-                          (list (etaf-node 'text nil (list (format "≡ %s" (car pair))))))
-               (etaf-node 'box
-                          (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                                :color (tabella-color :ink-1 mode))
-                          (list (etaf-node 'text nil (list (format "%s" (or (cdr pair) "")))))))))
-           vals))
+            (mapcar (lambda (prop)
+                      (tabella-views--schema-prop-row
+                       prop vals record-id panel-bg mode actions))
+                    props)
+          (mapcar (lambda (pair) (tabella-views--raw-prop-row pair mode)) vals))
         (when (and base on-add-prop)
           (list
            (etaf-node 'box
@@ -312,6 +307,97 @@ TARGET-BLOCK is the list AST node and ITEM-INDEX is 1-based inside it."
     (etaf-node 'box (list :flex-shrink 0 :color (tabella-color :ink-3 mode))
                (list (etaf-node 'text nil (list badge)))))))
 
+(defun tabella-views--page-action-strip (icon entity-id compact-p mode actions)
+  "Render top page action strip (+ Insert Block, Edit Source, Split Preview)."
+  (let ((on-block-menu (plist-get actions :on-open-block-menu))
+        (on-edit-source (plist-get actions :on-edit-source))
+        (on-split (plist-get actions :on-toggle-split)))
+    (etaf-node
+     'flex
+     (list :flex-direction 'row :align-items 'center :gap '((lh 0) (ch 2))
+           :width 'stretch :padding '((lh 1) (ch 0) (lh 0) (ch 0)))
+     (delq
+      nil
+      (list
+       (etaf-node 'box (list :color (tabella-color :accent mode) :font-weight 'bold)
+                  (list (etaf-node 'text nil (list icon))))
+       (etaf-node 'box
+                  (list :role 'button :tab-index 0 :pointer 'hand
+                        :color (tabella-color :ink-3 mode)
+                        :hover-style (list :color (tabella-color :accent mode))
+                        :help-echo "插入 Markdown 内容块（快捷键 a）"
+                        :on-press (lambda () (when on-block-menu (funcall on-block-menu))))
+                  (list (etaf-node 'text nil (list "+ 插入块"))))
+       (etaf-node 'box
+                  (list :role 'button :tab-index 0 :pointer 'hand
+                        :color (tabella-color :ink-3 mode)
+                        :hover-style (list :color (tabella-color :accent mode))
+                        :help-echo "切入原生 Emacs buffer 编辑源码（快捷键 e）"
+                        :on-press (lambda () (when on-edit-source (funcall on-edit-source entity-id))))
+                  (list (etaf-node 'text nil (list "✎ 编辑源码"))))
+       (unless compact-p
+         (etaf-node 'box
+                    (list :role 'button :tab-index 0 :pointer 'hand
+                          :color (tabella-color :ink-3 mode)
+                          :hover-style (list :color (tabella-color :accent mode))
+                          :help-echo "左右分屏实时联动预览（快捷键 v）"
+                          :on-press (lambda () (when on-split (funcall on-split))))
+                    (list (etaf-node 'text nil (list "◫ 分屏预览"))))))))))
+
+(defun tabella-views--page-title-block
+    (title entity-id editing-title compact-p mode actions)
+  "Render document heading or inline title editor for ENTITY-ID."
+  (let ((on-title-submit (plist-get actions :on-title-submit))
+        (on-title-cancel (plist-get actions :on-title-cancel))
+        (on-start-title (plist-get actions :on-start-title)))
+    (if editing-title
+        (etaf-node
+         'box (list :width 'stretch :padding '((lh 1) (ch 0)))
+         (list
+          (etaf-view
+           (etaf-text-input :value title
+                            :label "页面标题"
+                            :hide-label t
+                            :width 'stretch
+                            :ref 'tabella-title-input
+                            :on-submit (lambda (txt)
+                                         (when on-title-submit
+                                           (funcall on-title-submit entity-id txt)))
+                            :on-cancel (lambda (&optional _t)
+                                         (when on-title-cancel
+                                           (funcall on-title-cancel)))))))
+      (etaf-node
+       'box
+       (list :width 'stretch
+             :padding (if compact-p '((lh 0) (ch 0) (lh 1) (ch 0)) '((lh 1) (ch 0)))
+             :role 'button :tab-index 0 :pointer 'hand
+             :font-size (if compact-p 1.25 1.55) ; font-size-allow: document-heading
+             :font-weight 'bold
+             :color (tabella-color :ink-1 mode)
+             :help-echo "点击原地修改标题"
+             :on-press (lambda () (when on-start-title (funcall on-start-title entity-id))))
+       (list (etaf-node 'text nil (list title)))))))
+
+(defun tabella-views--page-links-section (heading pages icon badge mode on-open-page)
+  "Render child-pages or backlinks section with HEADING for PAGES."
+  (etaf-node
+   'column
+   (list :width 'stretch :item-gap '(lh 0) :padding '((lh 2) (ch 0) (lh 0) (ch 0)))
+   (cons
+    (etaf-node 'box (list :color (tabella-color :ink-3 mode) :font-weight 'bold
+                          :padding-bottom '(lh 0))
+               (list (etaf-node 'text nil
+                                (list (format "%s (%d)" heading (length pages))))))
+    (mapcar
+     (lambda (item)
+       (let ((pid (plist-get item :id)))
+         (tabella-views--nav-card
+          (or icon (plist-get item :icon) "◫")
+          (plist-get item :title)
+          badge mode
+          (lambda () (when on-open-page (funcall on-open-page pid))))))
+     pages))))
+
 (defun tabella-views-page-content (model data base compact-p actions)
   "Render Page heading, framed properties, `etaf-doc' body, children, backlinks.
 DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
@@ -323,18 +409,12 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
                     (and rec (plist-get rec :title))
                     "Untitled"))
          (icon (or (and pg (plist-get pg :icon)) "◫"))
-         (doc (plist-get data :doc))
+         (blocks (plist-get (plist-get data :doc) :children))
          (body (or (plist-get data :body) ""))
-         (blocks (plist-get doc :children))
          (editing-title (equal (etaf-value (plist-get model :editing-title)) entity-id))
          (on-open-link (plist-get actions :on-open-link))
          (on-toggle-task (plist-get actions :on-toggle-page-task))
-         (on-edit-source (plist-get actions :on-edit-source))
-         (on-split (plist-get actions :on-toggle-split))
          (on-block-menu (plist-get actions :on-open-block-menu))
-         (on-title-submit (plist-get actions :on-title-submit))
-         (on-title-cancel (plist-get actions :on-title-cancel))
-         (on-start-title (plist-get actions :on-start-title))
          (on-open-page (plist-get actions :on-open-page))
          (env (list :palette (tabella-palette mode)
                     :line-grid nil
@@ -347,10 +427,8 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
                           (funcall on-toggle-task (plist-get pg :id) gidx))))
                     :features '(:tables t :task-lists t :alerts t
                                 :wiki-links t :front-matter t)))
-         (body-views (when blocks
-                       (condition-case nil
-                           (etaf-doc-markdown-view-blocks blocks env)
-                         (error nil))))
+         (body-views (when (consp blocks)
+                       (etaf-doc-markdown-view-blocks blocks env)))
          (snap (etaf-value (plist-get model :snapshot)))
          (children (seq-filter
                     (lambda (p) (and (not (plist-get p :archived))
@@ -363,71 +441,11 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
      (delq
       nil
       (list
-       ;; Clean self-explanatory page action strip
-       (etaf-node
-        'flex
-        (list :flex-direction 'row :align-items 'center :gap '((lh 0) (ch 2))
-              :width 'stretch :padding '((lh 1) (ch 0) (lh 0) (ch 0)))
-        (delq
-         nil
-         (list
-          (etaf-node 'box (list :color (tabella-color :accent mode) :font-weight 'bold)
-                     (list (etaf-node 'text nil (list icon))))
-          (etaf-node 'box
-                     (list :role 'button :tab-index 0 :pointer 'hand
-                           :color (tabella-color :ink-3 mode)
-                           :hover-style (list :color (tabella-color :accent mode))
-                           :help-echo "插入 Markdown 内容块（快捷键 a）"
-                           :on-press (lambda () (when on-block-menu (funcall on-block-menu))))
-                     (list (etaf-node 'text nil (list "+ 插入块"))))
-          (etaf-node 'box
-                     (list :role 'button :tab-index 0 :pointer 'hand
-                           :color (tabella-color :ink-3 mode)
-                           :hover-style (list :color (tabella-color :accent mode))
-                           :help-echo "切入原生 Emacs buffer 编辑源码（快捷键 e）"
-                           :on-press (lambda () (when on-edit-source (funcall on-edit-source entity-id))))
-                     (list (etaf-node 'text nil (list "✎ 编辑源码"))))
-          (unless compact-p
-            (etaf-node 'box
-                       (list :role 'button :tab-index 0 :pointer 'hand
-                             :color (tabella-color :ink-3 mode)
-                             :hover-style (list :color (tabella-color :accent mode))
-                             :help-echo "左右分屏实时联动预览（快捷键 v）"
-                             :on-press (lambda () (when on-split (funcall on-split))))
-                       (list (etaf-node 'text nil (list "◫ 分屏预览"))))))))
-       ;; Explicit Editorial Document Title (click to edit in place)
-       (if editing-title
-           (etaf-node
-            'box
-            (list :width 'stretch :padding '((lh 1) (ch 0)))
-            (list
-             (etaf-view
-              (etaf-text-input :value title
-                               :label "页面标题"
-                               :hide-label t
-                               :width 'stretch
-                               :ref 'tabella-title-input
-                               :on-submit (lambda (txt)
-                                            (when on-title-submit
-                                              (funcall on-title-submit entity-id txt)))
-                               :on-cancel (lambda (&optional _t)
-                                            (when on-title-cancel
-                                              (funcall on-title-cancel)))))))
-         (etaf-node
-          'box
-          (list :width 'stretch
-                :padding (if compact-p '((lh 0) (ch 0) (lh 1) (ch 0)) '((lh 1) (ch 0)))
-                :role 'button :tab-index 0 :pointer 'hand
-                :font-size (if compact-p 1.25 1.55) ; font-size-allow: document-heading
-                :font-weight 'bold
-                :color (tabella-color :ink-1 mode)
-                :help-echo "点击原地修改标题"
-                :on-press (lambda () (when on-start-title (funcall on-start-title entity-id))))
-          (list (etaf-node 'text nil (list title)))))
-       ;; Framed inline 2-column property panel
+       (tabella-views--page-action-strip icon entity-id compact-p mode actions)
+       (tabella-views--page-title-block
+        title entity-id editing-title compact-p mode actions)
        (tabella-views--inline-properties base rec pg mode actions)
        (etaf-node 'box (list :height '(lh 1)) nil)
-       ;; Markdown body (via etaf-doc with interactive checkboxes)
        (cond
         (body-views
          (etaf-node 'column (list :width 'stretch :item-gap '(lh 0)) body-views))
@@ -449,48 +467,43 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
                            (list (if (and rec (not pg))
                                      "+ 点击开始撰写正文（自动物化为独立 Markdown 页面）"
                                    "+ 空白页面 · 点击插入内容块，或点击上方「编辑源码」写作")))))))
-       ;; Child pages section
        (when children
-         (etaf-node
-          'column
-          (list :width 'stretch :item-gap '(lh 0) :padding '((lh 2) (ch 0) (lh 0) (ch 0)))
-          (append
-           (list (etaf-node 'box (list :color (tabella-color :ink-3 mode) :font-weight 'bold
-                                       :padding-bottom '(lh 0))
-                            (list (etaf-node 'text nil (list (format "子页面 (%d)" (length children)))))))
-           (mapcar
-            (lambda (child)
-              (let ((cid (plist-get child :id)))
-                (tabella-views--nav-card
-                 (or (plist-get child :icon) "◫")
-                 (plist-get child :title)
-                 "打开 →"
-                 mode
-                 (lambda () (when on-open-page (funcall on-open-page cid))))))
-            children))))
-       ;; Backlinks section (live bi-directional links from SQLite `links' table)
+         (tabella-views--page-links-section
+          "子页面" children nil "打开 →" mode on-open-page))
        (when backlinks
-         (etaf-node
-          'column
-          (list :width 'stretch :item-gap '(lh 0) :padding '((lh 2) (ch 0) (lh 0) (ch 0)))
-          (append
-           (list (etaf-node 'box (list :color (tabella-color :ink-3 mode) :font-weight 'bold
-                                       :padding-bottom '(lh 0))
-                            (list (etaf-node 'text nil (list (format "反向链接 (%d)" (length backlinks)))))))
-           (mapcar
-            (lambda (src)
-              (let ((sid (plist-get src :id)))
-                (tabella-views--nav-card
-                 "↩"
-                 (plist-get src :title)
-                 "引用此页 →"
-                 mode
-                 (lambda () (when on-open-page (funcall on-open-page sid))))))
-            backlinks)))))))))
+         (tabella-views--page-links-section
+          "反向链接" backlinks "↩" "引用此页 →" mode on-open-page)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Slash-style Block Insert Modal (`a' in Page view)
 ;;; ---------------------------------------------------------------------------
+
+(defun tabella-views--block-menu-row (item idx mode on-insert)
+  "Render one block-insert choice row for ITEM at IDX."
+  (let ((kind (nth 0 item))
+        (ic (nth 1 item))
+        (label (nth 2 item))
+        (syntax (nth 3 item)))
+    (etaf-node
+     'flex
+     (list :flex-direction 'row :align-items 'center
+           :width 'stretch :height '(lh 1)
+           :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1))
+           :hover-style (list :background-color (tabella-color :hover mode))
+           :role 'button :tab-index 0 :pointer 'hand
+           :on-press (lambda () (when on-insert (funcall on-insert kind))))
+     (list
+      (etaf-node 'box (list :width '(ch 2) :flex-shrink 0
+                            :color (tabella-color :ink-3 mode))
+                 (list (etaf-node 'text nil (list (number-to-string (1+ idx))))))
+      (etaf-node 'box (list :width '(ch 4) :flex-shrink 0 :font-weight 'bold
+                            :color (tabella-color :accent mode))
+                 (list (etaf-node 'text nil (list ic))))
+      (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                            :color (tabella-color :ink-1 mode))
+                 (list (etaf-node 'text nil (list label))))
+      (etaf-node 'box (list :flex-shrink 0 :color (tabella-color :ink-3 mode))
+                 (list (etaf-node 'text nil (list syntax))))))))
 
 (defun tabella-views-block-menu (model actions)
   "Render slash-style Markdown block insert modal when active."
@@ -508,41 +521,14 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
                     (subpage  "◫"   "新建子页面"     "[[子页面]]"))))
       (etaf-node
        'etaf-ui-dialog
-       (list :open t
-             :title "插入内容块"
-             :width '(ch 54)
-             :compact t
-             :close-label "取消"
-             :on-close on-close)
+       (list :open t :title "插入内容块" :width '(ch 54)
+             :compact t :close-label "取消" :on-close on-close)
        (list
         (etaf-node
-         'column
-         (list :width 'stretch :item-gap '(lh 0))
+         'column (list :width 'stretch :item-gap '(lh 0))
          (cl-mapcar
           (lambda (item idx)
-            (let ((kind (nth 0 item))
-                  (ic (nth 1 item))
-                  (label (nth 2 item))
-                  (syntax (nth 3 item)))
-              (etaf-node
-               'flex
-               (list :flex-direction 'row :align-items 'center
-                     :width 'stretch :height '(lh 1)
-                     :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1))
-                     :hover-style (list :background-color (tabella-color :hover mode))
-                     :role 'button :tab-index 0 :pointer 'hand
-                     :on-press (lambda () (when on-insert (funcall on-insert kind))))
-               (list
-                (etaf-node 'box (list :width '(ch 2) :flex-shrink 0 :color (tabella-color :ink-3 mode))
-                           (list (etaf-node 'text nil (list (number-to-string (1+ idx))))))
-                (etaf-node 'box (list :width '(ch 4) :flex-shrink 0 :font-weight 'bold
-                                      :color (tabella-color :accent mode))
-                           (list (etaf-node 'text nil (list ic))))
-                (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                                      :color (tabella-color :ink-1 mode))
-                           (list (etaf-node 'text nil (list label))))
-                (etaf-node 'box (list :flex-shrink 0 :color (tabella-color :ink-3 mode))
-                           (list (etaf-node 'text nil (list syntax))))))))
+            (tabella-views--block-menu-row item idx mode on-insert))
           items
           (number-sequence 0 (1- (length items))))))))))
 

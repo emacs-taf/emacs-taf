@@ -246,6 +246,20 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 **错误。** ID 未知或未声明对应动作时触发 `error→ etaf-runtime-error`。
 
+#### Function: etaf-media-publish-activity (id &rest state)
+
+发布或清除 `etaf-media` 中按 2 秒时间桶量化的实时媒体活动 ID。
+
+**参数。** ID 为非 nil 活动标识；STATE 为关键字 plist，接受 `:clear`（非 nil 时经 `etaf-activity-remove` 移除 ID）、`:playing`、`:state`、`:title`、`:subtitle`、`:position`、`:duration`、`:kind`（默认 `media`）、`:app`（默认 ID）、`:priority`（默认 60）、`:compact`、`:icon`、`:tone`、`:actions`、`:open` 与 `:owner-runtime`。
+
+**语义。** 将播放位置 `:position` 量化到 2 秒时间桶内；当 `:playing`、`:title`、`:subtitle` 与当前 2 秒桶同上次发布的记录一致时跳过 `etaf-activity-publish`，防止高频播放节拍频繁触发系统外壳重绘。
+
+**返回。** 已存储或复用的独立活动 plist；`:clear` 非 nil 时返回移除布尔值。
+
+**错误。** ID 为 nil 时触发 `user-error`。
+
+**参见。** `etaf-activity-publish`、`etaf-activity-remove`。
+
 #### Hook: etaf-activity-change-functions
 
 实时活动发生变化时以 `(EVENT ID ENTRY)` 运行的钩子。
@@ -379,6 +393,40 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 **返回。** ID 存活时返回 `t`，否则返回 nil。
 
+#### Function: etaf-media-pip-dimensions (&optional preset)
+
+返回画中画预设 PRESET 对应的标准字符格尺寸 `(WIDTH . HEIGHT)`。
+
+**参数。** 可选 PRESET 为 `compact`（或 `small`）、`default`（或 `medium` 或 nil）或 `large`。
+
+**返回。** `compact` 返回 `(42 . 15)`，`default` 返回 `(60 . 20)`，`large` 返回 `(78 . 25)`。
+
+**错误。** PRESET 不在支持范围内时触发 `user-error`。
+
+**参见。** `etaf-pip-open`、`etaf-media-pip-shell`。
+
+#### Function: etaf-media-pip-standard-keys (&rest actions)
+
+根据关键字参数 ACTIONS 生成画中画表面的标准 ETAF `:keys` 键位绑定。
+
+**参数。** ACTIONS 接受可选的零参函数：`:on-toggle`（`SPC`）、`:on-close`（`q`）、`:on-restore`（`RET`）、`:on-seek-back`（`<left>`）、`:on-seek-forward`（`<right>`）、`:on-mute`（`m`）、`:on-prev`（`[`）与 `:on-next`（`]`）。
+
+**语义。** 仅为可调用函数生成键位条目，未传入的动作自动省略。
+
+**返回。** 由 `(KEY FUNCTION LABEL)` 三元组组成的 `:keys` 列表。
+
+**参见。** `etaf-media-pip-shell`、`etaf-pip-open`。
+
+#### Component: etaf-media-pip-shell (&key title subtitle status playing position duration video-view on-toggle on-close on-restore palette compact)
+
+渲染纯 Host 画中画卡片外壳，包含标题顶栏、恢复与关闭按钮、可选视频舞台插槽与紧凑播控条。
+
+**参数。** TITLE、SUBTITLE、STATUS、PLAYING、POSITION、DURATION 与 COMPACT 均接受普通值、ref、computed 或零参函数。VIDEO-VIEW 提供一个或多个舞台 View（省略时读取默认插槽）。ON-TOGGLE、ON-CLOSE 与 ON-RESTORE 绑定播控与顶栏动作，同时经 `etaf-media-pip-standard-keys` 挂载标准 `:keys`。PALETTE 可选提供 `:panel`、`:bg`、`:stage`、`:ink`、`:muted`、`:accent`、`:hover`、`:chip` 与 `:border-inactive` 颜色。
+
+**返回。** 一个 View。
+
+**参见。** `etaf-media-pip-dimensions`、`etaf-media-pip-standard-keys`、`etaf-pip-open`。
+
 #### Property: :on-return
 
 `etaf-pip-open` 的返回主窗口回调。
@@ -408,6 +456,46 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 **语义。** `etaf-pip-cycle-corner` 将画中画顺时针停靠到父 frame 下一个角落（`bottom-right`、`bottom-left`、`top-left` 或 `top-right`）后触发，传入新的角落符号。
 
 **参见。** `etaf-pip-open`、`etaf-pip-cycle-corner`、`:on-size-change`。
+
+#### Property: :on-restore
+
+`etaf-media-pip-shell`、`etaf-media-pip-standard-keys` 与窗口装饰控件的恢复回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 用户点击 `etaf-media-pip-shell` 顶栏恢复按钮、按下 `RET`，或在最大化 `etaf-ui-window` 上触发恢复操作回到常规尺寸时调用。
+
+**参见。** `etaf-media-pip-shell`、`etaf-media-pip-standard-keys`、`:on-return`。
+
+#### Property: :on-seek-back
+
+`etaf-media-pip-standard-keys` 的快退回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 传入可调用函数时在 `etaf-media-pip-standard-keys` 中绑定到 `<left>`，驱动画中画向后快退。
+
+**参见。** `etaf-media-pip-standard-keys`、`:on-seek-forward`。
+
+#### Property: :on-seek-forward
+
+`etaf-media-pip-standard-keys` 的快进回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 传入可调用函数时在 `etaf-media-pip-standard-keys` 中绑定到 `<right>`，驱动画中画向前快进。
+
+**参见。** `etaf-media-pip-standard-keys`、`:on-seek-back`。
+
+#### Property: :on-mute
+
+`etaf-media-pip-standard-keys` 的静音切换回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 传入可调用函数时在 `etaf-media-pip-standard-keys` 中绑定到 `m`，切换画中画静音状态。
+
+**参见。** `etaf-media-pip-standard-keys`、`:on-toggle-audio`。
 
 #### Hook: etaf-overlay-sync-functions
 

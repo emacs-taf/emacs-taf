@@ -132,17 +132,21 @@ while `@', `.', `-', `_' and `=' stay readable and work on `file:' mirrors.")
 
 (defun maillist--time-value (stamp)
   "Return STAMP parsed as a time value, or nil when it is not a timestamp."
-  (when (stringp stamp)
-    (ignore-errors (date-to-time stamp))))
+  (when (and (stringp stamp) (not (string-empty-p (string-trim stamp))))
+    (let ((pt (parse-time-string stamp)))
+      (when (and (nth 3 pt) (nth 4 pt) (nth 5 pt)
+                 (<= 1 (nth 4 pt) 12) (<= 1 (nth 3 pt) 31))
+        (condition-case nil (encode-time (decoded-time-set-defaults pt))
+          ((range-error arith-error wrong-type-argument) nil))))))
 
 (defun maillist-time-label (stamp)
   "Return the list label of STAMP: a clock today, a date before that.
 Dates from earlier calendar years carry the year (`YY-MM') so old archive
 threads are not confused with this year's mail."
-  (if (not (stringp stamp))
-      ""
+  (if (not (stringp stamp)) ""
     (let ((minute (floor (/ (float-time) 60))))
-      (unless (eql minute (car maillist--time-label-cache))
+      (unless (and (eql minute (car maillist--time-label-cache))
+                   (< (hash-table-count (cdr maillist--time-label-cache)) 1024))
         (setq maillist--time-label-cache
               (cons minute (make-hash-table :test #'equal))))
       (let ((table (cdr maillist--time-label-cache)))
@@ -351,11 +355,10 @@ falls back to pure-Elisp `xml-parse-region'."
   (when (and (stringp xml-text) (not (string-empty-p (string-trim xml-text))))
     (with-temp-buffer
       (insert xml-text)
-      (condition-case nil
-          (if (and (fboundp 'libxml-available-p) (libxml-available-p))
-              (libxml-parse-xml-region (point-min) (point-max))
-            (car (xml-parse-region (point-min) (point-max))))
-        (error nil)))))
+      (if (and (fboundp 'libxml-available-p) (libxml-available-p))
+          (libxml-parse-xml-region (point-min) (point-max))
+        (condition-case err (car (xml-parse-region (point-min) (point-max)))
+          (error (display-warning 'maillist (error-message-string err) :warning) nil))))))
 
 (defun maillist--plain (node)
   "Return the text content of XML NODE."
@@ -521,11 +524,8 @@ the feed, while a visited table guards against broken cyclic references."
         (plist-put message :depth (depth-of (plist-get message :id) nil)))))
   messages)
 
-(defun maillist-parse-thread (xml-text &optional fallback-subject)
-  "Parse a public-inbox thread Atom document XML-TEXT into a thread plist.
-FALLBACK-SUBJECT names the thread when the feed does not.  The result carries
-`:id', `:subject', `:participants' and `:messages'; each message keeps its
-raw `:text' so it can be cached and classified again on load."
+(defun maillist--parse-thread-data (xml-text &optional fallback-subject)
+  "Parse thread Atom XML-TEXT into a thread plist, or nil when empty."
   (let* ((doc (maillist--parse-xml xml-text))
          (entries (and doc (xml-get-children doc 'entry)))
          (senders (make-hash-table :test #'equal))
@@ -535,35 +535,31 @@ raw `:text' so it can be cached and classified again on load."
              (let* ((link (maillist--attribute (car (xml-get-children entry 'link)) 'href))
                     (author (maillist--node 'author entry))
                     (content (maillist--node 'content entry))
-                    (pre (car (xml-get-children
-                               (car (xml-get-children content 'div)) 'pre)))
+                    (pre (car (xml-get-children (car (xml-get-children content 'div)) 'pre)))
                     (id (or (maillist--message-id link) ""))
                     (name (string-trim (maillist--plain (maillist--node 'name author)))))
-               (unless (string-empty-p name)
-                 (puthash name t senders))
-               (list :id id
-                     :author name
+               (unless (string-empty-p name) (puthash name t senders))
+               (list :id id :author name
                      :email (string-trim (maillist--plain (maillist--node 'email author)))
                      :date (maillist--plain (maillist--node 'updated entry))
-                     :parent (maillist--entry-parent entry)
-                     :depth 0
+                     :parent (maillist--entry-parent entry) :depth 0
                      :subject (string-trim (maillist--plain (maillist--node 'title entry)))
                      :text (string-trim (maillist--plain pre) "\n" "\n"))))
            entries))
-         (title (if doc
-                    (string-trim (maillist--plain (maillist--node 'title doc)))
-                  "")))
-    (unless messages
-      (error "档案没有返回这个线程的邮件（可能暂时不可用，按 g 重试）"))
-    (maillist--compute-depths messages)
-    (list :id (or (plist-get (car messages) :id) "")
-          :subject (if (string-empty-p title)
-                       (or fallback-subject
-                           (plist-get (car messages) :subject)
-                           "")
-                     title)
-          :participants (hash-table-count senders)
-          :messages messages)))
+         (title (if doc (string-trim (maillist--plain (maillist--node 'title doc))) "")))
+    (when messages
+      (maillist--compute-depths messages)
+      (list :id (or (plist-get (car messages) :id) "")
+            :subject (if (string-empty-p title)
+                         (or fallback-subject (plist-get (car messages) :subject) "")
+                       title)
+            :participants (hash-table-count senders)
+            :messages messages))))
+
+(defun maillist-parse-thread (xml-text &optional fallback-subject)
+  "Parse a public-inbox thread Atom document XML-TEXT into a thread plist."
+  (or (maillist--parse-thread-data xml-text fallback-subject)
+      (error "档案没有返回这个线程的邮件（可能暂时不可用，按 g 重试）")))
 
 (defun maillist-parse-recent (xml-text)
   "Parse a public-inbox new-messages feed XML-TEXT into (MESSAGE-ID . AUTHOR).
@@ -584,8 +580,7 @@ the author column before a thread is opened."
 
 (defun maillist--parse-recent-messages (xml-text)
   "Parse `new.atom' XML-TEXT into full message plists, or nil when empty."
-  (when-let* ((thread (ignore-errors (maillist-parse-thread xml-text))))
-    (plist-get thread :messages)))
+  (plist-get (maillist--parse-thread-data xml-text) :messages))
 
 (defun maillist-parse-author (text)
   "Return the sender display name of the raw message TEXT, or nil.
@@ -607,9 +602,11 @@ and decoded."
           (setq from (buffer-substring-no-properties start (point)))))
       (when from
         (setq from (string-trim (replace-regexp-in-string "[ \t\r\n]+" " " from)))
-        (setq from (ignore-errors (rfc2047-decode-string from)))
+        (setq from (condition-case nil (rfc2047-decode-string from)
+                     ((args-out-of-range wrong-type-argument coding-system-error) from)))
         (when (and from (not (string-empty-p from)))
-          (let* ((parsed (ignore-errors (mail-header-parse-address from)))
+          (let* ((parsed (condition-case nil (mail-header-parse-address from)
+                           ((scan-error args-out-of-range wrong-type-argument) nil)))
                  (first (car parsed))
                  (second (cdr parsed)))
             (cond
@@ -722,7 +719,7 @@ shadows an inherited bypass and keeps url.el from adding one.")
 
 (defun maillist--route-cache-key (url choice proxy)
   "Return route-health cache key for URL, CHOICE and PROXY services."
-  (let ((host (ignore-errors (url-host (url-generic-parse-url (or url "")))))
+  (let ((host (and (stringp url) (url-host (url-generic-parse-url url))))
         (proxy-addr (or (cdr (assoc "https" proxy)) (cdr (assoc "http" proxy)))))
     (list choice proxy-addr host)))
 
@@ -791,9 +788,9 @@ instead of what the reader needs to know."
                        "^Content-Type:[^\r\n]*charset=[\"']?\\([^\"'; \t\r\n]+\\)"
                        headers)
                   (match-string 1 headers))))))
-    (or (and charset
-             (let ((cs (ignore-errors (mm-charset-to-coding-system charset))))
-               (and (coding-system-p cs) cs)))
+    (or (and (stringp charset)
+             (let ((cs (mm-charset-to-coding-system charset)))
+               (and cs (coding-system-p cs) cs)))
         'utf-8)))
 
 (defun maillist--response-body ()
@@ -865,9 +862,9 @@ sockets never hang subsequent fetches."
          (url-retrieve
           url
           (lambda (status)
-            (let ((failure (plist-get status :error))
-                  (code (plist-get status :http-code))
-                  (body (ignore-errors (maillist--response-body))))
+            (let* ((failure (plist-get status :error))
+                   (code (plist-get status :http-code))
+                   (body (when (null failure) (maillist--response-body))))
               (maillist--kill-buffer (current-buffer))
               (cond
                ((and (null failure) (or (null code) (equal code 200)))

@@ -347,7 +347,7 @@ Returns the mounted buffer."
 (defun etaf-island--stop-panel-scope ()
   "Dispose any active reactive Scope watching floating panel geometry."
   (when etaf-island--panel-scope
-    (ignore-errors (etaf-scope-stop etaf-island--panel-scope))
+    (etaf-scope-stop etaf-island--panel-scope)
     (setq etaf-island--panel-scope nil)))
 
 (defun etaf-island--sync-panel (sess &optional focus-action)
@@ -551,6 +551,17 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
 
 ;;;; Global Mode: Connect ETAF Protocol & Native Sensors
 
+(defun etaf-island--try-show (&optional sess)
+  "Auto-show the floating Island capsule for SESS, warning on unexpected errors."
+  (condition-case err
+      (etaf-island-show sess)
+    (etaf-island-error nil)
+    (error
+     (display-warning 'etaf-island
+                      (format "Auto-show failed: %s" (error-message-string err))
+                      :warning)
+     nil)))
+
 (defun etaf-island--on-protocol-notify (entry)
   "Pulse the default Island session when `etaf-notify' publishes ENTRY."
   (let ((sess (etaf-island--ensure-session)))
@@ -560,7 +571,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
                          (fboundp 'etaf-posframe-live-p)
                          (etaf-posframe-live-p etaf-island--panel)))
                (and (require 'etaf nil t) (require 'posframe nil t)))
-      (ignore-errors (etaf-island-show sess)))))
+      (etaf-island--try-show sess))))
 
 (defun etaf-island--on-protocol-activity (event _id _entry)
   "Auto-open the floating capsule when an activity arrives while auto-hidden."
@@ -570,7 +581,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
                        (fboundp 'etaf-posframe-live-p)
                        (etaf-posframe-live-p etaf-island--panel)))
              (and (require 'etaf nil t) (require 'posframe nil t)))
-    (ignore-errors (etaf-island-show))))
+    (etaf-island--try-show)))
 
 (defvar etaf-island-mode)
 
@@ -583,7 +594,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
                  (etaf-activity-list)
                  (etaf-notify-list))
              (and (require 'etaf nil t) (require 'posframe nil t)))
-    (ignore-errors (etaf-island-show))))
+    (etaf-island--try-show)))
 
 ;;;###autoload
 (define-minor-mode etaf-island-mode
@@ -605,7 +616,7 @@ floating top-center capsule on graphical displays unless idle-hidden."
                        (etaf-notify-list))
                    (and (require 'etaf nil t) (require 'posframe nil t)))
           (if after-init-time
-              (ignore-errors (etaf-island-show))
+              (etaf-island--try-show)
             (add-hook 'window-setup-hook #'etaf-island--startup-show))))
     (remove-hook 'window-setup-hook #'etaf-island--startup-show)
     (remove-hook 'etaf-notify-functions #'etaf-island--on-protocol-notify)

@@ -7,7 +7,8 @@
 ;; Public-API acceptance scenarios covering `etaf-devtools-open',
 ;; `etaf-devtools-close', `etaf-devtools-highlight-updates',
 ;; `etaf-devtools-toggle-dock', `etaf-devtools-create', `etaf-devtools-view',
-;; `etaf-devtools-dispose' and `etaf-devtools-doctor'.
+;; `etaf-devtools-dispose', `etaf-devtools-doctor', and virtualized Host tree
+;; O(viewport) mounting + keyboard auto-scroll.
 
 ;;; Code:
 
@@ -21,9 +22,12 @@
   :bindings ((count (etaf-ref 3 :name 'count))
              (flag (etaf-ref nil :name 'flag))
              (summary (etaf-computed
-                       (lambda () (format "%s=%d(%s)" label (etaf-value count) (etaf-value flag)))
+                       (lambda ()
+                         (format "%s=%d(%s)" label (etaf-value count)
+                                 (etaf-value flag)))
                        :name 'summary)))
-  :styles (("&.demo-card" :padding ((lh 1) (ch 2)) :color "#ffffff" :background-color "#2e3a40"))
+  :styles (("&.demo-card" :padding ((lh 1) (ch 2))
+            :color "#ffffff" :background-color "#2e3a40"))
   :view (box :id "demo-box" :class "demo-card" :ref 'demo-card
              :border-top-width '(px 1) :border-top-style 'solid :border-top-color "#444e53"
              :border-bottom-width '(px 1) :border-bottom-style 'solid :border-bottom-color "#444e53"
@@ -39,11 +43,20 @@
   (let* ((buf (generate-new-buffer name))
          (view (etaf-view
                 (column :width '(ch 50)
-                        :region '(:id workspace :label "Workspace" :key ?w :enter demo-card)
+                        :region '(:id workspace :label "Workspace"
+                                      :key ?w :enter demo-card)
                         :keys `(("z" ,(lambda () nil) "Sample Key"))
                         (etaf-dt-test-widget :label "Alpha")))))
     (etaf-mount buf view '(:viewport-width 420 :viewport-height 24))
     (etaf-runtime-for-buffer buf)))
+
+(defun etaf-dt-test--cleanup-target (rt)
+  "Safely unmount target RT and kill its buffer."
+  (let ((buf (and rt (etaf-runtime-buffer rt))))
+    (when (and rt (etaf-runtime-mounted-p rt))
+      (etaf-unmount rt))
+    (when (buffer-live-p buf)
+      (kill-buffer buf))))
 
 (defun etaf-dt-test--plain (buffer)
   "Return plain text of BUFFER without text properties."
@@ -67,22 +80,19 @@
                  (dt-rt (and dt-buf (etaf-runtime-for-buffer dt-buf))))
             (should (buffer-live-p dt-buf))
             (should (and dt-rt (etaf-runtime-mounted-p dt-rt)))
-            ;; Simulate a standard 68-col desktop side window (medium tier)
             (etaf-runtime-refit dt-rt 640 32)
             (let ((text (etaf-dt-test--plain dt-buf)))
               (should (string-match-p "dt-target-1" text))
               (should (string-match-p "etaf-dt-test-widget" text))
               (should (string-match-p "ECSS" text))
-              ;; Switch to Runtime tab via key 6 and ensure *etaf-devtools* never lists itself
               (with-current-buffer dt-buf
                 (execute-kbd-macro "6"))
               (let ((rt-text (etaf-dt-test--plain dt-buf)))
                 (should (string-match-p "dt-target-1" rt-text))
-                (should-not (string-match-p "\\*etaf-devtools\\*.*rev:" rt-text))))))
+                (should-not (string-match-p "\\*etaf-devtools\\*.*rev:"
+                                            rt-text))))))
       (etaf-devtools-close)
-      (when (buffer-live-p (etaf-runtime-buffer target-rt))
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer (etaf-runtime-buffer target-rt))))))
+      (etaf-dt-test--cleanup-target target-rt))))
 
 (ert-deftest etaf-devtools-tabs-and-responsive-viewports-render-cleanly ()
   "All 6 tabs render cleanly across wide, medium and narrow viewports."
@@ -93,13 +103,11 @@
           (etaf-devtools-open target-rt)
           (let* ((dt-buf (get-buffer "*etaf-devtools*"))
                  (dt-rt (etaf-runtime-for-buffer dt-buf)))
-            ;; Test wide, medium, narrow refits
             (dolist (vp '((1100 . 34) (640 . 30) (400 . 20)))
               (etaf-runtime-refit dt-rt (car vp) (cdr vp))
               (with-current-buffer dt-buf
                 (dolist (key '("1" "2" "3" "4" "5" "6"))
                   (execute-kbd-macro key))))
-            ;; Check State tab shows named bindings
             (etaf-runtime-refit dt-rt 960 32)
             (with-current-buffer dt-buf
               (execute-kbd-macro "3"))
@@ -107,19 +115,16 @@
               (should (string-match-p "etaf-dt-test-widget" state-txt))
               (should (string-match-p "count" state-txt))
               (should (string-match-p "summary" state-txt)))
-            ;; Check Keys tab shows focus stops and region
             (with-current-buffer dt-buf
               (execute-kbd-macro "5"))
             (let ((keys-txt (etaf-dt-test--plain dt-buf)))
               (should (string-match-p "Tab Focus Stops" keys-txt))
               (should (string-match-p "workspace" keys-txt)))))
       (etaf-devtools-close)
-      (when (buffer-live-p (etaf-runtime-buffer target-rt))
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer (etaf-runtime-buffer target-rt))))))
+      (etaf-dt-test--cleanup-target target-rt))))
 
 (ert-deftest etaf-devtools-highlight-updates-is-zero-distortion-and-cleans-up ()
-  "Highlight Updates flashes via read-only overlays without touching revision or text."
+  "Highlight Updates flashes via read-only overlays without touching revision."
   (let* ((etaf-devtools-use-posframe nil)
          (target-rt (etaf-dt-test--mount-target " *dt-target-3*"))
          (target-buf (etaf-runtime-buffer target-rt)))
@@ -128,23 +133,18 @@
           (should (etaf-devtools-highlight-updates 1 target-rt))
           (let ((rev-before (etaf-runtime-revision target-rt))
                 (text-before (etaf-dt-test--plain target-buf)))
-            ;; Trigger one real press on target card
             (etaf-dispatch-event target-rt 'demo-card 'press)
             (let ((rev-after (etaf-runtime-revision target-rt))
                   (text-after (etaf-dt-test--plain target-buf))
                   (ov-count (etaf-dt-test--count-dt-overlays target-buf)))
-              ;; Exactly one revision bump from the real app press, zero extra from overlays
               (should (= rev-after (1+ rev-before)))
               (should (string-match-p "Alpha=4" text-after))
               (should-not (equal text-before text-after))
               (should (> ov-count 0))))
-          ;; Disabling clears every overlay immediately
           (should-not (etaf-devtools-highlight-updates 0 target-rt))
           (should (= 0 (etaf-dt-test--count-dt-overlays target-buf))))
       (etaf-devtools-close)
-      (when (buffer-live-p target-buf)
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer target-buf)))))
+      (etaf-dt-test--cleanup-target target-rt))))
 
 (ert-deftest etaf-devtools-live-ref-edit-and-viewport-qa-drive-target ()
   "Controlled ref mutation updates target output and QA viewport refit works."
@@ -156,28 +156,29 @@
           (etaf-devtools-open target-rt)
           (let* ((dt-buf (get-buffer "*etaf-devtools*"))
                  (tree (etaf-runtime-inspect-tree target-rt))
-                 (comp (cl-labels ((find-c (ns)
-                                     (cl-loop for n in ns
-                                              for hit = (if (and (eq (plist-get n :kind) 'component)
-                                                                 (eq (plist-get n :name) 'etaf-dt-test-widget))
-                                                            n
-                                                          (find-c (plist-get n :children)))
-                                              when hit return hit)))
+                 (comp (cl-labels
+                           ((find-c (ns)
+                              (cl-loop
+                               for n in ns
+                               for hit = (if (and (eq (plist-get n :kind)
+                                                      'component)
+                                                  (eq (plist-get n :name)
+                                                      'etaf-dt-test-widget))
+                                             n
+                                           (find-c (plist-get n :children)))
+                               when hit return hit)))
                          (find-c tree))))
             (should comp)
-            ;; Live edit writable ref count -> 99
-            (should (etaf-runtime-set-component-binding target-rt (plist-get comp :id) 'count 99))
+            (should (etaf-runtime-set-component-binding
+                     target-rt (plist-get comp :id) 'count 99))
             (should (string-match-p "Alpha=99" (etaf-dt-test--plain target-buf)))
-            ;; Cycle QA viewport preset via W key in DevTools
             (with-current-buffer dt-buf
               (execute-kbd-macro "W"))
             (let ((vp (etaf-runtime-viewport target-rt)))
               (should (= (car vp) 1280))
               (should (= (cdr vp) 42)))))
       (etaf-devtools-close)
-      (when (buffer-live-p target-buf)
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer target-buf)))))
+      (etaf-dt-test--cleanup-target target-rt))))
 
 (ert-deftest etaf-devtools-headless-session-survives-target-unmount-and-doctor ()
   "Headless create/view/dispose handles target unmount cleanly and doctor passes."
@@ -191,7 +192,6 @@
           (etaf-mount host-buf (etaf-devtools-view session)
                       '(:viewport-width 680 :viewport-height 26))
           (should (string-match-p "dt-target-5" (etaf-dt-test--plain host-buf)))
-          ;; Unmounting target does not error and cleans up safely
           (etaf-unmount target-rt)
           (kill-buffer target-buf)
           (sleep-for 0.08)
@@ -201,17 +201,16 @@
                               (plist-get doc :required)))))
       (etaf-devtools-dispose session)
       (when (buffer-live-p host-buf)
-        (ignore-errors (etaf-unmount (etaf-runtime-for-buffer host-buf)))
+        (let ((hrt (etaf-runtime-for-buffer host-buf)))
+          (when (and hrt (etaf-runtime-mounted-p hrt))
+            (etaf-unmount hrt)))
         (kill-buffer host-buf))
-      (when (buffer-live-p target-buf)
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer target-buf)))))
+      (etaf-dt-test--cleanup-target target-rt))))
 
 (ert-deftest etaf-devtools-b13-perf-refresh-never-blocks-on-sync-pmset ()
   "B-13: Perf tab refresh filters operations without calling `call-process'."
   (let* ((etaf-devtools-use-posframe nil)
          (target-rt (etaf-dt-test--mount-target " *dt-target-b13*"))
-         (target-buf (etaf-runtime-buffer target-rt))
          (sync-calls 0))
     (unwind-protect
         (cl-letf (((symbol-function 'call-process)
@@ -223,13 +222,50 @@
             (dotimes (_ 3)
               (etaf-dispatch-event target-rt 'demo-card 'press))
             (should (= sync-calls 0))
-            ;; Linearized WCAG luminance distinguishes dark from light accurately.
             (should (< (etaf-color-luminance "#263238") 0.18))
             (should (> (etaf-color-luminance "#ffffff") 0.99))))
       (etaf-devtools-close)
-      (when (buffer-live-p target-buf)
-        (ignore-errors (etaf-unmount target-rt))
-        (kill-buffer target-buf)))))
+      (etaf-dt-test--cleanup-target target-rt))))
+
+(ert-deftest etaf-devtools-virtualized-tree-mounts-viewport-and-scrolls-on-jk ()
+  "1,100+ Host tree rows mount O(viewport) rows in `etaf-devtools' and scroll on `j'."
+  (let* ((etaf-devtools-use-posframe nil)
+         (target-buf (generate-new-buffer " *dt-target-1100*"))
+         (kids (cl-loop for i from 1 to 560
+                        collect (etaf-node
+                                 'box (list :id (format "bulk-row-%04d" i))
+                                 (list (etaf-node
+                                        'text nil
+                                        (list (format "BulkNode-%04d" i)))))))
+         (view (etaf-node 'column '(:id "bulk-root" :width (ch 60)) kids)))
+    (etaf-mount target-buf view '(:viewport-width 480 :viewport-height 24))
+    (let ((target-rt (etaf-runtime-for-buffer target-buf)))
+      (unwind-protect
+          (progn
+            (etaf-devtools-open target-rt)
+            (let* ((dt-buf (get-buffer "*etaf-devtools*"))
+                   (dt-rt (etaf-runtime-for-buffer dt-buf)))
+              (etaf-runtime-refit dt-rt 680 30)
+              (let* ((txt0 (etaf-dt-test--plain dt-buf))
+                     (mounted-rows
+                      (1- (length (split-string txt0 "bulk-row-")))))
+                ;; 560 box hosts + 560 text hosts (> 1,100 tree rows),
+                ;; yet only O(viewport) rows are mounted in DevTools!
+                (should (string-match-p "bulk-row-0001" txt0))
+                (should-not (string-match-p "bulk-row-0500" txt0))
+                (should (< mounted-rows 60)))
+              ;; Step down 80 nodes via `j' and verify active node auto-scrolls into view
+              (with-current-buffer dt-buf
+                (dotimes (_ 80)
+                  (execute-kbd-macro "j")))
+              (let* ((txt1 (etaf-dt-test--plain dt-buf))
+                     (mounted-after
+                      (1- (length (split-string txt1 "bulk-row-")))))
+                (should (string-match-p "bulk-row-0040" txt1))
+                (should-not (string-match-p "bulk-row-0001" txt1))
+                (should (< mounted-after 60)))))
+        (etaf-devtools-close)
+        (etaf-dt-test--cleanup-target target-rt)))))
 
 (provide 'etaf-devtools-tests)
 ;;; etaf-devtools-tests.el ends here

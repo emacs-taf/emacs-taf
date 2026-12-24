@@ -108,7 +108,8 @@ floods the archive or pollutes history."
 (defun maillist--reader-top ()
   "Scroll the open thread back to its first line."
   (when-let* ((runtime (maillist--runtime)))
-    (ignore-errors (etaf-scroll-to runtime 'maillist-reader 0))))
+    (when (etaf-host-ref-live-p runtime 'maillist-reader)
+      (etaf-scroll-to runtime 'maillist-reader 0))))
 
 (defun maillist--scroll-page (session direction)
   "Scroll SESSION's reader (or list in narrow list view) by one page in DIRECTION."
@@ -119,21 +120,22 @@ floods the archive or pollutes history."
            (target (if (or (not narrow) (etaf-value (plist-get session :reading)))
                        'maillist-reader
                      'maillist-thread-list)))
-      (ignore-errors (etaf-scroll-by runtime target step)))))
+      (when (etaf-host-ref-live-p runtime target)
+        (etaf-scroll-by runtime target step)))))
 
 (defun maillist--reveal (id)
   "Scroll the thread list so row ID shows."
-  (when-let* ((runtime (maillist--runtime)))
-    (ignore-errors
-      (etaf-scroll-into-view
-       runtime (intern (concat "maillist-thread-" id))))))
+  (when-let* ((runtime (maillist--runtime))
+              (ref (intern (concat "maillist-thread-" id))))
+    (when (etaf-host-ref-live-p runtime ref)
+      (etaf-scroll-into-view runtime ref))))
 
 (defun maillist--reveal-message (id)
   "Scroll the reader so message ID shows."
-  (when-let* ((runtime (maillist--runtime)))
-    (ignore-errors
-      (etaf-scroll-into-view
-       runtime (intern (concat "maillist-message-" id)) 'start))))
+  (when-let* ((runtime (maillist--runtime))
+              (ref (intern (concat "maillist-message-" id))))
+    (when (etaf-host-ref-live-p runtime ref)
+      (etaf-scroll-into-view runtime ref 'start))))
 
 (defun maillist--narrow-p (session)
   "Return non-nil when SESSION's viewport shows one column."
@@ -445,7 +447,8 @@ the archive added."
   "Return the effective pixel width of one character cell in WINDOW.
 Uses `etaf-display-metrics' once mounted so text scaling is honoured."
   (or (when-let* ((runtime (maillist--runtime))
-                  (metrics (ignore-errors (etaf-display-metrics runtime))))
+                  ((etaf-runtime-mounted-p runtime))
+                  (metrics (etaf-display-metrics runtime)))
         (plist-get metrics :char-width))
       (max 1 (/ (window-body-width window t)
                 (max 1 (window-body-width window))))))
@@ -488,9 +491,10 @@ Uses `etaf-display-metrics' once mounted so text scaling is honoured."
     :on-resize (lambda (pixels)
                  (etaf-set-value (plist-get session :list-width) pixels)
                  (when-let* ((store (plist-get session :store)))
-                   (ignore-errors
-                     (maillist-store-save-setting
-                      "list-width" (number-to-string pixels) store)))))))
+                   (maillist--store-try
+                    "save list-width"
+                    #'maillist-store-save-setting
+                    "list-width" (number-to-string pixels) store))))))
 
 ;;;###autoload
 (cl-defun maillist-open (&key (sync t) list)

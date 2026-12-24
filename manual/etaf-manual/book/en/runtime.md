@@ -348,6 +348,18 @@ Return committed semantic ancestries for HOST-REFS in RUNTIME.
 
 **See also.** [Hosts](hosts.md#host-references).
 
+#### Function: etaf-host-ref-live-p (runtime ref)
+
+Return non-nil when RUNTIME is a live mounted Runtime and REF resolves to a currently mounted Host node.
+
+**Arguments.** RUNTIME is any Lisp object (typically a Runtime or nil). REF is a Host reference symbol or nil.
+
+**Semantics.** Total, non-throwing liveness check: verifies that RUNTIME is a mounted Runtime whose buffer is still live and that REF names an active committed Host segment with a live Ebox node. Deferred timer and asynchronous callbacks call this before invoking Host operations such as `etaf-text-input-begin` or `etaf-scroll-into-view` so stale callbacks exit cleanly without catching broad errors.
+
+**Returns.** `t` when RUNTIME and REF are live, nil otherwise.
+
+**See also.** `etaf-runtime-mounted-p`, `etaf-host-ref-row-spans`, `etaf-host-surface-rect`.
+
 #### Function: etaf-host-ref-row-spans (runtime host-ref)
 
 Return the committed Ebox `(ROW BEG END)` row spans of HOST-REF in RUNTIME.

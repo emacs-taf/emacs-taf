@@ -24,8 +24,10 @@
          (let ((tabella-seed-demo-on-empty ,seed)
                (tabella-confirm-archive nil))
            ,@body)
-       (ignore-errors (tabella-close))
-       (ignore-errors (delete-directory ,dir-var t)))))
+       (when (get-buffer tabella-buffer-name)
+         (tabella-close))
+       (when (file-directory-p ,dir-var)
+         (delete-directory ,dir-var t)))))
 
 (ert-deftest tabella-test-bootstrap-and-lossless-rebuild ()
   "Starter workspace seeds plain-text truth and rebuilds SQLite index losslessly."
@@ -308,6 +310,73 @@
                 (execute-kbd-macro (kbd "<escape>")))
             (when (buffer-live-p buf)
               (tabella-close))))))))
+
+(ert-deftest tabella-test-cursor-isolation-zero-queries-and-virtual-table ()
+  "Moving `:table-sel' runs 0 store queries, isolates sidebar, and virtualizes rows."
+  (tabella-test--with-workspace dir t
+    (let ((sess (tabella-create :workspace dir :seed t)))
+      (unwind-protect
+          (dotimes (i 160)
+            (tabella-create-record
+             sess "base_projects" (format "VRow-%03d" i)
+             '((status . "Todo") (priority . "P1") (hours . 2) (done . :false))))
+        (tabella-destroy sess)))
+    (let ((buf (tabella-open dir '(:viewport-width 1120 :viewport-height 32))))
+      (unwind-protect
+          (with-current-buffer buf
+            (let* ((rt (etaf-runtime-for-buffer buf))
+                   (model (etaf-app-state))
+                   (proj-cell (plist-get model :base-projection))
+                   (proj-before (etaf-value proj-cell))
+                   (db-calls 0)
+                   (orig-select (symbol-function 'etaf-db-select))
+                   (orig-fts (symbol-function 'etaf-db-fts-search)))
+              ;; O(viewport) virtualization: row 155 is not mounted at top scroll
+              (should (string-match-p "VRow-000" (buffer-string)))
+              (should-not (string-match-p "VRow-155" (buffer-string)))
+              (cl-labels
+                  ((find-comp (nodes suffix)
+                     (cl-loop for n in nodes
+                              for hit = (if (and (eq (plist-get n :kind) 'component)
+                                                 (symbolp (plist-get n :name))
+                                                 (string-suffix-p
+                                                  suffix
+                                                  (symbol-name (plist-get n :name))))
+                                            n
+                                          (find-comp (plist-get n :children) suffix))
+                              when hit return hit)))
+                (let ((sb-rc-before
+                       (plist-get (find-comp (etaf-runtime-inspect-tree rt)
+                                             "sidebar-pane")
+                                  :render-count)))
+                  (cl-letf (((symbol-function 'etaf-db-select)
+                             (lambda (&rest args)
+                               (cl-incf db-calls)
+                               (apply orig-select args)))
+                            ((symbol-function 'etaf-db-fts-search)
+                             (lambda (&rest args)
+                               (cl-incf db-calls)
+                               (apply orig-fts args))))
+                    ;; Move cursor across cells and down 162 rows via keys
+                    (execute-kbd-macro (kbd "<down>"))
+                    (execute-kbd-macro (kbd "<right>"))
+                    (let ((sel (etaf-value (plist-get model :table-sel))))
+                      (should (= (plist-get sel :row) 1))
+                      (should (= (plist-get sel :col) 1)))
+                    (dotimes (_ 163)
+                      (execute-kbd-macro (kbd "<down>")))
+                    ;; Zero SQLite queries, memoized projection preserved, sidebar untouched
+                    (should (= db-calls 0))
+                    (should (eq proj-before (etaf-value proj-cell)))
+                    (should (= sb-rc-before
+                               (plist-get (find-comp (etaf-runtime-inspect-tree rt)
+                                                     "sidebar-pane")
+                                          :render-count)))
+                    ;; Virtual list scrolled deep selected row into mounted viewport!
+                    (should (string-match-p "VRow-155" (buffer-string)))
+                    (should-not (string-match-p "VRow-000" (buffer-string))))))))
+        (when (buffer-live-p buf)
+          (tabella-close))))))
 
 (provide 'tabella-tests)
 ;;; tabella-tests.el ends here

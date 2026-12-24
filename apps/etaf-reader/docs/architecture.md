@@ -8,10 +8,13 @@
 | --- | --- |
 | `etaf-reader-theme` | palettes and the ETAF UI token projection |
 | `etaf-reader-store` | the SQLite schema, Data Controllers and row operations |
-| `etaf-reader-library` | parser discovery/call, scan, import, cover and image cache |
-| `etaf-reader-model` | session refs, wrapping, pagination, selection, annotations, search, progress |
+| `etaf-reader-library` | parser discovery/call, scan, import, cover and bounded 256-entry header-probed image dimension cache |
+| `etaf-reader-model-layout` | reactive ref accessors, viewport metrics, CJK/ASCII wrapping, chapter loading, column packing |
+| `etaf-reader-model` | session construction, pagination, selection, annotations, search, progress persistence |
 | `etaf-reader-navigation` | library queries/pages, persisted preferences, navigation panes and bounded jump history |
-| `etaf-reader-views` | pure renderers read from the session refs |
+| `etaf-reader-views-reading` | pure line-segment, selection toolbar, TOC sidebar and reading surface renderers |
+| `etaf-reader-views-shelf` | pure shelf sidebar, chips, toolbar, cover shelf, list view and footer renderers |
+| `etaf-reader-views` | root View composition, detail panel and modal navigation/settings dialogs |
 | `etaf-reader-app` | application lifecycle (`etaf-app-open`), root keys, window fit, commands |
 
 The root entry re-exports the supported subset; everything unlisted is internal.

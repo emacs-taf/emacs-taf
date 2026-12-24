@@ -73,8 +73,7 @@
     (clrhash (etaf-translate-sched-solo-ids sched))
     (clrhash (etaf-translate-sched-fallback-used sched))
     (dolist (cancel cancellers)
-      (when (functionp cancel)
-        (ignore-errors (funcall cancel))))))
+      (etaf-translate--safe-hook-call "scheduler cancel" cancel))))
 
 (defun etaf-translate-sched--live-geometries (runtime units)
   "Return hash table mapping integer Host IDs in UNITS to live geometry plists."
@@ -351,6 +350,15 @@ scrolled far off-screen move back to deferred."
         (setcar cancel-cell cancel)
         (push cancel (etaf-translate-sched-cancellers sched))))))
 
+(defun etaf-translate-sched--fallback-spec (sched eng fallback-name hid)
+  "Return fallback engine spec for HID on SCHED when eligible, or nil."
+  (when (and fallback-name
+             (not (eq fallback-name eng))
+             (not (gethash hid (etaf-translate-sched-fallback-used sched))))
+    (condition-case nil
+        (etaf-translate--engine-require fallback-name)
+      (etaf-translate-engine-error nil))))
+
 (defun etaf-translate-sched--dispatch-batch (sched engine-spec batch &optional using-fallback-p)
   "Send BATCH through ENGINE-SPEC and deliver results to SCHED callbacks.
 When USING-FALLBACK-P is non-nil, BATCH is already running on the fallback
@@ -416,11 +424,8 @@ engine and will not cascade again."
                                        (or split-sync-p (not in-sync-start))))
                        (fb-spec (and still-cur
                                      (not using-fallback-p)
-                                     fallback-name
-                                     (not (eq fallback-name eng))
-                                     (not (gethash hid (etaf-translate-sched-fallback-used sched)))
-                                     (ignore-errors
-                                       (etaf-translate--engine-require fallback-name)))))
+                                     (etaf-translate-sched--fallback-spec
+                                      sched eng fallback-name hid))))
                   (cond
                    ((not still-cur) nil)
                    (can-retry

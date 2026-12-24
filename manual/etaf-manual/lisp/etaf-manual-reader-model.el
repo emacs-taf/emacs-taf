@@ -514,13 +514,16 @@ hugs the chapter's section titles.  Return SESSION."
 (defun etaf-manual-reader--position ()
   "Return the remembered reading position as a plist, or nil."
   (let ((file (etaf-manual-reader--position-file)))
-    (when (file-readable-p file)
+    (when (and (stringp file) (file-readable-p file))
       (condition-case nil
           (with-temp-buffer
             (insert-file-contents file)
-            (let ((value (read (current-buffer))))
-              (and (listp value) (plist-get value :chapter) value)))
-        (error nil)))))
+            (let* ((value (read (current-buffer)))
+                   (len (proper-list-p value)))
+              (and len (zerop (logand len 1))
+                   (plist-get value :chapter)
+                   value)))
+        ((file-error invalid-read-syntax end-of-file scan-error) nil)))))
 
 (defun etaf-manual-reader-remember (session)
   "Remember SESSION's reading position for `etaf-manual-reader-restore'.
@@ -529,20 +532,21 @@ Write language, palette, chapter and section to
 succeeded; write errors are ignored.  A displayed session also saves by
 itself a moment after each navigation."
   (let ((file (etaf-manual-reader--position-file)))
-    (condition-case nil
-        (progn
-          (write-region
-           (let ((print-length nil) (print-level nil))
-             (prin1-to-string
-              (list :language (etaf-manual-reader--read session :language)
-                    :theme (etaf-manual-reader--read session :theme)
-                    :chapter (etaf-manual-reader--read session :chapter)
-                    :node (etaf-manual-reader--read session :node)
-                    :sidebar-width (etaf-manual-reader--read session :sidebar-width)
-                    :outline-width (etaf-manual-reader--read session :outline-width))))
-           nil file nil 'silent)
-          t)
-      (error nil))))
+    (when (stringp file)
+      (condition-case nil
+          (progn
+            (write-region
+             (let ((print-length nil) (print-level nil))
+               (prin1-to-string
+                (list :language (etaf-manual-reader--read session :language)
+                      :theme (etaf-manual-reader--read session :theme)
+                      :chapter (etaf-manual-reader--read session :chapter)
+                      :node (etaf-manual-reader--read session :node)
+                      :sidebar-width (etaf-manual-reader--read session :sidebar-width)
+                      :outline-width (etaf-manual-reader--read session :outline-width))))
+             nil file nil 'silent)
+            t)
+        ((file-error coding-system-error) nil)))))
 
 (defun etaf-manual-reader-restore (session)
   "Apply the remembered reading position to SESSION and return it.

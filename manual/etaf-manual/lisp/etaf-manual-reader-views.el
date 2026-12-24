@@ -322,8 +322,7 @@ sections too, so page navigation stays reachable on a narrow frame."
   "Return the character width the reader's canvas draws.
 `ch' resolves against the canvas's own face, so a divider's pixels and the
 column count it reports come from one cell."
-  (max 1 (or (plist-get (ignore-errors (etaf-display-metrics)) :char-width)
-             (frame-char-width))))
+  (car (etaf-canvas-cell)))
 
 (defun etaf-manual-reader--column-pixels (columns)
   "Return COLUMNS character cells as pixels on the reader's canvas."

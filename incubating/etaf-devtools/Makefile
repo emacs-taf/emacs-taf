@@ -10,6 +10,8 @@ SOURCES = \
 	lisp/etaf-devtools-target.el \
 	lisp/etaf-devtools-model.el \
 	lisp/etaf-devtools-picker.el \
+	lisp/etaf-devtools-view-tree.el \
+	lisp/etaf-devtools-view-panels.el \
 	lisp/etaf-devtools-view.el \
 	lisp/etaf-devtools-ui.el \
 	etaf-devtools.el

@@ -216,7 +216,9 @@
                         '(:viewport-width 480 :viewport-height 15))
             (with-current-buffer buf
               (should (> (buffer-size) 20))))
-        (ignore-errors (etaf-unmount buf))
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (when (etaf-runtime-mounted-p rt)
+            (etaf-unmount rt)))
         (kill-buffer buf)
         (zettel-destroy panel-model)))))
 
@@ -468,20 +470,20 @@
                 (with-current-buffer buf
                   ;; Cold Wall startup + render reads 0 `.md' files!
                   (should (= 0 md-reads))
-                  ;; Tag filter hits `card_tags' index.
+                  ;; Tag filter projects purely from in-memory `:cards' (0 SQLite calls in render).
                   (etaf-dispatch-event rt (intern "zettel-nav-tag-#architecture") 'press)
                   (etaf-runtime-flush rt)
-                  (should (>= tag-queries 1))
+                  (should (= 0 tag-queries))
                   (should (= 2 (length (plist-get (zettel-state (etaf-app-state)) :visible-ids))))
-                  ;; Reset filter and run search -> hits FTS5 `cards_fts'.
+                  ;; Reset filter and run search -> pure reactive computed projection (0 SQLite calls in render).
                   (etaf-dispatch-event rt 'zettel-nav-all 'press)
                   (etaf-set-value (plist-get (etaf-app-state) :search) "viewport")
                   (etaf-runtime-flush rt)
-                  (should (>= fts-queries 1))
+                  (should (= 0 fts-queries))
                   (should (>= (length (plist-get (zettel-state (etaf-app-state)) :visible-ids)) 1))
                   (etaf-set-value (plist-get (etaf-app-state) :search) "")
                   (etaf-runtime-flush rt)
-                  ;; Opening a card in Note Sheet hits `card_links' index and lazy-loads only needed bodies.
+                  ;; Opening a card in Note Sheet hits `card_links' index outside render and lazy-loads only needed bodies.
                   (zettel-activate)
                   (should (>= link-queries 1))
                   (should (> md-reads 0))
@@ -503,6 +505,44 @@
               (should (equal '("note1" "note2") (plist-get card :links)))
               (should (equal '("#foo" "#bar/baz") (plist-get card :tags))))
           (zettel-destroy s))))))
+
+(ert-deftest zettel-tests-virtualized-large-wall-and-zero-query-navigation ()
+  "Large Card Wall (> 20 rows) virtualizes via `etaf-ui-virtual-list' with `:pane' intact."
+  (zettel-test--with-temp-dir dir
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (dotimes (i 90)
+            (zettel-model-add
+             s (format "# Virtual Card %03d\n\nBody note %03d #vwall/group" i i)))
+        (zettel-destroy s)))
+    (let ((zettel-buffer-name "*Zettel-VWall*")
+          (db-calls 0)
+          (orig-select (symbol-function 'etaf-db-select))
+          (orig-fts (symbol-function 'etaf-db-fts-search)))
+      (unwind-protect
+          (let* ((buf (zettel-open dir '(:viewport-width 1152 :viewport-height 28)))
+                 (rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              (should (eq (etaf-active-pane rt) 'wall))
+              ;; Top of wall mounted, bottom of 30-row wall unmounted (O(viewport))
+              (should (string-match-p "Virtual Card" (buffer-string)))
+              (let ((initial-txt (buffer-substring-no-properties (point-min) (point-max))))
+                (should (< (length (split-string initial-txt "Virtual Card ")) 35)))
+              (cl-letf (((symbol-function 'etaf-db-select)
+                         (lambda (&rest args)
+                           (cl-incf db-calls)
+                           (apply orig-select args)))
+                        ((symbol-function 'etaf-db-fts-search)
+                         (lambda (&rest args)
+                           (cl-incf db-calls)
+                           (apply orig-fts args))))
+                (dotimes (_ 28)
+                  (zettel-next-row))
+                (etaf-runtime-flush rt)
+                (should (= db-calls 0))
+                (should (eq (etaf-active-pane rt) 'wall)))))
+        (when (get-buffer "*Zettel-VWall*")
+          (zettel-close))))))
 
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

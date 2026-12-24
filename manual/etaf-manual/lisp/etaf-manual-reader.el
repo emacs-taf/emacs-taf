@@ -92,7 +92,7 @@ repaints the reader without a remount."
          ;; The framework reports the canvas's own columns, so the reader fits
          ;; its panels with the cell the page is drawn in.
          (columns (and viewport (numberp (car viewport)) (> (car viewport) 0)
-                       (max 20 (or (ignore-errors (etaf-canvas-columns)) 20))))
+                       (max 20 (etaf-canvas-columns))))
          (rows (and viewport (numberp (cdr viewport)) (> (cdr viewport) 0)
                     (cdr viewport))))
     (etaf-manual-reader--shell reader (etaf-manual-reader--env reader columns rows)
@@ -335,7 +335,8 @@ reads a name with completion.  A symbol without an entry signals a
         (when-let* ((runtime (etaf-manual-reader--runtime session)))
           (run-at-time 0 nil
                        (lambda (runtime ref)
-                         (ignore-errors (etaf-text-input-begin runtime ref)))
+                         (when (etaf-host-ref-live-p runtime ref)
+                           (etaf-text-input-begin runtime ref)))
                        runtime
                        (intern (format "etaf-manual-example-edit-%s" id))))))))
 

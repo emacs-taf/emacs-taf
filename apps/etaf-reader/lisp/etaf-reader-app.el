@@ -214,9 +214,8 @@ Wraps cleanly across line ends and skips blank paragraph-gap lines."
                                      (etaf-reader--read reader :window-rows)))))
                 (unless (equal key last-toc-key)
                   (setq last-toc-key key)
-                  (when (and key runtime (etaf-runtime-mounted-p runtime))
-                    (ignore-errors
-                      (etaf-scroll-into-view runtime 'reader-toc-current))))))))
+                  (when (and key (etaf-host-ref-live-p runtime 'reader-toc-current))
+                    (etaf-scroll-into-view runtime 'reader-toc-current)))))))
       (etaf-on-mounted reveal-toc)
       (etaf-on-updated reveal-toc))
     (etaf-on-unmounted

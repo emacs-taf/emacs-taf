@@ -420,6 +420,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
           :optional nil)))
 
 (require 'etaf-weread-index)
+(require 'etaf-weread-model-reading)
 (require 'etaf-weread-model)
 (require 'etaf-weread-views)
 (require 'etaf-weread-app)

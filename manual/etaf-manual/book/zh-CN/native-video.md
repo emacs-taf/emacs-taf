@@ -862,6 +862,152 @@
 
 **参见。** `etaf-media-watch-hud`、`etaf-media-watch-set-speed`。
 
+#### Property: :on-prev
+
+`etaf-media-watch-hud`、`etaf-media-watch-keys` 与 `etaf-media-pip-standard-keys` 的上一项切换回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 用户通过观看 HUD、`etaf-media-watch-keys` 中的 `P`/`<` 或 `etaf-media-pip-standard-keys` 中的 `[` 切换到播放列表上一项时触发。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-keys`、`etaf-media-pip-standard-keys`、`:on-next`。
+
+## 媒体图片缓存
+
+<!-- index: etaf-media-image-cache-create; etaf-media-image-cache-get; 缩略图缓存 -->
+
+媒体流与视频浏览界面需要异步加载远程封面与缩略图，同时严格限制内存与磁盘占用。`etaf-media-image-cache-*` 接口把 SHA-1 本地文件命名、合并请求的独立 `curl` 异步下载、60 秒失败冷却窗口、按修改时间淘汰磁盘旧文件与基于 `etaf-list-cache-create` 的内存 LRU Emacs 图像描述符缓存组合为统一句柄。
+
+#### Function: etaf-media-image-cache-create (&rest options)
+
+根据关键字参数 OPTIONS 创建有界异步 HTTP 与内存/磁盘 LRU 图片缓存。
+
+**参数。** OPTIONS 必填非空目录字符串 `:cache-dir`，可选 `:max-memory-entries`（正整数，默认 256）、`:max-disk-files`（正整数，默认 512）、`:headers-fn`（零参或单参 HTTP 请求头回调）、`:proxy-fn`（零参或单参代理地址回调）、`:config-ttl`（缓存零参请求头与代理回调的非负秒数，默认 30.0）、`:curl-program`（默认 `"curl"`）、`:timeout`（单次下载超时正秒数，默认 15）与 `:default-ext`（回退扩展名，默认 `"jpg"`）。
+
+**返回。** 图片缓存句柄。
+
+**错误。** `:cache-dir` 缺失或为空，或数值配额越界时触发 `user-error`。
+
+#### Function: etaf-media-image-cache-get (cache url &optional on-ready)
+
+若 URL 已在 CACHE 磁盘上则立即返回本地文件路径，否则调度异步下载。
+
+**参数。** CACHE 为图片缓存句柄；URL 为远程图片地址；可选 ON-READY 为单参回调 `(PATH)`，在下载落盘后调用。
+
+**语义。** 磁盘命中时刷新文件修改时间与内存 LRU 顺序并立即返回路径；未命中且不在 60 秒失败冷却期内时，将同一 URL 的并发请求合并到单个独立 `curl` 子进程，下载完成后原子改名落盘、淘汰超额旧文件并依次触发排队的 ON-READY 回调。
+
+**返回。** 立即命中时返回本地文件路径字符串，下载中或冷却期内返回 nil。
+
+#### Function: etaf-media-image-cache-file (cache url)
+
+在不执行磁盘或网络 I/O 的前提下返回 URL 在 CACHE 下对应的确定性 SHA-1 本地文件路径。
+
+**返回。** 展开后的文件路径字符串；URL 为空时返回 nil。
+
+#### Function: etaf-media-image-cache-image (cache url &rest image-props)
+
+为已落盘的 URL 返回按 IMAGE-PROPS 构造并受 LRU 管理的 Emacs 图像描述符；文件尚未就绪时返回 nil。
+
+**语义。** 将 IMAGE-PROPS（如 `:max-width` 与 `:max-height`）透传给 `create-image`，并以 `(URL IMAGE-PROPS)` 为键缓存描述符。
+
+**返回。** Emacs 图像描述符或 nil。
+
+#### Function: etaf-media-image-cache-prune (cache)
+
+按修改时间清理 CACHE 磁盘上超出 `:max-disk-files` 上限的最旧缓存文件，同时驱逐内存中指向该文件的描述符。
+
+**返回。** 删除的文件数量。
+
+#### Function: etaf-media-image-cache-clear (cache &optional delete-disk)
+
+清空 CACHE 的内存描述符、失败冷却记录与请求头/代理缓存；DELETE-DISK 非 nil 时同步删除磁盘缓存文件。
+
+**返回。** `t`。
+
+## 播放历史与偏好存储
+
+<!-- index: etaf-media-history-open; etaf-media-history-save-position; 播放历史 -->
+
+各媒体应用通过 `etaf-media-history-*` 统一管理单曲或剧集断点续播进度、最近观看列表与 JSON 编码偏好项。原生 SQLite 可用时经 `etaf-db-open` 落盘，DB-PATH 为 nil、`:memory` 或环境无原生 SQLite 时透明退化为内存哈希表。
+
+#### Function: etaf-media-history-open (db-path &rest options)
+
+在 DB-PATH 打开播放进度与偏好存储。
+
+**参数。** DB-PATH 为 SQLite 文件路径、`":memory:"`、`:memory` 或 nil；OPTIONS 接受 `:namespace`（在同一库内隔离数据的字符串或符号，默认 `"default"`）与 `:max-entries`（单命名空间最大进度条数，正整数，默认 1000）。
+
+**返回。** 媒体历史存储句柄。
+
+#### Function: etaf-media-history-close (store)
+
+幂等关闭媒体历史存储 STORE；当没有其他活动存储共享同一数据库路径时关闭底层 SQLite 连接。
+
+**返回。** 首次关闭返回 `t`，已关闭返回 nil。
+
+#### Function: etaf-media-history-save-position (store item-id position &optional duration metadata)
+
+在 STORE 中写入或更新 ITEM-ID 的播放位置 POSITION（秒）、可选总时长 DURATION 与可 JSON 序列化的 METADATA，并自动清理超出 `:max-entries` 的最旧记录。
+
+**返回。** 已保存的进度 plist `(:item-id :position :duration :updated-at :metadata)`。
+
+#### Function: etaf-media-history-get-position (store item-id)
+
+读取 STORE 中 ITEM-ID 已保存的进度 plist `(:item-id :position :duration :updated-at :metadata)`，无记录时返回 nil。
+
+**返回。** 进度 plist 或 nil。
+
+#### Function: etaf-media-history-recent (store &optional limit)
+
+按最近更新时间倒序返回 STORE 中的进度 plist 列表，最多返回非负整数 LIMIT 条（默认 `:max-entries`）。
+
+**返回。** 进度 plist 列表。
+
+#### Function: etaf-media-history-remove (store item-id)
+
+从 STORE 的播放进度表中删除 ITEM-ID。
+
+**返回。** 实际移除已有条目时返回非 nil，否则返回 nil。
+
+#### Function: etaf-media-history-put-pref (store key value)
+
+将偏好值 VALUE 以 JSON 编码存入 STORE 当前命名空间下的字符串或符号键 KEY，并返回 VALUE。
+
+**返回。** VALUE。
+
+#### Function: etaf-media-history-get-pref (store key &optional default)
+
+读取 STORE 当前命名空间下的偏好键 KEY，未设置时返回 DEFAULT。
+
+**返回。** 解码后的 Lisp 值或 DEFAULT。
+
+## 后台无头音频
+
+<!-- index: etaf-media-bg-audio-start; etaf-media-bg-audio-stop; 后台音频 -->
+
+纯音频播放器与后台听音模式通过 `etaf-media-bg-audio-*` 启动不占用视频画布的独立音频子进程，优先使用 `mpv --no-video`，不可用时回退到 `ffplay -nodisp -autoexit`。
+
+#### Function: etaf-media-bg-audio-start (&rest spec)
+
+根据关键字参数 SPEC 启动独立无头纯音频子进程并返回句柄。
+
+**参数。** SPEC 必传 `:audio-url`、`:file` 或 `:url` 之一，可选 `:headers`、`:proxy`、`:start-seconds`、`:volume`、`:speed` 与 `:on-exit`（自然播完退出时按零参或单参结果 plist 调用）。
+
+**返回。** 后台音频句柄。
+
+**错误。** 未提供音频源，或系统未安装 `mpv` 与 `ffplay` 时触发 `user-error`。
+
+#### Function: etaf-media-bg-audio-stop (handle)
+
+幂等停止后台音频子进程 HANDLE，且不触发 `:on-exit`。
+
+**返回。** 取消了运行中进程时返回非 nil，否则返回 nil。
+
+#### Function: etaf-media-bg-audio-live-p (handle)
+
+当后台音频子进程 HANDLE 正在运行时返回非 nil。
+
+**返回。** 运行中返回 `t`，否则返回 nil。
+
 ## 错误与恢复
 
 <!-- index: 视频失败; 可选依赖降级 -->

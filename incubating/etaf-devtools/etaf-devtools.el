@@ -123,6 +123,8 @@
 (require 'etaf-devtools-target)
 (require 'etaf-devtools-model)
 (require 'etaf-devtools-picker)
+(require 'etaf-devtools-view-tree)
+(require 'etaf-devtools-view-panels)
 (require 'etaf-devtools-view)
 (require 'etaf-devtools-ui)
 

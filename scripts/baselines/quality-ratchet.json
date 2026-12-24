@@ -14,11 +14,7 @@
       "max_def_loc": 146
     },
     "apps/etaf-island/lisp/etaf-island-app.el": {
-      "max_depth": 19,
-      "swallowers": 5
-    },
-    "apps/etaf-island/lisp/etaf-island-sensors.el": {
-      "swallowers": 1
+      "max_depth": 19
     },
     "apps/etaf-island/lisp/etaf-island-views.el": {
       "file_loc": 1198,
@@ -31,38 +27,17 @@
     "apps/etaf-ncm/lisp/etaf-ncm-views.el": {
       "max_def_loc": 104
     },
-    "apps/etaf-reader/lisp/etaf-reader-app.el": {
-      "swallowers": 1
-    },
-    "apps/etaf-reader/lisp/etaf-reader-model.el": {
-      "file_loc": 1363,
-      "swallowers": 4
-    },
-    "apps/etaf-reader/lisp/etaf-reader-store.el": {
-      "swallowers": 1
-    },
-    "apps/etaf-reader/lisp/etaf-reader-views.el": {
-      "file_loc": 1605,
-      "max_def_loc": 143,
-      "max_depth": 19
-    },
     "apps/etaf-rss/lisp/etaf-rss-miniflux.el": {
-      "max_depth": 18,
-      "swallowers": 5
+      "max_depth": 18
     },
     "apps/etaf-rss/lisp/etaf-rss-model.el": {
       "file_loc": 1238
     },
     "apps/etaf-rss/lisp/etaf-rss-parse.el": {
-      "max_depth": 20,
-      "swallowers": 6
+      "max_depth": 20
     },
     "apps/etaf-rss/lisp/etaf-rss-service.el": {
-      "file_loc": 940,
-      "swallowers": 4
-    },
-    "apps/etaf-rss/lisp/etaf-rss-store.el": {
-      "swallowers": 1
+      "file_loc": 939
     },
     "apps/etaf-screensaver/lisp/etaf-screensaver-app.el": {
       "max_def_loc": 120,
@@ -93,17 +68,13 @@
       "max_def_loc": 134,
       "max_depth": 22
     },
-    "apps/etaf-translate/lisp/etaf-translate-cache.el": {
-      "swallowers": 6
-    },
     "apps/etaf-translate/lisp/etaf-translate-core.el": {
       "max_depth": 18
     },
     "apps/etaf-translate/lisp/etaf-translate-engine.el": {
-      "file_loc": 954,
-      "max_def_loc": 160,
-      "max_depth": 20,
-      "swallowers": 4
+      "file_loc": 951,
+      "max_def_loc": 149,
+      "max_depth": 20
     },
     "apps/etaf-translate/lisp/etaf-translate-extract.el": {
       "max_def_loc": 112,
@@ -112,22 +83,12 @@
     "apps/etaf-translate/lisp/etaf-translate-render.el": {
       "max_depth": 19
     },
-    "apps/etaf-translate/lisp/etaf-translate-rules.el": {
-      "swallowers": 3
-    },
     "apps/etaf-translate/lisp/etaf-translate-scheduler.el": {
-      "max_def_loc": 154,
-      "swallowers": 2
+      "max_def_loc": 151
     },
     "apps/etaf-translate/lisp/etaf-translate-session.el": {
       "file_loc": 969,
-      "max_def_loc": 136,
-      "swallowers": 5
-    },
-    "apps/etaf-translate/lisp/etaf-translate-ui.el": {
-      "max_def_loc": 247,
-      "max_depth": 20,
-      "swallowers": 10
+      "max_def_loc": 136
     },
     "apps/etaf-video-player/lisp/etaf-video-player-views.el": {
       "max_def_loc": 157,
@@ -136,41 +97,17 @@
     "apps/etaf-weread/lisp/etaf-weread-app.el": {
       "max_def_loc": 168
     },
-    "apps/etaf-weread/lisp/etaf-weread-index.el": {
-      "swallowers": 1
-    },
-    "apps/etaf-weread/lisp/etaf-weread-model.el": {
-      "file_loc": 1395,
-      "swallowers": 1
-    },
     "apps/etaf-weread/lisp/etaf-weread-views.el": {
       "max_def_loc": 107
     },
     "apps/etaf-youtube/lisp/etaf-youtube-watch.el": {
       "max_def_loc": 140
     },
-    "apps/maillist/lisp/maillist-app.el": {
-      "swallowers": 6
-    },
-    "apps/maillist/lisp/maillist-mail.el": {
-      "swallowers": 1
-    },
     "apps/maillist/lisp/maillist-nntp.el": {
-      "max_depth": 21,
-      "swallowers": 7
-    },
-    "apps/maillist/lisp/maillist-rows.el": {
-      "swallowers": 1
+      "max_depth": 21
     },
     "apps/maillist/lisp/maillist-service.el": {
-      "file_loc": 1015,
-      "swallowers": 4
-    },
-    "apps/tabella/lisp/tabella-app.el": {
-      "file_loc": 869,
-      "max_def_loc": 278,
-      "max_depth": 18,
-      "swallowers": 19
+      "file_loc": 1011
     },
     "apps/tabella/lisp/tabella-store.el": {
       "file_loc": 1028,
@@ -179,37 +116,6 @@
     "apps/tabella/lisp/tabella-views-board.el": {
       "max_def_loc": 117,
       "max_depth": 20
-    },
-    "apps/tabella/lisp/tabella-views-page.el": {
-      "max_def_loc": 169,
-      "max_depth": 17,
-      "swallowers": 1
-    },
-    "apps/tabella/lisp/tabella-views-shell.el": {
-      "file_loc": 1147,
-      "max_def_loc": 294,
-      "max_depth": 26
-    },
-    "apps/tabella/lisp/tabella-views-table.el": {
-      "max_def_loc": 201,
-      "max_depth": 20
-    },
-    "apps/zettel/lisp/zettel-app.el": {
-      "file_loc": 902,
-      "max_def_loc": 198,
-      "swallowers": 8
-    },
-    "apps/zettel/lisp/zettel-model.el": {
-      "max_depth": 17
-    },
-    "apps/zettel/lisp/zettel-views-cards.el": {
-      "file_loc": 814,
-      "max_def_loc": 349,
-      "max_depth": 21,
-      "swallowers": 1
-    },
-    "apps/zettel/lisp/zettel-views.el": {
-      "max_def_loc": 131
     },
     "core/packages/ebox/lisp/ebox-image.el": {
       "swallowers": 2
@@ -417,41 +323,6 @@
     "games/etaf-xiangqi/lisp/etaf-xiangqi-views.el": {
       "max_def_loc": 264,
       "swallowers": 1
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-model.el": {
-      "max_depth": 21,
-      "swallowers": 3
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-overlay.el": {
-      "max_depth": 18,
-      "swallowers": 4
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-picker.el": {
-      "swallowers": 1
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-target.el": {
-      "swallowers": 1
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-ui.el": {
-      "swallowers": 4
-    },
-    "incubating/etaf-devtools/lisp/etaf-devtools-view.el": {
-      "file_loc": 1321,
-      "max_def_loc": 158,
-      "max_depth": 27,
-      "swallowers": 4
-    },
-    "manual/etaf-manual/lisp/etaf-manual-reader-article.el": {
-      "max_def_loc": 139
-    },
-    "manual/etaf-manual/lisp/etaf-manual-reader-model.el": {
-      "swallowers": 2
-    },
-    "manual/etaf-manual/lisp/etaf-manual-reader-views.el": {
-      "swallowers": 1
-    },
-    "manual/etaf-manual/lisp/etaf-manual-reader.el": {
-      "swallowers": 2
     }
   },
   "pkg_cycles": {},

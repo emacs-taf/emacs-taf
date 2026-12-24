@@ -288,7 +288,16 @@
                     (split-string exc-str "\n" t))))
          (explicit-title (or (plist-get row :title) ""))
          (created (or (plist-get row :created) ""))
-         (id (plist-get row :id)))
+         (id (plist-get row :id))
+         (search-text
+          (downcase
+           (string-join
+            (list explicit-title
+                  (or (plist-get row :source) "")
+                  tags-str
+                  links-str
+                  (or (plist-get row :body) exc-str))
+            "\n"))))
     (list :id id
           :relpath (plist-get row :relpath)
           :mtime (plist-get row :mtime)
@@ -301,6 +310,7 @@
           :tags tags
           :links links
           :excerpt excerpt
+          :search-text search-text
           :pinned (eql (plist-get row :pinned) 1)
           :archived (eql (plist-get row :archived) 1)
           :created created
@@ -397,7 +407,8 @@ and nil consults `zettel-seed-demo-on-empty'."
          (rows (etaf-db-select
                 db 'cards
                 :columns '(:id :relpath :mtime :size :title :source :tags
-                           :links :excerpt :pinned :archived :created :updated)
+                           :links :excerpt :body :pinned :archived
+                           :created :updated)
                 :order-by '((:pinned . desc) (:updated . desc)))))
     (mapcar #'zettel--hydrate-row rows)))
 

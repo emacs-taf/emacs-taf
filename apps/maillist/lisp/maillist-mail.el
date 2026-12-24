@@ -136,7 +136,7 @@ mode 0600."
         (insert entry "\n"))
       (write-region (point-min) (point-max) file nil 'silent))
     (unless (string-suffix-p ".gpg" file)
-      (ignore-errors (set-file-modes file #o600)))
+      (condition-case nil (set-file-modes file #o600) (file-error nil)))
     (auth-source-forget-all-cached)
     (message "已保存 %s 的 smtpmail 凭据（%s）" address file)
     address))

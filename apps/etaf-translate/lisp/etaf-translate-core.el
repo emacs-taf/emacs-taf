@@ -350,5 +350,16 @@ Inline placeholders such as `<1>' and `⟦c0⟧' are preserved untouched."
   (when-let* ((fn (plist-get etaf-translate--ui-adapter key)))
     (apply fn args)))
 
+(defun etaf-translate--safe-hook-call (label fn &rest args)
+  "Call FN with ARGS; log a warning under LABEL and return nil on error."
+  (when (functionp fn)
+    (condition-case err
+        (apply fn args)
+      (error
+       (display-warning 'etaf-translate
+                        (format "%s failed: %s" label (error-message-string err))
+                        :warning)
+       nil))))
+
 (provide 'etaf-translate-core)
 ;;; etaf-translate-core.el ends here

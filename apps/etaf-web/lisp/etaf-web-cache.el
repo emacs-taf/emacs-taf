@@ -342,15 +342,24 @@ on completion if any image landed.  Returns a zero-argument canceller."
         (insert-file-contents file))
       (buffer-substring-no-properties (point-min) (point-max)))))
 
+(defvar etaf-web--browser-probe-cache (make-hash-table :test #'equal)
+  "Per-session memo table mapping `etaf-web-render-command' to resolved path.")
+
 (defun etaf-web--browser-program ()
   "Return the browser executable used to render script-built pages, or nil."
-  (let ((configured etaf-web-render-command))
-    (cond
-     ((eq configured 'off) nil)
-     ((and (stringp configured) (not (string-empty-p configured)))
-      (executable-find configured))
-     ((stringp configured) nil)
-     (t (cl-find-if #'executable-find etaf-web--browser-candidates)))))
+  (let* ((configured etaf-web-render-command)
+         (cached (gethash configured etaf-web--browser-probe-cache 'miss)))
+    (if (not (eq cached 'miss))
+        cached
+      (let ((resolved
+             (cond
+              ((eq configured 'off) nil)
+              ((and (stringp configured) (not (string-empty-p configured)))
+               (executable-find configured))
+              ((stringp configured) nil)
+              (t (cl-find-if #'executable-find etaf-web--browser-candidates)))))
+        (puthash configured resolved etaf-web--browser-probe-cache)
+        resolved))))
 
 (defun etaf-web--site-prefs-file ()
   "Return path to persisted per-host rendering mode preferences JSON file."

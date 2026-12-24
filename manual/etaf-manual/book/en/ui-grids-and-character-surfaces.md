@@ -1,6 +1,6 @@
 # Grids and Character Surfaces
 
-Three catalog components give applications fixed-geometry character surfaces: a tile grid whose cells project coordinate callbacks, an SVG stage composited over tiles, and a text grid of independently retained fixed-width text rows (alongside the cell sheet). They own layout and activation, never the caller's board, board state, timers or game rules, and their dimensions stay what the caller declared even when the window changes. Playing-card controls moved to the etaf-gamekit package. [Images](images.md) defines the image Host the cells use, [UI Overview](ui-overview.md) the shared contract, and [Grid Layout](grid-layout.md) the underlying track model.
+Three catalog components give applications fixed-geometry character surfaces: a tile grid whose cells project coordinate callbacks, an SVG stage composited over tiles, and a text grid of independently retained fixed-width text rows (alongside the cell sheet). They own layout and activation, never the caller's board, board state, timers or game rules, and their dimensions stay what the caller declared even when the window changes. Playing-card controls live in the etaf-gamekit package. [Images](images.md) defines the image Host the cells use, [UI Overview](ui-overview.md) the shared contract, and [Grid Layout](grid-layout.md) the underlying track model.
 
 ## The tile grid
 

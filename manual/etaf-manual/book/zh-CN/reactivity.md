@@ -558,6 +558,7 @@ Scope 是响应式归属的单位。*活动 Scope* 拥有它活动期间创建�
 | `etaf-watch`、`etaf-watch-effect`、`etaf-selector` | 副作用，或选择器内部的侦听器 |
 | 不带 `:detached` 的 `etaf-effect-scope` | 子 Scope |
 | `etaf-on-scope-dispose` | 清理函数 |
+| `etaf-scoped-timer`、`etaf-scoped-hook` | 定时器取消或钩子解绑 |
 | `etaf-ref` | 无：ref 没有归属 |
 
 每个组件实例都有一个 Scope。它的 `:bindings` 和 setup 在这个 Scope 活动时运行，卸载实例时 Scope 停止。组件之外的代码用 `etaf-effect-scope` 创建 Scope，用 `etaf-scope-run` 进入它，用 `etaf-scope-stop` 停止它。
@@ -624,6 +625,34 @@ Scope 是响应式归属的单位。*活动 Scope* 拥有它活动期间创建�
   (nreverse log))
 ;; ⇒ (0 1 released)
 ```
+
+#### Function: etaf-scoped-timer (delay repeat function &rest args)
+
+通过 `run-at-time` 创建定时器，并在活动 Scope 停止时自动取消它。
+
+**参数。** DELAY、REPEAT、FUNCTION 与 ARGS 的含义与 `run-at-time` 一致。
+
+**语义。** 立即调用 `run-at-time` 启动定时器。存在活动 Scope（`etaf-current-effect-scope`）时，自动向 `etaf-on-scope-dispose` 注册清理函数，在 Scope 释放时取消该定时器；无活动 Scope 时退化为普通定时器，由调用方自行管理。
+
+**返回。** Emacs 定时器对象。
+
+**错误。** 渲染期间 `error→ etaf-render-side-effect-error`，数据为 `(scoped-timer)`。FUNCTION 不可调用时 `error→ wrong-type-argument`，数据为 `(functionp FUNCTION)`。当前活动 Scope 已停止时 `error→ etaf-reactive-error`。
+
+**参见。** `etaf-on-scope-dispose`、`etaf-scoped-hook`。
+
+#### Function: etaf-scoped-hook (hook function &optional depth local-buffer)
+
+将 FUNCTION 加入 HOOK，并在活动 Scope 停止时自动移除它。
+
+**参数。** HOOK 是非 nil 钩子变量符号；FUNCTION 是可调用函数；可选 DEPTH 与 `add-hook` 顺序参数一致；可选 LOCAL-BUFFER 指定 buffer 局部钩子（`t` 表示当前 buffer，或传入活 buffer 与 buffer 名；nil 表示全局钩子）。
+
+**语义。** 立即向 HOOK 添加 FUNCTION 并构造移除闭包（局部钩子移除前先检查 `buffer-live-p`，确保 buffer 已销毁时不报错）。存在活动 Scope（`etaf-current-effect-scope`）时，自动将该移除闭包注册到 `etaf-on-scope-dispose`。
+
+**返回。** 用于从 HOOK 移除 FUNCTION 的零参闭包。
+
+**错误。** 渲染期间 `error→ etaf-render-side-effect-error`，数据为 `(scoped-hook)`。HOOK 不是非 nil 符号、FUNCTION 不可调用，或 LOCAL-BUFFER 非 nil 且无法解析为活 buffer 时 `error→ wrong-type-argument`。当前活动 Scope 已停止时 `error→ etaf-reactive-error`。
+
+**参见。** `etaf-on-scope-dispose`、`etaf-scoped-timer`。
 
 ### 响应式阶段与 Scope 端口
 

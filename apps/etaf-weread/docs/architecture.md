@@ -7,7 +7,8 @@
 | `etaf-weread.el` | Package entry: the public API inventory and the feature closure. |
 | `lisp/etaf-weread-theme.el` | Palettes, `etaf-weread-color` and the ETAF UI theme tokens. |
 | `lisp/etaf-weread-service.el` | Backend client: turns requests into command lines for the bundled Node backend and decodes JSON replies. |
-| `lisp/etaf-weread-model.el` | Session state, list/detail/highlight loading, selection, panes, layout fitting and the public actions. |
+| `lisp/etaf-weread-model-reading.el` | Preferences, reactive ref accessors, bounded 128-entry book detail/notes caches, payload decoders and responsive layout geometry. |
+| `lisp/etaf-weread-model.el` | Session state, list/detail/highlight loading, selection, panes, index orchestration and the public actions. |
 | `lisp/etaf-weread-index.el` | Local SQLite index: schema, Data Controller and storage primitives through ETAF DB. |
 | `lisp/etaf-weread-views.el` | Internal Components that take plain values and callbacks. |
 | `lisp/etaf-weread-app.el` | The `etaf-weread-app` Component, the buffer, the keymap and the reader commands. |

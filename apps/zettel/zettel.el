@@ -263,9 +263,12 @@
 (require 'zettel-parse)
 (require 'zettel-store)
 (require 'zettel-layout)
+(require 'zettel-projection)
 (require 'zettel-model)
 (require 'zettel-views-cards)
+(require 'zettel-views-peek)
 (require 'zettel-views)
+(require 'zettel-actions)
 (require 'zettel-app)
 (require 'zettel-keys)
 

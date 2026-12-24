@@ -25,9 +25,7 @@
   (when-let* ((st etaf-devtools--picker-state)
               (rt (plist-get st :runtime))
               ((etaf-runtime-mounted-p rt)))
-    (let* ((chain (or (condition-case nil
-                          (etaf-runtime-host-id-at rt pos)
-                        (error nil))
+    (let* ((chain (or (etaf-runtime-host-id-at rt pos)
                       (plist-get st :chain)))
            (idx (if chain
                     (max 0 (min (or lineage-index 0) (1- (length chain))))
@@ -36,12 +34,10 @@
       (plist-put st :chain chain)
       (plist-put st :index idx)
       (plist-put st :host-id hid)
-      (if hid
+      (if (integerp hid)
           (progn
             (etaf-devtools--overlay-highlight-host rt hid t)
-            (when-let* ((info (condition-case nil
-                                  (etaf-runtime-inspect-host rt hid)
-                                (error nil))))
+            (when-let* ((info (etaf-runtime-inspect-host rt hid)))
               (let ((geo (plist-get info :geometry)))
                 (message "拾取 [%d/%d]: %s  %s  (点击/RET 确认 · [/] 切层级 · ESC 取消)"
                          (1+ idx) (length chain)
@@ -58,8 +54,9 @@
   "End active Element Picker session cleanly."
   (when-let* ((st etaf-devtools--picker-state))
     (setq etaf-devtools--picker-state nil)
-    (when-let* ((exit-fn (plist-get st :exit-fn)))
-      (ignore-errors (funcall exit-fn)))
+    (let ((exit-fn (plist-get st :exit-fn)))
+      (when (functionp exit-fn)
+        (funcall exit-fn)))
     (when-let* ((session (plist-get st :session)))
       (when (etaf-devtools-session-alive-p session)
         (etaf-set-value (etaf-devtools-session-picker-active-ref session) nil)))
@@ -92,7 +89,8 @@
               (buf (plist-get st :buffer))
               ((buffer-live-p buf)))
     (with-current-buffer buf
-      (etaf-devtools--picker-update-at (point) (1+ (or (plist-get st :index) 0))))))
+      (etaf-devtools--picker-update-at
+       (point) (1+ (or (plist-get st :index) 0))))))
 
 (defun etaf-devtools--picker-child ()
   "Move picker preview one level inward toward innermost Host."
@@ -100,7 +98,8 @@
               (buf (plist-get st :buffer))
               ((buffer-live-p buf)))
     (with-current-buffer buf
-      (etaf-devtools--picker-update-at (point) (max 0 (1- (or (plist-get st :index) 0)))))))
+      (etaf-devtools--picker-update-at
+       (point) (max 0 (1- (or (plist-get st :index) 0)))))))
 
 (defun etaf-devtools--picker-move (dir)
   "Move point in target buffer by DIR and refresh picker highlight."
@@ -130,6 +129,34 @@
           (etaf-devtools--picker-confirm))
       (etaf-devtools--picker-cancel))))
 
+(defun etaf-devtools--picker-keymap ()
+  "Build transient keymap for interactive Element Picker."
+  (let ((map (make-sparse-keymap))
+        (confirm (lambda () (interactive) (etaf-devtools--picker-confirm)))
+        (cancel (lambda () (interactive) (etaf-devtools--picker-cancel))))
+    (define-key map (kbd "RET") confirm)
+    (define-key map (kbd "<return>") confirm)
+    (define-key map (kbd "SPC") confirm)
+    (define-key map (kbd "<escape>") cancel)
+    (define-key map (kbd "q") cancel)
+    (define-key map (kbd "[")
+                (lambda () (interactive) (etaf-devtools--picker-parent)))
+    (define-key map (kbd "]")
+                (lambda () (interactive) (etaf-devtools--picker-child)))
+    (dolist (pair '(("<up>" . up) ("k" . up) ("p" . up)
+                    ("<down>" . down) ("j" . down) ("n" . down)
+                    ("<left>" . left) ("h" . left)
+                    ("<right>" . right) ("l" . right)))
+      (let ((dir (cdr pair)))
+        (define-key map (kbd (car pair))
+                    (lambda () (interactive) (etaf-devtools--picker-move dir)))))
+    (define-key map (kbd "<mouse-1>")
+                (lambda (event)
+                  (interactive "e")
+                  (etaf-devtools--picker-mouse-click event)))
+    (define-key map (kbd "<down-mouse-1>") #'ignore)
+    map))
+
 (defun etaf-devtools--picker-start (session runtime &optional on-pick)
   "Start interactive Element Picker on RUNTIME for SESSION.
 ON-PICK, when non-nil, is called with `(RUNTIME HOST-ID)' on confirmation."
@@ -140,44 +167,22 @@ ON-PICK, when non-nil, is called with `(RUNTIME HOST-ID)' on confirmation."
          (win (or (get-buffer-window buf t) (display-buffer buf))))
     (when (window-live-p win)
       (select-window win))
-    (let ((map (make-sparse-keymap))
-          (confirm (lambda () (interactive) (etaf-devtools--picker-confirm)))
-          (cancel (lambda () (interactive) (etaf-devtools--picker-cancel))))
-      (define-key map (kbd "RET") confirm)
-      (define-key map (kbd "<return>") confirm)
-      (define-key map (kbd "SPC") confirm)
-      (define-key map (kbd "<escape>") cancel)
-      (define-key map (kbd "q") cancel)
-      (define-key map (kbd "[") (lambda () (interactive) (etaf-devtools--picker-parent)))
-      (define-key map (kbd "]") (lambda () (interactive) (etaf-devtools--picker-child)))
-      (define-key map (kbd "<up>") (lambda () (interactive) (etaf-devtools--picker-move 'up)))
-      (define-key map (kbd "<down>") (lambda () (interactive) (etaf-devtools--picker-move 'down)))
-      (define-key map (kbd "<left>") (lambda () (interactive) (etaf-devtools--picker-move 'left)))
-      (define-key map (kbd "<right>") (lambda () (interactive) (etaf-devtools--picker-move 'right)))
-      (define-key map (kbd "k") (lambda () (interactive) (etaf-devtools--picker-move 'up)))
-      (define-key map (kbd "j") (lambda () (interactive) (etaf-devtools--picker-move 'down)))
-      (define-key map (kbd "h") (lambda () (interactive) (etaf-devtools--picker-move 'left)))
-      (define-key map (kbd "l") (lambda () (interactive) (etaf-devtools--picker-move 'right)))
-      (define-key map (kbd "p") (lambda () (interactive) (etaf-devtools--picker-move 'up)))
-      (define-key map (kbd "n") (lambda () (interactive) (etaf-devtools--picker-move 'down)))
-      (define-key map (kbd "<mouse-1>")
-                  (lambda (event) (interactive "e") (etaf-devtools--picker-mouse-click event)))
-      (define-key map (kbd "<down-mouse-1>") #'ignore)
-      (when (and session (etaf-devtools-session-alive-p session))
-        (etaf-set-value (etaf-devtools-session-picker-active-ref session) t))
-      (let* ((st (list :session session :runtime runtime :buffer buf
-                       :on-pick on-pick :chain nil :index 0 :host-id nil :exit-fn nil))
-             (exit-fn (etaf-transient-begin
-                       map
-                       :keep-pred (lambda () (and etaf-devtools--picker-state t))
-                       :on-exit (lambda ()
-                                  (when etaf-devtools--picker-state
-                                    (etaf-devtools--picker-stop nil))))))
-        (plist-put st :exit-fn exit-fn)
-        (setq etaf-devtools--picker-state st)
-        (with-current-buffer buf
-          (etaf-devtools--picker-update-at (point) 0))
-        t))))
+    (when (and session (etaf-devtools-session-alive-p session))
+      (etaf-set-value (etaf-devtools-session-picker-active-ref session) t))
+    (let* ((st (list :session session :runtime runtime :buffer buf
+                     :on-pick on-pick :chain nil :index 0
+                     :host-id nil :exit-fn nil))
+           (exit-fn (etaf-transient-begin
+                     (etaf-devtools--picker-keymap)
+                     :keep-pred (lambda () (and etaf-devtools--picker-state t))
+                     :on-exit (lambda ()
+                                (when etaf-devtools--picker-state
+                                  (etaf-devtools--picker-stop nil))))))
+      (plist-put st :exit-fn exit-fn)
+      (setq etaf-devtools--picker-state st)
+      (with-current-buffer buf
+        (etaf-devtools--picker-update-at (point) 0))
+      t)))
 
 (provide 'etaf-devtools-picker)
 ;;; etaf-devtools-picker.el ends here

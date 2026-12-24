@@ -99,7 +99,7 @@ START 可以返回一个零参取消函数，请求被取消、替换、释放�
 
 许多应用通过一个命令行程序与后端通信，这个程序打印一个答案后退出。`etaf-process-run` 在不阻塞 Emacs 的情况下运行这样的程序并报告一个结果，之后作业就结束了。协议（退出码与输出字段的含义）留给调用者；作业只保证结果如何收集与送达。
 
-#### Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name)
+#### Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name input detached)
 
 不阻塞地运行 COMMAND，并返回一个作业。
 
@@ -113,8 +113,10 @@ START 可以返回一个零参取消函数，请求被取消、替换、释放�
 - OUTPUT 是 `string`（默认）或 `json`。
 - CODING 是解码两条流所用的编码系统，默认 `utf-8-unix`；原始字节用 `binary`。
 - NAME 是 nil 或 `list-processes` 里显示的进程名。
+- INPUT 是 nil 或写入标准输入并紧跟 EOF 的字符串。
+- DETACHED 非 nil 时让作业脱离当前活动 Scope；为 nil 且存在活动 Scope（`etaf-current-effect-scope`）时，Scope 释放时自动经 `etaf-process-cancel` 取消该作业。
 
-**语义。** 程序的标准输出与标准错误分开。程序退出时，两条流都读到末尾后才送达结果，所以结果不会漏掉报告退出时仍在途中的输出。CALLBACK 收到一个 plist：
+**语义。** 程序的标准输出与标准错误分开。传入 INPUT 时先写入标准输入并关闭输入管道。程序退出时，两条流都读到末尾后才送达结果，所以结果不会漏掉报告退出时仍在途中的输出。CALLBACK 收到一个 plist：
 
 - `:status` 是 `exit`、`signal`、`timeout` 或 `failed`，`failed` 表示程序无法启动。
 - `:exit` 是退出码，`signal` 时是信号编号。
@@ -122,11 +124,11 @@ START 可以返回一个零参取消函数，请求被取消、替换、释放�
 - `:stderr` 是完整的标准错误文本。
 - `:message` 描述超时或启动失败。
 
-即使程序无法启动，CALLBACK 也绝不会在 `etaf-process-run` 返回之前运行，所以调用者可以先保存作业。它最多运行一次。TIMEOUT 先到期时，进程被停止，结果的状态为 `timeout`。
+即使程序无法启动，CALLBACK 也绝不会在 `etaf-process-run` 返回之前运行，所以调用者可以先保存作业。它最多运行一次。TIMEOUT 先到期时，进程被停止，结果的状态为 `timeout`。DETACHED 为 nil 且存在活动 Scope 时，作业自动向 `etaf-on-scope-dispose` 注册 `etaf-process-cancel`。
 
 **返回。** 一个作业，传给 `etaf-process-cancel` 与 `etaf-process-live-p`。
 
-**错误。** COMMAND 不是非空字符串列表、TIMEOUT 不是正数，或 OUTPUT 既不是 `string` 也不是 `json` 时 `error→ wrong-type-argument`。程序本身的问题是结果，不是错误。
+**错误。** COMMAND 不是非空字符串列表、TIMEOUT 不是正数、OUTPUT 既不是 `string` 也不是 `json`，或 INPUT 非 nil 且不是字符串时 `error→ wrong-type-argument`。程序本身的问题是结果，不是错误。
 
 **示例。** 一个 Data Controller 通过命令行客户端加载订阅源，替换或停止该 Controller 会停止进程。
 

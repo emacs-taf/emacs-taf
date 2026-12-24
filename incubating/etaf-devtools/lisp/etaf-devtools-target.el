@@ -72,9 +72,13 @@
 (defun etaf-devtools--notify (event runtime &optional data)
   "Dispatch EVENT for RUNTIME with optional DATA to registered listeners."
   (dolist (fn (copy-sequence etaf-devtools--listeners))
-    (condition-case nil
+    (condition-case err
         (funcall fn event runtime data)
-      (error nil))))
+      (error
+       (display-warning
+        'etaf-devtools
+        (format "Listener error on %s: %s" event (error-message-string err))
+        :warning)))))
 
 (defun etaf-devtools--on-mount (runtime)
   "Handle `etaf-runtime-mount-functions' for RUNTIME."
@@ -86,17 +90,19 @@
 (defun etaf-devtools--on-commit (runtime)
   "Handle `etaf-runtime-after-commit-functions' for RUNTIME."
   (unless (etaf-devtools--own-runtime-p runtime)
-    (let ((summary (condition-case nil
-                       (etaf-runtime-commit-summary runtime)
-                     (error nil))))
+    (let ((summary (when (and (recordp runtime)
+                              (eq (type-of runtime) 'etaf-runtime)
+                              (etaf-runtime-mounted-p runtime))
+                     (etaf-runtime-commit-summary runtime))))
       (etaf-devtools--notify 'commit runtime summary))))
 
 (defun etaf-devtools--on-flush (runtime)
   "Handle `etaf-runtime-after-flush-functions' for RUNTIME."
   (unless (etaf-devtools--own-runtime-p runtime)
-    (let ((report (condition-case nil
-                      (etaf-runtime-update-report runtime)
-                    (error nil))))
+    (let ((report (when (and (recordp runtime)
+                             (eq (type-of runtime) 'etaf-runtime)
+                             (etaf-runtime-mounted-p runtime))
+                    (etaf-runtime-update-report runtime))))
       (when (and report (etaf-devtools--highlight-enabled-p runtime))
         (etaf-devtools--overlay-flash-report runtime report))
       (etaf-devtools--notify 'flush runtime report))))

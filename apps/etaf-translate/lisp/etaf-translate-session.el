@@ -84,7 +84,8 @@ Supported keys:
   "Return the matching provider spec plist for RUNTIME, or nil."
   (let ((buf (etaf-runtime-buffer runtime)))
     (cl-loop for (_name . spec) in etaf-translate--providers
-             when (ignore-errors (funcall (plist-get spec :match) runtime buf))
+             when (etaf-translate--safe-hook-call
+                   "provider :match" (plist-get spec :match) runtime buf)
              return spec)))
 
 ;;;; Session state and observers
@@ -170,8 +171,7 @@ Supported keys:
                                (pop-to-buffer buf)))))
             (etaf-ext-clear-activity ctx))))
       (dolist (fn (copy-sequence etaf-translate-status-change-functions))
-        (when (functionp fn)
-          (ignore-errors (funcall fn runtime st)))))))
+        (etaf-translate--safe-hook-call "status listener" fn runtime st)))))
 
 (defun etaf-translate--ext-badge (ctx)
   "Return compact `etaf-ext' mode-line badge plist for CTX, or nil when idle."
@@ -563,9 +563,9 @@ Zero network calls; switches modes in one atomic Ebox flush."
         (etaf-ext-ctx-set-state ctx nil))
       (when (and restore-p runtime (etaf-runtime-mounted-p runtime))
         (if provider
-            (ignore-errors (funcall (plist-get provider :clear) runtime))
-          (when ctx
-            (ignore-errors (etaf-ext-clear-presentations ctx)))))
+            (etaf-translate--safe-hook-call
+             "provider :clear" (plist-get provider :clear) runtime)
+          (etaf-translate-provider-clear runtime)))
       (when (and runtime (etaf-runtime-mounted-p runtime))
         (etaf-translate--update-indicator runtime)))))
 
@@ -636,7 +636,7 @@ Zero network calls; switches modes in one atomic Ebox flush."
       (etaf-translate--stop-session session t))
     (when (and (not etaf-translate--keep-panel-open)
                (etaf-translate--ui-call :panel-for-runtime-p rt))
-      (ignore-errors (etaf-translate--ui-call :panel-close)))))
+      (etaf-translate--ui-call :panel-close))))
 
 (defun etaf-translate--ext-popup (ctx)
   "Open the interactive translation control panel for CTX's Runtime."

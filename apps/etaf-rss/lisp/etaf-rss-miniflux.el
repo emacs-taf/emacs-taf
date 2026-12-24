@@ -87,12 +87,13 @@ instead of an error, because a session without configuration is still a
 useful session with a readable failure."
   (when (and (stringp etaf-rss-miniflux-config-file)
              (file-readable-p etaf-rss-miniflux-config-file))
-    (ignore-errors
-      (with-temp-buffer
-        (insert-file-contents etaf-rss-miniflux-config-file)
-        (goto-char (point-min))
-        (let ((data (json-parse-buffer :false-object nil :null-object nil)))
-          (and (hash-table-p data) (gethash key data)))))))
+    (condition-case nil
+        (with-temp-buffer
+          (insert-file-contents etaf-rss-miniflux-config-file)
+          (goto-char (point-min))
+          (let ((data (json-parse-buffer :false-object nil :null-object nil)))
+            (and (hash-table-p data) (gethash key data))))
+      ((file-error json-error) nil))))
 
 (defun etaf-rss-miniflux--resolve (value custom config-key env-var default)
   "Return VALUE, then CUSTOM, CONFIG-KEY from the config file, ENV-VAR, or DEFAULT."
@@ -165,7 +166,15 @@ carry a `:transport' function instead of the real transfer."
     (when-let* ((timer (plist-get job :timer)))
       (when (timerp timer) (cancel-timer timer))
       (setf (plist-get job :timer) nil))
-    (ignore-errors (funcall (plist-get job :callback) result))))
+    (when-let* ((cb (plist-get job :callback))
+                ((functionp cb)))
+      (condition-case err
+          (funcall cb result)
+        (error
+         (display-warning 'etaf-rss
+                          (format "Miniflux callback error: %s"
+                                  (error-message-string err))
+                          :warning))))))
 
 (defun etaf-rss-miniflux--settle (job status)
   "Read the finished transfer JOB from the current buffer and answer it.
@@ -217,8 +226,10 @@ closing the reader abandons them."
               (run-at-time
                timeout nil
                (lambda ()
-                 (when-let* ((retrieval (plist-get job :buffer)))
-                   (ignore-errors (delete-process (get-buffer-process retrieval))))
+                 (when-let* ((retrieval (or (plist-get job :buffer) buffer))
+                             ((buffer-live-p retrieval))
+                             (proc (get-buffer-process retrieval)))
+                   (when (process-live-p proc) (delete-process proc)))
                  (etaf-rss-miniflux--finish
                   job (list :error
                             (format "Miniflux 请求超时（%s 秒）" timeout)
@@ -278,8 +289,9 @@ boolean read goes through this helper."
 (defun etaf-rss-miniflux--time (value)
   "Return VALUE, an ISO-8601 timestamp, as a float time, or nil."
   (when (and (stringp value) (not (string-empty-p value)))
-    (or (ignore-errors (float-time (date-to-time (string-trim value))))
-        (ignore-errors (float-time (encode-time (iso8601-parse (string-trim value)))))
+    (or (condition-case nil
+            (float-time (encode-time (iso8601-parse (string-trim value))))
+          ((wrong-type-argument range-error arith-error) nil))
         (etaf-rss-parse-time value))))
 
 (defun etaf-rss-miniflux--folder (category)
@@ -658,7 +670,9 @@ skipped, so one bad subscription does not abandon the rest."
                                        :hint path))
                         nil))))
     (when text
-      (let ((entries (ignore-errors (etaf-rss-parse-opml text)))
+      (let ((entries (condition-case nil
+                         (etaf-rss-parse-opml text)
+                       (etaf-rss-error nil)))
             (added 0)
             (skipped 0))
         (if (not entries)

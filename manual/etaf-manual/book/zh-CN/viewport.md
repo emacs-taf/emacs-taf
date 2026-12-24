@@ -343,6 +343,18 @@ refit 是一次操作、一个结果：测量视口，与已提交值不同时�
 
 **参见。** `etaf-canvas-columns`、`etaf-canvas-cell`。
 
+#### Function: etaf-host-surface-rect (runtime ref &optional window)
+
+返回 RUNTIME 中 Host REF 相对所在 frame 的统一像素表面几何与裁剪范围 plist，不可见或未挂载时返回 nil。
+
+**参数。** RUNTIME 为 Runtime 对象或 nil；REF 为 Host 引用符号；可选 WINDOW 指定显示 RUNTIME 所属 buffer 的特定 window。
+
+**语义。** 在 `(etaf-host-ref-live-p runtime ref)` 成立且存在可见 window 显示该 buffer 时，跨文本 buffer 挂载与 GPU 挂载统一换算相对 frame 的像素矩形，同时计算该矩形同 window 内部裁剪区有无交集，并结合根浮层状态判定 REF 当前有没有被模态层遮挡。面对未挂载 Runtime、缺失引用或隐藏 buffer 时直接返回 nil，不抛异常。
+
+**返回。** 形如 `(:frame FRAME :window WIN :buffer BUF :x X :y Y :width W :height H :clip (CX CY CW CH) :visible BOOL :occluded BOOL)` 的 plist，或 nil。
+
+**参见。** `etaf-host-ref-live-p`、`etaf-host-ref-row-spans`、`etaf-runtime-overlay-active-p`。
+
 ## 错误与恢复
 
 <!-- index: 视口错误; 高度不确定; 首次 flush -->

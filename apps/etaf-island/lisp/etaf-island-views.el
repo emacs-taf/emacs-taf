@@ -49,9 +49,9 @@
 (defun etaf-island--sample-meter (meter-fn width active-p)
   "Sample METER-FN for WIDTH bars, returning a block-glyph string or nil."
   (when (functionp meter-fn)
-    (if (not active-p)
-        (make-string width ?▁)
-      (let ((levels (condition-case nil (funcall meter-fn width) (error nil))))
+    (if (not active-p) (make-string width ?▁)
+      (let ((levels (condition-case err (funcall meter-fn width)
+                      (error (display-warning 'etaf-island (error-message-string err) :warning) nil))))
         (when (and (listp levels) levels)
           (let* ((glyphs etaf-island--spectrum-glyphs)
                  (top (1- (length glyphs))))

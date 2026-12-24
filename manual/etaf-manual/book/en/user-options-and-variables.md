@@ -141,6 +141,7 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | Languages whose fenced code is colored with an Emacs mode. |
 | [`etaf-doc-markdown-gfm-features`](ui-composite-components.md#variable-etaf-doc-markdown-gfm-features) | The feature plist GitHub Flavored Markdown enables. |
 | [`etaf-doc-widget-components`](ui-composite-components.md#variable-etaf-doc-widget-components) | Alist mapping symbolic document widget component names to custom renderers or ETAF component symbols. |
+| [`etaf-doc-standard-catalog-types`](ui-composite-components.md#variable-etaf-doc-standard-catalog-types) | Ordered list of standard shared container and living-document widget schema symbols. |
 
 ## Parameter Reference
 

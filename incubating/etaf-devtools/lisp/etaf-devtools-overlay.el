@@ -19,6 +19,7 @@
 
 (declare-function etaf-posframe-show "etaf" (view &rest options))
 (declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
 (declare-function etaf-posframe-panel-frame "etaf" (panel))
 
 (defvar etaf-devtools--own-buffers (make-hash-table :test #'eq :weakness 'key)
@@ -51,7 +52,8 @@
   "Return non-nil when `etaf-posframe' can show a floating badge."
   (and etaf-devtools-use-posframe
        (display-graphic-p)
-       (ignore-errors (and (require 'etaf nil t) (require 'posframe nil t)))
+       (require 'etaf nil t)
+       (require 'posframe nil t)
        (fboundp 'etaf-posframe-show)))
 
 (defun etaf-devtools--overlay-clear-selection ()
@@ -61,8 +63,10 @@
       (delete-overlay ov)))
   (setq etaf-devtools--selection-overlays nil)
   (when (and etaf-devtools--badge-panel
+             (fboundp 'etaf-posframe-live-p)
+             (etaf-posframe-live-p etaf-devtools--badge-panel)
              (fboundp 'etaf-posframe-hide))
-    (ignore-errors (etaf-posframe-hide etaf-devtools--badge-panel)))
+    (etaf-posframe-hide etaf-devtools--badge-panel))
   (setq etaf-devtools--badge-panel nil))
 
 (defun etaf-devtools--badge-view (label size-str pal)
@@ -76,30 +80,29 @@
 
 (defun etaf-devtools--show-badge (buf label size-str pal)
   "Display compact floating badge for BUF when graphical posframe is ready."
-  (when (and (buffer-live-p buf)
-             (get-buffer-window buf t)
-             (etaf-devtools--posframe-ready-p))
-    (condition-case nil
-        (let ((win (get-buffer-window buf t))
-              (etaf-devtools--creating-own-surface t))
-          (with-selected-window win
-            (setq etaf-devtools--badge-panel
-                  (etaf-posframe-show
-                   (etaf-devtools--badge-view label size-str pal)
-                   :key 'etaf-devtools-badge
-                   :at 'window-top-right
-                   :width (+ (string-width label) (string-width size-str) 5)
-                   :height 1
-                   :focusable nil
-                   :auto-hide nil
-                   :theme 'auto))
-            (when-let* ((pfr (and etaf-devtools--badge-panel
-                                  (fboundp 'etaf-posframe-panel-frame)
-                                  (etaf-posframe-panel-frame etaf-devtools--badge-panel)))
-                        ((frame-live-p pfr))
-                        (pbuf (window-buffer (frame-root-window pfr))))
-              (etaf-devtools--register-own-buffer pbuf))))
-      (error nil))))
+  (let ((win (and (buffer-live-p buf) (get-buffer-window buf t))))
+    (when (and (window-live-p win)
+               (frame-live-p (window-frame win))
+               (etaf-devtools--posframe-ready-p))
+      (let ((etaf-devtools--creating-own-surface t))
+        (with-selected-window win
+          (setq etaf-devtools--badge-panel
+                (etaf-posframe-show
+                 (etaf-devtools--badge-view label size-str pal)
+                 :key 'etaf-devtools-badge
+                 :at 'window-top-right
+                 :width (+ (string-width label) (string-width size-str) 5)
+                 :height 1
+                 :focusable nil
+                 :auto-hide nil
+                 :theme 'auto))
+          (when-let* ((pfr (and etaf-devtools--badge-panel
+                                (fboundp 'etaf-posframe-panel-frame)
+                                (etaf-posframe-panel-frame
+                                 etaf-devtools--badge-panel)))
+                      ((frame-live-p pfr))
+                      (pbuf (window-buffer (frame-root-window pfr))))
+            (etaf-devtools--register-own-buffer pbuf)))))))
 
 (defun etaf-devtools--host-label (info)
   "Format concise selector label for inspected Host INFO."
@@ -116,68 +119,72 @@
                      (not (and (consp ref) (eq (car ref) 'etaf-host))))
                 (format " :ref %s" ref) ""))))
 
+(defun etaf-devtools--valid-row-spans (buf spans)
+  "Filter SPANS to valid buffer intervals inside BUF."
+  (with-current-buffer buf
+    (cl-remove-if-not
+     (lambda (sp)
+       (let ((beg (cadr sp)) (end (cddr sp)))
+         (and (integerp beg) (integerp end)
+              (>= beg (point-min)) (<= end (point-max))
+              (< beg end))))
+     spans)))
+
+(defun etaf-devtools--build-selection-overlays
+    (buf valid-spans fill accent full-screen-p)
+  "Create selection overlays in BUF across VALID-SPANS."
+  (let ((total (length valid-spans))
+        (ovs nil))
+    (when (> total 0)
+      (with-current-buffer buf
+        (let ((idx 0)
+              (last (1- total)))
+          (dolist (span valid-spans)
+            (let ((face nil))
+              (unless full-screen-p
+                (setq face (plist-put face :background fill)))
+              (when (= idx 0)
+                (setq face (plist-put face :overline accent)))
+              (when (= idx last)
+                (setq face (plist-put face :underline
+                                      (list :color accent :position t))))
+              (when face
+                (let ((ov (make-overlay (cadr span) (cddr span) buf t nil)))
+                  (overlay-put ov 'etaf-devtools-overlay 'selection)
+                  (overlay-put ov 'priority 900)
+                  (overlay-put ov 'face face)
+                  (push ov ovs))))
+            (setq idx (1+ idx))))))
+    (nreverse ovs)))
+
 (defun etaf-devtools--overlay-highlight-host (runtime host-id &optional show-badge)
-  "Highlight HOST-ID in RUNTIME's buffer using clean, zero-distortion overlays.
-Applies a soft translucent-style background tint with 1px top/bottom boundary
-lines only on the first and last rows (never per-line `:box' stripes).  When
-the inspected Host covers at least 80% of a tall viewport (such as a root
-shell), automatically de-noises by drawing only the top/bottom boundary lines
-so inner content stays clear.  Returns non-nil when any span was highlighted."
+  "Highlight HOST-ID in RUNTIME's buffer using zero-distortion overlays.
+Applies a soft background tint with 1px top/bottom boundary lines on the first
+and last rows.  Auto-de-noises full-viewport root shells by drawing only the
+top/bottom lines.  Returns non-nil when any span was highlighted."
   (etaf-devtools--overlay-clear-selection)
   (when (and runtime (etaf-runtime-mounted-p runtime) (integerp host-id))
     (let* ((buf (etaf-runtime-buffer runtime))
-           (info (condition-case nil
-                     (etaf-runtime-inspect-host runtime host-id)
-                   (error nil)))
+           (info (etaf-runtime-inspect-host runtime host-id))
            (spans (plist-get info :row-spans)))
       (when (and (buffer-live-p buf) spans)
         (let* ((win (get-buffer-window buf t))
                (fr (if (window-live-p win) (window-frame win) (selected-frame)))
                (pal (etaf-devtools--palette fr))
-               (fill (plist-get pal :highlight-fill))
-               (accent (plist-get pal :accent))
-               (valid-spans
-                (with-current-buffer buf
-                  (cl-remove-if-not
-                   (lambda (sp)
-                     (let ((beg (cadr sp)) (end (cddr sp)))
-                       (and (integerp beg) (integerp end)
-                            (>= beg (point-min)) (<= end (point-max))
-                            (< beg end))))
-                   spans)))
+               (valid-spans (etaf-devtools--valid-row-spans buf spans))
                (total (length valid-spans))
-               (vp-rows (max 1 (or (and (window-live-p win) (window-body-height win))
+               (vp-rows (max 1 (or (and (window-live-p win)
+                                        (window-body-height win))
                                    (with-current-buffer buf
                                      (count-lines (point-min) (point-max))))))
-               ;; Auto-de-noise when highlighting a full-viewport root shell
                (full-screen-p (and (>= total 12)
                                    (>= (* total 100) (* vp-rows 80))))
-               (ovs nil))
-          (when (> total 0)
-            (with-current-buffer buf
-              (let ((idx 0)
-                    (last (1- total)))
-                (dolist (span valid-spans)
-                  (let* ((beg (cadr span))
-                         (end (cddr span))
-                         (first-p (= idx 0))
-                         (last-p (= idx last))
-                         (face nil))
-                    (unless full-screen-p
-                      (setq face (plist-put face :background fill)))
-                    (when first-p
-                      (setq face (plist-put face :overline accent)))
-                    (when last-p
-                      (setq face (plist-put face :underline
-                                            (list :color accent :position t))))
-                    (when face
-                      (let ((ov (make-overlay beg end buf t nil)))
-                        (overlay-put ov 'etaf-devtools-overlay 'selection)
-                        (overlay-put ov 'priority 900)
-                        (overlay-put ov 'face face)
-                        (push ov ovs))))
-                  (setq idx (1+ idx))))))
-          (setq etaf-devtools--selection-overlays (nreverse ovs))
+               (ovs (etaf-devtools--build-selection-overlays
+                     buf valid-spans
+                     (plist-get pal :highlight-fill)
+                     (plist-get pal :accent)
+                     full-screen-p)))
+          (setq etaf-devtools--selection-overlays ovs)
           (when (and show-badge ovs)
             (let* ((geo (plist-get info :geometry))
                    (size-str (if geo
@@ -221,46 +228,50 @@ so inner content stays clear.  Returns non-nil when any span was highlighted."
         (cancel-timer etaf-devtools--flash-timer))
       (setq etaf-devtools--flash-timer nil))))
 
+(defun etaf-devtools--flash-buffer-ranges (buf ranges bg expire)
+  "Create flash overlays in BUF for RANGES with background BG until EXPIRE."
+  (with-current-buffer buf
+    (save-excursion
+      (let ((line-ranges
+             (or ranges
+                 (list (list 0 0 (max 1 (count-lines (point-min)
+                                                     (point-max))))))))
+        (dolist (rng line-ranges)
+          (let ((start-line (or (nth 0 rng) 0))
+                (count (max 1 (or (nth 2 rng) 1))))
+            (goto-char (point-min))
+            (when (zerop (forward-line start-line))
+              (let ((beg (line-beginning-position)))
+                (forward-line (1- count))
+                (let ((end (line-end-position)))
+                  (when (< beg end)
+                    (let ((ov (make-overlay beg end buf t nil)))
+                      (overlay-put ov 'etaf-devtools-overlay 'flash)
+                      (overlay-put ov 'priority 850)
+                      (overlay-put ov 'face (list :background bg))
+                      (push (cons expire ov)
+                            etaf-devtools--flash-entries))))))))))))
+
 (defun etaf-devtools--overlay-flash-report (runtime report)
   "Flash changed lines from Ebox flush REPORT in RUNTIME's buffer."
   (when (and runtime (etaf-runtime-mounted-p runtime) report)
     (let* ((buf (etaf-runtime-buffer runtime))
            (now (float-time))
-           (prev (and (buffer-live-p buf) (gethash buf etaf-devtools--flash-last-at))))
+           (prev (and (buffer-live-p buf)
+                      (gethash buf etaf-devtools--flash-last-at))))
       (when (and (buffer-live-p buf)
                  (or (null prev) (>= (- now prev) 0.08)))
         (puthash buf now etaf-devtools--flash-last-at)
-        (let* ((strategy (plist-get report :strategy))
-               (full-p (eq strategy 'full))
-               (ranges (plist-get report :ranges))
+        (let* ((full-p (eq (plist-get report :strategy) 'full))
                (win (get-buffer-window buf t))
                (fr (if (window-live-p win) (window-frame win) (selected-frame)))
                (pal (etaf-devtools--palette fr))
                (bg (plist-get pal (if full-p :flash-full :flash-inc)))
                (dur (if full-p
                         etaf-devtools-full-highlight-duration
-                      etaf-devtools-highlight-duration))
-               (expire (+ now dur)))
-          (with-current-buffer buf
-            (save-excursion
-              (let ((line-ranges
-                     (if ranges
-                         ranges
-                       (list (list 0 0 (max 1 (count-lines (point-min) (point-max))))))))
-                (dolist (rng line-ranges)
-                  (let ((start-line (or (nth 0 rng) 0))
-                        (count (max 1 (or (nth 2 rng) 1))))
-                    (goto-char (point-min))
-                    (when (zerop (forward-line start-line))
-                      (let ((beg (line-beginning-position)))
-                        (forward-line (1- count))
-                        (let ((end (line-end-position)))
-                          (when (< beg end)
-                            (let ((ov (make-overlay beg end buf t nil)))
-                              (overlay-put ov 'etaf-devtools-overlay 'flash)
-                              (overlay-put ov 'priority 850)
-                              (overlay-put ov 'face (list :background bg))
-                              (push (cons expire ov) etaf-devtools--flash-entries)))))))))))
+                      etaf-devtools-highlight-duration)))
+          (etaf-devtools--flash-buffer-ranges
+           buf (plist-get report :ranges) bg (+ now dur))
           (when (and etaf-devtools--flash-entries
                      (not (timerp etaf-devtools--flash-timer)))
             (setq etaf-devtools--flash-timer

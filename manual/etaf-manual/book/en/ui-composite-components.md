@@ -137,6 +137,10 @@ Render one block as an ETAF View, or nil when it has no rendered content.  BLOCK
 
 Return the list of Views for BLOCKS in document order, or nil for empty input.  Consecutive blocks are separated by one blank line unless TIGHT is non-nil.  The list carries no container, so callers wrap it themselves; render the `:footnotes` Views and append them when the document's footnote definitions belong in the flow.  ENV's `:palette` is required: an alist of semantic color keys (`:ink`, `:muted`, `:faint`, `:heading`, `:accent`, `:accent-soft`, `:panel`, `:code-bg` (optional; inline code and code blocks use it when present and fall back to `:panel`), `:border`, `:quote-bg`, `:quote-bar`, `:table-header`, `:table-stripe`, `:heading-rule` (optional; the rule under a level-1 and level-2 heading falls back to `:border`), `:ok`, `:ok-soft`, `:warn`, `:warn-soft`, `:danger`, `:danger-soft`, `:important` and `:important-soft`); every color is read through it, so a palette change never leaks a half-updated set of colors, and an unknown key signals `error→ etaf-doc-markdown-error`.  The remaining entries are callbacks: `:open-link` receives a link URL, and every rendered link also carries the `:accent-soft` palette color as its pointer-hover face; `:footnote-jump` receives a footnote label; `:footnote-ref (label)` returns a host `:ref` symbol attached to the footnote definition box; `:footnote-back (label)` appends a clickable `↩` return control to each footnote definition; `:on-copy (kind text lines)` is notified after the code block copy action copies TEXT; `:render-media (kind node env)` returns the View for media, where KIND is `image`, `video`, `inline-image`, `table-image` or `html-media` (for `table-image`, ENV supplies `:table-cell` t, `:width` and `:table-cell-width` set to the cell's inner content columns, and `:table-cell-align`), and without it media falls back to its alt text or URL; `:render-code-block (block env)` may return a View for a code block and nil keeps the default fenced block; `:code-link (text)` is called with the text of every code span and may return a URL or a (URL . HELP) cons to make that span a link, which keeps the code style and calls `:open-link` with URL when activated, its help echo being HELP or URL; `:alert-labels` overrides the callout labels kind by kind; and `:features`, the document's resolved extension plist, gates whether alert blocks render as callouts; `:line-grid` non-nil keeps every line at the standard line height, for documents that scroll beside other content: headings and footnote references keep the body font size, a level-1 heading uses the accent color and a level-2 heading gains a left accent bar, so scrolling never changes the height of the lines it reveals.  Without `:line-grid` a level-1 and level-2 heading draws a rule from `:heading-rule` under its text, which sets the level apart even in a theme whose heading color is its body color; a fenced block with a language opens with a header strip that holds the language and closes with a rule, so the label frames the block instead of floating over its first line; a quote paints its plain text in `:muted` while links and code keep the colors they set for themselves.  A table is one grid: its tracks are resolved once, so every row shares the same column boundaries and a wide cell in one row cannot push that row off the column lines. Columns share the width in proportion to their widest cell and keep a floor: a run of narrow characters, such as a word or a code span, stays whole, while a run of wide characters counts at a fixed cap of 12 cells, because a line may break between them. Longer cells wrap at word boundaries, and a container too narrow for the floors lets the table overflow rather than squeezing columns below their words.  A table draws its outer border and one uniform hairline rule between columns and rows, with the header row distinguished by tint and bold weight (no stronger header rule and no body-row zebra striping).  HTML comments render as nothing.
 
+#### Function: etaf-doc-markdown-render (source env &optional flavor tight)
+
+Parse and render Markdown SOURCE in ENV as a single ETAF View, or nil when SOURCE produces no blocks. SOURCE may be a Markdown string (parsed with optional FLAVOR), a parsed document plist from `etaf-doc-markdown-parse`, or a list of block plists. ENV is either a rendering environment plist (`:palette` accepts both dual-theme palette plists and semantic alists) or a palette directly; TIGHT non-nil omits blank spacer lines between blocks.
+
 #### Variable: etaf-doc-markdown-flavor
 
 Default markdown dialect of `etaf-doc-markdown-parse`.
@@ -277,6 +281,14 @@ The `etaf-doc` package collects the shared document infrastructure used across d
 
 ### Document cache
 
+#### Function: etaf-doc-cache-directory (&optional subdir)
+
+Return the unified `~/.cache/etaf-doc/` cache root directory (honoring `XDG_CACHE_HOME` when set), or its SUBDIR (`images`, `qrcode`, `typeset` or `diagrams`, as a symbol or string) ending with a directory separator.
+
+#### Function: etaf-doc-cache-schedule-refresh (session on-refresh &optional pending-key delay timer-key)
+
+Coalesce asynchronous asset repaints for plist SESSION onto a single DELAY-second timer (default 0.12 s), invoking `(ON-REFRESH SESSION)` while SESSION's `:buffer` (when present) remains live. PENDING-KEY defaults to `:asset-refresh-pending`; optional TIMER-KEY records the active timer on SESSION.
+
 #### Function: etaf-doc-cache-prune-directory (directory &optional max-bytes max-files)
 
 Schedule lazy idle LRU pruning of DIRECTORY to keep total disk usage under MAX-BYTES and MAX-FILES. Repeated calls for the same DIRECTORY coalesce onto one idle timer so cache writes never stall rendering.
@@ -357,6 +369,34 @@ Return sanitized UTF-8 SVG text with active elements and unsafe links stripped.
 
 Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG.
 
+#### Function: etaf-doc-typeset-failed-p (key &optional ttl)
+
+Return the recorded failure message string when typeset cache KEY failed within TTL seconds (default 120), or nil otherwise.
+
+#### Function: etaf-doc-typeset-record-failure (key &optional message)
+
+Record failure MESSAGE with the current timestamp for typeset cache KEY so repeated renders do not retry failing diagrams or formulas within the cooldown window.
+
+#### Function: etaf-doc-typeset-clear-failed (&optional key)
+
+Clear the recorded failure entry for typeset cache KEY, or clear all recorded typeset failures when KEY is nil.
+
+#### Function: etaf-doc-typeset-page-colors (palette &optional background)
+
+Extract the 12 `#rrggbb` page color roles (`:ink`, `:panel`, `:panel2`, `:border`, `:muted`, `:quote`, `:accent`, `:ok`, `:warn`, `:important`, `:danger` and `:page`) from PALETTE (a semantic alist, dual-theme palette plist, or rendering environment plist) with optional BACKGROUND override.
+
+#### Function: etaf-doc-typeset-external-available-p (kind)
+
+Return non-nil when external diagram executable KIND (`dot`, `graphviz` or `plantuml`) is available on `exec-path`.
+
+#### Function: etaf-doc-typeset-request-external (key kind source palette &optional cache-dir on-done on-error options)
+
+Run `dot`/`graphviz` or `plantuml` asynchronously to render SOURCE into `CACHE-DIR/KEY.svg` tinted for PALETTE, invoking `(ON-DONE PATH)` on success or recording a 120-second failure TTL and calling `(ON-ERROR MESSAGE)` on failure. OPTIONS accepts `:timeout` (default 20), `:live-p` and `:force`.
+
+#### Function: etaf-doc-typeset-figure-view (kind path &optional options)
+
+Render cached formula or diagram SVG file PATH of KIND (`math`, `mermaid`, `dot` or `plantuml`) as a sized ETAF View. OPTIONS accepts `:width`, `:viewport-width`, `:scale`, `:pixels`, `:max-rows`, `:cell-metrics`, `:palette`, `:eq-number`, `:caption`, `:on-activate` and `:help-echo`.
+
 #### Function: etaf-doc-typeset-write-svg (cache-dir key svg)
 
 Sanitize and atomically write SVG to `CACHE-DIR/KEY.svg`, returning its path.
@@ -366,6 +406,14 @@ Sanitize and atomically write SVG to `CACHE-DIR/KEY.svg`, returning its path.
 #### Variable: etaf-doc-theme-palettes
 
 Curated reading palettes (`dark`, `light`, `sepia`) shared across document apps.
+
+#### Function: etaf-doc-theme-color (palette key &optional fallback)
+
+Return semantic color KEY from PALETTE (accepting either a dual-theme palette plist or a document semantic color alist), or FALLBACK when unset.
+
+#### Function: etaf-doc-theme-palette (palette)
+
+Normalize PALETTE (a dual-theme palette plist or semantic color alist) into a complete document semantic color alist.
 
 #### Function: etaf-doc-theme-hex-color (color)
 
@@ -437,6 +485,10 @@ Run Git or Jujutsu log asynchronously for DIR's workspace and invoke `(ON-DONE R
 
 Run Git or Jujutsu diff asynchronously for DIR's workspace and invoke `(ON-DONE RESULT)` when finished. OPTIONS accepts `:rev` and `:path`.
 
+#### Function: etaf-doc-assets-run-command (dir command on-state &optional options)
+
+Confirm and execute Runbook shell COMMAND inside sandboxed workspace DIR, reporting `(:status :exit :duration :output :lines)` state plists to ON-STATE on start and completion. OPTIONS accepts `:cwd` (validated inside the workspace root), `:policy` (`ask` by default, `t` or nil), `:confirm-fn`, `:on-action`, `:timeout` (default 25), `:max-lines` (default 80) and `:name`.
+
 ### Document node protocol
 
 #### Function: etaf-doc-protocol-convert (type value)
@@ -462,6 +514,78 @@ Restore a shipped definition for TYPE or remove a user-defined TYPE from REGISTR
 #### Function: etaf-doc-protocol-load-directory (directory &optional label)
 
 Load every `.el` extension file in DIRECTORY in sorted filename order, using LABEL in diagnostic messages.
+
+#### Function: etaf-doc-registry-create (&rest options)
+
+Create a parameterized document node schema and style-rule registry from keyword OPTIONS (`:name`, `:contract`, `:error-symbol`, `:diagnostic-style`, `:allow-nil-default`, `:strict-rules`, `:syntax-prefix`, `:describe-style` and optional node accessor functions `:node-type-fn`, `:node-attrs-fn`, `:node-derived-fn`, `:node-children-fn`, `:node-line-fn` and `:node-errors-fn`).
+
+#### Function: etaf-doc-registry-define (registry type &rest args)
+
+Register or update node TYPE in REGISTRY using keyword ARGS (`:shipped`, `:extends`, `:replace`, `:name`, `:summary`, `:attrs`, `:derived`, `:accepts`, `:child-syntax`, `:contract` and `:view`), incrementing REGISTRY's revision.
+
+#### Function: etaf-doc-registry-undefine (registry type)
+
+Restore the shipped definition of TYPE or remove a user-defined TYPE and its tag style rules from REGISTRY, incrementing REGISTRY's revision.
+
+#### Function: etaf-doc-registry-get (registry type-or-name)
+
+Return the definition plist for symbol or document-name string TYPE-OR-NAME in REGISTRY, or nil when unknown.
+
+#### Function: etaf-doc-registry-find-by-name (registry name)
+
+Return `(TYPE . DEFINITION)` in REGISTRY whose `:name` matches string NAME case-insensitively, or nil.
+
+#### Function: etaf-doc-registry-list (registry)
+
+Return the alphabetically sorted list of registered node type symbols in REGISTRY.
+
+#### Function: etaf-doc-registry-revision (registry)
+
+Return the monotonic integer revision counter of REGISTRY.
+
+#### Function: etaf-doc-registry-styles (registry)
+
+Return the ordered list of `(SELECTOR (KEY VAL) ...)` style rules installed in REGISTRY.
+
+#### Function: etaf-doc-registry-derived-attributes (registry type)
+
+Return TYPE's derived attribute names as non-keyword symbols in REGISTRY.
+
+#### Function: etaf-doc-registry-set-attr (registry selector rules)
+
+Install or replace style RULES for SELECTOR (a tag symbol, CSS selector string supporting `tag`, `.class`, `#id` and `[attr=val]`, or `(TYPE ...)` predicate list) in REGISTRY, or remove matching rules when RULES is nil.
+
+#### Function: etaf-doc-registry-clear-attrs (registry &optional selector)
+
+Clear all style rules in REGISTRY, or only rules matching optional SELECTOR, and return the remaining rules.
+
+#### Function: etaf-doc-registry-set-view (registry type function &rest args)
+
+Set paint FUNCTION (or restore the default/shipped view when FUNCTION is nil) on node TYPE in REGISTRY, supporting `:style-keys` and `:replace` in ARGS.
+
+#### Function: etaf-doc-registry-resolve-attr (registry node key &optional parent-node)
+
+Resolve the effective value of attribute KEY on NODE (with optional PARENT-NODE child-attribute declarations) through REGISTRY's cascade: derived attributes, matching style rules, explicit node attributes, and schema `:default`.
+
+#### Function: etaf-doc-registry-resolve-attrs (registry node &optional parent-node)
+
+Resolve all declared, derived and style-rule attributes on NODE (with optional PARENT-NODE) in REGISTRY as a fresh plist.
+
+#### Function: etaf-doc-registry-validate (registry node &optional parent-node format)
+
+Validate NODE against REGISTRY and optional PARENT-NODE, returning nil when valid or a list of diagnostics formatted as `strings` (default), `pairs` or `plists` according to FORMAT.
+
+#### Function: etaf-doc-registry-describe (registry &optional type)
+
+Format all node definitions in REGISTRY (or a single node TYPE) as human-readable inspection text showing document syntax, derived attributes, ordinary attributes, accepted child types and active style rules.
+
+#### Variable: etaf-doc-standard-catalog-types
+
+Ordered list of standard shared container, callout, collection, visualization and living-document widget schema symbols installed by `etaf-doc-install-standard-catalog`.
+
+#### Function: etaf-doc-install-standard-catalog (registry &rest hooks)
+
+Install all standard shared container and living-document widget schemas listed in `etaf-doc-standard-catalog-types` into REGISTRY, configured by format-adapter keyword HOOKS (`:dialect`, `:include-child-nodes`, `:ctx-fn`, `:render-children`, `:inline-text`, `:asset-data`, `:typeset-view` and widget-specific extractors), and return REGISTRY.
 
 ### Editorial widgets
 
@@ -806,6 +930,10 @@ Render a `home-box` hero showcase View in CTX with optional OPTS.
 #### Function: etaf-doc-node-link-card-view (ctx &optional opts)
 
 Render a clickable `link-card` View in CTX with optional OPTS.
+
+#### Function: etaf-doc-node-image-card-view (ctx &optional opts)
+
+Render an `image-card` showcase View with image preview, title, description and optional link or lightbox action in CTX with optional OPTS.
 
 #### Function: etaf-doc-node-qrcode-view (ctx &optional opts)
 

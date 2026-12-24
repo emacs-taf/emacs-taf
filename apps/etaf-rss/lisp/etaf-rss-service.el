@@ -200,11 +200,9 @@ the same client afterwards.  Return the number of abandoned transfers."
   (when (etaf-rss--client-store client)
     (condition-case nil
         (etaf-rss-store-write (etaf-rss--client-file client)
-                              (etaf-rss-store-prune
-                               (etaf-rss--client-store client)
-                               etaf-rss-articles-per-feed
-                               etaf-rss-starred-limit))
-      (error nil))))
+                              (etaf-rss-store-prune (etaf-rss--client-store client)
+                                                    etaf-rss-articles-per-feed etaf-rss-starred-limit))
+      ((file-error etaf-rss-error) nil))))
 
 (defun etaf-rss--deliver (_client callback value)
   "Deliver VALUE to CALLBACK on the event loop.
@@ -709,12 +707,13 @@ feeds never opens many connections at once."
                     :hint (etaf-rss--pending-url pending))))))))))
 
 (defun etaf-rss--response-code ()
-  "Return the HTTP status code of the current response, if any."
-  (cond ((fboundp 'url-http-response-status)
-         (ignore-errors (url-http-response-status)))
-        ((boundp 'url-http-response-status)
-         (ignore-errors (symbol-value 'url-http-response-status)))
-        (t 0)))
+  "Return the HTTP status code of the current response, or 0."
+  (or (and (boundp 'url-http-response-status) (integerp (symbol-value 'url-http-response-status))
+           (symbol-value 'url-http-response-status))
+      (save-excursion
+        (goto-char (point-min))
+        (if (re-search-forward "\\`HTTP/[0-9.]+ +\\([0-9]\\{3\\}\\)" (min (point-max) (+ (point-min) 128)) t)
+            (string-to-number (match-string 1)) 0))))
 
 (defun etaf-rss--header-end ()
   "Return the position where the current response's headers end.
@@ -754,8 +753,8 @@ and falls back to UTF-8; an already-decoded multibyte body is kept as is."
                         "utf-8")))
       (if (multibyte-string-p body)
           body
-        (decode-coding-string
-         body (or (ignore-errors (coding-system-from-name charset)) 'utf-8))))))
+        (let ((cs (and (stringp charset) (coding-system-from-name charset))))
+          (decode-coding-string body (if (and cs (coding-system-p cs)) cs 'utf-8)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Refresh, merge and subscription management

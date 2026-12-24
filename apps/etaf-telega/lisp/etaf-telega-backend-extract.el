@@ -13,6 +13,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'etaf)
 (require 'etaf-telega-backend-proto)
 
 (declare-function telega-msg-sender "telega-msg" (tl-obj))
@@ -545,21 +546,183 @@
   "Return non-nil when RESULT is a TDLib error object."
   (equal (and (listp result) (plist-get result :@type)) "error"))
 
+(defconst etaf-telega-backend--audio-cache-limit 128
+  "Maximum entries retained in `etaf-telega-backend--audio-duration-cache'.")
+
+(defvar etaf-telega-backend--audio-duration-cache
+  (etaf-list-cache-create :interval 86400)
+  "Bounded `etaf-list-cache' mapping `(PATH MTIME SIZE)' to duration seconds.")
+
+(defvar etaf-telega-backend--audio-lru-keys nil
+  "Most-recently-used key order for `etaf-telega-backend--audio-duration-cache'.")
+
+(defvar etaf-telega-backend--audio-put-count 0
+  "Writes into `etaf-telega-backend--audio-duration-cache' since compaction.")
+
+(defsubst etaf-telega-backend--u8 (idx)
+  "Return unsigned byte at 0-based offset IDX in the current unibyte buffer."
+  (char-after (1+ idx)))
+
+(defsubst etaf-telega-backend--u16le (idx)
+  "Return 16-bit little-endian unsigned integer at 0-based offset IDX."
+  (logior (etaf-telega-backend--u8 idx)
+          (ash (etaf-telega-backend--u8 (1+ idx)) 8)))
+
+(defsubst etaf-telega-backend--u32le (idx)
+  "Return 32-bit little-endian unsigned integer at 0-based offset IDX."
+  (+ (etaf-telega-backend--u16le idx)
+     (* (etaf-telega-backend--u16le (+ idx 2)) 65536)))
+
+(defun etaf-telega-backend--probe-wav-duration (file-size)
+  "Parse WAV/RIFF duration seconds from current unibyte header buffer."
+  (let ((limit (buffer-size))
+        (pos 12)
+        (byte-rate nil)
+        (data-bytes nil))
+    (while (and (<= (+ pos 8) limit) (not (and byte-rate data-bytes)))
+      (let ((tag (buffer-substring-no-properties (1+ pos) (+ pos 5)))
+            (csize (etaf-telega-backend--u32le (+ pos 4))))
+        (cond
+         ((and (equal tag "fmt ") (>= csize 16) (<= (+ pos 20) limit))
+          (setq byte-rate (etaf-telega-backend--u32le (+ pos 16))))
+         ((equal tag "data")
+          (setq data-bytes (if (> csize 0) csize
+                             (max 0 (- file-size (+ pos 8)))))))
+        (setq pos (+ pos 8 csize (logand csize 1)))))
+    (when (and byte-rate (> byte-rate 0))
+      (let ((bytes (or data-bytes (max 0 (- file-size 44)))))
+        (max 1 (round (/ (float bytes) byte-rate)))))))
+
+(defun etaf-telega-backend--ogg-last-granule (path file-size serial)
+  "Scan trailing bytes of Ogg PATH for last valid granule position of SERIAL."
+  (cl-loop
+   for window in '(8192 65536)
+   for start = (max 0 (- file-size window))
+   for found =
+   (with-temp-buffer
+     (set-buffer-multibyte nil)
+     (when (condition-case nil
+               (progn (insert-file-contents-literally path nil start file-size) t)
+             (file-error nil))
+       (let ((limit (buffer-size)) (res nil))
+         (goto-char (point-max))
+         (while (and (not res) (search-backward "OggS" nil t))
+           (let ((p (1- (point))))
+             (when (and (<= (+ p 27) limit)
+                        (= (etaf-telega-backend--u8 (+ p 4)) 0)
+                        (<= (+ p 27 (etaf-telega-backend--u8 (+ p 26))) limit)
+                        (= (etaf-telega-backend--u32le (+ p 14)) serial))
+               (let ((lo (etaf-telega-backend--u32le (+ p 6)))
+                     (hi (etaf-telega-backend--u32le (+ p 10))))
+                 (unless (and (= lo #xffffffff) (= hi #xffffffff))
+                   (setq res (+ lo (* hi 4294967296.0))))))))
+         res)))
+   when found return found
+   until (= start 0)))
+
+(defun etaf-telega-backend--probe-ogg-duration (path file-size)
+  "Parse Ogg Opus or Ogg Vorbis duration seconds from current header and PATH."
+  (let ((limit (buffer-size)))
+    (when (and (>= limit 47)
+               (= (etaf-telega-backend--u8 4) 0))
+      (let* ((serial (etaf-telega-backend--u32le 14))
+             (nsegs (etaf-telega-backend--u8 26))
+             (pkt (+ 27 nsegs)))
+        (when (<= (+ pkt 16) limit)
+          (let ((rate nil) (pre-skip 0))
+            (cond
+             ((and (<= (+ pkt 19) limit)
+                   (equal (buffer-substring-no-properties (1+ pkt) (+ pkt 9))
+                          "OpusHead"))
+              (setq rate 48000.0
+                    pre-skip (etaf-telega-backend--u16le (+ pkt 10))))
+             ((and (= (etaf-telega-backend--u8 pkt) 1)
+                   (equal (buffer-substring-no-properties (+ pkt 2) (+ pkt 8))
+                          "vorbis"))
+              (let ((sr (etaf-telega-backend--u32le (+ pkt 12))))
+                (when (> sr 0) (setq rate (float sr))))))
+            (when rate
+              (when-let* ((granule (etaf-telega-backend--ogg-last-granule
+                                    path file-size serial)))
+                (max 1 (round (/ (max 0.0 (- granule pre-skip)) rate)))))))))))
+
+(defun etaf-telega-backend--probe-audio-header (path file-size)
+  "Probe audio duration of PATH (size FILE-SIZE) from binary headers, or nil."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (when (condition-case nil
+              (progn (insert-file-contents-literally path nil 0 4096) t)
+            (file-error nil))
+      (let ((size (buffer-size)))
+        (cond
+         ((and (>= size 36)
+               (equal (buffer-substring-no-properties 1 5) "RIFF")
+               (equal (buffer-substring-no-properties 9 13) "WAVE"))
+          (etaf-telega-backend--probe-wav-duration file-size))
+         ((and (>= size 47)
+               (equal (buffer-substring-no-properties 1 5) "OggS"))
+          (etaf-telega-backend--probe-ogg-duration path file-size)))))))
+
+(defun etaf-telega-backend--ffprobe-audio-duration (path)
+  "Query `ffprobe' with a 1.5 s I/O cap for audio duration of PATH, or nil."
+  (when (executable-find "ffprobe")
+    (condition-case nil
+        (with-temp-buffer
+          (when (zerop (call-process "ffprobe" nil (current-buffer) nil
+                                     "-v" "error"
+                                     "-rw_timeout" "1500000"
+                                     "-show_entries" "format=duration"
+                                     "-of" "default=noprint_wrappers=1:nokey=1"
+                                     path))
+            (let ((text (string-trim (buffer-string))))
+              (unless (string-empty-p text)
+                (max 1 (round (string-to-number text)))))))
+      (file-error nil))))
+
+(defun etaf-telega-backend--audio-cache-get (key)
+  "Look up KEY in `etaf-telega-backend--audio-duration-cache', or nil."
+  (when-let* ((rows (etaf-list-cache-rows
+                     etaf-telega-backend--audio-duration-cache key)))
+    (setq etaf-telega-backend--audio-lru-keys
+          (cons key (delete key etaf-telega-backend--audio-lru-keys)))
+    (etaf-list-cache-touch etaf-telega-backend--audio-duration-cache key)
+    (car rows)))
+
+(defun etaf-telega-backend--audio-cache-put (key duration)
+  "Store DURATION under KEY in bounded 128-entry audio duration cache."
+  (let* ((lc etaf-telega-backend--audio-duration-cache)
+         (limit etaf-telega-backend--audio-cache-limit)
+         (keys (cons key (delete key etaf-telega-backend--audio-lru-keys))))
+    (etaf-list-cache-put lc key (list duration) 1)
+    (setq etaf-telega-backend--audio-put-count
+          (1+ etaf-telega-backend--audio-put-count))
+    (while (> (length keys) limit)
+      (let ((victim (car (last keys))))
+        (setq keys (butlast keys))
+        (etaf-list-cache-put lc victim nil 0)))
+    (setq etaf-telega-backend--audio-lru-keys keys)
+    (when (> etaf-telega-backend--audio-put-count (* 2 limit))
+      (let ((fresh (etaf-list-cache-create :interval 86400)))
+        (dolist (k (reverse keys))
+          (when-let* ((rows (etaf-list-cache-rows lc k)))
+            (etaf-list-cache-put fresh k rows 1)))
+        (setq etaf-telega-backend--audio-duration-cache fresh
+              etaf-telega-backend--audio-put-count (length keys))))
+    duration))
+
 (defun etaf-telega-backend-telega--audio-duration (path)
   "Return the length of the audio file at PATH in seconds, at least 1."
-  (or (when (and (stringp path) (file-readable-p path) (executable-find "ffprobe"))
-        (condition-case nil
-            (with-temp-buffer
-              (when (zerop (call-process "ffprobe" nil (current-buffer) nil
-                                         "-v" "error"
-                                         "-show_entries" "format=duration"
-                                         "-of" "default=noprint_wrappers=1:nokey=1"
-                                         path))
-                (let ((text (string-trim (buffer-string))))
-                  (unless (string-empty-p text)
-                    (max 1 (round (string-to-number text)))))))
-          (file-error nil)))
-      1))
+  (if (not (and (stringp path) (file-readable-p path)))
+      1
+    (let* ((attrs (file-attributes path))
+           (size (or (file-attribute-size attrs) 0))
+           (mtime (file-attribute-modification-time attrs))
+           (key (list path mtime size)))
+      (or (etaf-telega-backend--audio-cache-get key)
+          (etaf-telega-backend--audio-cache-put
+           key (or (etaf-telega-backend--probe-audio-header path size)
+                   (etaf-telega-backend--ffprobe-audio-duration path)
+                   1))))))
 
 (defun etaf-telega-backend-telega--file-imc (kind path caption)
   "Return the input message content for KIND at PATH with CAPTION."

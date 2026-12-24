@@ -78,6 +78,20 @@ Automatically attaches an L2 SQLite backend when
           (or glossary-hash "")
           (etaf-translate-text-hash markup-text)))
 
+(defun etaf-translate-cache--l2-call (cache op &rest args)
+  "Invoke L2 persistence OP on CACHE with ARGS, warning on storage errors."
+  (when-let* ((backend (etaf-translate-cache-persistence cache))
+              (fn (plist-get backend op))
+              ((functionp fn)))
+    (condition-case err
+        (apply fn args)
+      ((etaf-db-error sqlite-error file-error)
+       (display-warning
+        'etaf-translate
+        (format "L2 cache %s failed: %s" op (error-message-string err))
+        :warning)
+       nil))))
+
 (defun etaf-translate-cache-get (cache key)
   "Return cached translated string for KEY in CACHE, or nil on a miss."
   (let* ((table (etaf-translate-cache-table cache))
@@ -87,9 +101,7 @@ Automatically attaches an L2 SQLite backend when
       (cl-incf (etaf-translate-cache-hits cache))
       hit)
      (t
-      (let* ((backend (etaf-translate-cache-persistence cache))
-             (getter (and backend (plist-get backend :get)))
-             (persisted (and getter (ignore-errors (funcall getter key)))))
+      (let ((persisted (etaf-translate-cache--l2-call cache :get key)))
         (if (stringp persisted)
             (progn
               (cl-incf (etaf-translate-cache-hits cache))
@@ -119,17 +131,13 @@ Automatically attaches an L2 SQLite backend when
   "Store translated string VALUE under KEY in CACHE and return VALUE."
   (when (stringp value)
     (etaf-translate-cache--l1-put cache key value)
-    (when-let* ((backend (etaf-translate-cache-persistence cache))
-                (putter (plist-get backend :put)))
-      (ignore-errors (funcall putter key value))))
+    (etaf-translate-cache--l2-call cache :put key value))
   value)
 
 (defun etaf-translate-cache-remove (cache key)
   "Remove KEY from CACHE's L1 table and L2 backend if supported."
   (remhash key (etaf-translate-cache-table cache))
-  (when-let* ((backend (etaf-translate-cache-persistence cache))
-              (remover (plist-get backend :remove)))
-    (ignore-errors (funcall remover key))))
+  (etaf-translate-cache--l2-call cache :remove key))
 
 (defun etaf-translate-cache-clear (&optional cache)
   "Clear CACHE (defaulting to the shared cache) and its L2 backend if present."
@@ -137,27 +145,21 @@ Automatically attaches an L2 SQLite backend when
     (clrhash (etaf-translate-cache-table target))
     (setf (etaf-translate-cache-hits target) 0
           (etaf-translate-cache-misses target) 0)
-    (when-let* ((backend (etaf-translate-cache-persistence target))
-                (clearer (plist-get backend :clear)))
-      (ignore-errors (funcall clearer)))
+    (etaf-translate-cache--l2-call target :clear)
     t))
 
 (defun etaf-translate-cache-prune (&optional cache)
   "Prune expired and excess LRU entries from CACHE's L2 persistence backend.
 Return the number of entries deleted."
-  (let* ((target (or cache (etaf-translate-default-cache)))
-         (backend (etaf-translate-cache-persistence target))
-         (pruner (and backend (plist-get backend :prune))))
-    (if (functionp pruner) (or (ignore-errors (funcall pruner)) 0) 0)))
+  (let ((target (or cache (etaf-translate-default-cache))))
+    (or (etaf-translate-cache--l2-call target :prune) 0)))
 
 (defun etaf-translate-cache-stats (&optional cache)
   "Return a detached statistics plist for CACHE (default shared cache).
 Keys include `:l1-entries', `:l1-max', `:hits', `:misses', `:l2-backend',
 `:l2-entries', `:l2-hits', `:l2-file' and `:l2-size-bytes'."
   (let* ((target (or cache (etaf-translate-default-cache)))
-         (backend (etaf-translate-cache-persistence target))
-         (l2-fn (and backend (plist-get backend :stats)))
-         (l2 (and (functionp l2-fn) (ignore-errors (funcall l2-fn)))))
+         (l2 (etaf-translate-cache--l2-call target :stats)))
     (list :l1-entries (hash-table-count (etaf-translate-cache-table target))
           :l1-max (etaf-translate-cache-max-entries target)
           :hits (etaf-translate-cache-hits target)

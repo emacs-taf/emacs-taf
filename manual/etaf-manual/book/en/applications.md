@@ -246,6 +246,20 @@ Invoke ACTION-ID (or `open`) declared on live activity ID.
 
 **Errors.** `error→ etaf-runtime-error` when ID is unknown or declares no matching action.
 
+#### Function: etaf-media-publish-activity (id &rest state)
+
+Publish or clear a 2-second position-quantized live media activity ID in `etaf-media`.
+
+**Arguments.** ID is a non-nil activity identifier. STATE is a keyword plist accepting `:clear` (when non-nil, removes ID via `etaf-activity-remove`), `:playing`, `:state`, `:title`, `:subtitle`, `:position`, `:duration`, `:kind` (default `media`), `:app` (default ID), `:priority` (default 60), `:compact`, `:icon`, `:tone`, `:actions`, `:open` and `:owner-runtime`.
+
+**Semantics.** Quantizes playback `:position` into 2-second buckets and skips `etaf-activity-publish` when `:playing`, `:title`, `:subtitle` and the active 2-second bucket match the last published record for ID, preventing high-frequency player ticks from repainting shell surfaces every quarter-second.
+
+**Returns.** The stored or existing detached activity plist, or the removal boolean when `:clear` is non-nil.
+
+**Errors.** `user-error` when ID is nil.
+
+**See also.** `etaf-activity-publish`, `etaf-activity-remove`.
+
 #### Hook: etaf-activity-change-functions
 
 Hook run with `(EVENT ID ENTRY)` when live activities change.
@@ -379,6 +393,40 @@ Repaint Picture-in-Picture window ID's surface, border and header bar.
 
 **Returns.** `t` when ID is active, nil otherwise.
 
+#### Function: etaf-media-pip-dimensions (&optional preset)
+
+Return standard `(WIDTH . HEIGHT)` character-cell dimensions for Picture-in-Picture PRESET.
+
+**Arguments.** Optional PRESET is `compact` (or `small`), `default` (or `medium` or nil), or `large`.
+
+**Returns.** `(42 . 15)` for `compact`, `(60 . 20)` for `default`, or `(78 . 25)` for `large`.
+
+**Errors.** `user-error` when PRESET is unrecognized.
+
+**See also.** `etaf-pip-open`, `etaf-media-pip-shell`.
+
+#### Function: etaf-media-pip-standard-keys (&rest actions)
+
+Return canonical ETAF `:keys` bindings for a Picture-in-Picture surface from keyword ACTIONS.
+
+**Arguments.** ACTIONS accepts optional zero-argument functions for `:on-toggle` (`SPC`), `:on-close` (`q`), `:on-restore` (`RET`), `:on-seek-back` (`<left>`), `:on-seek-forward` (`<right>`), `:on-mute` (`m`), `:on-prev` (`[`) and `:on-next` (`]`).
+
+**Semantics.** Includes a binding entry only for callbacks that are callable functions, omitting unset actions cleanly.
+
+**Returns.** A `:keys` binding list of `(KEY FUNCTION LABEL)` triples.
+
+**See also.** `etaf-media-pip-shell`, `etaf-pip-open`.
+
+#### Component: etaf-media-pip-shell (&key title subtitle status playing position duration video-view on-toggle on-close on-restore palette compact)
+
+Render a pure-Host Picture-in-Picture card shell with title header, restore and close controls, optional video stage slot, and compact transport bar.
+
+**Arguments.** TITLE, SUBTITLE, STATUS, PLAYING, POSITION, DURATION and COMPACT accept plain values, refs, computeds or zero-argument functions. VIDEO-VIEW supplies one or more stage Views (falling back to the default slot when omitted). ON-TOGGLE, ON-CLOSE and ON-RESTORE wire transport and header actions and install standard `:keys` bindings via `etaf-media-pip-standard-keys`. PALETTE supplies optional `:panel`, `:bg`, `:stage`, `:ink`, `:muted`, `:accent`, `:hover`, `:chip` and `:border-inactive` colors.
+
+**Returns.** A View.
+
+**See also.** `etaf-media-pip-dimensions`, `etaf-media-pip-standard-keys`, `etaf-pip-open`.
+
 #### Property: :on-return
 
 Return-to-host callback of `etaf-pip-open`.
@@ -408,6 +456,46 @@ Corner-docking change callback of `etaf-pip-open`.
 **Semantics.** Invoked after `etaf-pip-cycle-corner` docks the PiP window to the next parent-frame corner (`bottom-right`, `bottom-left`, `top-left` or `top-right`), receiving the new corner symbol.
 
 **See also.** `etaf-pip-open`, `etaf-pip-cycle-corner`, `:on-size-change`.
+
+#### Property: :on-restore
+
+Restore-to-main-window callback of `etaf-media-pip-shell`, `etaf-media-pip-standard-keys`, and window chrome controls.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Invoked when the user activates the PiP restore button or `RET` in `etaf-media-pip-shell`, or clicks Zoom on a maximized `etaf-ui-window` control to return to normal geometry.
+
+**See also.** `etaf-media-pip-shell`, `etaf-media-pip-standard-keys`, `:on-return`.
+
+#### Property: :on-seek-back
+
+Backward-seek callback of `etaf-media-pip-standard-keys`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Bound to `<left>` in `etaf-media-pip-standard-keys` when supplied, stepping playback backward inside a Picture-in-Picture surface.
+
+**See also.** `etaf-media-pip-standard-keys`, `:on-seek-forward`.
+
+#### Property: :on-seek-forward
+
+Forward-seek callback of `etaf-media-pip-standard-keys`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Bound to `<right>` in `etaf-media-pip-standard-keys` when supplied, advancing playback inside a Picture-in-Picture surface.
+
+**See also.** `etaf-media-pip-standard-keys`, `:on-seek-back`.
+
+#### Property: :on-mute
+
+Audio mute toggle callback of `etaf-media-pip-standard-keys`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Bound to `m` in `etaf-media-pip-standard-keys` when supplied, toggling audio mute inside a Picture-in-Picture surface.
+
+**See also.** `etaf-media-pip-standard-keys`, `:on-toggle-audio`.
 
 #### Hook: etaf-overlay-sync-functions
 
