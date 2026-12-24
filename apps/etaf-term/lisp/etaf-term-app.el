@@ -143,7 +143,7 @@ buffer open with an exit banner offering Restart and Close actions."
   "End any active key passthrough session on WB."
   (when-let* ((sess (etaf-term--workbench-passthrough-session wb)))
     (setf (etaf-term--workbench-passthrough-session wb) nil)
-    (ignore-errors (etaf-passthrough-end sess))))
+    (etaf-passthrough-end sess)))
 
 (defun etaf-term--sync-passthrough (wb)
   "Synchronize WB's Ebox/ETAF raw key passthrough session with active mode."
@@ -156,26 +156,28 @@ buffer open with an exit banner offering Restart and Close actions."
            (comp (etaf-value (etaf-term--workbench-composer-open-ref wb)))
            (rt (etaf-term--wb-runtime wb)))
       (when (and rt pane (null dlg) (null comp)
-                 (memq mode '(semi-char char)))
+                 (memq mode '(semi-char char))
+                 (etaf-host-ref-live-p rt 'active-term-surface))
         (when-let* ((buf (etaf-term--workbench-buffer wb))
                     ((buffer-live-p buf)))
           (with-current-buffer buf
             (setq-local cursor-type nil)))
-        (let ((km (etaf-term--build-passthrough-keymap
-                   (lambda () (etaf-term--active-pane wb))
-                   mode
-                   (lambda (next-mode) (etaf-term--set-mode wb next-mode))
-                   (lambda (key &rest args)
-                     (apply #'etaf-term--call-action wb key args)))))
-          (condition-case nil
-              (setf (etaf-term--workbench-passthrough-session wb)
-                    (etaf-passthrough-begin
-                     rt 'active-term-surface
-                     :keymap km
-                     :on-leave (lambda ()
-                                 (unless (etaf-term--workbench-closed-p wb)
-                                   (etaf-term--set-mode wb 'nav)))))
-            (error nil)))))))
+        (when (not (etaf-passthrough-active-p rt))
+          (let ((km (etaf-term--build-passthrough-keymap
+                     (lambda () (etaf-term--active-pane wb))
+                     mode
+                     (lambda (next-mode) (etaf-term--set-mode wb next-mode))
+                     (lambda (key &rest args)
+                       (apply #'etaf-term--call-action wb key args)))))
+            (condition-case nil
+                (setf (etaf-term--workbench-passthrough-session wb)
+                      (etaf-passthrough-begin
+                       rt 'active-term-surface
+                       :keymap km
+                       :on-leave (lambda ()
+                                   (unless (etaf-term--workbench-closed-p wb)
+                                     (etaf-term--set-mode wb 'nav)))))
+              (etaf-event-error nil))))))))
 
 (defun etaf-term--resize-visible-panes (wb)
   "Resize every visible pane in WB to match its exact computed layout grid."
@@ -196,9 +198,9 @@ Prefers ETAF's committed `etaf-runtime-viewport' and `etaf-display-metrics' as
 the single source of truth so PTY columns never exceed Ebox's canvas width."
   (when (and wb (not (etaf-term--workbench-closed-p wb)))
     (let* ((rt (etaf-term--wb-runtime wb))
-           (mounted (and rt (etaf-runtime-mounted-p rt)))
-           (metrics (and mounted (ignore-errors (etaf-display-metrics rt))))
-           (rt-vp (and mounted (ignore-errors (etaf-runtime-viewport rt))))
+           (mounted (and rt (etaf-runtime-mounted-p rt) (buffer-live-p (etaf-runtime-buffer rt))))
+           (metrics (and mounted (etaf-display-metrics rt)))
+           (rt-vp (and mounted (etaf-runtime-viewport rt)))
            (graphic-p (and (window-live-p win) (plist-get (etaf-display-capabilities (window-frame win)) :graphic)))
            (cw (max 1 (or (plist-get metrics :char-width)
                           (and graphic-p (window-font-width win))
@@ -380,12 +382,11 @@ the single source of truth so PTY columns never exceed Ebox's canvas width."
         (when-let* ((rt (etaf-term--wb-runtime wb)))
           (etaf-next-tick
            (lambda ()
-             (unless (etaf-term--workbench-closed-p wb)
-               (ignore-errors (etaf-text-input-begin rt 'composer-input))))))))
+             (when (and (not (etaf-term--workbench-closed-p wb)) (etaf-host-ref-live-p rt 'composer-input))
+               (etaf-text-input-begin rt 'composer-input)))))))
      (t
       (let ((was-comp (etaf-value (etaf-term--workbench-composer-open-ref wb))))
-        (when was-comp
-          (ignore-errors (etaf-text-input-end 'blur)))
+        (when was-comp (etaf-text-input-end 'blur))
         (etaf-call-with-batch
          (lambda ()
            (when was-comp
@@ -539,7 +540,7 @@ the single source of truth so PTY columns never exceed Ebox's canvas width."
   "Open modal dialog KIND (`search', `history') or nil to close."
   (when wb
     (etaf-term--end-passthrough wb)
-    (ignore-errors (etaf-text-input-end 'blur))
+    (etaf-text-input-end 'blur)
     (etaf-call-with-batch
      (lambda ()
        (etaf-set-value (etaf-term--workbench-dialog-query-ref wb) "")
@@ -548,8 +549,8 @@ the single source of truth so PTY columns never exceed Ebox's canvas width."
         (when-let* ((rt (etaf-term--wb-runtime wb)))
           (etaf-next-tick
            (lambda ()
-             (unless (etaf-term--workbench-closed-p wb)
-               (ignore-errors (etaf-text-input-begin rt 'dialog-input))))))
+             (when (and (not (etaf-term--workbench-closed-p wb)) (etaf-host-ref-live-p rt 'dialog-input))
+               (etaf-text-input-begin rt 'dialog-input)))))
       (etaf-next-tick (lambda () (etaf-term--sync-passthrough wb))))))
 
 (defun etaf-term--build-actions (wb)

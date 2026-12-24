@@ -450,12 +450,12 @@ Returns `(VALUE . NEXT-POS)' or nil."
          (files nil))
     (cl-labels
         ((contained-p (p)
-           (let ((tp (ignore-errors (file-truename p))))
+           (let ((tp (etaf-org--safe-truename p)))
              (and tp
                   (or (equal (file-name-as-directory tp) root-true)
                       (file-in-directory-p tp root-true)))))
          (walk (d depth)
-           (let ((canon (ignore-errors (file-truename d))))
+           (let ((canon (etaf-org--safe-truename d)))
              (when (and canon (file-directory-p canon) (<= depth 4)
                         (< (length files) max-files)
                         (contained-p canon)
@@ -510,7 +510,7 @@ Returns `(VALUE . NEXT-POS)' or nil."
 
 (defun etaf-org-assets--cached-file-rows (file root today)
   "Return section rows for workspace FILE using mtime cache."
-  (let* ((true (or (ignore-errors (file-truename file)) file))
+  (let* ((true (or (etaf-org--safe-truename file) file))
          (mtime (when-let* ((attrs (file-attributes file)))
                   (file-attribute-modification-time attrs)))
          (cached (gethash true etaf-org-assets--workspace-doc-cache)))

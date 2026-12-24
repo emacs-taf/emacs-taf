@@ -33,13 +33,11 @@ recently modified entries are removed lazily on idle."
   :group 'etaf-org)
 
 (defconst etaf-org-cache--root-directory
-  (expand-file-name "etaf-org/"
-                    (or (getenv "XDG_CACHE_HOME")
-                        (expand-file-name "~/.cache")))
-  "Root cache directory shared by `etaf-org' asset caches.")
+  (etaf-doc-cache-directory)
+  "Root cache directory (`~/.cache/etaf-doc/') shared across `etaf-doc' apps.")
 
 (defconst etaf-org-cache--image-directory
-  (expand-file-name "images/" etaf-org-cache--root-directory)
+  (etaf-doc-cache-directory 'images)
   "Directory storing asynchronously cached remote images.")
 
 (defconst etaf-org-cache--max-images-per-page 30
@@ -137,18 +135,8 @@ classified `:remote-url'), accepts any non-video HTTP(S) URL."
 
 (defun etaf-org-cache--notify-session (session &optional on-refresh)
   "Coalesce repaint of SESSION via ON-REFRESH after cached images arrive."
-  (when (and (buffer-live-p (plist-get session :buffer))
-             (not (plist-get session :image-refresh-pending)))
-    (plist-put session :image-refresh-pending t)
-    (let ((timer
-           (run-at-time 0.12 nil
-                        (lambda ()
-                          (plist-put session :image-refresh-pending nil)
-                          (plist-put session :image-refresh-timer nil)
-                          (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp on-refresh))
-                            (funcall on-refresh session))))))
-      (plist-put session :image-refresh-timer timer))))
+  (etaf-doc-cache-schedule-refresh
+   session on-refresh :image-refresh-pending 0.12 :image-refresh-timer))
 
 (defun etaf-org-cache-request-images (session &optional on-refresh)
   "Queue asynchronous downloads for uncached remote images in mounted SESSION.

@@ -4,8 +4,9 @@
 
 ;;; Commentary:
 ;;
-;; Markdown adapter over `etaf-doc-typeset' for asynchronous Mermaid diagrams
-;; and MathJax display formulas via the shared QuickJS native worker.
+;; Markdown adapter over `etaf-doc-typeset' for asynchronous Mermaid diagrams,
+;; MathJax display formulas, and Graphviz/PlantUML SVG diagrams backed by the
+;; shared `~/.cache/etaf-doc/typeset/' cache and 120s failed-TTL tracker.
 
 ;;; Code:
 
@@ -23,19 +24,17 @@
   :group 'etaf-md)
 
 (defcustom etaf-md-typeset t
-  "Whether the preview draws a diagram and a display formula as pictures.
-When nil, or when the native QuickJS module is unavailable, a mermaid block and
-a display formula keep their source and the plain-text rendering the shared
-renderer paints.  A page never waits for a render either way: a picture that is
-not cached yet appears on the repaint that follows its completion."
+  "Whether the preview draws diagrams and display formulas as SVG pictures.
+When nil, or when the renderer for a block is unavailable, diagram fences and
+display formulas keep their source and plain-text rendering."
   :type 'boolean)
 
 (defconst etaf-md-typeset--cache-directory
-  (expand-file-name "typeset/" etaf-md-cache--root-directory)
-  "Directory holding one SVG per rendered block.")
+  (etaf-doc-cache-directory 'typeset)
+  "Shared `~/.cache/etaf-doc/typeset/' directory holding rendered SVGs.")
 
 (defconst etaf-md-typeset--scale 2
-  "Pixels per point a picture is drawn at, so it stays sharp when it is placed.")
+  "Pixels per point a native picture is drawn at.")
 
 (defconst etaf-md-typeset--formula-scale 1.0
   "A display formula is set at the page's body size.")
@@ -52,9 +51,6 @@ not cached yet appears on the repaint that follows its completion."
 (defvar etaf-md-typeset--running (make-hash-table :test #'equal)
   "Render in flight by block key, so one block never renders twice.")
 
-(defvar etaf-md-typeset--failed (make-hash-table :test #'equal)
-  "Renderer's message by block key of a block that cannot be drawn.")
-
 (defvar etaf-md-typeset--native-hinted nil
   "Non-nil after hinting once per session about prebuilt native rendering.")
 
@@ -68,41 +64,33 @@ not cached yet appears on the repaint that follows its completion."
     (etaf-doc-typeset-info)))
 
 (defun etaf-md-typeset-available-p ()
-  "Return non-nil when this system can draw diagrams and formulas."
+  "Return non-nil when this system can draw Mermaid diagrams and formulas."
   (and etaf-md-typeset
        etaf-md-typeset--prefer-native
        (etaf-doc-typeset-available-p)))
+
+(defun etaf-md--typeset-kind-available-p (kind)
+  "Return non-nil when renderer for KIND is available."
+  (and etaf-md-typeset
+       (if (memq kind '(dot plantuml))
+           (etaf-doc-typeset-external-available-p kind)
+         (etaf-md-typeset-available-p))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Colors, keys and cache lookup
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-md--page-colors (env)
-  "Return ENV's page colours, keyed by role, as #rrggbb."
-  (let ((role (lambda (key) (etaf-md--hex-color (etaf-md--env-color env key)))))
-    (list :ink (funcall role :ink)
-          :panel (funcall role :panel)
-          :panel2 (funcall role :panel2)
-          :border (funcall role :border)
-          :muted (funcall role :muted)
-          :quote (funcall role :quote-bg)
-          :accent (funcall role :accent)
-          :ok (funcall role :ok)
-          :warn (funcall role :warn)
-          :important (funcall role :important)
-          :danger (funcall role :danger)
-          :page (etaf-md--hex-color
-                 (or (plist-get env :background)
-                     (etaf-md--env-color env :bg))))))
+  "Return ENV's 12 `#rrggbb' page color roles via `etaf-doc-typeset'."
+  (etaf-doc-typeset-page-colors env))
 
 (defun etaf-md--typeset-colors (env)
-  "Return (PALETTE . INK) drawn for ENV's page."
-  (let* ((background (or (plist-get env :background)
-                         (etaf-md--env-color env :bg)))
+  "Return `(PALETTE . INK)' drawn for ENV's page."
+  (let* ((colors (etaf-md--page-colors env))
+         (background (plist-get colors :page))
          (dark (> (etaf-color-contrast background "#ffffff")
                   (etaf-color-contrast background "#000000"))))
-    (cons (if dark 'dark 'light)
-          (etaf-md--hex-color (etaf-md--env-color env :ink)))))
+    (cons (if dark 'dark 'light) (plist-get colors :ink))))
 
 (defun etaf-md--native-mermaid-options-json (env)
   "Return the JSON options string passed to the native QuickJS Pele engine."
@@ -120,7 +108,7 @@ not cached yet appears on the repaint that follows its completion."
          :scale etaf-md-typeset--scale)))
 
 (defun etaf-md--typeset-page (env)
-  "Return ENV's page constants for a picture key: (COLORS . CONFIG-HASH)."
+  "Return ENV's page constants for a picture key: `(COLORS . CONFIG-HASH)'."
   (let ((signature (list (plist-get env :theme)
                          (plist-get env :background)
                          (plist-get env :ink)
@@ -198,42 +186,38 @@ not cached yet appears on the repaint that follows its completion."
                               (cdr (etaf-md--page-widths
                                     session (etaf-md--read session :width))))
                             92)))
-         (pixels (when-let* ((natural (ignore-errors (etaf-doc-typeset-image-pixels path))))
-                   (cons (/ (car natural) (float etaf-md-typeset--scale))
-                         (/ (cdr natural) (float etaf-md-typeset--scale)))))
-         (grid (or (etaf-doc-typeset-grid-for-pixels
-                    pixels (- width 2) etaf-md-typeset--max-rows
-                    (etaf-md--cell-metrics))
-                   (cons width 8)))
-         (image (etaf-node 'image
-                           (list :src path
-                                 :columns (car grid)
-                                 :rows (cdr grid)
-                                 :adapter 'auto)
-                           nil)))
-    (if (eq kind 'math)
-        (etaf-node 'column
-                   (list :width 'stretch :max-width (list 'ch width)
-                         :cross-align 'center)
-                   (list image))
-      (let ((open-file (plist-get env :open-file))
-            (open-lightbox (plist-get env :open-lightbox))
-            (caption (format "%s（按 RET 放大/打开）" (file-name-nondirectory path))))
-        (etaf-node 'column
-                   (list :width 'stretch :max-width (list 'ch width)
-                         :cross-align 'center :item-gap '(lh 0)
-                         :on-press (lambda ()
-                                     (etaf-md--activate-media
-                                      env 'image path
-                                      (lambda ()
-                                        (unless (and (functionp open-lightbox)
-                                                     (funcall open-lightbox path "Mermaid 图表"))
-                                          (when open-file
-                                            (funcall open-file path))))))
-                         :role 'button :tab-index 0 :pointer 'hand
-                         :help-echo caption)
-                   (list image
-                         (etaf-md--caption-view "▲ mermaid" env)))))))
+         (open-file (plist-get env :open-file))
+         (open-lightbox (plist-get env :open-lightbox))
+         (help (format "%s（按 RET 放大/打开）" (file-name-nondirectory path)))
+         (label (format "%s 图表" (capitalize (symbol-name kind))))
+         (activate
+          (lambda (&optional p)
+            (let ((target (or p path)))
+              (etaf-md--activate-media
+               env 'image target
+               (lambda ()
+                 (unless (and (functionp open-lightbox)
+                              (funcall open-lightbox target label))
+                   (when (functionp open-file)
+                     (funcall open-file target))))))))
+         (cap-node
+          (unless (eq kind 'math)
+            (etaf-node 'box
+                       (list :role 'button :tab-index -1 :pointer 'hand
+                             :help-echo help
+                             :on-press (lambda () (funcall activate path)))
+                       (list (etaf-md--caption-view
+                              (format "▲ %s" kind) env))))))
+    (etaf-doc-typeset-figure-view
+     kind path
+     (list :width width
+           :viewport-width width
+           :max-rows etaf-md-typeset--max-rows
+           :cell-metrics (etaf-md--cell-metrics)
+           :palette env
+           :help-echo help
+           :on-activate activate
+           :caption cap-node))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Request collection & repaint batching
@@ -251,65 +235,84 @@ not cached yet appears on the repaint that follows its completion."
                   (key (etaf-md--typeset-key kind source env))
                   ((not (etaf-md--typeset-picture key)))
                   ((not (gethash key etaf-md-typeset--running)))
-                  ((not (gethash key etaf-md-typeset--failed))))
+                  ((not (etaf-doc-typeset-failed-p key))))
         (push (list kind source key) acc))))
   acc)
 
+(defun etaf-md--submit-typeset-job (session env on-repaint entry)
+  "Submit one `(KIND SOURCE KEY)' typeset ENTRY for SESSION in ENV."
+  (let ((kind (nth 0 entry))
+        (source (nth 1 entry))
+        (key (nth 2 entry)))
+    (when (and (etaf-md--typeset-kind-available-p kind)
+               (not (etaf-md--typeset-picture key))
+               (not (gethash key etaf-md-typeset--running))
+               (not (etaf-doc-typeset-failed-p key)))
+      (if (memq kind '(dot plantuml))
+          (etaf-doc-typeset-request-external
+           key kind source (etaf-md--page-colors env)
+           etaf-md-typeset--cache-directory
+           (lambda (_path) (etaf-md--typeset-changed session on-repaint))
+           (lambda (msg)
+             (message "Preview kept a %s block's source: %s"
+                      kind (truncate-string-to-width (or msg "failed") 160))))
+        (puthash key t etaf-md-typeset--running)
+        (let ((opts-json (if (eq kind 'math)
+                             (etaf-md--native-math-options-json env)
+                           (etaf-md--native-mermaid-options-json env))))
+          (etaf-doc-typeset-request
+           key kind source opts-json etaf-md-typeset--cache-directory
+           (lambda (_path)
+             (remhash key etaf-md-typeset--running)
+             (etaf-md--typeset-changed session on-repaint))
+           (lambda (msg fatal)
+             (remhash key etaf-md-typeset--running)
+             (when fatal
+               (etaf-doc-typeset-record-failure
+                key (or msg "the renderer gave no reason")))
+             (message "Preview kept a %s block's source: %s"
+                      (or kind 'drawing)
+                      (truncate-string-to-width
+                       (or msg "no reason given") 160)))))))))
+
 (defun etaf-md-typeset-request (session env &optional on-repaint)
-  "Start the renders SESSION's page needs using ENV, calling ON-REPAINT on finish."
+  "Start the renders SESSION's page needs using ENV, calling ON-REPAINT."
   (when (and etaf-md-typeset env)
     (let* ((blocks (mapcar (lambda (entry) (plist-get entry :block))
-                           (plist-get (etaf-md--read session :document) :children)))
+                           (plist-get (etaf-md--read session :document)
+                                      :children)))
            (wanted (etaf-md--typeset-collect-blocks blocks env nil)))
       (when wanted
-        (if (etaf-md-typeset-available-p)
+        (let ((any-avail (cl-some (lambda (e)
+                                    (etaf-md--typeset-kind-available-p (car e)))
+                                  wanted))
+              (needs-native (cl-some (lambda (e)
+                                       (memq (car e) '(mermaid math)))
+                                     wanted)))
+          (when any-avail
             (run-at-time
              0 nil
              (lambda ()
                (dolist (entry (nreverse wanted))
-                 (let ((kind (nth 0 entry))
-                       (source (nth 1 entry))
-                       (key (nth 2 entry)))
-                   (unless (or (etaf-md--typeset-picture key)
-                               (gethash key etaf-md-typeset--running)
-                               (gethash key etaf-md-typeset--failed))
-                     (puthash key t etaf-md-typeset--running)
-                     (let ((opts-json (if (eq kind 'math)
-                                          (etaf-md--native-math-options-json env)
-                                        (etaf-md--native-mermaid-options-json env))))
-                       (etaf-doc-typeset-request
-                        key kind source opts-json etaf-md-typeset--cache-directory
-                        (lambda (_path)
-                          (remhash key etaf-md-typeset--running)
-                          (etaf-md--typeset-changed session on-repaint))
-                        (lambda (msg fatal)
-                          (remhash key etaf-md-typeset--running)
-                          (when fatal
-                            (puthash key (or msg "the renderer gave no reason")
-                                     etaf-md-typeset--failed))
-                          (message "Preview kept a %s block's source: %s"
-                                   (or kind 'drawing)
-                                   (truncate-string-to-width (or msg "no reason given") 160))))))))))
-          (when (and (not noninteractive)
+                 (etaf-md--submit-typeset-job session env on-repaint entry)))))
+          (when (and needs-native
+                     (not (etaf-md-typeset-available-p))
+                     (not noninteractive)
                      (not etaf-md-typeset--native-hinted))
             (setq etaf-md-typeset--native-hinted t)
             (message "etaf-md: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering.")))))))
 
 (defun etaf-md--typeset-changed (session &optional on-repaint)
   "Repaint SESSION once via ON-REPAINT, however many pictures arrive together."
-  (unless (plist-get session :typeset-pending)
-    (plist-put session :typeset-pending t)
-    (run-at-time 0.05 nil
-                 (lambda ()
-                   (plist-put session :typeset-pending nil)
-                   (when (functionp on-repaint)
-                     (funcall on-repaint session))))))
+  (etaf-doc-cache-schedule-refresh
+   session on-repaint :typeset-pending 0.05))
 
 (defun etaf-md--render-code-block (block env)
-  "Return BLOCK drawn as its picture, or nil to keep its source."
-  (when-let* ((path (and (equal (plist-get block :lang) "mermaid")
-                         (plist-get block :picture))))
-    (etaf-md--typeset-figure 'mermaid path env)))
+  "Return BLOCK drawn as its typeset picture, or nil to keep its source."
+  (when-let* ((kind (etaf-md--typeset-block-kind block))
+              ((not (eq kind 'math)))
+              (path (plist-get block :picture)))
+    (etaf-md--typeset-figure kind path env)))
 
 (defun etaf-md--render-math (block env)
   "Return display formula BLOCK typeset, or nil to keep the text rendering."

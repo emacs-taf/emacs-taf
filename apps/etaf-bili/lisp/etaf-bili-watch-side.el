@@ -15,6 +15,7 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-bili-theme)
+(require 'etaf-bili-danmaku)
 (require 'etaf-bili-views)
 (require 'etaf-bili-model)
 
@@ -384,10 +385,8 @@
      (cons
       settings-card
       (if danmaku
-          (let ((nearby (or (seq-filter
-                             (lambda (d) (>= (plist-get d :time) (max 0.0 (- pos 5.0))))
-                             danmaku)
-                            danmaku)))
+          (let ((nearby (etaf-bili--danmaku-slice
+                         danmaku (max 0.0 (- pos 5.0)) 60)))
             (list
              (etaf-node
               'column (list :width 'stretch :item-gap '(lh 0))
@@ -395,7 +394,7 @@
                (etaf-node 'text (list :color (etaf-bili-color :dim))
                           (list (format "共 %d 条弹幕（点击空降）" (length danmaku))))
                (mapcar (lambda (d) (etaf-bili--side-dm-item-node d width on-seek))
-                       (seq-take nearby 60))))))
+                       nearby)))))
         (list (etaf-node 'text (list :color (etaf-bili-color :dim))
                          (list "暂无弹幕数据"))))))))
 

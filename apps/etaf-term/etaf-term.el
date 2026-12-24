@@ -188,7 +188,6 @@
 
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf)
 
 (eval-and-compile
   (let ((lisp-dir
@@ -211,6 +210,7 @@
       (add-to-list 'load-path lisp-dir))))
 
 (require 'etaf-term-theme)
+(require 'etaf-term-render)
 (require 'etaf-term-backend)
 (require 'etaf-term-keys)
 (require 'etaf-term-store)

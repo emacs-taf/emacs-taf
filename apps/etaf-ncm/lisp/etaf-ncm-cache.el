@@ -46,7 +46,7 @@ returns nil so the caller keeps working without a cache."
           (list :database database
                 :load (plist-get source :load)
                 :mutate (plist-get source :mutate))))
-    (error nil)))
+    ((etaf-db-error sqlite-error file-error wrong-type-argument) nil)))
 
 (defun etaf-ncm-cache-p (cache)
   "Return non-nil when CACHE is a live media cache handle."
@@ -61,7 +61,7 @@ returns nil so the caller keeps working without a cache."
   (when (etaf-ncm-cache-p cache)
     (condition-case nil
         (car (plist-get (funcall (plist-get cache :load) (list :key key) 1 1) :items))
-      (error nil))))
+      ((etaf-db-error sqlite-error file-error wrong-type-argument) nil))))
 
 (defun etaf-ncm-cache--put (cache key payload detail)
   "Store PAYLOAD with validating DETAIL under KEY in CACHE.

@@ -70,7 +70,7 @@
             (cl-loop for entry in outline
                      for index from 0
                      for ref = (etaf-md--heading-ref (nth 2 entry))
-                     for bounds = (and runtime ref
+                     for bounds = (and (etaf-host-ref-live-p runtime ref)
                                        (etaf-host-ref-bounds runtime ref))
                      for position =
                      (if runtime
@@ -116,8 +116,7 @@
       (when (etaf-md--ref session :toc-active)
         (etaf-md--write session :toc-active index)
         (etaf-md--sync-outline-viewport session index keep-outline-vp))
-      (when (and runtime (etaf-runtime-mounted-p runtime)
-                 ref (etaf-runtime-host-props-for runtime ref))
+      (when (etaf-host-ref-live-p runtime ref)
         (setq in-scroller (etaf-md--scrollable-ancestor-p runtime ref))
         (when in-scroller
           (etaf-scroll-into-view runtime ref 'start)
@@ -252,12 +251,12 @@
           (when-let* ((origins (plist-get session :footnote-origins))
                       ((hash-table-p origins)))
             (puthash label origin origins))
-          (when (and runtime (etaf-runtime-mounted-p runtime)
-                     ref (etaf-runtime-host-props-for runtime ref))
+          (when (etaf-host-ref-live-p runtime ref)
             (setq in-scroller (etaf-md--scrollable-ancestor-p runtime ref))
             (when in-scroller
               (etaf-scroll-into-view runtime ref 'start)))
-          (let ((position (or (and runtime ref (etaf-host-ref-position runtime ref))
+          (let ((position (or (and (etaf-host-ref-live-p runtime ref)
+                                   (etaf-host-ref-position runtime ref))
                               (etaf-md--footnote-fallback-pos session label))))
             (if position
                 (with-selected-window (or (get-buffer-window buffer t) (selected-window))

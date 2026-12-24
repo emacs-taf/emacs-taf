@@ -19,10 +19,8 @@
 (defun maillist-palette ()
   "Return the cached palette resolved from `maillist-theme' and `etaf-ui'."
   (let* ((p (etaf-dual-theme-palette :app 'maillist))
-         (native-p (eq (plist-get p :family) 'native))
-         (shadow (when native-p
-                   (let ((v (and (facep 'shadow)
-                                 (face-attribute 'shadow :foreground nil t))))
+         (shadow (when (and (eq (plist-get p :family) 'native) (facep 'shadow))
+                   (let ((v (face-attribute 'shadow :foreground nil t)))
                      (and (stringp v)
                           (not (string-prefix-p "unspecified" v))
                           v))))
@@ -31,13 +29,13 @@
         (cdr maillist--palette-cache)
       (let* ((bg (plist-get p :surface-0))
              (ink (plist-get p :ink-1))
-             (accent (plist-get p :accent))
-             (out (append (list :muted (or shadow (plist-get p :ink-2))
-                                :dim (etaf-color-mix
-                                      bg (plist-get p :ink-2) 0.55)
+             (ink2 (plist-get p :ink-2))
+             (out (append (list :muted (or shadow ink2)
+                                :dim (etaf-color-mix bg ink2 0.55)
                                 :surface-soft (plist-get p :surface-2)
                                 :quote-bg (etaf-color-mix bg ink 0.035)
-                                :subject (etaf-color-mix bg accent 0.62))
+                                :subject (etaf-color-mix
+                                          bg (plist-get p :accent) 0.62))
                           p)))
         (setq maillist--palette-cache (cons key out))
         out))))
@@ -51,29 +49,16 @@
   "Return the ETAF UI token plist for the current theme."
   (let* ((p (maillist-palette))
          (bg (plist-get p :bg))
-         (ink (plist-get p :ink))
-         (line (plist-get p :line))
          (s2 (plist-get p :surface-soft)))
     (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-panel-bg bg
-                      :ui-panel-fg ink
-                      :ui-panel-border line
-                      :ui-divider-bg line
                       :ui-picker-item-bg (plist-get p :select)
-                      :ui-picker-item-fg ink
-                      :ui-picker-item-muted-fg (plist-get p :muted)
-                      :ui-search-bg s2
-                      :ui-search-fg ink
-                      :ui-input-bg bg
-                      :ui-input-border line
+                      :ui-search-bg s2 :ui-search-fg (plist-get p :ink)
+                      :ui-input-bg bg :ui-input-border (plist-get p :line)
                       :ui-disabled-bg bg
-                      :ui-disabled-border line
-                      :ui-button-secondary-bg s2
-                      :ui-button-ghost-bg bg
-                      :ui-success-bg bg
-                      :ui-danger-bg bg
-                      :ui-warning-bg bg))))
+                      :ui-button-secondary-bg s2 :ui-button-ghost-bg bg
+                      :ui-success-bg bg :ui-danger-bg bg :ui-warning-bg bg))))
 
 (provide 'maillist-theme)
 ;;; maillist-theme.el ends here

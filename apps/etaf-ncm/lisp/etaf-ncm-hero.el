@@ -21,6 +21,7 @@
 
 (require 'cl-lib)
 (require 'color)
+(require 'etaf)
 (require 'etaf-ncm-service)
 
 (defcustom etaf-ncm-hero-program "ffmpeg"
@@ -39,21 +40,46 @@ One strip per step keeps the gradient smooth before the closing blur; fewer
 steps leave visible bands in a large window.")
 
 (defconst etaf-ncm-hero--keep-days 7
-  "Days a generated backdrop stays on disk before a new one replaces it.
-A resize produces one file per window size, so the directory would otherwise
-grow with every drag of the frame edge.")
+  "Days a generated backdrop stays on disk before a new one replaces it.")
 
-(defvar etaf-ncm-hero--accents (make-hash-table :test #'equal)
-  "Sampled accent colours keyed by `(EXPANDED-FILE . IDENTITY)'.")
+(defconst etaf-ncm-hero--max-cache-entries 64
+  "Maximum cached hero accents and rendered blur backdrops kept in memory/disk.")
 
-(defvar etaf-ncm-hero--accent-pending (make-hash-table :test #'equal)
-  "In-flight async accent jobs keyed by `(EXPANDED-FILE . IDENTITY)'.")
+(defvar etaf-ncm-hero--accents (make-hash-table :test #'equal))
+(defvar etaf-ncm-hero--accent-lc (etaf-list-cache-create :interval 300))
+(defvar etaf-ncm-hero--accent-keys nil)
+(defvar etaf-ncm-hero--accent-pending (make-hash-table :test #'equal))
+(defvar etaf-ncm-hero--files (make-hash-table :test #'equal))
+(defvar etaf-ncm-hero--file-lc (etaf-list-cache-create :interval 300))
+(defvar etaf-ncm-hero--file-keys nil)
+(defvar etaf-ncm-hero--pending (make-hash-table :test #'equal))
 
-(defvar etaf-ncm-hero--files (make-hash-table :test #'equal)
-  "In-memory cache of rendered backdrop file paths keyed by cache key.")
+(defun etaf-ncm-hero--delete-temp (tmp)
+  "Best-effort delete of temporary or evicted render output TMP."
+  (when (and (stringp tmp) (file-exists-p tmp))
+    (condition-case nil (delete-file tmp) (file-error nil))))
 
-(defvar etaf-ncm-hero--pending (make-hash-table :test #'equal)
-  "In-flight async backdrop blur jobs keyed by cache key.")
+(defun etaf-ncm-hero--lru-get (table lc keys-sym key)
+  "Lookup KEY in bounded TABLE/LC and promote it in KEYS-SYM."
+  (when-let* ((val (or (gethash key table) (car-safe (etaf-list-cache-rows lc key)))))
+    (set keys-sym (cons key (delete key (symbol-value keys-sym))))
+    (etaf-list-cache-touch lc key)
+    val))
+
+(defun etaf-ncm-hero--lru-put (table lc keys-sym key value &optional delete-disk)
+  "Insert VALUE under KEY in bounded TABLE/LC, evicting oldest beyond 64."
+  (let ((keys (cons key (delete key (symbol-value keys-sym)))))
+    (puthash key value table)
+    (etaf-list-cache-put lc key (list value) 1)
+    (while (> (length keys) etaf-ncm-hero--max-cache-entries)
+      (let* ((victim (car (last keys))) (old-val (gethash victim table)))
+        (setq keys (butlast keys))
+        (remhash victim table)
+        (etaf-list-cache-put lc victim nil 0)
+        (when (and delete-disk (stringp old-val))
+          (etaf-ncm-hero--delete-temp old-val))))
+    (set keys-sym keys)
+    value))
 
 (defun etaf-ncm-hero--directory ()
   "Return the directory holding generated page backdrops."
@@ -73,7 +99,9 @@ Part of every cache key, so changing the recipe never serves an old backdrop.")
 (defun etaf-ncm-hero--finish-accent (key hex)
   "Record sampled HEX (or nil) for KEY and notify queued callbacks."
   (when hex
-    (puthash key hex etaf-ncm-hero--accents))
+    (etaf-ncm-hero--lru-put
+     etaf-ncm-hero--accents etaf-ncm-hero--accent-lc
+     'etaf-ncm-hero--accent-keys key hex))
   (let ((callbacks (nreverse (gethash key etaf-ncm-hero--accent-pending))))
     (remhash key etaf-ncm-hero--accent-pending)
     (dolist (cb callbacks)
@@ -100,16 +128,10 @@ Part of every cache key, so changing the recipe never serves an old backdrop.")
     (with-current-buffer buf (set-buffer-multibyte nil))
     (condition-case nil
         (make-process
-         :name "etaf-ncm-hero-accent"
-         :buffer buf
-         :coding 'no-conversion
-         :connection-type 'pipe
-         :noquery t
-         :command (list etaf-ncm-hero-program
-                        "-v" "error" "-i" expanded
-                        "-vf" "scale=1:1"
-                        "-f" "rawvideo"
-                        "-pix_fmt" "rgb24" "-")
+         :name "etaf-ncm-hero-accent" :buffer buf :coding 'no-conversion
+         :connection-type 'pipe :noquery t
+         :command (list etaf-ncm-hero-program "-v" "error" "-i" expanded
+                        "-vf" "scale=1:1" "-f" "rawvideo" "-pix_fmt" "rgb24" "-")
          :sentinel (etaf-ncm-hero--accent-sentinel key buf))
       (file-error
        (when (buffer-live-p buf) (kill-buffer buf))
@@ -125,7 +147,9 @@ nil on failure), and returns nil immediately without blocking the UI thread."
              (executable-find etaf-ncm-hero-program))
     (let* ((expanded (expand-file-name file))
            (key (cons expanded (etaf-ncm-hero--identity expanded)))
-           (cached (gethash key etaf-ncm-hero--accents)))
+           (cached (etaf-ncm-hero--lru-get
+                    etaf-ncm-hero--accents etaf-ncm-hero--accent-lc
+                    'etaf-ncm-hero--accent-keys key)))
       (if cached
           (progn
             (when callback (funcall callback cached))
@@ -152,18 +176,22 @@ a move of the artwork reuses the other picture."
                             width height panel direction area scale)))
 
 (defun etaf-ncm-hero--prune (directory)
-  "Delete backdrops in DIRECTORY older than `etaf-ncm-hero--keep-days'."
+  "Prune backdrops in DIRECTORY older than `etaf-ncm-hero--keep-days' or > 64."
   (when (file-directory-p directory)
     (let ((cutoff (time-subtract (current-time)
-                                 (days-to-time etaf-ncm-hero--keep-days))))
+                                 (days-to-time etaf-ncm-hero--keep-days)))
+          (kept nil))
       (dolist (file (directory-files directory t "\\.jpg\\'"))
-        (let ((attrs (file-attributes file)))
-          (when (and attrs
-                     (time-less-p (file-attribute-modification-time attrs)
-                                  cutoff))
-            (condition-case nil
-                (delete-file file)
-              (file-error nil))))))))
+        (when-let* ((attrs (file-attributes file)))
+          (let ((mtime (file-attribute-modification-time attrs)))
+            (if (time-less-p mtime cutoff)
+                (etaf-ncm-hero--delete-temp file)
+              (push (cons file (float-time mtime)) kept)))))
+      (let ((excess (- (length kept) etaf-ncm-hero--max-cache-entries)))
+        (when (> excess 0)
+          (let ((sorted (sort kept (lambda (a b) (< (cdr a) (cdr b))))))
+            (dotimes (i excess)
+              (etaf-ncm-hero--delete-temp (car (nth i sorted))))))))))
 
 (defun etaf-ncm-hero--luma (hex)
   "Return HEX's perceived lightness in 0..1, or nil when it is not a colour.
@@ -265,16 +293,13 @@ text begins."
 (defun etaf-ncm-hero--finish-build (key result)
   "Cache RESULT (rendered file path or nil) for KEY and notify callbacks."
   (when (and result (file-readable-p result))
-    (puthash key result etaf-ncm-hero--files))
+    (etaf-ncm-hero--lru-put
+     etaf-ncm-hero--files etaf-ncm-hero--file-lc
+     'etaf-ncm-hero--file-keys key result t))
   (let ((callbacks (nreverse (gethash key etaf-ncm-hero--pending))))
     (remhash key etaf-ncm-hero--pending)
     (dolist (cb callbacks)
       (when cb (funcall cb result)))))
-
-(defun etaf-ncm-hero--delete-temp (tmp)
-  "Best-effort delete of temporary render output TMP."
-  (when (file-exists-p tmp)
-    (condition-case nil (delete-file tmp) (file-error nil))))
 
 (defun etaf-ncm-hero--blur-sentinel (key tmp file)
   "Return a process sentinel promoting TMP to FILE for cache KEY."
@@ -331,14 +356,19 @@ unreadable, PANEL is not a hex colour, or ffmpeg is unavailable."
                                     (and scaled-area
                                          (mapcar (lambda (v) (/ v scale)) scaled-area))
                                     scale))
-           (cached (gethash key etaf-ncm-hero--files))
+           (cached (etaf-ncm-hero--lru-get
+                    etaf-ncm-hero--files etaf-ncm-hero--file-lc
+                    'etaf-ncm-hero--file-keys key))
            (file (expand-file-name (concat key ".jpg") directory)))
       (cond
        ((and cached (file-readable-p cached))
         (when callback (funcall callback cached))
         cached)
        ((file-readable-p file)
-        (puthash key file etaf-ncm-hero--files)
+        (condition-case nil (set-file-times file) (file-error nil))
+        (etaf-ncm-hero--lru-put
+         etaf-ncm-hero--files etaf-ncm-hero--file-lc
+         'etaf-ncm-hero--file-keys key file t)
         (when callback (funcall callback file))
         file)
        (t

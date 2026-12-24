@@ -90,48 +90,40 @@
   t)
 
 (defun etaf-video-player--sync-activity (player state)
-  "Publish PLAYER's playback state to `etaf-activity-publish' when available."
-  (when (fboundp 'etaf-activity-publish)
-    (let* ((spec (etaf-video-player--spec player))
-           (title (and spec (etaf-video-player--title spec)))
-           (playing (and (plist-get state :playing) t))
-           (pos (or (plist-get state :position) 0.0))
-           (dur (or (plist-get state :duration) (plist-get spec :duration) 0.0))
-           (raw-sec (max 0 (floor pos)))
-           (sec (if playing (* 2 (/ raw-sec 2)) raw-sec))
-           (max-sec (max 1 (floor dur)))
-           (act-state (if playing 'active 'paused))
-           (existing (and (fboundp 'etaf-activity-get)
-                          (etaf-activity-get 'etaf-video-player)))
-           (existing-prog (and existing (plist-get existing :progress)))
-           (buf (etaf-video-player--player-buffer player))
-           (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-      (when (and title
-                 (not (and existing
-                           (eq (plist-get existing :state) act-state)
-                           (equal (plist-get existing :title) title)
-                           (equal (plist-get existing-prog :value) sec)
-                           (equal (plist-get existing-prog :max) max-sec))))
-        (etaf-activity-publish
-         'etaf-video-player
-         (list :app 'etaf-video-player :kind 'media :priority 80 :state act-state
-               :icon (if playing "▶" "⏸") :title title :compact title
-               :subtitle (format "%s · %s / %s"
-                                 (etaf-video-player--source-label spec)
-                                 (etaf-video-player--clock sec)
-                                 (etaf-video-player--clock max-sec))
-               :progress (list :value sec :max max-sec :unit 'seconds)
-               :owner-runtime rt
-               :open (lambda () (when (buffer-live-p buf) (pop-to-buffer buf)))
-               :actions
-               (list (list :id 'toggle :label (if playing "⏸" "▶")
-                           :fn (lambda ()
-                                 (etaf-video-player--in-buffer
-                                  player (lambda () (etaf-video-player--toggle-playback-for player)))))
-                     (list :id 'next :label "下一条"
-                           :fn (lambda ()
-                                 (etaf-video-player--in-buffer
-                                  player (lambda () (etaf-video-player--step-track-for player 1))))))))))))
+  "Publish PLAYER's playback state via `etaf-media-publish-activity'."
+  (let* ((spec (etaf-video-player--spec player))
+         (title (and spec (etaf-video-player--title spec)))
+         (playing (and (plist-get state :playing) t))
+         (pos (or (plist-get state :position) 0.0))
+         (dur (or (plist-get state :duration) (plist-get spec :duration) 0.0))
+         (qsec (* 2 (/ (max 0 (floor pos)) 2)))
+         (max-sec (max 1 (floor dur)))
+         (buf (etaf-video-player--player-buffer player))
+         (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
+    (when title
+      (etaf-media-publish-activity
+       'etaf-video-player
+       :app 'etaf-video-player :kind 'media :priority 80
+       :playing playing
+       :state (if playing 'active 'paused)
+       :icon (if playing "▶" "⏸")
+       :title title :compact title
+       :subtitle (format "%s · %s / %s"
+                         (etaf-video-player--source-label spec)
+                         (etaf-video-player--clock qsec)
+                         (etaf-video-player--clock max-sec))
+       :position pos :duration max-sec
+       :owner-runtime rt
+       :open (lambda () (when (buffer-live-p buf) (pop-to-buffer buf)))
+       :actions
+       (list (list :id 'toggle :label (if playing "⏸" "▶")
+                   :fn (lambda ()
+                         (etaf-video-player--in-buffer
+                          player (lambda () (etaf-video-player--toggle-playback-for player)))))
+             (list :id 'next :label "下一条"
+                   :fn (lambda ()
+                         (etaf-video-player--in-buffer
+                          player (lambda () (etaf-video-player--step-track-for player 1))))))))))
 
 (defun etaf-video-player--on-watch-tick (player state)
   "Run player-specific telemetry, A-B loop, and status sync on watch tick."
@@ -220,10 +212,17 @@
       (etaf-video-player--sync-layout player)
       (when-let* ((runtime (etaf-runtime-for-buffer
                             (etaf-video-player--player-buffer player)))
-                  ((etaf-runtime-mounted-p runtime))
-                  (ref (intern (format "video-track-%d" index)))
-                  ((etaf-host-ref-position runtime ref)))
-        (etaf-scroll-into-view runtime ref))
+                  ((etaf-runtime-mounted-p runtime)))
+        (let ((ref (intern (format "video-track-%d" index))))
+          (cond
+           ((etaf-host-ref-live-p runtime ref)
+            (etaf-scroll-into-view runtime ref))
+           ((and (etaf-host-ref-live-p runtime 'video-playlist-scroll)
+                 (string-empty-p
+                  (string-trim
+                   (or (etaf-value (etaf-video-player--player-queue-filter-ref player))
+                       ""))))
+            (etaf-scroll-to runtime 'video-playlist-scroll (* index 2))))))
       (etaf-video-player--player-render player)
       index)))
 
@@ -462,8 +461,7 @@
   (when-let* ((watch (etaf-video-player--player-watch player)))
     (etaf-media-watch-configure watch :buffer (etaf-video-player--player-buffer player))
     (etaf-media-watch-dispose watch))
-  (when (and (fboundp 'etaf-activity-get) (etaf-activity-get 'etaf-video-player))
-    (etaf-activity-remove 'etaf-video-player)))
+  (etaf-media-publish-activity 'etaf-video-player :clear t))
 
 (provide 'etaf-video-player-controls)
 ;;; etaf-video-player-controls.el ends here

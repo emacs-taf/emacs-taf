@@ -21,31 +21,19 @@
           :accent-text (etaf-color-legible
                         (if dark-p "#8BB4FF" acc) bg 4.5))))
 
+(defun etaf-video-player--token-overrides (p)
+  "Derive ETAF UI theme token overrides from video-player palette P."
+  (list :ui-shell-bg (plist-get p :bg)
+        :ui-window-title-bg (plist-get p :panel2)
+        :ui-disabled-bg (plist-get p :panel3)))
+
 (etaf-define-app-theme etaf-video-player
   :default '(:family cinema :appearance dark)
   :group 'etaf-video-player
   :title "视频播放器"
-  :derive #'etaf-video-player--derive)
-
-(defun etaf-video-player--palette (&optional mode)
-  "Return resolved dual-theme palette plist for MODE or `etaf-video-player-theme'."
-  (etaf-dual-theme-palette
-   :app 'etaf-video-player
-   :appearance (and (memq mode '(dark light auto)) mode)))
-
-(defun etaf-video-player-color (key &optional mode)
-  "Return the palette color named KEY for MODE."
-  (or (and (keywordp key) (plist-get (etaf-video-player--palette mode) key))
-      (error "Unknown etaf-video-player color: %S" key)))
-
-(defun etaf-video-player-theme-defaults (&optional mode)
-  "Return the ETAF UI token plist for MODE."
-  (let ((p (etaf-video-player--palette mode)))
-    (etaf-host-theme-tokens
-     :palette p
-     :overrides (list :ui-shell-bg (plist-get p :bg)
-                      :ui-window-title-bg (plist-get p :panel2)
-                      :ui-disabled-bg (plist-get p :panel3)))))
+  :derive #'etaf-video-player--derive
+  :generate-helpers t
+  :token-overrides #'etaf-video-player--token-overrides)
 
 (provide 'etaf-video-player-theme)
 ;;; etaf-video-player-theme.el ends here

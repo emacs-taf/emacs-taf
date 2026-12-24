@@ -494,7 +494,9 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :session (list :create 'etaf-ncm-create
                    :view 'etaf-ncm-view
                    :close (lambda (session)
-                            (ignore-errors (etaf-ncm-stop session)))
+                            (condition-case nil
+                                (etaf-ncm-stop session)
+                              (etaf-ncm-error nil)))
                    :keep-alive t)
     :window '(:width 1120 :height 30 :min-width 320 :min-height 12)
     :panel '(:width 40 :height 17 :fill-height t

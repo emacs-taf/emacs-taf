@@ -151,12 +151,11 @@ scrollback."
     (let* ((delta (if (eq dir 'up) -3 3))
            (rt (or runtime (etaf-runtime-for-buffer (current-buffer))))
            (etaf-scrolled nil))
-      (when (and rt (etaf-runtime-mounted-p rt))
-        (ignore-errors
-          (let* ((old (etaf-scroll-offset rt 'active-term-scroll))
-                 (now (etaf-scroll-by rt 'active-term-scroll delta)))
-            (when (and (integerp old) (integerp now) (/= now old))
-              (setq etaf-scrolled t)))))
+      (when (and rt (etaf-host-ref-live-p rt 'active-term-scroll))
+        (let* ((old (etaf-scroll-offset rt 'active-term-scroll))
+               (now (etaf-scroll-by rt 'active-term-scroll delta)))
+          (when (and (integerp old) (integerp now) (/= now old))
+            (setq etaf-scrolled t))))
       (unless etaf-scrolled
         (let ((alt-p (etaf-value (etaf-term--pane-alt-screen-ref pane)))
               (mouse-p (etaf-value (etaf-term--pane-mouse-tracking-ref pane))))

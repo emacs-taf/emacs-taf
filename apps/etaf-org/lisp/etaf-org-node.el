@@ -4,16 +4,17 @@
 
 ;;; Commentary:
 ;;
-;; Org node registry, value resolution and style rules built on
-;; `etaf-doc-protocol'.
+;; Thin Org node schema and style-rule adapter delegating to a package-level
+;; `etaf-doc-registry' instance while keeping `etaf-org-node' structs,
+;; `etaf-org-node-definitions', `etaf-org-styles', and
+;; `etaf-org--styles-revision' synchronized.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf-doc)
-
-(define-error 'etaf-org-error "Org document error")
+(require 'etaf-org-theme)
 
 (defconst etaf-org-contract 1
   "Version of the document-side attribute table this build accepts.")
@@ -25,7 +26,7 @@
   "Ordered style rules, oldest first.")
 
 (defvar etaf-org--styles-revision 0
-  "Monotonic revision bumped whenever `etaf-org-styles' or node definitions change.")
+  "Monotonic revision bumped when `etaf-org-styles' or definitions change.")
 
 (defcustom etaf-org-node-directory
   (locate-user-emacs-file "etaf-org/nodes")
@@ -36,7 +37,7 @@
 (defconst etaf-org--max-nesting-depth 8
   "Maximum allowed nesting depth for container blocks.")
 
-;;; Node record & lookup
+;;; Node record & registry
 
 (cl-defstruct (etaf-org-node (:constructor etaf-org-node-create)
                              (:copier etaf-org-node-copy))
@@ -54,299 +55,171 @@
   "Return a node of TYPE with ATTRS and CHILDREN."
   (etaf-org-node-create :type type :attrs attrs :children children))
 
+(defvar etaf-org--registry
+  (etaf-doc-registry-create
+   :name "etaf-org"
+   :contract etaf-org-contract
+   :error-symbol 'etaf-org-error
+   :diagnostic-style 'zh
+   :allow-nil-default t
+   :strict-rules t
+   :syntax-prefix "#+begin_"
+   :describe-style 'org
+   :node-type-fn #'etaf-org-node-type
+   :node-attrs-fn #'etaf-org-node-attrs
+   :node-derived-fn #'etaf-org-node-derived
+   :node-children-fn #'etaf-org-node-children
+   :node-line-fn (lambda (n) (or (etaf-org-node-line n) 1))
+   :node-errors-fn #'etaf-org-node-errors)
+  "Unified `etaf-doc-registry' backing `etaf-org' schemas and style rules.")
+
+(defvar etaf-org--in-style-sync nil
+  "Non-nil while synchronizing `etaf-org-styles' with `etaf-org--registry'.")
+
+(defvar etaf-org--synced-styles nil
+  "Last `etaf-org-styles' value mirrored into `etaf-org--registry'.")
+
+(defun etaf-org--sync-definitions ()
+  "Mirror `etaf-org--registry' definitions into `etaf-org-node-definitions'."
+  (clrhash etaf-org-node-definitions)
+  (dolist (type (etaf-doc-registry-list etaf-org--registry))
+    (puthash type (etaf-doc-registry-get etaf-org--registry type)
+             etaf-org-node-definitions))
+  (setq etaf-org--styles-revision
+        (etaf-doc-registry-revision etaf-org--registry))
+  etaf-org-node-definitions)
+
+(defun etaf-org--publish-styles ()
+  "Mirror `etaf-org--registry' style rules into `etaf-org-styles'."
+  (let ((etaf-org--in-style-sync t)
+        (styles (etaf-doc-registry-styles etaf-org--registry)))
+    (setq etaf-org-styles styles
+          etaf-org--synced-styles styles
+          etaf-org--styles-revision
+          (etaf-doc-registry-revision etaf-org--registry))
+    styles))
+
+(defun etaf-org--replay-styles (styles)
+  "Replay external list STYLES into `etaf-org--registry'."
+  (let ((etaf-org--in-style-sync t))
+    (etaf-doc-registry-clear-attrs etaf-org--registry)
+    (dolist (entry styles)
+      (when (consp entry)
+        (etaf-doc-registry-set-attr
+         etaf-org--registry (car entry) (cdr entry))))
+    (setq etaf-org--synced-styles styles
+          etaf-org--styles-revision
+          (etaf-doc-registry-revision etaf-org--registry))))
+
+(defun etaf-org--ensure-styles-synced ()
+  "Replay `etaf-org-styles' if mutated directly via `setq' or `let'."
+  (unless (eq etaf-org-styles etaf-org--synced-styles)
+    (etaf-org--replay-styles etaf-org-styles)))
+
+(defun etaf-org--watch-styles (_symbol newval operation where)
+  "Keep `etaf-org--registry' synchronized on direct `etaf-org-styles' writes."
+  (when (and (not etaf-org--in-style-sync)
+             (memq operation '(set let unlet))
+             (null where))
+    (etaf-org--replay-styles newval)))
+
+(when (fboundp 'add-variable-watcher)
+  (add-variable-watcher 'etaf-org-styles #'etaf-org--watch-styles))
+
+;;; Lookup & Attribute Helpers
+
 (defun etaf-org-node-definition (type)
   "Return TYPE's definition plist, or nil."
-  (gethash type etaf-org-node-definitions))
+  (etaf-doc-registry-get etaf-org--registry type))
 
 (defun etaf-org--definition-by-name (name)
-  "Return (TYPE . DEFINITION) for container document NAME, or nil."
-  (let ((target (downcase (or name "")))
-        (found nil))
-    (maphash (lambda (type def)
-               (when (and (not found)
-                          (stringp (plist-get def :name))
-                          (equal (downcase (plist-get def :name)) target))
-                 (setq found (cons type def))))
-             etaf-org-node-definitions)
-    found))
-
-(defun etaf-org--attr-name (key)
-  "Return KEY as a non-keyword attribute name symbol."
-  (if (keywordp key) (intern (substring (symbol-name key) 1)) key))
+  "Return `(TYPE . DEFINITION)' for container document NAME, or nil."
+  (etaf-doc-registry-find-by-name etaf-org--registry name))
 
 (defun etaf-org--attr-key (name)
   "Return NAME as a keyword attribute symbol."
   (if (keywordp name) name (intern (format ":%s" name))))
 
-(defun etaf-org-derived-attributes (type)
-  "Return TYPE's derived attribute names in declaration order."
-  (mapcar (lambda (entry) (etaf-org--attr-name (car entry)))
-          (plist-get (etaf-org-node-definition type) :derived)))
-
 (defun etaf-org--declaration (decls key)
   "Return KEY's declaration plist among DECLS."
   (cdr (assq (etaf-org--attr-key key) decls)))
 
-(defun etaf-org--convert (type value)
-  "Convert VALUE to attribute TYPE, or return nil when incompatible."
-  (or (etaf-doc-protocol-convert type value)
-      (when (eq type 'string)
-        (cond ((symbolp value) (symbol-name value))
-              ((numberp value) (number-to-string value))))))
+(defun etaf-org-derived-attributes (type)
+  "Return TYPE's derived attribute names in declaration order."
+  (etaf-doc-registry-derived-attributes etaf-org--registry type))
 
-(defun etaf-org--value-problem (key decl value source)
-  "Return a diagnostic message when VALUE violates DECL for KEY from SOURCE."
-  (etaf-doc-protocol-validate-value key decl value source 'zh))
-
-;;; Registration API
+;;; Registration & Style Rules API
 
 (defun etaf-org-define-node (type &rest args)
   "Register a node TYPE, or extend or replace one."
-  (prog1
-      (etaf-doc-protocol-define-node
-       etaf-org-node-definitions type args etaf-org-contract 'etaf-org-error nil t)
-    (cl-incf etaf-org--styles-revision)))
+  (prog1 (apply #'etaf-doc-registry-define etaf-org--registry type args)
+    (etaf-org--sync-definitions)))
 
 (defun etaf-org--define-shipped (type &rest args)
   "Register TYPE as a shipped node definition, safe on reload."
-  (etaf-doc-protocol-define-node
-   etaf-org-node-definitions type args etaf-org-contract 'etaf-org-error t t))
+  (prog1 (apply #'etaf-doc-registry-define
+                etaf-org--registry type :shipped t args)
+    (etaf-org--sync-definitions)))
 
 (defun etaf-org-undefine-node (type)
   "Remove TYPE's user definition."
-  (setq etaf-org-styles
-        (etaf-doc-protocol-undefine-node etaf-org-node-definitions etaf-org-styles type))
-  (cl-incf etaf-org--styles-revision)
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-undefine etaf-org--registry type)
+  (etaf-org--sync-definitions)
+  (etaf-org--publish-styles)
   nil)
 
 (defun etaf-org-set-view (type function &rest args)
   "Give node TYPE the paint FUNCTION."
-  (let ((def (etaf-org-node-definition type)))
-    (unless def
-      (signal 'etaf-org-error (list (format "Unknown node type: %S" type))))
-    (if (null function)
-        (if-let* ((shipped (plist-get def :shipped)))
-            (let ((restored (copy-tree shipped)))
-              (setq restored (plist-put restored :shipped (copy-tree shipped)))
-              (puthash type restored etaf-org-node-definitions))
-          (plist-put def :view nil))
-      (let ((style-keys (plist-get args :style-keys))
-            (extends (plist-get args :extends))
-            (replace (plist-get args :replace)))
-        (apply #'etaf-org-define-node
-               type
-               (append (list :view function)
-                       (when style-keys (list :attrs style-keys))
-                       (if replace '(:replace t)
-                         (list :extends (or extends t)))))))
-    (cl-incf etaf-org--styles-revision)))
-
-;;; Style rules & resolution
-
-(defun etaf-org--validate-selector (selector)
-  "Validate style SELECTOR `(TYPE :ATTR VAL ...)' and signal on bad shape."
-  (unless (and (consp selector) (symbolp (car selector)))
-    (signal 'etaf-org-error
-            (list (format "Style selector must be a list starting with type: %S" selector))))
-  (let* ((type (car selector))
-         (def (etaf-org-node-definition type))
-         (attrs (plist-get def :attrs))
-         (derived (plist-get def :derived))
-         (rest (cdr selector)))
-    (unless def
-      (signal 'etaf-org-error (list (format "Unknown node type in selector: %S" type))))
-    (unless (cl-evenp (length rest))
-      (signal 'etaf-org-error
-              (list (format "Selector %S must have :key value pairs" selector))))
-    (while rest
-      (let* ((k (etaf-org--attr-key (pop rest)))
-             (_v (pop rest)))
-        (unless (or (etaf-org--declaration attrs k)
-                    (etaf-org--declaration derived k))
-          (signal 'etaf-org-error
-                  (list (format "Selector %S references undeclared attribute %s" selector k))))))))
+  (prog1 (apply #'etaf-doc-registry-set-view
+                etaf-org--registry type function args)
+    (etaf-org--sync-definitions)))
 
 (defun etaf-org-set-attr (selector rules)
   "Install style RULES for SELECTOR, or remove them when RULES is nil."
-  (etaf-org--validate-selector selector)
-  (let* ((type (car selector))
-         (def (etaf-org-node-definition type))
-         (attrs (plist-get def :attrs))
-         (derived (plist-get def :derived)))
-    (setq etaf-org-styles
-          (cl-remove-if (lambda (entry) (equal (car entry) selector))
-                        etaf-org-styles))
-    (when rules
-      (let ((normalized nil))
-        (dolist (pair rules)
-          (unless (and (consp pair) (= (length pair) 2))
-            (signal 'etaf-org-error
-                    (list (format "Style rule entry must be (KEY VALUE): %S" pair))))
-          (let* ((key (etaf-org--attr-key (car pair)))
-                 (val (cadr pair)))
-            (when (etaf-org--declaration derived key)
-              (signal 'etaf-org-error
-                      (list (format "%s.%s is a derived attribute and cannot be written by style rules"
-                                    type key))))
-            (let ((decl (etaf-org--declaration attrs key)))
-              (unless decl
-                (signal 'etaf-org-error
-                        (list (format "%s does not declare attribute %s" type key))))
-              (unless (memq val '(nil :default))
-                (when-let* ((prob (etaf-org--value-problem key decl val 'rule)))
-                  (signal 'etaf-org-error (list prob)))))
-            (push (list key val) normalized)))
-        (setq etaf-org-styles
-              (append etaf-org-styles (list (cons selector (nreverse normalized)))))))
-    (cl-incf etaf-org--styles-revision)
-    etaf-org-styles))
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-set-attr etaf-org--registry selector rules)
+  (etaf-org--publish-styles))
+
+(defun etaf-org-clear-attrs (&optional selector)
+  "Clear all style rules, or only rules matching SELECTOR."
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-clear-attrs etaf-org--registry selector)
+  (etaf-org--publish-styles))
 
 (defun etaf-org--selector-matches-p (selector node)
-  "Return non-nil when style SELECTOR matches NODE."
-  (when (eq (car selector) (etaf-org-node-type node))
+  "Return non-nil when list style SELECTOR matches `etaf-org-node' NODE."
+  (when (and (consp selector) (eq (car selector) (etaf-org-node-type node)))
     (let ((rest (cdr selector))
           (matched t))
       (while (and matched rest)
-        (let* ((key (etaf-org--attr-key (pop rest)))
-               (want (pop rest))
+        (let* ((pair-p (consp (car rest)))
+               (key (etaf-org--attr-key (if pair-p (caar rest) (pop rest))))
+               (want (if pair-p (cdar (prog1 rest (setq rest (cdr rest))))
+                       (pop rest)))
                (actual (if (plist-member (etaf-org-node-derived node) key)
                            (plist-get (etaf-org-node-derived node) key)
                          (plist-get (etaf-org-node-attrs node) key))))
-          (unless (cond
-                   ((and (listp actual) (not (listp want))) (member want actual))
-                   (t (equal actual want)))
+          (unless (if (and (listp actual) (not (listp want)))
+                      (member want actual)
+                    (equal actual want))
             (setq matched nil))))
       matched)))
 
-(defun etaf-org--shipped-default (type key)
-  "Return the shipped `:default' value for TYPE's KEY."
-  (let* ((def (etaf-org-node-definition type))
-         (shipped (plist-get def :shipped))
-         (decl (or (etaf-org--declaration (plist-get shipped :attrs) key)
-                   (etaf-org--declaration (plist-get def :attrs) key))))
-    (when decl
-      (let ((raw (plist-get decl :default)))
-        (if (null raw) nil (etaf-org--convert (plist-get decl :type) raw))))))
-
 (defun etaf-org--resolve-attr (node key)
   "Return final resolved value of KEY on NODE."
-  (let* ((type (etaf-org-node-type node))
-         (def (etaf-org-node-definition type))
-         (k (etaf-org--attr-key key))
-         (derived-decl (etaf-org--declaration (plist-get def :derived) k)))
-    (if derived-decl
-        (plist-get (etaf-org-node-derived node) k)
-      (let* ((decl (etaf-org--declaration (plist-get def :attrs) k))
-             (found nil)
-             (value nil))
-        (dolist (entry etaf-org-styles)
-          (when (etaf-org--selector-matches-p (car entry) node)
-            (dolist (pair (cdr entry))
-              (when (eq (etaf-org--attr-key (car pair)) k)
-                (setq found t value (cadr pair))))))
-        (cond
-         ((and found (eq value :default)) (etaf-org--shipped-default type k))
-         (found
-          (if (null value) nil
-            (if decl (etaf-org--convert (plist-get decl :type) value) value)))
-         ((plist-member (etaf-org-node-attrs node) k)
-          (let ((doc-val (plist-get (etaf-org-node-attrs node) k)))
-            (if (null doc-val) nil
-              (if decl (etaf-org--convert (plist-get decl :type) doc-val) doc-val))))
-         ((and decl (plist-member decl :default))
-          (let ((def-val (plist-get decl :default)))
-            (if (null def-val) nil
-              (etaf-org--convert (plist-get decl :type) def-val))))
-         (t nil))))))
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-resolve-attr etaf-org--registry node key))
 
 (defun etaf-org--validate-node (node)
   "Return a list of diagnostic strings for NODE, or nil when valid."
-  (let* ((type (etaf-org-node-type node))
-         (def (etaf-org-node-definition type))
-         (line (or (etaf-org-node-line node) 1))
-         (problems (copy-sequence (etaf-org-node-errors node))))
-    (cond
-     ((null def)
-      (push (format "line %d: 没有 %s 的定义" line type) problems))
-     (t
-      (let* ((attrs-decls (plist-get def :attrs))
-             (derived-decls (plist-get def :derived))
-             (doc-attrs (etaf-org-node-attrs node))
-             (allowed-names (mapcar (lambda (d) (substring (symbol-name (car d)) 1))
-                                    attrs-decls))
-             (rest doc-attrs))
-        (when (and (plist-get def :contract)
-                   (/= (plist-get def :contract) etaf-org-contract))
-          (push (format "line %d: %s 需要契约版本 %d，当前构建支持 %d"
-                        line type (plist-get def :contract) etaf-org-contract)
-                problems))
-        (while rest
-          (let* ((k (etaf-org--attr-key (pop rest)))
-                 (v (pop rest))
-                 (kname (substring (symbol-name k) 1)))
-            (cond
-             ((etaf-org--declaration derived-decls k)
-              (push (format "line %d: %s 是派生属性，没有文档写法，由解析或派生阶段填入"
-                            line kname)
-                    problems))
-             ((not (etaf-org--declaration attrs-decls k))
-              (push (format "line %d: %s 不收 %S，它收 %s"
-                            line type kname
-                            (if allowed-names (mapconcat #'identity allowed-names "、") "无"))
-                    problems))
-             (t
-              (let ((decl (etaf-org--declaration attrs-decls k)))
-                (when-let* ((p (etaf-org--value-problem k decl v 'document)))
-                  (push (format "line %d: %s 的 %s" line type p) problems)))))))
-        (dolist (entry attrs-decls)
-          (let ((k (car entry))
-                (decl (cdr entry)))
-            (when (and (plist-get decl :required)
-                       (not (plist-member doc-attrs k))
-                       (null (etaf-org--resolve-attr node k)))
-              (push (format "line %d: %s 缺少必填属性 %s"
-                            line type (substring (symbol-name k) 1))
-                    problems)))))))
-    (nreverse problems)))
-
-;;; Introspection & user directory loader
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-validate etaf-org--registry node nil 'strings))
 
 (defun etaf-org-describe-nodes (&optional type)
   "Return the node registry as readable text, one type per stanza."
-  (let ((types (if type
-                   (list type)
-                 (sort (let (keys)
-                         (maphash (lambda (k _v) (push k keys)) etaf-org-node-definitions)
-                         keys)
-                       (lambda (a b) (string< (symbol-name a) (symbol-name b))))))
-        (stanzas nil))
-    (dolist (ty types)
-      (when-let* ((def (etaf-org-node-definition ty)))
-        (let* ((doc-name (plist-get def :name))
-               (summary (or (plist-get def :summary) ""))
-               (derived (mapcar (lambda (d) (substring (symbol-name (car d)) 1))
-                                (plist-get def :derived)))
-               (ordinary (mapcar (lambda (d) (substring (symbol-name (car d)) 1))
-                                 (plist-get def :attrs)))
-               (accepts (plist-get def :accepts))
-               (syntax (or (plist-get def :child-syntax) 'blocks))
-               (rules (cl-loop for entry in etaf-org-styles
-                               when (eq (car (car entry)) ty)
-                               collect (format "%S" (car entry))))
-               (lines (list (format "%-18s %s%s"
-                                    ty
-                                    (if doc-name (format "#+begin_%s" doc-name) "内置语法")
-                                    (if (string-empty-p summary) "" (concat " — " summary))))))
-          (when derived (push (format "  derived   %s" (string-join derived "  ")) lines))
-          (when ordinary (push (format "  ordinary  %s" (string-join ordinary "  ")) lines))
-          (when accepts
-            (push (format "  accepts   %s (%s)"
-                          (mapconcat (lambda (a) (format "%s" (car a))) accepts ", ")
-                          syntax)
-                  lines))
-          (when rules (push (format "  rules     %s" (string-join rules "  ")) lines))
-          (push (string-join (nreverse lines) "\n") stanzas))))
-    (string-join (nreverse stanzas) "\n\n")))
+  (etaf-org--ensure-styles-synced)
+  (etaf-doc-registry-describe etaf-org--registry type))
 
 (defvar etaf-org--user-nodes-loaded nil
   "Non-nil once `etaf-org-node-directory' files have been loaded.")
@@ -357,7 +230,8 @@
              (stringp etaf-org-node-directory)
              (file-directory-p etaf-org-node-directory))
     (setq etaf-org--user-nodes-loaded t)
-    (etaf-doc-protocol-load-directory etaf-org-node-directory "etaf-org")))
+    (etaf-doc-protocol-load-directory etaf-org-node-directory "etaf-org")
+    (etaf-org--sync-definitions)))
 
 (provide 'etaf-org-node)
 ;;; etaf-org-node.el ends here

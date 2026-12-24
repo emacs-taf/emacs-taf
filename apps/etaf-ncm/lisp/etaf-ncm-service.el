@@ -276,7 +276,7 @@ Missing, incompatible, corrupt and other-account snapshots are cache misses."
                         (numberp (plist-get entry :total)) (>= (plist-get entry :total) 0)
                         (numberp (plist-get entry :at)) (>= (plist-get entry :at) 0)))
                  (plist-get data :entries))))))
-      (error nil))))
+      ((file-error invalid-read-syntax end-of-file) nil))))
 
 (defun etaf-ncm--cache-write (file identity entries)
   "Atomically save ENTRIES to FILE for IDENTITY with private permissions.
@@ -684,7 +684,7 @@ transport is `etaf-cli-service'; only the backend protocol stays here."
                            :array-type 'list
                            :null-object nil
                            :false-object :false)
-      (error nil))))
+      ((json-parse-error json-error args-out-of-range) nil))))
 
 (defun etaf-ncm--stderr-failure (errors)
   "Return the backend's own failure report in stderr ERRORS as a result plist.

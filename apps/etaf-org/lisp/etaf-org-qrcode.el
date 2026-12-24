@@ -18,7 +18,7 @@
 (require 'etaf-org-state)
 
 (defconst etaf-org-qrcode--cache-directory
-  (expand-file-name "qrcode/" etaf-org-cache--root-directory)
+  (etaf-doc-cache-directory 'qrcode)
   "Directory holding one PNG per rendered QR block.")
 
 (defun etaf-org-qrcode-available-p ()
@@ -54,18 +54,8 @@
 
 (defun etaf-org-qrcode--notify-session (session &optional on-refresh)
   "Coalesce repaint of SESSION via ON-REFRESH after QR PNGs become ready."
-  (when (and (buffer-live-p (plist-get session :buffer))
-             (not (plist-get session :qr-refresh-pending)))
-    (plist-put session :qr-refresh-pending t)
-    (let ((timer
-           (run-at-time 0.12 nil
-                        (lambda ()
-                          (plist-put session :qr-refresh-pending nil)
-                          (plist-put session :qr-refresh-timer nil)
-                          (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp on-refresh))
-                            (funcall on-refresh session))))))
-      (plist-put session :qr-refresh-timer timer))))
+  (etaf-doc-cache-schedule-refresh
+   session on-refresh :qr-refresh-pending 0.12 :qr-refresh-timer))
 
 (defun etaf-org-qrcode-request (session &optional on-refresh)
   "Start asynchronous QR renderings needed by mounted SESSION.

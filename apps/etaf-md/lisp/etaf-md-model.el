@@ -398,7 +398,9 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
 (defun etaf-md--page-background (session)
   "Return the page background SESSION paints, or nil for none."
   (when (eq (etaf-md--read session :theme-source) 'palette)
-    (etaf-md-color :bg (etaf-md--read session :theme))))
+    (etaf-doc-theme-color
+     (etaf-md--resolve-palette (etaf-md--read session :theme))
+     :bg)))
 
 (defun etaf-md--display-frame (session)
   "Return the frame showing SESSION, or nil when it has no window."

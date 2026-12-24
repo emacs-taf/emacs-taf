@@ -4,14 +4,31 @@
 
 ;;; Commentary:
 ;;
-;; Thin Org palette facade delegating shared palettes, face derivation,
-;; color math and cell metrics to `etaf-doc-theme'.
+;; Thin Org palette facade delegating app theme provisioning to
+;; `etaf-define-app-theme' and shared palettes, face derivation, color math and
+;; cell metrics to `etaf-doc-theme'.
 
 ;;; Code:
 
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-doc)
+
+(define-error 'etaf-org-error "Org document error")
+
+(etaf-define-app-theme etaf-org
+  :default 'auto
+  :group 'etaf-org
+  :title "Org 文档"
+  :generate-helpers t
+  :error-symbol 'etaf-org-error)
+
+(defconst etaf-org-themes etaf-doc-theme-palettes
+  "Color palettes of `etaf-org', shared with `etaf-doc' and `etaf-md'.")
+
+(defconst etaf-org--surface-modes
+  '((light . "亮") (auto . "随") (dark . "暗") (sepia . "纸"))
+  "Host switch modes.")
 
 (defun etaf-org--hex-color (color)
   "Return COLOR as `#rrggbb', or COLOR unchanged when it does not resolve."
@@ -25,27 +42,9 @@
   "Return the WCAG contrast ratio between FIRST and SECOND, or nil."
   (etaf-doc-theme-contrast-ratio first second))
 
-(defconst etaf-org-themes etaf-doc-theme-palettes
-  "Color palettes of `etaf-org', shared with `etaf-doc' and `etaf-md'.")
-
-(defconst etaf-org--surface-modes
-  '((light . "亮") (auto . "随") (dark . "暗") (sepia . "纸"))
-  "Host switch modes.")
-
-(etaf-define-app-theme etaf-org
-  :default 'auto
-  :group 'etaf-org
-  :title "Org 文档")
-
 (defun etaf-org--palette-from-faces (&optional frame)
   "Return a palette derived from FRAME's own faces via `etaf-doc-theme'."
   (etaf-doc-theme-palette-from-faces frame))
-
-(defun etaf-org-color (key palette)
-  "Return PALETTE's color for semantic KEY."
-  (or (cdr (assq key palette))
-      (plist-get palette key)
-      (error "Unknown etaf-org color: %S" key)))
 
 (defun etaf-org--cell-metrics ()
   "Return `(CELL-WIDTH . CELL-HEIGHT)' in pixels from active display metrics."

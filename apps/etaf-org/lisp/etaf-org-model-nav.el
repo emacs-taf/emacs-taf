@@ -215,8 +215,9 @@ STATE is `folded', `children' or `open'."
       (dolist (entry (etaf-runtime-host-props-entries runtime))
         (let ((id (plist-get (cdr entry) :id)))
           (when (and (stringp id) (string-prefix-p "org-section-" id))
-            (when-let* ((position (etaf-host-ref-position runtime (car entry))))
-              (push (cons (substring id 12) position) result))))))
+            (when-let* (((etaf-host-ref-live-p runtime (car entry)))
+                      (position (etaf-host-ref-position runtime (car entry))))
+            (push (cons (substring id 12) position) result))))))
     (nreverse result)))
 
 (defun etaf-org--position (session id)
@@ -261,8 +262,7 @@ STATE is `folded', `children' or `open'."
       (etaf-org--write session :active-section id)
       (when (etaf-org--read session :toc-open)
         (etaf-org--sync-outline-viewport session id keep-outline-vp))
-      (when (and runtime (etaf-runtime-mounted-p runtime)
-                 ref (etaf-runtime-host-props-for runtime ref))
+      (when (etaf-host-ref-live-p runtime ref)
         (setq in-scroller (etaf-org--scrollable-ancestor-p runtime ref))
         (when in-scroller
           (etaf-scroll-into-view runtime ref 'start)
@@ -378,6 +378,7 @@ Runs only when the outline side window is open unless FORCE is non-nil."
     (when runtime
       (dolist (entry (etaf-runtime-host-props-entries runtime))
         (when-let* ((lstart (etaf-org--host-source-line session (cdr entry)))
+                    ((etaf-host-ref-live-p runtime (car entry)))
                     (pos (etaf-host-ref-position runtime (car entry))))
           (when (and (<= pos pt) (>= pos best-pos))
             (setq best-pos pos best-line lstart)))))
@@ -391,6 +392,7 @@ Runs only when the outline side window is open unless FORCE is non-nil."
     (when runtime
       (dolist (entry (etaf-runtime-host-props-entries runtime))
         (when-let* ((lstart (etaf-org--host-source-line session (cdr entry)))
+                    ((etaf-host-ref-live-p runtime (car entry)))
                     (pos (etaf-host-ref-position runtime (car entry))))
           (push (cons lstart pos) pairs))))
     (setq pairs (sort pairs (lambda (a b) (< (car a) (car b)))))

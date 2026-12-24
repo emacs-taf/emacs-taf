@@ -101,17 +101,22 @@ toggling one control repaints only that block.  Falls back to SESSION's
 ;;; Pure AST, heading & page-width helpers
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-md--figure-block-p (block)
-  "Return non-nil when BLOCK is drawn as its own picture."
-  (pcase (plist-get block :type)
-    ('code-block (equal (plist-get block :lang) "mermaid"))
-    ('math (and (plist-get block :display) t))))
-
 (defun etaf-md--typeset-block-kind (block)
-  "Return `mermaid', `math' or nil for AST BLOCK."
+  "Return `mermaid', `dot', `plantuml', `math' or nil for AST BLOCK."
   (pcase (plist-get block :type)
-    ('code-block (and (equal (plist-get block :lang) "mermaid") 'mermaid))
+    ('code-block
+     (pcase (downcase (or (plist-get block :lang) ""))
+       ("mermaid" 'mermaid)
+       ((or "dot" "graphviz") 'dot)
+       ("plantuml" 'plantuml)))
     ('math (and (plist-get block :display) 'math))))
+
+(defun etaf-md--figure-block-p (block)
+  "Return non-nil when BLOCK is drawn as its own typeset picture."
+  (let ((kind (etaf-md--typeset-block-kind block)))
+    (and kind
+         (or (memq kind '(mermaid math))
+             (and (plist-get block :picture) t)))))
 
 (defun etaf-md--block-needs-width-p (block)
   "Return non-nil when BLOCK's own VDOM depends on available column width."

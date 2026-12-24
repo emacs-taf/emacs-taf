@@ -20,46 +20,11 @@
 (require 'etaf-md-nav)
 
 (defvar pulse-flag)
-(defvar pulse-delay)
-(defvar pulse-iterations)
-(defvar pulse-momentary-overlay)
-(declare-function color-name-to-rgb "color" (color &optional frame))
-(declare-function pulse-momentary-highlight-one-line "pulse" (point &optional face))
-(declare-function pulse-momentary-unhighlight "pulse" ())
 
-(defvar etaf-md--pulse-clear-timer nil
-  "One-shot timer clearing a non-pulsing highlight overlay on TTY frames.")
-
-(defun etaf-md--pulse-line (pos)
-  "Momentarily highlight the line at POS, auto-clearing on TTY frames too.
-Handles transparent terminal frames whose `default' background lacks an RGB
-value (such as `\"unspecified-bg\"') by falling back to a timed highlight so
-`pulse' never errors in `color-gradient' or leaves the overlay stuck."
-  (when (timerp etaf-md--pulse-clear-timer)
-    (cancel-timer etaf-md--pulse-clear-timer)
-    (setq etaf-md--pulse-clear-timer nil))
-  (when (and (require 'pulse nil t)
-             (not (eq (bound-and-true-p pulse-flag) 'never)))
-    (let* ((bg (face-background 'default))
-           (can-fade (and (stringp bg)
-                          (fboundp 'color-name-to-rgb)
-                          (color-name-to-rgb bg)))
-           (pulse-flag (if can-fade (bound-and-true-p pulse-flag) nil)))
-      (pulse-momentary-highlight-one-line pos))
-    (when (and (bound-and-true-p pulse-momentary-overlay)
-               (or (memq #'pulse-momentary-unhighlight pre-command-hook)
-                   (memq #'pulse-momentary-unhighlight
-                         (default-value 'pre-command-hook))))
-      (let* ((ov pulse-momentary-overlay)
-             (delay (max 0.25 (* (or (bound-and-true-p pulse-delay) 0.03)
-                                 (or (bound-and-true-p pulse-iterations) 10)))))
-        (setq etaf-md--pulse-clear-timer
-              (run-at-time
-               delay nil
-               (lambda ()
-                 (setq etaf-md--pulse-clear-timer nil)
-                 (when (eq (bound-and-true-p pulse-momentary-overlay) ov)
-                   (pulse-momentary-unhighlight)))))))))
+(defun etaf-md--highlight-source-line ()
+  "Momentarily highlight the current source line unless `pulse-flag' is `never'."
+  (unless (eq (bound-and-true-p pulse-flag) 'never)
+    (etaf-doc-theme-pulse-line)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Trust and behavior customization
@@ -277,65 +242,19 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
 ;;; L2 explicit user-triggered actions (never auto-run)
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-md-assets--confirm-action (description)
-  "Check `etaf-md-allow-actions' before executing DESCRIPTION."
-  (pcase etaf-md-allow-actions
-    ('t t)
-    ('nil
-     (message "已禁止执行动作（etaf-md-allow-actions 为 nil）：%s" description)
-     nil)
-    (_
-     (if noninteractive
-         (progn
-           (message "需要确认才能执行（请设置 etaf-md-allow-actions 为 t）：%s" description)
-           nil)
-       (yes-or-no-p (format "允许在预览文档中执行 %s？" description))))))
-
 (defun etaf-md-assets-run-command (session set-state-fn cmd &optional cwd)
   "Run shell CMD for a `run' container in SESSION after trust check.
 SET-STATE-FN accepts `(KEY VALUE)' to store `:run-result' block state."
-  (let* ((trimmed (string-trim (or cmd "")))
-         (dir (if (and cwd (not (string-blank-p cwd)))
-                  (etaf-md-assets--safe-path session cwd)
-                (etaf-md-assets--session-dir session))))
-    (cond
-     ((string-empty-p trimmed)
-      (message "没有可执行的命令"))
-     ((null dir)
-      (message "工作目录超出允许范围：%s" cwd))
-     ((etaf-md-assets--confirm-action (format "命令 `%s`" trimmed))
-      (let ((start (float-time)))
-        (funcall set-state-fn :run-result
-                 (list :status 'running :lines (list (list :time (format-time-string "%H:%M:%S")
-                                                           :level "INFO"
-                                                           :message (format "$ %s" trimmed)))))
-        (etaf-process-run
-         (list shell-file-name shell-command-switch trimmed)
-         :name "etaf-md-run"
-         :directory dir
+  (etaf-doc-assets-run-command
+   (etaf-md-assets--session-dir session)
+   cmd
+   (lambda (result)
+     (when (functionp set-state-fn)
+       (funcall set-state-fn :run-result result)))
+   (list :cwd cwd
+         :policy etaf-md-allow-actions
          :timeout 20
-         :callback
-         (lambda (res)
-           (let* ((elapsed (- (float-time) start))
-                  (exit-code (plist-get res :exit))
-                  (ok (and (eq (plist-get res :status) 'exit) (eql exit-code 0)))
-                  (raw (string-trim-right (or (plist-get res :output) "")))
-                  (now (format-time-string "%H:%M:%S"))
-                  (out-lines
-                   (if (string-empty-p raw)
-                       (list (list :time now :level (if ok "INFO" "ERROR")
-                                   :message (if ok "（无输出）"
-                                              (format "进程退出：%S" (or exit-code (plist-get res :status))))))
-                     (mapcar (lambda (l)
-                               (list :time now
-                                     :level (if ok "OUT" "ERR")
-                                     :message l))
-                             (seq-take (split-string raw "\n") 80)))))
-             (funcall set-state-fn :run-result
-                      (list :status (if ok 'ok 'error)
-                            :exit exit-code
-                            :duration elapsed
-                            :lines out-lines))))))))))
+         :name "etaf-md-run")))
 
 (defun etaf-md-assets--toggle-checkbox-in-string (text begin line-offset)
   "Toggle Markdown task checkbox on line at BEGIN + LINE-OFFSET in TEXT."
@@ -431,7 +350,7 @@ When source changes outside a live buffer, invokes ON-PUBLISH with
           (goto-char (point-min))
           (forward-line (1- line))
           (recenter)
-          (etaf-md--pulse-line (point))))
+          (etaf-md--highlight-source-line)))
     (message "无法打开文件：%s" abs-path)))
 
 (provide 'etaf-md-assets)

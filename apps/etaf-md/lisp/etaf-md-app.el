@@ -279,7 +279,7 @@ bounds proportional line estimation when POS sits on unspanned chrome."
       (with-current-buffer source-buf
         (goto-char target-pos)
         (recenter)
-        (etaf-md--pulse-line (point)))
+        (etaf-md--highlight-source-line))
       target-pos)))
 
 ;;; ---------------------------------------------------------------------------
@@ -440,9 +440,11 @@ bounds proportional line estimation when POS sits on unspanned chrome."
     (cond
      ((stringp help) help)
      ((functionp help)
-      (condition-case err
+      (condition-case nil
           (funcall help (selected-window) (current-buffer) (point))
-        (error (ignore err) nil))))))
+        ((wrong-number-of-arguments wrong-type-argument
+                                    args-out-of-range void-function)
+         nil))))))
 
 (defun etaf-md--resolve-link-preview (session help)
   "Resolve link-preview descriptor plist for HELP string in SESSION, or nil."
@@ -608,6 +610,24 @@ bounds proportional line estimation when POS sits on unspanned chrome."
                             (recenter))
                           (plist-put session :follow-scroll t)))))))
 
+(defun etaf-md--viewport-realign-tick (preview rt)
+  "Realign PREVIEW viewport when RT's canvas width changes."
+  (when (etaf-runtime-mounted-p rt)
+    (let* ((vw (car-safe (etaf-runtime-viewport rt)))
+           (prev-vw (plist-get preview :last-canvas-width)))
+      (plist-put preview :last-canvas-width vw)
+      (when (and prev-vw vw (not (equal vw prev-vw)))
+        (let ((gen (plist-get preview :locate-gen)))
+          (etaf-next-tick
+           (lambda ()
+             (when-let* (((eql gen (plist-get preview :locate-gen)))
+                         (pbuf (plist-get preview :buffer))
+                         ((buffer-live-p pbuf))
+                         (win (get-buffer-window pbuf t)))
+               (let ((anchor (plist-get preview :resize-anchor)))
+                 (plist-put preview :resize-anchor nil)
+                 (etaf-md--realign-after-resize preview pbuf win anchor))))))))))
+
 (etaf-define-component etaf-md-app (&key session)
   "Render the markdown preview for SESSION and own its lifecycle."
   :bindings ((preview (or session
@@ -618,9 +638,8 @@ bounds proportional line estimation when POS sits on unspanned chrome."
              (mode (etaf-md--ref preview :theme-mode))
              (tokens (etaf-computed
                       (lambda ()
-                        (etaf-md-theme-tokens
-                         (etaf-value theme)
-                         (etaf-md--session-palette preview)))
+                        (etaf-md-theme-tokens (etaf-value theme)
+                                              (etaf-md--session-palette preview)))
                       :name 'etaf-md-theme-tokens)))
   :setup
   (progn
@@ -635,40 +654,19 @@ bounds proportional line estimation when POS sits on unspanned chrome."
            (etaf-md--cancel-asset-timer preview)
            (when (eq (plist-get preview :buffer) buf)
              (plist-put preview :buffer nil)))))
-      (etaf-watch-effect
-       (lambda ()
-         (when (etaf-runtime-mounted-p rt)
-           (let* ((vp (etaf-runtime-viewport rt))
-                  (vw (car-safe vp))
-                  (prev-vw (plist-get preview :last-canvas-width)))
-             (plist-put preview :last-canvas-width vw)
-             (when (and prev-vw vw (not (equal vw prev-vw)))
-               (let ((gen (plist-get preview :locate-gen)))
-                 (etaf-next-tick
-                  (lambda ()
-                    (when (eql gen (plist-get preview :locate-gen))
-                      (when-let* ((pbuf (plist-get preview :buffer))
-                                  ((buffer-live-p pbuf))
-                                  (win (get-buffer-window pbuf t)))
-                        (let ((anchor (plist-get preview :resize-anchor)))
-                          (plist-put preview :resize-anchor nil)
-                          (etaf-md--realign-after-resize preview pbuf win anchor)))))))))))
-       :name 'etaf-md-viewport-realign))
+      (etaf-watch-effect (lambda () (etaf-md--viewport-realign-tick preview rt))
+                         :name 'etaf-md-viewport-realign))
     (etaf-watch mode
-                (lambda (mode _old)
+                (lambda (m _old)
                   (etaf-batch
-                    (etaf-md--write preview :theme
-                                    (if (eq mode 'auto) (etaf-md-auto-theme) mode))
-                    (etaf-md--write preview :theme-source
-                                    (if (eq mode 'auto) 'frame 'palette)))
+                    (etaf-md--write preview :theme (if (eq m 'auto) (etaf-md-auto-theme) m))
+                    (etaf-md--write preview :theme-source (if (eq m 'auto) 'frame 'palette)))
                   (etaf-md--republish preview))
                 :immediate t :name 'etaf-md-mode)
     (when-let* ((surface (etaf-surface-host)))
-      (etaf-surface-declare surface :theme tokens :mode mode
-                            :modes etaf-md--surface-modes)))
+      (etaf-surface-declare surface :theme tokens :mode mode :modes etaf-md--surface-modes)))
   :render
-  (etaf-md--view-document
-   preview (etaf-value structure) (etaf-md--base-env preview)))
+  (etaf-md--view-document preview (etaf-value structure) (etaf-md--base-env preview)))
 
 (defun etaf-md-view (&optional session)
   "Return the preview View for SESSION."
@@ -778,22 +776,40 @@ bounds proportional line estimation when POS sits on unspanned chrome."
             (progn (etaf-md--close-preview-split source-buf) nil)
           (etaf-md--open-preview-split source-buf))))))
 
+(defun etaf-md--record-resize-anchor (session)
+  "Capture pre-resize viewport anchor for SESSION when window width changes."
+  (when-let* ((buf (plist-get session :buffer))
+              ((buffer-live-p buf))
+              (win (get-buffer-window buf t)))
+    (let ((cols (window-body-width win)))
+      (when (and (null (plist-get session :resize-anchor))
+                 (not (etaf-md--follow-source-window session))
+                 (or (and (plist-get session :fit-cols)
+                          (not (equal cols (plist-get session :fit-cols))))
+                     (and (plist-get session :fit-pixel-width)
+                          (not (equal (window-body-width win t)
+                                      (plist-get session :fit-pixel-width))))))
+        (plist-put session :resize-anchor
+                   (etaf-md--capture-viewport-anchor session buf win))))))
+
+(defun etaf-md--teardown-session (session)
+  "Clean up TOC, source hooks and file watches when SESSION closes."
+  (etaf-md--outline-close session)
+  (etaf-md--cleanup-source-kill-hook session)
+  (etaf-md--follow-unregister (plist-get session :file)))
+
 (defun etaf-md--display (session name)
   "Open SESSION as the application buffer NAME and return that buffer."
   (plist-put session :standalone t)
-  (unless (plist-get session :open-doc)
-    (plist-put session :open-doc #'etaf-md-open))
+  (unless (plist-get session :open-doc) (plist-put session :open-doc #'etaf-md-open))
   (let ((buffer
          (etaf-app-open
-          name
-          (etaf-view (etaf-md-app :session session :keys etaf-md-keys))
+          name (etaf-view (etaf-md-app :session session :keys etaf-md-keys))
           :app 'etaf-md :state session :mode-line t
           :on-fit (lambda (window) (etaf-md--on-fit session window))
           :background (lambda () (etaf-md--page-background session))
           :on-close (lambda ()
-                      (etaf-md--outline-close session)
-                      (etaf-md--cleanup-source-kill-hook session)
-                      (etaf-md--follow-unregister (plist-get session :file))
+                      (etaf-md--teardown-session session)
                       (plist-put session :resize-anchor nil)
                       (plist-put session :standalone nil)
                       (plist-put session :buffer nil)))))
@@ -801,31 +817,10 @@ bounds proportional line estimation when POS sits on unspanned chrome."
     (etaf-md--follow-register session)
     (etaf-md--schedule-async-assets session nil)
     (with-current-buffer buffer
-      (add-hook 'kill-buffer-hook
-                (lambda ()
-                  (etaf-md--outline-close session)
-                  (etaf-md--cleanup-source-kill-hook session)
-                  (etaf-md--follow-unregister (plist-get session :file)))
-                t t)
-      (add-hook 'post-command-hook
-                (lambda () (etaf-md--sync-active-heading session))
-                nil t)
+      (add-hook 'kill-buffer-hook (lambda () (etaf-md--teardown-session session)) t t)
+      (add-hook 'post-command-hook (lambda () (etaf-md--sync-active-heading session)) nil t)
       (add-hook 'window-size-change-functions
-                (lambda (&optional _frame-or-win)
-                  (when-let* ((buf (plist-get session :buffer))
-                              ((buffer-live-p buf))
-                              (win (get-buffer-window buf t)))
-                    (let ((cols (window-body-width win)))
-                      (when (and (null (plist-get session :resize-anchor))
-                                 (not (etaf-md--follow-source-window session))
-                                 (or (and (plist-get session :fit-cols)
-                                          (not (equal cols (plist-get session :fit-cols))))
-                                     (and (plist-get session :fit-pixel-width)
-                                          (not (equal (window-body-width win t)
-                                                      (plist-get session :fit-pixel-width))))))
-                        (plist-put session :resize-anchor
-                                   (etaf-md--capture-viewport-anchor session buf win))))))
-                -10 t)
+                (lambda (&optional _) (etaf-md--record-resize-anchor session)) -10 t)
       (setq-local imenu-create-index-function
                   (lambda ()
                     (let ((outline (etaf-md-outline session)))

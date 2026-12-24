@@ -503,7 +503,10 @@ interacting with one block repaints only that block."
               (etaf-node
                'box (list :width 'stretch :max-width (list 'ch measure))
                (list
-                (if (and hdef (plist-get hdef :overridden) (plist-get hdef :view))
+                (if (and hdef
+                         (or (plist-get hdef :overridden)
+                             (plist-get hdef :default-view))
+                         (plist-get hdef :view))
                     (let* ((hnode (etaf-org--headline-node section))
                            (henv (etaf-org--make-node-env hnode nil env nil section)))
                       (etaf-org--paint hnode henv))

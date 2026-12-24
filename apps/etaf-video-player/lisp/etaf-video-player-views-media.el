@@ -78,21 +78,33 @@
                                   :help "添加视频、目录或 .m3u 到队列" :on-press on-enqueue)
          (etaf-video-player--pill :ref 'video-queue-del :label "−" :tone 'surface
                                   :help "移除当前条目 (D)" :on-press on-remove))
-       (box :if (> list-rows 0) :ref 'video-playlist-scroll
-            :width 'stretch :height (list 'lh list-rows) :overflow 'scroll
-         (flex :flex-direction 'column :width 'stretch
-           (etaf-video-player--view-track-row
-            :for (entry visible) :key (car entry)
-            :position (car entry)
-            :title (plist-get (cdr entry) :title)
-            :subtitle (plist-get (cdr entry) :subtitle)
-            :duration (plist-get (cdr entry) :duration)
-            :watched (plist-get (cdr entry) :watched)
-            :active (= (car entry) active)
-            :on-press (lambda () (funcall on-play (car entry))))
-           (box :if (null visible) :padding '((lh 1) (ch 2))
-                :color (etaf-video-player-color :dim)
-             (text "没有匹配的队列条目"))))
+       (etaf-ui-virtual-list
+        :if (> list-rows 0)
+        :ref 'video-playlist-scroll
+        :items visible
+        :item-key #'car
+        :item-height 2
+        :overscan 4
+        :width 'stretch
+        :height (list 'lh list-rows)
+        :selected-key active
+        :on-activate (lambda (entry _idx) (funcall on-play (car entry)))
+        :empty-label "没有匹配的队列条目"
+        :label "播放队列"
+        :render-item
+        (lambda (entry _idx _sel-p)
+          (let ((pos (car entry))
+                (info (cdr entry)))
+            (etaf-node
+             'etaf-video-player--view-track-row
+             (list :position pos
+                   :title (plist-get info :title)
+                   :subtitle (plist-get info :subtitle)
+                   :duration (plist-get info :duration)
+                   :watched (plist-get info :watched)
+                   :active (= pos active)
+                   :on-press (lambda () (funcall on-play pos)))
+             nil))))
        (flex :height '(lh 1) :flex-shrink 0 :align-items 'center
              :justify-content 'space-between :padding '((lh 0) (ch 1))
              :border-top (etaf-video-player--border (etaf-video-player-color :line))

@@ -10,6 +10,13 @@
   "RSS reader built with ETAF and Ebox."
   :group 'applications)
 
+(defconst etaf-rss--surface-modes
+  '((light . "亮") (dark . "暗"))
+  "Host switch modes.")
+
+(defvar etaf-rss--theme-mode nil
+  "Live appearance of the reader.")
+
 (defun etaf-rss--derive (p)
   "Derive RSS domain tokens (`:gold', `:unread', `:read', `:feed', `:time')."
   (let* ((bg (plist-get p :surface-0))
@@ -29,39 +36,14 @@
   :default 'amber
   :group 'etaf-rss
   :title "RSS 阅读"
+  :generate-helpers t
+  :error-symbol 'etaf-rss-error
+  :mode-var 'etaf-rss--theme-mode
   :derive #'etaf-rss--derive)
 
-(defconst etaf-rss--surface-modes
-  '((light . "亮") (dark . "暗"))
-  "Host switch modes.")
-
-(defun etaf-rss--initial-mode ()
-  "Return initial `light' or `dark' surface mode for `etaf-rss'."
-  (if (plist-get (etaf-dual-theme-palette :app 'etaf-rss) :dark-p)
-      'dark
-    'light))
-
-(defvar etaf-rss--theme-mode (etaf-ref (etaf-rss--initial-mode))
-  "Live appearance of the reader.")
-
-(defun etaf-rss--palette (&optional mode)
-  "Return the resolved dual-theme palette plist for MODE or live mode."
-  (let* ((cell (etaf-value etaf-rss--theme-mode))
-         (req (or mode
-                  (and (memq cell '(dark light)) cell)
-                  (and (memq etaf-rss-theme '(dark light)) etaf-rss-theme))))
-    (etaf-dual-theme-palette
-     :app 'etaf-rss
-     :appearance (and (memq req '(dark light auto)) req))))
-
-(defun etaf-rss-color (key &optional mode)
-  "Return palette color named KEY, signaling `etaf-rss-error' if unknown."
-  (or (and (keywordp key) (plist-get (etaf-rss--palette mode) key))
-      (signal 'etaf-rss-error (list (format "Unknown color: %S" key)))))
-
-(defun etaf-rss-theme-defaults (&optional mode)
-  "Return the ETAF UI token plist for MODE."
-  (etaf-host-theme-tokens :palette (etaf-rss--palette mode)))
+(unless etaf-rss--theme-mode
+  (setq etaf-rss--theme-mode
+        (etaf-ref (if (plist-get (etaf-rss-palette) :dark-p) 'dark 'light))))
 
 (provide 'etaf-rss-theme)
 ;;; etaf-rss-theme.el ends here

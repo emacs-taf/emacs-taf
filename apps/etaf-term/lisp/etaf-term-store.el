@@ -125,16 +125,19 @@ Set to nil to keep history in memory only."
       (when (> (length etaf-term--store-mem-commands) 500)
         (setcdr (nthcdr 499 etaf-term--store-mem-commands) nil))
       (when (and etaf-term--store-cmd-source etaf-term--store-out-source)
-        (ignore-errors
-          (let ((c-ctrl (etaf-data-controller etaf-term--store-cmd-source :auto-load nil))
-                (o-ctrl (etaf-data-controller etaf-term--store-out-source :auto-load nil)))
-            (unwind-protect
-                (progn
-                  (etaf-data-mutate c-ctrl 'insert meta)
-                  (when (> (length trimmed-out) 0)
-                    (etaf-data-mutate o-ctrl 'insert out-row)))
-              (etaf-data-stop c-ctrl)
-              (etaf-data-stop o-ctrl)))))
+        (condition-case nil
+            (let ((c-ctrl (etaf-data-controller
+                           etaf-term--store-cmd-source :auto-load nil))
+                  (o-ctrl (etaf-data-controller
+                           etaf-term--store-out-source :auto-load nil)))
+              (unwind-protect
+                  (progn
+                    (etaf-data-mutate c-ctrl 'insert meta)
+                    (when (> (length trimmed-out) 0)
+                      (etaf-data-mutate o-ctrl 'insert out-row)))
+                (etaf-data-stop c-ctrl)
+                (etaf-data-stop o-ctrl)))
+          ((etaf-db-error sqlite-error file-error) nil)))
       meta)))
 
 (defun etaf-term--store-search-commands (&optional query limit)
@@ -143,12 +146,14 @@ Set to nil to keep history in memory only."
   (let* ((cap (or limit 50))
          (q (and (stringp query) (downcase (string-trim query))))
          (rows (if etaf-term--store-cmd-source
-                   (or (ignore-errors
-                         (let ((ctrl (etaf-data-controller etaf-term--store-cmd-source
-                                                           :auto-load t :page-size 500)))
-                           (unwind-protect
-                               (copy-sequence (etaf-data-items ctrl))
-                             (etaf-data-stop ctrl))))
+                   (or (condition-case nil
+                           (let ((ctrl (etaf-data-controller
+                                        etaf-term--store-cmd-source
+                                        :auto-load t :page-size 500)))
+                             (unwind-protect
+                                 (copy-sequence (etaf-data-items ctrl))
+                               (etaf-data-stop ctrl)))
+                         ((etaf-db-error sqlite-error file-error) nil))
                        etaf-term--store-mem-commands)
                  etaf-term--store-mem-commands))
          (filtered

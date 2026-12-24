@@ -2253,5 +2253,54 @@ lightbox gallery."
                 (with-current-buffer buf (ignore-errors (etaf-org-close)))))))
       (delete-directory dir t))))
 
+(ert-deftest etaf-org-tests-workspace-link-index-activates-id-roam-denote ()
+  "Workspace `id:', `roam:' (title + alias), and `denote:' links resolve cleanly."
+  (let* ((dir (make-temp-file "etaf-org-links-" t))
+         (hub (expand-file-name "hub.org" dir))
+         (note-id (expand-file-name "alpha.org" dir))
+         (note-roam (expand-file-name "beta.org" dir))
+         (note-denote (expand-file-name "20261110T090000--gamma-topic.org" dir))
+         (opened nil))
+    (unwind-protect
+        (progn
+          (with-temp-file note-id
+            (insert "* Alpha Intro\n\n"
+                    "* Target Alpha Heading\n"
+                    ":PROPERTIES:\n:ID: uid-alpha-42\n:END:\n"
+                    "Alpha target body.\n"))
+          (with-temp-file note-roam
+            (insert ":PROPERTIES:\n:ROAM_ALIASES: \"Second Brain\" zettelkasten\n:END:\n"
+                    "#+TITLE: Roam Primary Title\n\n"
+                    "* Beta Section\nBeta target body.\n"))
+          (with-temp-file note-denote
+            (insert "#+TITLE: Gamma Denote Note\n\n"
+                    "* Gamma Section\nGamma target body.\n"))
+          (with-temp-file hub
+            (insert "#+TITLE: Link Hub\n\n"
+                    "* Links\n"
+                    "- [[id:uid-alpha-42][Jump ID]]\n"
+                    "- [[roam:Second Brain][Jump Alias]]\n"
+                    "- [[denote:20261110T090000][Jump Denote]]\n"))
+          (dolist (spec '(("Jump ID" . "Alpha target body")
+                          ("Jump Alias" . "Beta target body")
+                          ("Jump Denote" . "Gamma target body")))
+            (let ((prv (etaf-org-open hub)))
+              (push prv opened)
+              (with-current-buffer prv
+                (let ((rt (etaf-runtime-for-buffer prv)))
+                  (goto-char (point-min))
+                  (should (search-forward (car spec) nil t))
+                  (goto-char (match-beginning 0))
+                  (etaf-activate rt)
+                  (let ((dest (window-buffer (selected-window))))
+                    (push dest opened)
+                    (with-current-buffer dest
+                      (should (string-match-p (cdr spec)
+                                              (etaf-org-tests--text))))))))))
+      (dolist (b (delete-dups opened))
+        (when (buffer-live-p b)
+          (with-current-buffer b (ignore-errors (etaf-org-close)))))
+      (delete-directory dir t))))
+
 (provide 'etaf-org-tests)
 ;;; etaf-org-tests.el ends here

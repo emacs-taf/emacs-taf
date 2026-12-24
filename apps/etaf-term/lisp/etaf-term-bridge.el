@@ -35,13 +35,18 @@
   "Return canonical `etaf-activity' identifier for PANE."
   (list 'etaf-term (etaf-term--pane-id pane)))
 
+(defun etaf-term--bridge-title (title fallback)
+  "Return non-empty string TITLE, or FALLBACK when TITLE is blank."
+  (let ((s (and (stringp title) (string-trim title))))
+    (if (and s (not (string-empty-p s))) s fallback)))
+
 (defun etaf-term--bridge-clear-activity (pane)
   "Remove any live `etaf-activity' published for PANE."
   (when pane
-    (ignore-errors (etaf-activity-remove (etaf-term--activity-id pane)))))
+    (etaf-activity-remove (etaf-term--activity-id pane))))
 
-(cl-defun etaf-term--bridge-publish-activity (pane &key title subtitle state progress tone
-                                                   runtime on-focus)
+(cl-defun etaf-term--bridge-publish-activity
+    (pane &key title subtitle state progress tone runtime on-focus)
   "Publish or update PANE's live activity for `etaf-island' and shells."
   (when pane
     (let* ((aid (etaf-term--activity-id pane))
@@ -52,21 +57,25 @@
                      (list :id 'open :label "查看" :fn on-focus))
                    (list :id 'interrupt :label "中断"
                          :fn (lambda () (etaf-term--pane-signal pane 2)))))))
-      (ignore-errors
-        (etaf-activity-publish
-         aid
-         (append
-          (list :app 'etaf-term
-                :kind 'task
-                :state (or state 'active)
-                :title (or title (etaf-term--pane-name pane))
-                :subtitle (or subtitle (etaf-term--pane-host-label pane))
-                :icon ">_"
-                :tone (or tone 'info)
-                :actions actions)
-          (when progress (list :progress progress))
-          (when on-focus (list :open on-focus))
-          (when runtime (list :owner-runtime runtime))))))))
+      (etaf-activity-publish
+       aid
+       (append
+        (list :app 'etaf-term
+              :kind 'task
+              :state (if (memq state '(active paused waiting done error))
+                         state
+                       'active)
+              :title (etaf-term--bridge-title
+                      title (or (etaf-term--pane-name pane) "etaf-term"))
+              :subtitle (or subtitle (etaf-term--pane-host-label pane))
+              :icon ">_"
+              :tone (if (memq tone '(info success warning danger neutral))
+                        tone
+                      'info)
+              :actions actions)
+        (when (and progress (listp progress)) (list :progress progress))
+        (when (functionp on-focus) (list :open on-focus))
+        (when runtime (list :owner-runtime runtime)))))))
 
 (defun etaf-term--bridge-handle-osc51 (content)
   "Safely dispatch whitelisted OSC 51;E command from CONTENT."
@@ -120,13 +129,13 @@
           cwd (etaf-term--pane-host-label pane)
           cmd rc dur out)
          (when (or (/= rc 0) (>= dur etaf-term-activity-min-duration-ms))
-           (ignore-errors
-             (etaf-notify
-              (format "%s：%s" (etaf-term--pane-name pane)
-                      (if (= rc 0) "命令完成" (format "命令失败 (退出 %d)" rc)))
-              :app 'etaf-term
-              :detail (truncate-string-to-width cmd 60 nil nil "…")
-              :variant (if (= rc 0) 'success 'danger)))))))
+           (etaf-notify
+            (format "%s：%s"
+                    (etaf-term--bridge-title (etaf-term--pane-name pane) "终端")
+                    (if (= rc 0) "命令完成" (format "命令失败 (退出 %d)" rc)))
+            :app 'etaf-term
+            :detail (truncate-string-to-width cmd 60 nil nil "…")
+            :variant (if (= rc 0) 'success 'danger))))))
     ('progress
      (let ((st (plist-get payload :state))
            (val (plist-get payload :value)))
@@ -164,23 +173,26 @@
            :subtitle (if (string-empty-p msg) (format "需要 %s" kind) msg)
            :state 'active :tone 'warning
            :runtime runtime :on-focus on-focus)
-          (ignore-errors
-            (etaf-notify
-             (format "%s 需要处理 (%s)" app kind)
-             :app 'etaf-term :detail msg :variant 'warning)))
+          (etaf-notify
+           (format "%s 需要处理 (%s)"
+                   (etaf-term--bridge-title app "终端") kind)
+           :app 'etaf-term :detail msg :variant 'warning))
          ((or 'done 'error)
           (etaf-term--bridge-clear-activity pane)
-          (ignore-errors
-            (etaf-notify
-             (format "%s %s" app (if (eq st 'done) "已完成" "出错"))
-             :app 'etaf-term :detail msg
-             :variant (if (eq st 'done) 'success 'danger)))))))
+          (etaf-notify
+           (format "%s %s"
+                   (etaf-term--bridge-title app "终端")
+                   (if (eq st 'done) "已完成" "出错"))
+           :app 'etaf-term :detail msg
+           :variant (if (eq st 'done) 'success 'danger))))))
     ('notify
-     (ignore-errors
-       (etaf-notify (or (plist-get payload :title) (etaf-term--pane-name pane))
-                    :app 'etaf-term
-                    :detail (or (plist-get payload :body) "")
-                    :variant 'info)))
+     (etaf-notify
+      (etaf-term--bridge-title
+       (plist-get payload :title)
+       (or (etaf-term--pane-name pane) "终端"))
+      :app 'etaf-term
+      :detail (or (plist-get payload :body) "")
+      :variant 'info))
     ('osc
      (etaf-term--bridge-handle-osc51 (plist-get payload :content)))
     ('exited

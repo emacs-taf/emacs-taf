@@ -4,7 +4,8 @@
 
 ;;; Commentary:
 ;;
-;; Thin `etaf-md' theme adapter built on `etaf-doc-theme'.
+;; Thin `etaf-md' theme adapter built on `etaf-define-app-theme' and
+;; `etaf-doc-theme'.
 
 ;;; Code:
 
@@ -17,7 +18,9 @@
 (etaf-define-app-theme etaf-md
   :default 'auto
   :group 'etaf-md
-  :title "Markdown 文档")
+  :title "Markdown 文档"
+  :generate-helpers t
+  :error-symbol 'etaf-md-error)
 
 (defconst etaf-md-themes etaf-doc-theme-palettes
   "Color palettes of the markdown previewer.")
@@ -43,25 +46,19 @@
   (etaf-doc-theme-palette-from-faces frame))
 
 (defun etaf-md--resolve-palette (theme &optional frame)
-  "Resolve `etaf-md' palette alist for THEME and optional FRAME."
-  (etaf-doc-theme-resolve theme 'etaf-md frame 'etaf-md-error))
-
-(defun etaf-md-color (key theme)
-  "Return THEME's color for semantic KEY, signaling `etaf-md-error' if unknown."
-  (let ((pal (etaf-md--resolve-palette theme)))
-    (or (cdr (assq key pal))
-        (signal 'etaf-md-error
-                (list (format "Unknown markdown preview color: %S" key))))))
+  "Resolve normalized `etaf-md' palette alist for THEME and optional FRAME."
+  (etaf-doc-theme-palette
+   (etaf-doc-theme-resolve theme 'etaf-md frame 'etaf-md-error)))
 
 (defun etaf-md--env-color (env key)
   "Return ENV's color for semantic KEY.
 ENV's face-derived `:palette', when present, wins over the named theme; an
 unknown key in either source signals `etaf-md-error'."
-  (if-let* ((palette (plist-get env :palette)))
-      (or (cdr (assq key palette))
-          (signal 'etaf-md-error
-                  (list (format "Unknown markdown preview color: %S" key))))
-    (etaf-md-color key (plist-get env :theme))))
+  (let ((pal (or (plist-get env :palette)
+                 (etaf-md--resolve-palette (plist-get env :theme)))))
+    (or (etaf-doc-theme-color pal key)
+        (signal 'etaf-md-error
+                (list (format "Unknown markdown preview color: %S" key))))))
 
 (defun etaf-md--cell-metrics ()
   "Return (CHAR-WIDTH . LINE-HEIGHT) in pixels of the page's own text."

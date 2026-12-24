@@ -1,11 +1,10 @@
 ;;; etaf-telega-theme.el --- Unified dual-theme adapter for etaf-telega -*- lexical-binding: t; -*-
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
-(require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
 
-(unless (assq 'telegram etaf-custom-themes)
+(unless (assq 'telegram (etaf-theme-families))
   (etaf-register-theme
    'telegram
    :label "Telegram Sky (Day / Night)"
@@ -41,15 +40,11 @@
   :group 'etaf-telega
   :title "Telegram")
 
-(defvar etaf-telega--theme-mode (etaf-ref 'auto)
-  "Live appearance ref.")
-
+(defvar etaf-telega--theme-mode (etaf-ref 'auto) "Live appearance ref.")
 (defconst etaf-telega--surface-modes
   '((light . "亮") (auto . "随") (dark . "暗"))
   "Host switch modes.")
-
-(defvar etaf-telega--canvas-version (etaf-ref 0)
-  "Palette generation cell.")
+(defvar etaf-telega--canvas-version (etaf-ref 0) "Palette generation cell.")
 
 (defconst etaf-telega--senders
   '((dark  "#f48fb1" "#64b5f6" "#ce93d8" "#81c784"
@@ -82,35 +77,28 @@
        :app 'etaf-telega
        :appearance (if (eq name 'light) 'light 'dark)))))
 
-(defun etaf-telega--palette ()
-  "Return active Telegram domain alist palette."
+(defun etaf-telega-color (key)
+  "Return the active palette's color for KEY."
   (let* ((name (etaf-telega--theme-name))
-         (p (etaf-telega--host-palette))
          (native (eq name 'native))
+         (p (etaf-telega--host-palette))
          (dark-p (plist-get p :dark-p))
          (bg (plist-get p :surface-0))
          (canvas (if native bg (plist-get p :sunken))))
-    (append
-     `((:bg . ,(unless native bg))
-       (:surface . ,(unless native bg))
-       (:surface-2 . ,(plist-get p :surface-1))
-       (:canvas . ,canvas)
-       (:chat-bg . ,(unless native canvas))
-       (:bubble-in . ,(if (not dark-p) "#ffffff" (plist-get p :surface-2)))
-       (:bubble-out . ,(plist-get p :select))
-       (:senders . ,(cdr (assq (if dark-p 'dark 'light) etaf-telega--senders))))
-     (cl-loop for (k v) on p by #'cddr collect (cons k v)))))
-
-(defun etaf-telega-color (key)
-  "Return the active palette's color for KEY."
-  (let ((e (assq key (etaf-telega--palette))))
-    (if e
-        (cdr e)
-      (if (eq (etaf-telega--theme-name) 'dark) "#e9eef4" "#111827"))))
+    (pcase key
+      ((or :bg :surface) (unless native bg))
+      (:surface-2 (plist-get p :surface-1))
+      (:canvas canvas)
+      (:chat-bg (unless native canvas))
+      (:bubble-in (if dark-p (plist-get p :surface-2) "#ffffff"))
+      (:bubble-out (plist-get p :select))
+      (:senders (cdr (assq (if dark-p 'dark 'light) etaf-telega--senders)))
+      (_ (let ((m (plist-member p key)))
+           (if m (cadr m) (if (eq name 'dark) "#e9eef4" "#111827")))))))
 
 (defun etaf-telega-sender-color (name)
   "Return the active palette's stable sender color for NAME."
-  (let ((colors (or (alist-get :senders (etaf-telega--palette))
+  (let ((colors (or (etaf-telega-color :senders)
                     (cdr (assq 'dark etaf-telega--senders))))
         (hash 0))
     (dolist (ch (string-to-list (or name "")))
@@ -122,30 +110,15 @@
   (let* ((p (etaf-telega--host-palette))
          (bg (plist-get p :surface-0))
          (panel (plist-get p :surface-1))
-         (ink (plist-get p :ink-1))
          (muted (plist-get p :ink-2))
          (bdr (plist-get p :border)))
     (etaf-host-theme-tokens
      :palette p
-     :overrides (list :ui-panel-bg panel
-                      :ui-panel-fg ink
-                      :ui-panel-border bdr
-                      :ui-divider-bg bdr
-                      :ui-picker-item-bg panel
-                      :ui-picker-item-fg ink
-                      :ui-picker-item-muted-fg muted
-                      :ui-search-bg panel
-                      :ui-search-fg ink
-                      :ui-disabled-bg bg
-                      :ui-disabled-border bdr
-                      :ui-button-secondary-bg (plist-get p :accent-soft)
-                      :ui-button-ghost-bg bg
-                      :ui-range-track bdr
-                      :ui-success-bg panel
-                      :ui-danger-fg muted
-                      :ui-danger-bg panel
-                      :ui-warning-fg muted
-                      :ui-warning-bg panel
+     :overrides (list :ui-search-bg panel :ui-search-fg (plist-get p :ink-1)
+                      :ui-disabled-bg bg :ui-button-ghost-bg bg
+                      :ui-range-track bdr :ui-success-bg panel
+                      :ui-danger-fg muted :ui-danger-bg panel
+                      :ui-warning-fg muted :ui-warning-bg panel
                       :ui-info-fg "#FFFFFF"
                       :ui-info-bg (plist-get p :accent)))))
 

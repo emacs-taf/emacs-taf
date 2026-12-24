@@ -290,7 +290,7 @@ differs from ENV's current node so nested `details'/`tabs' never collide."
 
 (defun etaf-org--palette-value (palette key)
   "Return KEY's color from PALETTE (alist or plist)."
-  (or (cdr (assq key palette)) (plist-get palette key)))
+  (etaf-doc-theme-color palette key))
 
 (defun etaf-org--env-color (env key)
   "Return semantic color KEY from ENV's palette."
@@ -497,8 +497,8 @@ target block."
                 ((etaf-org-node-p node))
                 (target (etaf-org-attr env :target))
                 (session (etaf-org-env-session env)))
-      (when (eq key :selected)
-        (etaf-org--propagate-target session target :selected value)))
+      (when (memq key '(:selected :active))
+        (etaf-org--propagate-target session target key value)))
     value))
 
 (defun etaf-org-available-width (env)

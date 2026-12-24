@@ -198,7 +198,9 @@ That is a decoder feeding it, or the decoded copy of the track."
      :sentinel (lambda (process _event)
                  (when (and (memq (process-status process) '(exit signal))
                             (eq 0 (process-exit-status process)))
-                   (ignore-errors (write-region "" nil done)))))))
+                   (condition-case nil
+                       (write-region "" nil done nil 'silent)
+                     (file-error nil)))))))
 
 (defun etaf-ncm-meter--cached-samples (file position)
   "Return one analysis window of samples from FILE at POSITION seconds."

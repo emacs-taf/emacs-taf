@@ -9,52 +9,47 @@
 (etaf-define-app-theme etaf-island
   :default 'inherit
   :group 'etaf-island
-  :title "灵动岛")
+  :title "灵动岛"
+  :generate-helpers t
+  :error-symbol 'etaf-island-error
+  :token-overrides
+  (lambda (p)
+    (let* ((dark-p (plist-get p :dark-p))
+           (canvas (plist-get p :surface-0))
+           (surface (plist-get p :surface-1))
+           (accent (plist-get p :accent))
+           (afill (if dark-p (etaf-color-mix accent canvas 0.54) accent)))
+      (list :ui-mode (plist-get p :mode)
+            :island-bg canvas
+            :island-surface surface
+            :island-card (plist-get p :surface-2)
+            :island-card-selected (plist-get p :select)
+            :island-ctrl (plist-get p :surface-3)
+            :island-border (plist-get p :border)
+            :island-border-soft (plist-get p :border-subtle)
+            :island-fg (plist-get p :ink-1)
+            :island-muted (plist-get p :ink-2)
+            :island-dim (plist-get p :ink-3)
+            :island-accent accent
+            :island-accent-fill afill
+            :island-accent-fg (if (>= (etaf-color-contrast "#F8FAFC" afill) 4.5)
+                                  "#F8FAFC"
+                                "#0F172A")
+            :island-accent-soft (plist-get p :accent-soft)
+            :island-spectrum (etaf-color-legible (plist-get p :info) surface 3.8)
+            :island-focus (plist-get p :ok)
+            :island-focus-soft (plist-get p :ok-soft)
+            :island-warn (plist-get p :warn)
+            :island-warn-soft (plist-get p :warn-soft)
+            :island-danger (plist-get p :danger)
+            :island-danger-soft (plist-get p :danger-soft)
+            :island-track (plist-get p :track)
+            :island-hover (plist-get p :hover)))))
 
-(defvar etaf-island--theme-epoch
-  (etaf-dual-theme-ref :app 'etaf-island :name 'island-theme-epoch)
+(defvar etaf-island--theme-epoch (etaf-island-theme)
   "Reactive dual-theme ref invalidated on theme or appearance switches.")
 
-(defun etaf-island--tokens (mode)
-  "Return the ETAF Theme token plist for MODE (`auto', `dark' or `light')."
-  (let* ((p (etaf-dual-theme-palette
-             :app 'etaf-island
-             :appearance (and (memq mode '(dark light)) mode)))
-         (dark-p (plist-get p :dark-p))
-         (canvas (plist-get p :surface-0))
-         (surface (plist-get p :surface-1))
-         (accent (plist-get p :accent))
-         (afill (if dark-p (etaf-color-mix accent canvas 0.54) accent)))
-    (etaf-host-theme-tokens
-     :palette p
-     :overrides (list :ui-mode (plist-get p :mode)
-                      :island-bg canvas
-                      :island-surface surface
-                      :island-card (plist-get p :surface-2)
-                      :island-card-selected (plist-get p :select)
-                      :island-ctrl (plist-get p :surface-3)
-                      :island-border (plist-get p :border)
-                      :island-border-soft (plist-get p :border-subtle)
-                      :island-fg (plist-get p :ink-1)
-                      :island-muted (plist-get p :ink-2)
-                      :island-dim (plist-get p :ink-3)
-                      :island-accent accent
-                      :island-accent-fill afill
-                      :island-accent-fg
-                      (if (>= (etaf-color-contrast "#F8FAFC" afill) 4.5)
-                          "#F8FAFC"
-                        "#0F172A")
-                      :island-accent-soft (plist-get p :accent-soft)
-                      :island-spectrum
-                      (etaf-color-legible (plist-get p :info) surface 3.8)
-                      :island-focus (plist-get p :ok)
-                      :island-focus-soft (plist-get p :ok-soft)
-                      :island-warn (plist-get p :warn)
-                      :island-warn-soft (plist-get p :warn-soft)
-                      :island-danger (plist-get p :danger)
-                      :island-danger-soft (plist-get p :danger-soft)
-                      :island-track (plist-get p :track)
-                      :island-hover (plist-get p :hover)))))
+(defalias 'etaf-island--tokens #'etaf-island-theme-defaults)
 
 (defun etaf-island--variant-colors (tokens variant)
   "Return (FG BG LABEL) for notification VARIANT in TOKENS."

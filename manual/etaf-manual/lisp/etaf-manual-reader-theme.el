@@ -19,13 +19,11 @@
   "Derive manual-reader domain roles from dual-theme palette P."
   (let* ((bg (plist-get p :surface-0))
          (ink (plist-get p :ink-1))
-         (s1 (plist-get p :surface-1))
-         (s3 (plist-get p :surface-3))
          (dark-p (plist-get p :dark-p)))
-    (list :code-bg (if dark-p "#2b2e33" s3)
+    (list :code-bg (if dark-p "#2b2e33" (plist-get p :surface-3))
           :quote-bar (plist-get p :border-strong)
           :quote-bg (etaf-color-mix bg ink 0.03)
-          :table-header s1
+          :table-header (plist-get p :surface-1)
           :table-stripe (etaf-color-mix bg ink 0.02)
           :heading ink
           :heading-rule (plist-get p :border)
@@ -42,47 +40,41 @@
   (let ((theme (or theme 'auto)))
     (if (eq theme 'auto) (etaf-appearance) theme)))
 
+(defun etaf-manual-reader--plist (theme)
+  "Return resolved dual-theme plist for THEME, or signal `etaf-manual-error'."
+  (let ((req (or theme 'auto)))
+    (cond
+     ((memq req '(auto dark light))
+      (etaf-dual-theme-palette
+       :app 'etaf-manual
+       :appearance (if (eq req 'auto) (etaf-appearance) req)))
+     ((eq req 'sepia)
+      (etaf-dual-theme-palette
+       :family 'paper :appearance 'light :derive #'etaf-manual-reader--derive))
+     ((or (eq req 'inherit) (assq req (etaf-theme-families)))
+      (etaf-dual-theme-palette
+       :family req :derive #'etaf-manual-reader--derive))
+     (t
+      (signal 'etaf-manual-error
+              (list (format "Unknown manual reader theme: %S" theme)))))))
+
 (defun etaf-manual-reader-palette (theme)
   "Return THEME's palette alist, backed by `etaf-dual-theme-palette'."
-  (let* ((req (or theme 'auto))
-         (p (cond
-             ((eq req 'auto)
-              (etaf-dual-theme-palette
-               :app 'etaf-manual :appearance (etaf-appearance)))
-             ((memq req '(dark light))
-              (etaf-dual-theme-palette
-               :app 'etaf-manual :appearance req))
-             ((eq req 'sepia)
-              (etaf-dual-theme-palette
-               :family 'paper :appearance 'light
-               :derive #'etaf-manual-reader--derive))
-             ((eq req 'inherit)
-              (etaf-dual-theme-palette
-               :family 'inherit :derive #'etaf-manual-reader--derive))
-             ((assq req (etaf-theme-families))
-              (etaf-dual-theme-palette
-               :family req :derive #'etaf-manual-reader--derive))
-             (t
-              (signal 'etaf-manual-error
-                      (list (format "Unknown manual reader theme: %S" theme)))))))
-    (cl-loop for (k v) on p by #'cddr collect (cons k v))))
+  (cl-loop for (k v) on (etaf-manual-reader--plist theme) by #'cddr
+           collect (cons k v)))
 
 (defun etaf-manual-reader-theme-tokens (theme)
   "Return the ETAF UI token plist for THEME."
-  (let* ((pal (etaf-manual-reader-palette theme))
-         (g (lambda (k) (cdr (assq k pal)))))
+  (let ((p (etaf-manual-reader--plist theme)))
     (etaf-host-theme-tokens
-     :palette pal
-     :overrides (list :ink (funcall g :ink)
-                      :paper (funcall g :bg)
-                      :panel (funcall g :panel)
-                      :line (funcall g :border)
-                      :muted (funcall g :muted)
-                      :accent (funcall g :accent)
-                      :accent-soft (funcall g :accent-soft)
-                      :ui-disabled-fg (funcall g :muted)
-                      :ui-button-ghost-hover-bg (funcall g :panel2)
-                      :ui-progress-value (funcall g :accent)))))
+     :palette p
+     :overrides (list :ink (plist-get p :ink) :paper (plist-get p :bg)
+                      :panel (plist-get p :panel) :line (plist-get p :border)
+                      :muted (plist-get p :muted) :accent (plist-get p :accent)
+                      :accent-soft (plist-get p :accent-soft)
+                      :ui-disabled-fg (plist-get p :muted)
+                      :ui-button-ghost-hover-bg (plist-get p :panel2)
+                      :ui-progress-value (plist-get p :accent)))))
 
 (provide 'etaf-manual-reader-theme)
 ;;; etaf-manual-reader-theme.el ends here

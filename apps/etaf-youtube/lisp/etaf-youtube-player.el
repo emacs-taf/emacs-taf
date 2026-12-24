@@ -27,9 +27,8 @@
 
 (defun etaf-youtube--bg-audio-stop (app)
   "Stop any background audio-only process owned by APP."
-  (when-let* ((proc (plist-get app :bg-audio-proc)))
-    (when (process-live-p proc)
-      (delete-process proc))
+  (when-let* ((handle (plist-get app :bg-audio-proc)))
+    (etaf-media-bg-audio-stop handle)
     (etaf-youtube--set app :bg-audio-proc nil))
   (etaf-youtube--set app :bg-audio-start-wall nil))
 
@@ -48,47 +47,28 @@
   "Start lightweight background audio-only playback for APP at START-SEC."
   (etaf-youtube--bg-audio-stop app)
   (when-let* ((src (etaf-youtube-media-src app)))
-    (let* ((target (or (plist-get src :audio-url) (plist-get src :url)))
-           (pos (float (max 0 (or start-sec (plist-get app :live-position) 0))))
-           (vol (or (etaf-youtube--read app :volume) 100))
+    (let* ((pos (float (max 0 (or start-sec (plist-get app :live-position) 0))))
+           (vol (if (etaf-youtube--read app :muted)
+                    0
+                  (or (etaf-youtube--read app :volume) 100)))
            (spd (or (etaf-youtube--read app :speed) 1))
-           (muted (etaf-youtube--read app :muted))
-           (proxy (plist-get src :proxy))
-           (ua (cdr (assoc "User-Agent" (plist-get src :headers))))
-           (mpv (executable-find "mpv"))
-           (ffplay (executable-find "ffplay"))
-           (cmd
-            (cond
-             (mpv
-              (append
-               (list mpv "--no-config" "--no-video" "--terminal=no" "--ytdl=no"
-                     (format "--start=%.2f" pos)
-                     (format "--volume=%d" (if muted 0 vol))
-                     (format "--speed=%g" spd)
-                     "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
-               (when proxy (list (format "--http-proxy=%s" proxy)))
-               (when ua (list (format "--user-agent=%s" ua)))
-               (list target)))
-             (ffplay
-              (append
-               (list ffplay "-nodisp" "-autoexit" "-loglevel" "error"
-                     "-ss" (format "%.2f" pos)
-                     "-volume" (number-to-string (if muted 0 vol)))
-               (when proxy (list "-http_proxy" proxy))
-               (when ua (list "-user_agent" ua))
-               (list target)))
-             (t nil))))
-      (if (null cmd)
+           (handle (condition-case nil
+                       (etaf-media-bg-audio-start
+                        :audio-url (plist-get src :audio-url)
+                        :url (plist-get src :url)
+                        :start-seconds pos
+                        :volume vol
+                        :speed spd
+                        :proxy (plist-get src :proxy)
+                        :headers (plist-get src :headers))
+                     (user-error nil))))
+      (if (null handle)
           (etaf-youtube--note app "未找到 mpv 或 ffplay，无法开启纯音频后台模式" 'danger)
-        (let ((proc (make-process :name "etaf-youtube-bg-audio"
-                                  :command cmd
-                                  :connection-type 'pipe
-                                  :noquery t)))
-          (etaf-youtube--set app :bg-audio-proc proc)
-          (etaf-youtube--set app :bg-audio-base-pos pos)
-          (etaf-youtube--set app :bg-audio-start-wall (float-time))
-          (etaf-youtube--set app :live-position pos)
-          (etaf-youtube--write app :playing t))))))
+        (etaf-youtube--set app :bg-audio-proc handle)
+        (etaf-youtube--set app :bg-audio-base-pos pos)
+        (etaf-youtube--set app :bg-audio-start-wall (float-time))
+        (etaf-youtube--set app :live-position pos)
+        (etaf-youtube--write app :playing t)))))
 
 (defun etaf-youtube-destroy (app)
   "Release APP's transport, downloads, timers, audio and store."
@@ -100,8 +80,7 @@
   (when-let* ((timer (plist-get app :toast-timer)))
     (cancel-timer timer)
     (etaf-youtube--set app :toast-timer nil))
-  (when (and (fboundp 'etaf-activity-get) (etaf-activity-get 'etaf-youtube))
-    (etaf-activity-remove 'etaf-youtube))
+  (etaf-media-publish-activity 'etaf-youtube :clear t)
   (when-let* ((svc (plist-get app :service)))
     (etaf-youtube-service-cancel svc)
     (etaf-youtube-service-close svc))
@@ -332,56 +311,51 @@ pre-mount resolving ticks."
           (etaf-youtube--write app :progress-ref pct))))))
 
 (defun etaf-youtube--sync-activity (app pos dur &optional on-next)
-  "Publish APP's playback state to `etaf-activity-publish' when available."
-  (when (fboundp 'etaf-activity-publish)
-    (let* ((video (etaf-youtube--read app :video))
-           (media (etaf-youtube--read app :media))
-           (title (or (plist-get video :title) (plist-get media :title)))
-           (author (or (plist-get video :author) "YouTube"))
-           (playing (and (etaf-youtube--read app :playing) t))
-           (audio-only (and (etaf-youtube--read app :audio-only) t))
-           (raw-sec (max 0 (floor (or pos 0.0))))
-           (sec (if (and playing (not audio-only)) (* 2 (/ raw-sec 2)) raw-sec))
-           (max-sec (max 1 (floor (or dur 0.0))))
-           (act-state (if (or playing audio-only) 'active 'paused))
-           (existing (and (fboundp 'etaf-activity-get)
-                          (etaf-activity-get 'etaf-youtube)))
-           (existing-prog (and existing (plist-get existing :progress)))
-           (buf (plist-get app :buffer))
-           (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-      (when (and title (or playing audio-only)
-                 (not (and existing
-                           (eq (plist-get existing :state) act-state)
-                           (equal (plist-get existing :title) title)
-                           (equal (plist-get existing-prog :value) sec)
-                           (equal (plist-get existing-prog :max) max-sec))))
-        (etaf-activity-publish
-         'etaf-youtube
-         (list :app 'etaf-youtube :kind 'media :priority 81 :state act-state
-               :icon (if playing "▶" "⏸") :title title :compact title
-               :subtitle (format "%s · %s / %s"
-                                 author (etaf-youtube--clock sec)
-                                 (etaf-youtube--clock max-sec))
-               :progress (list :value sec :max max-sec :unit 'seconds)
-               :owner-runtime rt
-               :open (lambda () (when (buffer-live-p buf) (pop-to-buffer buf)))
-               :actions
-               (delq nil
-                     (list (list :id 'toggle :label (if playing "⏸" "▶")
-                                 :fn (lambda () (etaf-youtube-toggle-playback app)))
-                           (when (functionp on-next)
-                             (list :id 'next :label "下一条" :fn on-next))))))))))
+  "Publish APP's playback state via `etaf-media-publish-activity'."
+  (let* ((video (etaf-youtube--read app :video))
+         (media (etaf-youtube--read app :media))
+         (title (or (plist-get video :title) (plist-get media :title)))
+         (author (or (plist-get video :author) "YouTube"))
+         (playing (and (etaf-youtube--read app :playing) t))
+         (audio-only (and (etaf-youtube--read app :audio-only) t))
+         (active-p (or playing audio-only))
+         (qsec (* 2 (/ (max 0 (floor (or pos 0.0))) 2)))
+         (max-sec (max 1 (floor (or dur 0.0))))
+         (buf (plist-get app :buffer))
+         (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
+    (when (and title active-p)
+      (etaf-media-publish-activity
+       'etaf-youtube
+       :app 'etaf-youtube :kind 'media :priority 81
+       :playing playing
+       :state (if active-p 'active 'paused)
+       :icon (if playing "▶" "⏸")
+       :title title :compact title
+       :subtitle (format "%s · %s / %s"
+                         author
+                         (etaf-youtube--clock qsec)
+                         (etaf-youtube--clock max-sec))
+       :position pos :duration max-sec
+       :owner-runtime rt
+       :open (lambda () (when (buffer-live-p buf) (pop-to-buffer buf)))
+       :actions
+       (delq nil
+             (list (list :id 'toggle :label (if playing "⏸" "▶")
+                         :fn (lambda () (etaf-youtube-toggle-playback app)))
+                   (when (functionp on-next)
+                     (list :id 'next :label "下一条" :fn on-next))))))))
 
 (defun etaf-youtube--sync-player-audio (app &optional on-next on-ended)
   "Advance audio-only background HUD and handle natural end for APP."
   (let* ((pos (etaf-youtube--bg-audio-position app))
          (dur (float (or (plist-get app :live-duration)
                          (etaf-youtube--read app :duration) 0)))
-         (proc (plist-get app :bg-audio-proc)))
+         (handle (plist-get app :bg-audio-proc)))
     (etaf-youtube--set app :live-position pos)
     (etaf-youtube--publish-hud app pos dur nil "♫ 纯音频后台" t)
     (etaf-youtube--sync-activity app pos dur on-next)
-    (if (and proc (not (process-live-p proc)) (etaf-youtube--read app :playing))
+    (if (and handle (not (etaf-media-bg-audio-live-p handle))
+             (etaf-youtube--read app :playing))
         (when (functionp on-ended)
           (funcall on-ended))
       (etaf-youtube--record-resume app nil pos))))

@@ -206,7 +206,8 @@
       (cl-labels
           ((bounds-at (i)
              (when (and (>= i 0) (< i n))
-               (when-let* ((ref (plist-get (aref vec i) :ref)))
+               (when-let* ((ref (plist-get (aref vec i) :ref))
+                           ((etaf-host-ref-live-p runtime ref)))
                  (etaf-host-ref-bounds runtime ref))))
            (first-valid ()
              (let ((i 0) res)
@@ -363,9 +364,10 @@
          (ref (plist-get entry :ref))
          (block (plist-get entry :block))
          (runtime (etaf-runtime-for-buffer buffer))
-         (bounds (and runtime ref (etaf-host-ref-bounds runtime ref)))
+         (live-ref (etaf-host-ref-live-p runtime ref))
+         (bounds (and live-ref (etaf-host-ref-bounds runtime ref)))
          (position (or (car-safe bounds)
-                       (and runtime ref (etaf-host-ref-position runtime ref)))))
+                       (and live-ref (etaf-host-ref-position runtime ref)))))
     (when position
       (let* ((extra (etaf-md--scroll-extra-lines
                      source buffer block bounds start offset))
@@ -464,6 +466,7 @@
           ('top (point-min))
           ('block
            (when-let* ((ref (plist-get anchor :ref))
+                       ((etaf-host-ref-live-p runtime ref))
                        (bounds (etaf-host-ref-bounds runtime ref)))
              (let* ((lo (max (point-min) (min (point-max) (car bounds))))
                     (cend (etaf-md--block-content-end preview-buf lo (cdr bounds)))
@@ -478,6 +481,7 @@
            (let ((last-end nil))
              (dolist (entry (plist-get session :entries))
                (when-let* ((ref (plist-get entry :ref))
+                           ((etaf-host-ref-live-p runtime ref))
                            (bounds (etaf-host-ref-bounds runtime ref)))
                  (setq last-end (cdr bounds))))
              (let* ((lo (max (point-min) (min (point-max) (or last-end (point-min)))))
@@ -568,9 +572,10 @@
         (let* ((entry (car match))
                (ref (plist-get entry :ref))
                (runtime (etaf-runtime-for-buffer preview-buf))
-               (bounds (and runtime ref (etaf-host-ref-bounds runtime ref)))
+               (live-ref (etaf-host-ref-live-p runtime ref))
+               (bounds (and live-ref (etaf-host-ref-bounds runtime ref)))
                (target (or (car-safe bounds)
-                           (and runtime ref (etaf-host-ref-position runtime ref)))))
+                           (and live-ref (etaf-host-ref-position runtime ref)))))
           (when (integerp target)
             (with-current-buffer preview-buf
               (let ((bol (save-excursion (goto-char target) (line-beginning-position))))

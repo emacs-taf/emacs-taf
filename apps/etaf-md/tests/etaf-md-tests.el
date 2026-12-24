@@ -4321,14 +4321,18 @@ follow-scroll mode re-aligns preview `window-start' to the source window's line.
       (delete-file file))))
 
 (ert-deftest etaf-md-tests-goto-source-clears-highlight-on-tty ()
-  "`etaf-md-goto-source' auto-clears its line highlight on non-pulsing TTY frames.
-When `pulse-flag' is nil (or `pulse-available-p' is nil as on terminals with
-`unspecified-bg'), the highlight still clears automatically after a short delay
-without waiting for another command, while `pulse-flag' = `never' suppresses it."
+  "`etaf-md-goto-source' auto-clears its line highlight via `etaf-doc-theme-pulse-line'.
+Even when `pulse-flag' is nil, the momentary overlay clears automatically after
+a short timer delay without waiting for another command, while `pulse-flag' =
+`never' suppresses highlighting."
   (require 'pulse)
   (let* ((file (make-temp-file "etaf-md-tty-pulse-" nil ".md"))
          (source nil)
-         (preview nil))
+         (preview nil)
+         (find-pulse-ov
+          (lambda ()
+            (cl-find-if (lambda (o) (eql (overlay-get o 'priority) 1000))
+                        (overlays-at (point))))))
     (unwind-protect
         (progn
           (with-temp-file file
@@ -4338,33 +4342,28 @@ without waiting for another command, while `pulse-flag' = `never' suppresses it.
                     "| `C-c t` | Toggle outline sidebar |\n"))
           (setq source (find-file-noselect file))
           (setq preview (etaf-md-open file))
-          (let ((pulse-flag nil)
-                (pulse-delay 0.02)
-                (pulse-iterations 5))
+          (let ((noninteractive nil)
+                (pulse-flag nil))
             (with-current-buffer preview
               (goto-char (point-min))
               (should (search-forward "C-c t" nil t))
               (goto-char (match-beginning 0))
               (etaf-md-goto-source))
             (with-current-buffer source
-              ;; Immediately highlighted on jump.
-              (should (overlayp pulse-momentary-overlay))
-              ;; Clears automatically without any subsequent command.
-              (let ((deadline (+ (float-time) 1.0)))
-                (while (and pulse-momentary-overlay (< (float-time) deadline))
+              (should (overlayp (funcall find-pulse-ov)))
+              (let ((deadline (+ (float-time) 1.5)))
+                (while (and (funcall find-pulse-ov) (< (float-time) deadline))
                   (accept-process-output nil 0.05)))
-              (should-not pulse-momentary-overlay)
-              (should-not (memq #'pulse-momentary-unhighlight pre-command-hook))))
-          ;; Respect `pulse-flag' = `never'.
-          (let ((pulse-flag 'never))
+              (should-not (funcall find-pulse-ov))))
+          (let ((noninteractive nil)
+                (pulse-flag 'never))
             (with-current-buffer preview
               (goto-char (point-min))
               (should (search-forward "C-c t" nil t))
               (goto-char (match-beginning 0))
               (etaf-md-goto-source))
-            (should-not pulse-momentary-overlay)))
-      (when (fboundp 'pulse-momentary-unhighlight)
-        (pulse-momentary-unhighlight))
+            (with-current-buffer source
+              (should-not (funcall find-pulse-ov)))))
       (when (buffer-live-p preview)
         (with-current-buffer preview (ignore-errors (etaf-md-close))))
       (when (buffer-live-p source) (kill-buffer source))
@@ -4668,11 +4667,14 @@ middle, end and `C-s' cursor positions."
 
 (ert-deftest etaf-md-tests-goto-source-handles-unspecified-bg ()
   "`etaf-md-goto-source' clears its highlight cleanly when default bg is unspecified-bg."
-  (require 'pulse)
   (let* ((dir (make-temp-file "etaf-md-pulse-" t))
          (md (expand-file-name "pulse.md" dir))
          (src-buf nil)
-         (prev-buf nil))
+         (prev-buf nil)
+         (find-pulse-ov
+          (lambda ()
+            (cl-find-if (lambda (o) (eql (overlay-get o 'priority) 1000))
+                        (overlays-at (point))))))
     (unwind-protect
         (progn
           (write-region "# Heading\n\nTarget paragraph.\n" nil md nil 'silent)
@@ -4680,22 +4682,19 @@ middle, end and `C-s' cursor positions."
           (setq prev-buf (etaf-md-open md))
           (cl-letf (((symbol-function 'face-background)
                      (lambda (face &rest _)
-                       (if (eq face 'default) "unspecified-bg" "#334455")))
-                    ((symbol-function 'pulse-available-p) (lambda () t)))
-            (let ((pulse-flag t)
-                  (pulse-delay 0.02)
-                  (pulse-iterations 5))
+                       (if (eq face 'default) "unspecified-bg" "#334455"))))
+            (let ((noninteractive nil)
+                  (pulse-flag t))
               (with-current-buffer prev-buf
                 (goto-char (point-min))
                 (should (search-forward "Target paragraph" nil t))
                 (should (integerp (etaf-md-goto-source))))
-              (should (overlayp pulse-momentary-overlay))
-              (should (memq #'pulse-momentary-unhighlight
-                            (default-value 'pre-command-hook)))
-              (let ((deadline (+ (float-time) 1.0)))
-                (while (and pulse-momentary-overlay (< (float-time) deadline))
-                  (accept-process-output nil 0.05)))
-              (should-not pulse-momentary-overlay))))
+              (with-current-buffer src-buf
+                (should (overlayp (funcall find-pulse-ov)))
+                (let ((deadline (+ (float-time) 1.5)))
+                  (while (and (funcall find-pulse-ov) (< (float-time) deadline))
+                    (accept-process-output nil 0.05)))
+                (should-not (funcall find-pulse-ov))))))
       (when (buffer-live-p prev-buf)
         (with-current-buffer prev-buf (ignore-errors (etaf-md-close))))
       (when (buffer-live-p src-buf)

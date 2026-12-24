@@ -82,31 +82,44 @@
   (etaf-youtube--set model :on-pip-return #'etaf-youtube--pip-on-return)
   model)
 
+(defun etaf-youtube--pip-default-bounds ()
+  "Return default PiP inner bounds plist derived from `etaf-media-pip-dimensions'."
+  (let* ((dims (etaf-media-pip-dimensions 'default))
+         (cols (car dims))
+         (rows (cdr dims)))
+    (list :width-px (* cols 8) :height-px (* rows 16)
+          :cols cols :rows rows :cell-w 8 :cell-h 16)))
+
 (defun etaf-youtube--pip-keys (model vol on-toggle on-prev on-next)
-  "Build PiP key binding table via `etaf-media-watch-keys'."
-  (etaf-media-watch-keys
-   (plist-get model :watch)
-   :on-prev on-prev :on-next on-next
-   :on-cc (lambda ()
-            (etaf-youtube--cycle-captions model)
-            (etaf-youtube--write model :pip-cc
-                                 (and (etaf-youtube--read model :captions-on) t)))
-   :on-close (lambda () (etaf-youtube--pip-close model t))
-   :extra (list
-           (list "SPC" on-toggle "播停")
-           (list "k" on-toggle "播停")
-           (list "[" (lambda () (etaf-youtube-set-volume model (- vol 10))) "降低音量")
-           (list "]" (lambda () (etaf-youtube-set-volume model (+ vol 10))) "提高音量")
-           (list "m" (lambda () (etaf-youtube-toggle-mute model)) "静音")
-           (list "+" (lambda () (etaf-youtube--step-speed model 1)) "加速")
-           (list "=" (lambda () (etaf-youtube--step-speed model 1)) "加速")
-           (list "-" (lambda () (etaf-youtube--step-speed model -1)) "减速")
-           (list "." (lambda () (etaf-youtube--cycle-speed model)) "切换倍速")
-           (list "s" (lambda () (etaf-pip-cycle-size etaf-youtube--pip-id)) "切换窗口大小")
-           (list "p" (lambda () (etaf-pip-cycle-corner etaf-youtube--pip-id)) "换角停靠")
-           (list "r" (lambda () (etaf-youtube--pip-return model)) "回主界面")
-           (list "b" (lambda () (etaf-youtube--pip-return model)) "回主界面")
-           (list "v" (lambda () (etaf-youtube--pip-close model t)) "关闭画中画"))))
+  "Build PiP key binding table via `etaf-media-pip-standard-keys' & watch keys."
+  (let ((on-close (lambda () (etaf-youtube--pip-close model t)))
+        (on-restore (lambda () (etaf-youtube--pip-return model)))
+        (on-mute (lambda () (etaf-youtube-toggle-mute model))))
+    (etaf-media-watch-keys
+     (plist-get model :watch)
+     :on-prev on-prev :on-next on-next
+     :on-cc (lambda ()
+              (etaf-youtube--cycle-captions model)
+              (etaf-youtube--write model :pip-cc
+                                   (and (etaf-youtube--read model :captions-on) t)))
+     :on-close on-close
+     :extra (append
+             (etaf-media-pip-standard-keys
+              :on-toggle on-toggle :on-close on-close
+              :on-restore on-restore :on-mute on-mute)
+             (list
+              (list "k" on-toggle "播停")
+              (list "[" (lambda () (etaf-youtube-set-volume model (- vol 10))) "降低音量")
+              (list "]" (lambda () (etaf-youtube-set-volume model (+ vol 10))) "提高音量")
+              (list "+" (lambda () (etaf-youtube--step-speed model 1)) "加速")
+              (list "=" (lambda () (etaf-youtube--step-speed model 1)) "加速")
+              (list "-" (lambda () (etaf-youtube--step-speed model -1)) "减速")
+              (list "." (lambda () (etaf-youtube--cycle-speed model)) "切换倍速")
+              (list "s" (lambda () (etaf-pip-cycle-size etaf-youtube--pip-id)) "切换窗口大小")
+              (list "p" (lambda () (etaf-pip-cycle-corner etaf-youtube--pip-id)) "换角停靠")
+              (list "r" on-restore "回主界面")
+              (list "b" on-restore "回主界面")
+              (list "v" on-close "关闭画中画"))))))
 
 (defun etaf-youtube--pip-overlay (model cols mode err-text media-src)
   "Return PiP stage overlay node when ERR-TEXT or missing MEDIA-SRC applies."
@@ -127,85 +140,109 @@
      (box :padding '((lh 0) (ch 1)) :color (etaf-youtube-color :muted mode)
        (text "··· 正在解析视频流…"))))))
 
-(etaf-define-component etaf-youtube--pip-view (&key model)
-  "Adaptive floating Picture-in-Picture player backed by `etaf-media-watch-*'."
-  :render
+(defun etaf-youtube--pip-render-state (model on-toggle)
+  "Compute live PiP layout, playback state, and `etaf-media-watch-stage' node."
   (let* ((watch (plist-get model :watch))
          (mode (or (etaf-value (plist-get model :theme-mode)) etaf-youtube-theme))
-         (bounds (or (etaf-pip-bounds etaf-youtube--pip-id)
-                     '(:width-px 464 :height-px 288 :cols 58 :rows 18 :cell-w 8 :cell-h 16)))
-         (px-w (plist-get bounds :width-px))
-         (cols (plist-get bounds :cols))
-         (rows (plist-get bounds :rows))
-         (cw (plist-get bounds :cell-w))
-         (lh (plist-get bounds :cell-h))
+         (bounds (or (etaf-pip-bounds etaf-youtube--pip-id) (etaf-youtube--pip-default-bounds)))
+         (cols (plist-get bounds :cols)) (rows (plist-get bounds :rows))
          (media (etaf-value (plist-get model :media)))
          (media-src (etaf-youtube-media-src model))
          (media-status (etaf-value (plist-get model :media-status)))
-         (playing (etaf-value (plist-get model :playing)))
-         (buffering (etaf-value (plist-get model :buffering)))
-         (has-frame (etaf-value (plist-get model :has-frame)))
          (play-err (etaf-value (plist-get model :play-error)))
          (err-text (or play-err
                        (and (eq (plist-get media-status :state) 'error)
                             (or (plist-get media-status :message) "播放源解析失败"))))
-         (loading-p (and (not err-text) (or (null media-src) (not has-frame) buffering)))
-         (muted (etaf-value (plist-get model :muted)))
-         (vol (or (etaf-value (plist-get model :volume)) 100))
-         (spd (or (etaf-value (plist-get model :speed)) 1))
-         (cap-on (and (etaf-value (plist-get model :captions-on)) t))
-         (pip-cc (and (etaf-value (plist-get model :pip-cc)) t))
-         (show-cc (and (or cap-on pip-cc) (>= rows 9)))
+         (loading-p (and (not err-text)
+                         (or (null media-src)
+                             (not (etaf-value (plist-get model :has-frame)))
+                             (etaf-value (plist-get model :buffering)))))
+         (cc-on (and (or (etaf-value (plist-get model :captions-on))
+                         (etaf-value (plist-get model :pip-cc)))
+                     t))
+         (show-cc (and cc-on (>= rows 9)))
          (vrows (max 2 (- rows (if show-cc 1 0) (if (>= rows 8) 3 2))))
-         (time-str (or (plist-get model :live-time-text) "00:00"))
-         (dur-str (or (plist-get model :live-duration-text) "00:00"))
-         (time-txt (cond (loading-p (if (< cols 44) "···" "··· 缓冲中"))
-                         ((>= cols 52) (format "%s / %s" time-str dur-str))
-                         ((>= cols 30) time-str)
-                         (t "")))
-         (sub-str (or (plist-get model :live-subtitle-text) ""))
-         (on-toggle (lambda () (etaf-youtube-toggle-playback model)))
+         (t-str (or (plist-get model :live-time-text) "00:00"))
+         (d-str (or (plist-get model :live-duration-text) "00:00"))
+         (sub-str (or (plist-get model :live-subtitle-text) "")))
+    (list :watch watch :mode mode :bounds bounds :cols cols :rows rows
+          :px-w (plist-get bounds :width-px) :cw (plist-get bounds :cell-w)
+          :media media :playing (etaf-value (plist-get model :playing))
+          :loading-p loading-p :cc-on cc-on
+          :muted (etaf-value (plist-get model :muted))
+          :vol (or (etaf-value (plist-get model :volume)) 100)
+          :spd (or (etaf-value (plist-get model :speed)) 1)
+          :time-txt (cond (loading-p (if (< cols 44) "···" "··· 缓冲中"))
+                          ((>= cols 52) (format "%s / %s" t-str d-str))
+                          ((>= cols 30) t-str)
+                          (t ""))
+          :stage (etaf-node
+                  'etaf-media-watch-stage
+                  (list :watch watch :src media-src :handle (plist-get model :pip-handle)
+                        :aspect (or media '(:width 16 :height 9))
+                        :stage-cols cols :stage-rows vrows
+                        :cw (plist-get bounds :cell-w) :lh (plist-get bounds :cell-h)
+                        :scrim-bg (etaf-youtube-color :scrim mode)
+                        :autoplay t :on-toggle on-toggle
+                        :overlay (etaf-youtube--pip-overlay model cols mode err-text media-src)
+                        :show-subtitle show-cc :subtitle-ref etaf-youtube--pip-subtitle-ref
+                        :subtitle-text (if (string-empty-p sub-str) "" (concat "CC  " sub-str)))
+                  nil))))
+
+(etaf-define-component etaf-youtube--pip-view (&key model)
+  "Adaptive floating Picture-in-Picture player backed by `etaf-media-watch-*'."
+  :render
+  (let* ((on-toggle (lambda () (etaf-youtube-toggle-playback model)))
          (on-prev (lambda () (etaf-youtube--step-queue model -1)))
-         (on-next (lambda () (etaf-youtube--step-queue model 1))))
-    (etaf-view
-     (column :width (list 'px px-w) :height (list 'lh rows)
-             :item-gap '(lh 0) :overflow 'hidden
-             :background-color (etaf-youtube-color :scrim mode)
-             :color (etaf-youtube-color :ink mode)
-             :keys (etaf-youtube--pip-keys model vol on-toggle on-prev on-next)
-             :on-dismiss (lambda () (etaf-youtube--pip-close model t))
-       (etaf-media-watch-stage
-        :watch watch :src media-src
-        :handle (plist-get model :pip-handle)
-        :aspect (or media '(:width 16 :height 9))
-        :stage-cols cols :stage-rows vrows :cw cw :lh lh
-        :scrim-bg (etaf-youtube-color :scrim mode)
-        :autoplay t :on-toggle on-toggle
-        :overlay (etaf-youtube--pip-overlay model cols mode err-text media-src)
-        :show-subtitle show-cc
-        :subtitle-ref etaf-youtube--pip-subtitle-ref
-        :subtitle-text (if (string-empty-p sub-str) "" (concat "CC  " sub-str)))
-       (etaf-youtube--cinema-deck
-        :watch watch :px-w px-w :cols cols :rows rows :cw cw :mode mode
-        :playing playing :loading-p loading-p
-        :muted muted :vol vol :spd spd :cc-on (or cap-on pip-cc)
-        :progress-ref (plist-get model :progress-ref)
-        :progress-fill-ref etaf-youtube--pip-progress-fill-ref
-        :progress-id 'yt-pip-progress
-        :time-ref etaf-youtube--pip-time-ref :time-text time-txt
-        :on-seek (lambda (pct)
-                   (let ((dur (max (or (plist-get model :live-duration) 0)
-                                   (or (etaf-value (plist-get model :duration)) 0))))
-                     (when (> dur 0)
-                       (etaf-youtube-seek model (* dur (/ pct 100.0))))))
-        :on-toggle on-toggle :on-prev on-prev :on-next on-next
-        :on-toggle-mute (lambda () (etaf-youtube-toggle-mute model))
-        :on-cycle-speed (lambda () (etaf-youtube--cycle-speed model))
-        :on-toggle-cc (lambda ()
-                        (etaf-youtube--cycle-captions model)
-                        (etaf-youtube--write
-                         model :pip-cc
-                         (and (etaf-youtube--read model :captions-on) t))))))))
+         (on-next (lambda () (etaf-youtube--step-queue model 1)))
+         (st (etaf-youtube--pip-render-state model on-toggle))
+         (rows (plist-get st :rows)) (cols (plist-get st :cols))
+         (px-w (plist-get st :px-w)) (mode (plist-get st :mode))
+         (vol (plist-get st :vol)) (stage-node (plist-get st :stage)))
+    (if (< rows 8)
+        (etaf-node
+         'etaf-media-pip-shell
+         (list :title (or (plist-get (etaf-value (plist-get model :video)) :title)
+                          (plist-get (plist-get st :media) :title) "YouTube 画中画")
+               :playing (plist-get st :playing)
+               :position (plist-get model :live-position)
+               :duration (plist-get model :live-duration)
+               :video-view stage-node :on-toggle on-toggle
+               :on-close (lambda () (etaf-youtube--pip-close model t))
+               :on-restore (lambda () (etaf-youtube--pip-return model))
+               :palette (etaf-youtube--pip-theme-colors model) :compact t)
+         nil)
+      (etaf-view
+       (column :width (list 'px px-w) :height (list 'lh rows)
+               :item-gap '(lh 0) :overflow 'hidden
+               :background-color (etaf-youtube-color :scrim mode)
+               :color (etaf-youtube-color :ink mode)
+               :keys (etaf-youtube--pip-keys model vol on-toggle on-prev on-next)
+               :on-dismiss (lambda () (etaf-youtube--pip-close model t))
+         (expr stage-node)
+         (etaf-youtube--cinema-deck
+          :watch (plist-get st :watch) :px-w px-w :cols cols :rows rows
+          :cw (plist-get st :cw) :mode mode
+          :playing (plist-get st :playing) :loading-p (plist-get st :loading-p)
+          :muted (plist-get st :muted) :vol vol :spd (plist-get st :spd)
+          :cc-on (plist-get st :cc-on)
+          :progress-ref (plist-get model :progress-ref)
+          :progress-fill-ref etaf-youtube--pip-progress-fill-ref
+          :progress-id 'yt-pip-progress
+          :time-ref etaf-youtube--pip-time-ref :time-text (plist-get st :time-txt)
+          :on-seek (lambda (pct)
+                     (let ((dur (max (or (plist-get model :live-duration) 0)
+                                     (or (etaf-value (plist-get model :duration)) 0))))
+                       (when (> dur 0)
+                         (etaf-youtube-seek model (* dur (/ pct 100.0))))))
+          :on-toggle on-toggle :on-prev on-prev :on-next on-next
+          :on-toggle-mute (lambda () (etaf-youtube-toggle-mute model))
+          :on-cycle-speed (lambda () (etaf-youtube--cycle-speed model))
+          :on-toggle-cc (lambda ()
+                          (etaf-youtube--cycle-captions model)
+                          (etaf-youtube--write
+                           model :pip-cc
+                           (and (etaf-youtube--read model :captions-on) t)))))))))
 
 (defun etaf-youtube--toggle-pip (model)
   "Toggle floating Picture-in-Picture via `etaf-media-watch-toggle-pip'."

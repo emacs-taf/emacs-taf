@@ -207,24 +207,40 @@
                                  (etaf-value (etaf-video-player--player-aspect-ref player)))
       columns runtime))))
 
+(defun etaf-video-player--pip-default-bounds ()
+  "Return default PiP inner bounds plist derived from `etaf-media-pip-dimensions'."
+  (let* ((dims (etaf-media-pip-dimensions 'default))
+         (cols (car dims))
+         (rows (cdr dims)))
+    (list :width-px (* cols 8) :height-px (* rows 16)
+          :cols cols :rows rows :cell-w 8 :cell-h 16)))
+
 (defun etaf-video-player--pip-keys (player)
-  "Build PiP `:keys' via `etaf-media-watch-keys' with player-specific extras."
+  "Build PiP `:keys' via `etaf-media-pip-standard-keys' & watch keys."
   (let ((watch (etaf-video-player--player-watch player))
+        (on-toggle (lambda () (etaf-video-player--toggle-playback-for player)))
+        (on-close (lambda () (etaf-video-player--pip-close player t)))
+        (on-restore (lambda () (etaf-video-player--pip-return player)))
+        (on-mute (lambda () (etaf-media-watch-toggle-mute (etaf-video-player--player-watch player))))
         (on-prev (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-previous)))
         (on-next (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-next))))
     (etaf-media-watch-keys
      watch
      :on-prev on-prev :on-next on-next
      :on-cc (lambda () (etaf-video-player--in-buffer player #'etaf-video-player--subtitle-toggle-command))
-     :on-close (lambda () (etaf-video-player--pip-close player t))
+     :on-close on-close
      :extra
-     (list (list "b" (lambda () (etaf-video-player--player-seek-relative player -5)) "快退 5 秒")
-           (list "f" (lambda () (etaf-video-player--player-seek-relative player 5)) "快进 5 秒")
-           (list "a" (lambda () (etaf-media-watch-toggle-mute watch)) "静音")
-           (list "s" (lambda () (etaf-pip-cycle-size etaf-video-player--pip-id)) "切换窗口大小")
-           (list "p" (lambda () (etaf-pip-cycle-corner etaf-video-player--pip-id)) "换角停靠")
-           (list "r" (lambda () (etaf-video-player--pip-return player)) "回到主窗口")
-           (list "P" (lambda () (etaf-video-player--pip-return player)) "回到主窗口")))))
+     (append
+      (etaf-media-pip-standard-keys
+       :on-toggle on-toggle :on-close on-close
+       :on-restore on-restore :on-mute on-mute)
+      (list (list "b" (lambda () (etaf-video-player--player-seek-relative player -5)) "快退 5 秒")
+            (list "f" (lambda () (etaf-video-player--player-seek-relative player 5)) "快进 5 秒")
+            (list "a" on-mute "静音")
+            (list "s" (lambda () (etaf-pip-cycle-size etaf-video-player--pip-id)) "切换窗口大小")
+            (list "p" (lambda () (etaf-pip-cycle-corner etaf-video-player--pip-id)) "换角停靠")
+            (list "r" on-restore "回到主窗口")
+            (list "P" on-restore "回到主窗口"))))))
 
 (etaf-define-component etaf-video-player--pip-view (&key player)
   "Adaptive floating Picture-in-Picture player backed by `etaf-media-watch-*'."
@@ -234,60 +250,67 @@
   (let* ((_palette (etaf-value theme))
          (watch (etaf-video-player--player-watch player))
          (bounds (or (etaf-pip-bounds etaf-video-player--pip-id)
-                     '(:width-px 464 :height-px 288 :cols 58 :rows 18 :cell-w 8 :cell-h 16)))
-         (px-w (plist-get bounds :width-px))
-         (cols (plist-get bounds :cols))
-         (rows (plist-get bounds :rows))
-         (cw (plist-get bounds :cell-w))
-         (lh (plist-get bounds :cell-h))
+                     (etaf-video-player--pip-default-bounds)))
+         (px-w (plist-get bounds :width-px)) (cols (plist-get bounds :cols))
+         (rows (plist-get bounds :rows)) (cw (plist-get bounds :cell-w))
          (spec (etaf-value (etaf-video-player--player-spec-ref player)))
-         (mode (etaf-value (etaf-video-player--player-mode-ref player)))
-         (aspect-ov (etaf-value (etaf-video-player--player-aspect-ref player)))
          (sub-on (and (etaf-value (etaf-video-player--player-subtitle-on-ref player)) t))
          (caption-row (and sub-on (not (etaf-video-player--mpv-p player)) (>= rows 9)))
-         (trans-rows (if (>= rows 8) 3 2))
-         (vrows (max 2 (- rows (if caption-row 1 0) trans-rows)))
+         (vrows (max 2 (- rows (if caption-row 1 0) (if (>= rows 8) 3 2))))
          (clk (or (etaf-video-player--player-clock-text player) "00:00"))
          (dur-str (or (etaf-video-player--player-duration-text player) "00:00"))
          (time-txt (cond ((>= cols 52) (format "%s / %s" clk dur-str))
-                         ((>= cols 30) clk)
-                         (t "")))
+                         ((>= cols 30) clk) (t "")))
          (sub-line (or (etaf-video-player--player-subtitle-text player) ""))
-         (on-prev (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-previous)))
-         (on-next (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-next))))
-    (etaf-view
-     (column :width (list 'px px-w) :height (list 'lh rows)
-             :item-gap '(lh 0) :overflow 'hidden
-             :background-color (etaf-video-player-color :stage)
-             :color (etaf-video-player-color :ink)
-             :keys (etaf-video-player--pip-keys player)
-             :on-dismiss (lambda () (etaf-video-player--pip-close player t))
-       (etaf-media-watch-stage
-        :watch watch :src spec :mode mode
-        :handle (etaf-video-player--player-pip-handle player)
-        :aspect (etaf-video-player--aspect spec aspect-ov)
-        :stage-cols cols :stage-rows vrows :cw cw :lh lh
-        :scrim-bg (etaf-video-player-color :stage)
-        :device-pixel-ratio etaf-video-player-device-pixel-ratio
-        :display-fps etaf-video-player-display-fps
-        :autoplay t
-        :show-subtitle caption-row
-        :subtitle-ref etaf-video-player--pip-subtitle-ref
-        :subtitle-text (if (string-empty-p sub-line) "" (concat "CC  " sub-line)))
-       (etaf-video-player--view-cinema-deck
-        :watch watch :px-w px-w :cols cols :rows rows :cw cw
-        :playing-ref (etaf-video-player--player-playing-ref player)
-        :audio-ref (etaf-video-player--player-audio-ref player)
-        :volume-ref (etaf-video-player--player-volume-ref player)
-        :speed-ref (etaf-video-player--player-speed-ref player)
-        :subtitle-on-ref (etaf-video-player--player-subtitle-on-ref player)
-        :progress-ref (etaf-video-player--player-progress-ref player)
-        :progress-fill-ref etaf-video-player--pip-progress-fill-ref
-        :progress-id 'video-pip-progress
-        :time-ref etaf-video-player--pip-time-ref :time-text time-txt
-        :on-seek (lambda (pct) (etaf-video-player--player-seek-percent player pct))
-        :on-prev on-prev :on-next on-next
-        :on-toggle-sub (lambda () (etaf-video-player--in-buffer player #'etaf-video-player--subtitle-toggle-command)))))))
+         (stage-node
+          (etaf-node
+           'etaf-media-watch-stage
+           (list :watch watch :src spec
+                 :mode (etaf-value (etaf-video-player--player-mode-ref player))
+                 :handle (etaf-video-player--player-pip-handle player)
+                 :aspect (etaf-video-player--aspect
+                          spec (etaf-value (etaf-video-player--player-aspect-ref player)))
+                 :stage-cols cols :stage-rows vrows :cw cw :lh (plist-get bounds :cell-h)
+                 :scrim-bg (etaf-video-player-color :stage)
+                 :device-pixel-ratio etaf-video-player-device-pixel-ratio
+                 :display-fps etaf-video-player-display-fps :autoplay t
+                 :show-subtitle caption-row :subtitle-ref etaf-video-player--pip-subtitle-ref
+                 :subtitle-text (if (string-empty-p sub-line) "" (concat "CC  " sub-line)))
+           nil)))
+    (if (< rows 8)
+        (etaf-node
+         'etaf-media-pip-shell
+         (list :title (etaf-video-player--title spec)
+               :playing (etaf-value (etaf-video-player--player-playing-ref player))
+               :duration (plist-get spec :duration) :video-view stage-node
+               :on-toggle (lambda () (etaf-video-player--toggle-playback-for player))
+               :on-close (lambda () (etaf-video-player--pip-close player t))
+               :on-restore (lambda () (etaf-video-player--pip-return player))
+               :palette (etaf-video-player--pip-theme-colors) :compact t)
+         nil)
+      (etaf-view
+       (column :width (list 'px px-w) :height (list 'lh rows)
+               :item-gap '(lh 0) :overflow 'hidden
+               :background-color (etaf-video-player-color :stage)
+               :color (etaf-video-player-color :ink)
+               :keys (etaf-video-player--pip-keys player)
+               :on-dismiss (lambda () (etaf-video-player--pip-close player t))
+         (expr stage-node)
+         (etaf-video-player--view-cinema-deck
+          :watch watch :px-w px-w :cols cols :rows rows :cw cw
+          :playing-ref (etaf-video-player--player-playing-ref player)
+          :audio-ref (etaf-video-player--player-audio-ref player)
+          :volume-ref (etaf-video-player--player-volume-ref player)
+          :speed-ref (etaf-video-player--player-speed-ref player)
+          :subtitle-on-ref (etaf-video-player--player-subtitle-on-ref player)
+          :progress-ref (etaf-video-player--player-progress-ref player)
+          :progress-fill-ref etaf-video-player--pip-progress-fill-ref
+          :progress-id 'video-pip-progress
+          :time-ref etaf-video-player--pip-time-ref :time-text time-txt
+          :on-seek (lambda (pct) (etaf-video-player--player-seek-percent player pct))
+          :on-prev (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-previous))
+          :on-next (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-next))
+          :on-toggle-sub (lambda () (etaf-video-player--in-buffer player #'etaf-video-player--subtitle-toggle-command))))))))
 
 (defun etaf-video-player-toggle-pip ()
   "Toggle floating adaptive Picture-in-Picture via `etaf-media-watch-toggle-pip'."

@@ -13,6 +13,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-term-theme)
+(require 'etaf-term-render)
 
 ;; Native module functions provided by `etaf-term-vt'.
 (declare-function etaf-term-vt--abi-version "etaf-term-vt" ())
@@ -113,7 +114,10 @@
 
 (defun etaf-term--native-version ()
   "Return loaded native VT version string, or nil when unavailable."
-  (when (ignore-errors (etaf-term--load-native))
+  (when (and (etaf-term--native-available-p)
+             (condition-case nil
+                 (etaf-term--load-native)
+               ((module-open-failed file-error) nil)))
     (etaf-term-vt--version)))
 
 ;; ---- Command record model (OSC 133) ----
@@ -167,11 +171,6 @@
   (headless-p nil)
   (closed-p nil))
 
-(defun etaf-term--blank-row-model ()
-  "Return a default empty pure-ETAF row model plist."
-  (list :prompt-p nil :wrap-p nil :wrap-cont-p nil :plain ""
-        :nodes (list (etaf-node 'text nil (list " ")))))
-
 (defun etaf-term--ensure-row-storage (pane _cols rows)
   "Ensure PANE's `raw-rows', `row-flags' and `row-refs' vectors match ROWS."
   (unless (and (vectorp (etaf-term--pane-row-refs pane))
@@ -212,12 +211,11 @@
 
 (defun etaf-term--pane-capture-block-output (pane)
   "Extract clean output text for PANE's active OSC 133 command block."
-  (when-let* ((h (etaf-term--pane-handle pane)))
-    (let* ((plain (ignore-errors (etaf-term-vt--format-plain h)))
-           (start-len (or (etaf-term--pane-output-capture-start pane) 0)))
-      (if (and (stringp plain) (>= (length plain) start-len))
-          (string-trim (substring plain start-len))
-        (string-trim (or plain ""))))))
+  (let ((plain (etaf-term--pane-plain-text pane))
+        (start-len (or (etaf-term--pane-output-capture-start pane) 0)))
+    (if (>= (length plain) start-len)
+        (string-trim (substring plain start-len))
+      (string-trim plain))))
 
 (defun etaf-term--pane-handle-events (pane events)
   "Process drained native VT EVENTS on PANE."
@@ -235,9 +233,7 @@
              ('output-start
               (etaf-set-value (etaf-term--pane-status-ref pane) 'working)
               (let* ((cmd (or (plist-get pl :command) ""))
-                     (plain-now (or (ignore-errors
-                                      (etaf-term-vt--format-plain (etaf-term--pane-handle pane)))
-                                    ""))
+                     (plain-now (etaf-term--pane-plain-text pane))
                      (blk (etaf-term--block-make
                            :command (if (string-empty-p cmd) "(command)" cmd)
                            :cwd (or (etaf-value (etaf-term--pane-pwd-ref pane))
@@ -515,18 +511,19 @@ Return (ENV-LIST . TEMP-DIR-OR-NIL)."
               (etaf-term-vt--create-headless cols rows etaf-term-scrollback-limit))
       (let* ((sock-path (make-temp-name
                          (expand-file-name "etaf-term-wake-" temporary-file-directory)))
-             (server (ignore-errors
-                       (make-network-process
-                        :name (format "etaf-term-wake-%s" id)
-                        :family 'local
-                        :server t
-                        :service sock-path
-                        :noquery t
-                        :coding 'binary
-                        :log (lambda (_srv client _msg)
-                               (push client (etaf-term--pane-wake-clients pane)))
-                        :filter (lambda (_proc _chunk)
-                                  (etaf-term--pane-schedule-poll pane)))))
+             (server (condition-case nil
+                         (make-network-process
+                          :name (format "etaf-term-wake-%s" id)
+                          :family 'local
+                          :server t
+                          :service sock-path
+                          :noquery t
+                          :coding 'binary
+                          :log (lambda (_srv client _msg)
+                                 (push client (etaf-term--pane-wake-clients pane)))
+                          :filter (lambda (_proc _chunk)
+                                    (etaf-term--pane-schedule-poll pane)))
+                       ((file-error process-error) nil)))
              (shell-prep (etaf-term--prepare-shell-env prog env))
              (final-env (car shell-prep))
              (temp-zdot (cdr shell-prep)))
@@ -607,19 +604,24 @@ Return (ENV-LIST . TEMP-DIR-OR-NIL)."
       (cancel-timer tm)
       (setf (etaf-term--pane-poll-timer pane) nil))
     (when-let* ((h (etaf-term--pane-handle pane)))
-      (ignore-errors (etaf-term-vt--close h)))
+      (setf (etaf-term--pane-handle pane) nil)
+      (etaf-term-vt--close h))
     (dolist (cl (etaf-term--pane-wake-clients pane))
-      (when (process-live-p cl) (ignore-errors (delete-process cl))))
+      (when (process-live-p cl) (delete-process cl)))
     (setf (etaf-term--pane-wake-clients pane) nil)
     (when-let* ((srv (etaf-term--pane-wake-server pane)))
-      (when (process-live-p srv) (ignore-errors (delete-process srv)))
+      (when (process-live-p srv) (delete-process srv))
       (setf (etaf-term--pane-wake-server pane) nil))
     (when-let* ((sp (etaf-term--pane-wake-sock-path pane)))
-      (when (file-exists-p sp) (ignore-errors (delete-file sp)))
-      (setf (etaf-term--pane-wake-sock-path pane) nil))
+      (setf (etaf-term--pane-wake-sock-path pane) nil)
+      (condition-case nil
+          (when (file-exists-p sp) (delete-file sp))
+        (file-error nil)))
     (when-let* ((zd (etaf-term--pane-zdotdir-temp pane)))
-      (when (file-directory-p zd) (ignore-errors (delete-directory zd t)))
-      (setf (etaf-term--pane-zdotdir-temp pane) nil))))
+      (setf (etaf-term--pane-zdotdir-temp pane) nil)
+      (condition-case nil
+          (when (file-directory-p zd) (delete-directory zd t))
+        (file-error nil)))))
 
 (provide 'etaf-term-backend)
 ;;; etaf-term-backend.el ends here

@@ -15,6 +15,7 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-bili-theme)
+(require 'etaf-bili-danmaku)
 (require 'etaf-bili-service)
 (require 'etaf-bili-store)
 
@@ -184,20 +185,32 @@
               (etaf-media-watch-ref watch :pip-active))
         watch))))
 
+(defun etaf-bili--initial-dm-slots ()
+  "Return stored initial danmaku display option refs plist for a new session."
+  (list :watch-danmaku-enabled-ref
+        (etaf-ref (and (etaf-bili-store-pref-get "danmaku" t) t))
+        :watch-danmaku-list-ref (etaf-ref nil)
+        :watch-dm-area-ref
+        (etaf-ref (etaf-bili--pref-sym "dm-area" 'half '(quarter half full)))
+        :watch-dm-opacity-ref
+        (etaf-ref (max 10 (min 100 (round (or (etaf-bili-store-pref-get "dm-opacity" 80) 80)))))
+        :watch-dm-size-ref
+        (etaf-ref (etaf-bili--pref-sym "dm-size" 'medium '(small medium large)))
+        :watch-dm-density-ref
+        (etaf-ref (etaf-bili--pref-sym "dm-density" 'medium '(low medium high)))
+        :watch-dm-scroll-ref
+        (etaf-ref (and (etaf-bili-store-pref-get "dm-scroll" t) t))
+        :watch-dm-top-ref
+        (etaf-ref (and (etaf-bili-store-pref-get "dm-top" t) t))
+        :watch-dm-bottom-ref
+        (etaf-ref (and (etaf-bili-store-pref-get "dm-bottom" nil) t))))
+
 (cl-defun etaf-bili-session-create (&key client)
   "Create a headless session with CLIENT, or `etaf-bili-client-factory'.
 Nil factory selects the default curl client.  Creation sends no requests."
   (let* ((pref-audio (etaf-bili-store-pref-get "audio" t))
          (pref-vol (or (etaf-bili-store-pref-get "volume" 100) 100))
          (pref-speed (or (etaf-bili-store-pref-get "speed" 1) 1))
-         (pref-danmaku (etaf-bili-store-pref-get "danmaku" t))
-         (pref-dm-area (etaf-bili--pref-sym "dm-area" 'half '(quarter half full)))
-         (pref-dm-opacity (or (etaf-bili-store-pref-get "dm-opacity" 80) 80))
-         (pref-dm-size (etaf-bili--pref-sym "dm-size" 'medium '(small medium large)))
-         (pref-dm-density (etaf-bili--pref-sym "dm-density" 'medium '(low medium high)))
-         (pref-dm-scroll (etaf-bili-store-pref-get "dm-scroll" t))
-         (pref-dm-top (etaf-bili-store-pref-get "dm-top" t))
-         (pref-dm-bottom (etaf-bili-store-pref-get "dm-bottom" nil))
          (pref-pip-size (etaf-bili--pref-sym "pip-size" 'medium '(small medium large)))
          (pref-pip-corner (etaf-bili--pref-sym "pip-corner" 'bottom-right
                                                '(bottom-right bottom-left top-left top-right)))
@@ -209,7 +222,8 @@ Nil factory selects the default curl client.  Creation sends no requests."
                  session-box watch-handle pip-handle
                  pref-speed pref-vol pref-audio pref-pip-size pref-pip-corner))
          (session
-          (etaf-bili--session--make
+          (apply
+           #'etaf-bili--session--make
            :client (or client (if etaf-bili-client-factory
                                   (funcall etaf-bili-client-factory)
                                 (etaf-bili-make-client)))
@@ -231,11 +245,8 @@ Nil factory selects the default curl client.  Creation sends no requests."
            :loading-more-ref (etaf-ref nil)
            :account-ref (etaf-ref nil) :account-menu-ref (etaf-ref nil)
            :login-ref (etaf-ref nil)
-           :watch watch
-           :watch-handle watch-handle
-           :pip-handle pip-handle
-           :watch-source-ref (etaf-ref nil)
-           :watch-tab-ref (etaf-ref 'parts)
+           :watch watch :watch-handle watch-handle :pip-handle pip-handle
+           :watch-source-ref (etaf-ref nil) :watch-tab-ref (etaf-ref 'parts)
            :watch-theater-ref (etaf-ref nil)
            :watch-fullscreen-ref (etaf-media-watch-ref watch :fullscreen)
            :watch-drawer-ref (etaf-ref nil)
@@ -253,28 +264,16 @@ Nil factory selects the default curl client.  Creation sends no requests."
            :watch-subtitle-index-ref (etaf-ref nil)
            :watch-subtitle-cues-ref (etaf-ref nil)
            :watch-subtitle-filter-ref (etaf-ref "")
-           :watch-danmaku-enabled-ref (etaf-ref (and pref-danmaku t))
-           :watch-danmaku-list-ref (etaf-ref nil)
-           :watch-dm-area-ref (etaf-ref pref-dm-area)
-           :watch-dm-opacity-ref (etaf-ref (max 10 (min 100 (round pref-dm-opacity))))
-           :watch-dm-size-ref (etaf-ref pref-dm-size)
-           :watch-dm-density-ref (etaf-ref pref-dm-density)
-           :watch-dm-scroll-ref (etaf-ref (and pref-dm-scroll t))
-           :watch-dm-top-ref (etaf-ref (and pref-dm-top t))
-           :watch-dm-bottom-ref (etaf-ref (and pref-dm-bottom t))
            :watch-chapters-ref (etaf-ref nil)
            :watch-comments-ref (etaf-ref nil)
            :watch-related-ref (etaf-ref nil)
-           :watch-liked-ref (etaf-ref nil)
-           :watch-coined-ref (etaf-ref nil)
-           :watch-faved-ref (etaf-ref nil)
-           :watch-toviewed-ref (etaf-ref nil)
+           :watch-liked-ref (etaf-ref nil) :watch-coined-ref (etaf-ref nil)
+           :watch-faved-ref (etaf-ref nil) :watch-toviewed-ref (etaf-ref nil)
            :watch-progress-ref (etaf-media-watch-ref watch :progress)
            :pip-active-ref (etaf-media-watch-ref watch :pip-active)
-           :pip-src-ref (etaf-ref nil)
-           :pip-error-ref (etaf-ref nil)
-           :pip-cc-ref (etaf-ref nil)
-           :pip-dm-ref (etaf-ref nil))))
+           :pip-src-ref (etaf-ref nil) :pip-error-ref (etaf-ref nil)
+           :pip-cc-ref (etaf-ref nil) :pip-dm-ref (etaf-ref nil)
+           (etaf-bili--initial-dm-slots))))
     (setcar session-box session)
     session))
 
@@ -622,10 +621,34 @@ Preserves all original keys (:mode :keyword :status :loading :items :selected
     (puthash (cons bvid 0) (list :source source :at now)
              (etaf-bili--session-play-cache session))))
 
+(defun etaf-bili--request-play (session req fallback-bvid fallback-title on-ready)
+  "Send `:play' REQ for SESSION and invoke ON-READY with resolved stream."
+  (let ((token (cl-incf (etaf-bili--session-play-request session))))
+    (etaf-batch
+      (etaf-set-value (etaf-bili--session-play-loading-ref session) t)
+      (etaf-set-value (etaf-bili--session-watch-play-error-ref session) nil)
+      (etaf-bili--status session "正在获取播放地址…"))
+    (etaf-bili-client-call
+     (etaf-bili--session-client session) req
+     (lambda (reply)
+       (when (and (not (etaf-bili--session-disposed session))
+                  (= token (etaf-bili--session-play-request session)))
+         (etaf-batch
+           (etaf-set-value (etaf-bili--session-play-loading-ref session) nil)
+           (if-let* ((source (plist-get reply :ok)))
+               (let ((rbvid (or (plist-get source :bvid) fallback-bvid)))
+                 (etaf-bili--cache-source session rbvid (plist-get source :cid) source)
+                 (etaf-bili--status
+                  session (format "播放：%s"
+                                  (or (plist-get source :title) fallback-title "")))
+                 (funcall on-ready source))
+             (let ((err (or (plist-get reply :error) "未知错误")))
+               (etaf-set-value (etaf-bili--session-watch-play-error-ref session) err)
+               (etaf-bili--status session (concat "播放失败：" err))
+               (etaf-bili--toast session (concat "播放失败：" err) 'error)))))))))
+
 (defun etaf-bili-play-target (session target on-ready &optional cid qn force-refresh)
-  "Resolve stream for TARGET (`:bvid' or `:aid' plist) and call ON-READY.
-Uses TTL cache unless FORCE-REFRESH or QN is explicitly given.  Play failures
-set status and show a non-destructive toast rather than wiping the gallery."
+  "Resolve stream for TARGET (`:bvid' or `:aid' plist) and call ON-READY."
   (let* ((bvid (plist-get target :bvid))
          (aid (plist-get target :aid))
          (want-qn (or qn (etaf-bili-store-pref-get "quality" etaf-bili-preferred-quality)))
@@ -635,38 +658,17 @@ set status and show a non-destructive toast rather than wiping the gallery."
         (progn
           (etaf-bili--status session (format "播放：%s" (or (plist-get cached :title) bvid)))
           (funcall on-ready cached))
-      (let ((token (cl-incf (etaf-bili--session-play-request session)))
-            (req (append (list :op :play)
-                         (when bvid (list :bvid bvid))
-                         (when (and (not bvid) aid) (list :aid aid))
-                         (when cid (list :cid cid))
-                         (when want-qn (list :qn want-qn)))))
-        (etaf-batch
-          (etaf-set-value (etaf-bili--session-play-loading-ref session) t)
-          (etaf-set-value (etaf-bili--session-watch-play-error-ref session) nil)
-          (etaf-bili--status session "正在获取播放地址…"))
-        (etaf-bili-client-call
-         (etaf-bili--session-client session) req
-         (lambda (reply)
-           (when (and (not (etaf-bili--session-disposed session))
-                      (= token (etaf-bili--session-play-request session)))
-             (etaf-batch
-               (etaf-set-value (etaf-bili--session-play-loading-ref session) nil)
-               (if-let* ((source (plist-get reply :ok)))
-                   (let ((resolved-bvid (or (plist-get source :bvid) bvid))
-                         (resolved-cid (plist-get source :cid)))
-                     (etaf-bili--cache-source session resolved-bvid resolved-cid source)
-                     (etaf-bili--status session (format "播放：%s" (or (plist-get source :title) "")))
-                     (funcall on-ready source))
-                 (let ((err (or (plist-get reply :error) "未知错误")))
-                   (etaf-set-value (etaf-bili--session-watch-play-error-ref session) err)
-                   (etaf-bili--status session (concat "播放失败：" err))
-                   (etaf-bili--toast session (concat "播放失败：" err) 'error)))))))))))
+      (etaf-bili--request-play
+       session
+       (append (list :op :play)
+               (when bvid (list :bvid bvid))
+               (when (and (not bvid) aid) (list :aid aid))
+               (when cid (list :cid cid))
+               (when want-qn (list :qn want-qn)))
+       bvid nil on-ready))))
 
 (defun etaf-bili-play-selected (session on-ready)
-  "Resolve SESSION's selected stream and call ON-READY with its source.
-Uses a TTL-bounded stream cache; failures report on the status line and toast
-without replacing the gallery."
+  "Resolve SESSION's selected stream and call ON-READY with its source."
   (when-let* ((row (etaf-bili-selected-row session)))
     (let ((bvid (plist-get row :bvid)))
       (if (and (equal bvid (etaf-bili--session-play-bvid session))
@@ -676,28 +678,9 @@ without replacing the gallery."
             (etaf-bili--status session (format "播放：%s" (or (plist-get source :title)
                                                               (plist-get row :title))))
             (funcall on-ready source))
-        (let ((token (cl-incf (etaf-bili--session-play-request session))))
-          (etaf-batch
-            (etaf-set-value (etaf-bili--session-play-loading-ref session) t)
-            (etaf-set-value (etaf-bili--session-watch-play-error-ref session) nil)
-            (etaf-bili--status session "正在获取播放地址…"))
-          (etaf-bili-client-call
-           (etaf-bili--session-client session) (list :op :play :bvid bvid)
-           (lambda (reply)
-             (when (and (not (etaf-bili--session-disposed session))
-                        (= token (etaf-bili--session-play-request session)))
-               (etaf-batch
-                 (etaf-set-value (etaf-bili--session-play-loading-ref session) nil)
-                 (if-let* ((source (plist-get reply :ok)))
-                     (progn
-                       (etaf-bili--cache-source session bvid (plist-get source :cid) source)
-                       (etaf-bili--status session (format "播放：%s" (or (plist-get source :title)
-                                                                         (plist-get row :title))))
-                       (funcall on-ready source))
-                   (let ((error (or (plist-get reply :error) "未知错误")))
-                     (etaf-set-value (etaf-bili--session-watch-play-error-ref session) error)
-                     (etaf-bili--status session (concat "播放失败：" error))
-                     (etaf-bili--toast session (concat "播放失败：" error) 'error))))))))))))
+        (etaf-bili--request-play
+         session (list :op :play :bvid bvid)
+         bvid (plist-get row :title) on-ready)))))
 
 (defun etaf-bili--load-watch-companions (session source &optional on-cloud-resume)
   "Load subtitles, chapters, danmaku, comments and related videos for SOURCE."
@@ -788,10 +771,18 @@ without replacing the gallery."
                (setf (etaf-bili--session-watch-subtitle-cues session) cues)
                (etaf-set-value (etaf-bili--session-watch-subtitle-cues-ref session) cues)))))))))
 
+(defvar etaf-bili--subtitle-vec-memo nil
+  "Memoized `(CUES . VECTOR)' pair avoiding per-tick `vconcat' consing.")
+
 (defun etaf-bili-subtitle-at (cues seconds)
   "Binary-search sorted CUES `(START END TEXT)' for SECONDS."
   (when (and cues (numberp seconds))
-    (let ((vec (if (vectorp cues) cues (vconcat cues))))
+    (let ((vec (cond ((vectorp cues) cues)
+                     ((eq cues (car etaf-bili--subtitle-vec-memo))
+                      (cdr etaf-bili--subtitle-vec-memo))
+                     (t (let ((v (vconcat cues)))
+                          (setq etaf-bili--subtitle-vec-memo (cons cues v))
+                          v)))))
       (let ((low 0) (high (1- (length vec))) (found nil))
         (while (<= low high)
           (let* ((mid (/ (+ low high) 2))
@@ -802,19 +793,6 @@ without replacing the gallery."
                   ((>= seconds end) (setq low (1+ mid)))
                   (t (setq found (nth 2 cue) low (1+ high))))))
         found))))
-
-(defun etaf-bili-danmaku-window (entries seconds &optional span limit)
-  "Return up to LIMIT danmaku entries within [SECONDS - SPAN, SECONDS]."
-  (when (and entries (numberp seconds))
-    (let ((from (max 0.0 (- seconds (or span 4.5))))
-          (to (+ seconds 0.4))
-          (cap (or limit 3))
-          (res nil))
-      (dolist (item entries)
-        (let ((tm (plist-get item :time)))
-          (when (and (>= tm from) (<= tm to))
-            (push item res))))
-      (seq-take (nreverse res) cap))))
 
 (defun etaf-bili-extract-timestamps (text)
   "Extract `(SECONDS . LABEL)' pairs from `MM:SS' or `HH:MM:SS' tokens in TEXT."

@@ -253,10 +253,8 @@ top-level document block rhythm."
        (expr views)))))
 
 (defun etaf-md--palette-value (palette key)
-  "Return KEY's colour from PALETTE, in alist or plist form.
-A theme palette is an alist; a hand-built one may be a plist.  Both reach
-the same component, so the lookup accepts either."
-  (or (alist-get key palette) (plist-get palette key)))
+  "Return KEY's colour from PALETTE, in alist or plist form."
+  (etaf-doc-theme-color palette key))
 
 (defun etaf-md-surface (env word)
   "Return surface WORD as a colour for ENV, or nil for none."
@@ -333,7 +331,12 @@ editing lines above the container never resets its interactive state."
   "Return messages for CHILD's attributes that break ENV's declaration."
   (let* ((entry (etaf-md--accepts env child))
          (attrs (etaf-md-node-attrs child))
-         (decls (etaf-md--declarations
+         (decls (mapcar
+                 (lambda (d)
+                   (cons (if (keywordp (car d))
+                             (car d)
+                           (intern (format ":%s" (car d))))
+                         (cdr d)))
                  (plist-get (and (consp (cdr-safe entry)) (cdr entry)) :attrs)))
          (problems nil))
     (cond
@@ -346,8 +349,8 @@ editing lines above the container never resets its interactive state."
         (let* ((key (car decl))
                (value (plist-get attrs key))
                (problem (and value
-                             (etaf-md--value-problem
-                              key (cdr decl) value 'document))))
+                             (etaf-doc-protocol-validate-value
+                              key (cdr decl) value 'document 'en))))
           (cond ((and (plist-get (cdr decl) :required) (null value))
                  (push (format "%s is required"
                                (substring (symbol-name key) 1))

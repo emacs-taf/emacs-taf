@@ -237,5 +237,78 @@ Return PATH on success, or nil when ENTRIES is empty."
         (insert (etaf-bili--danmaku-compile-ass entries opts))))
     path))
 
+;;; O(log N) Sorted Vector Danmaku Lookup
+
+(defvar etaf-bili--danmaku-vec-memo nil
+  "Memoized `(ENTRIES . SORTED-VECTOR)' pair for `O(log N)' danmaku lookup.")
+
+(defun etaf-bili--danmaku-sorted-vec (entries)
+  "Return a vector of danmaku ENTRIES sorted ascending by `:time', memoized."
+  (cond
+   ((vectorp entries) entries)
+   ((eq entries (car etaf-bili--danmaku-vec-memo))
+    (cdr etaf-bili--danmaku-vec-memo))
+   (t
+    (let ((sorted-p t)
+          (prev -1.0)
+          (tail entries))
+      (while (and sorted-p tail)
+        (let ((tm (float (or (plist-get (car tail) :time) 0.0))))
+          (if (< tm prev)
+              (setq sorted-p nil)
+            (setq prev tm tail (cdr tail)))))
+      (let ((vec (vconcat (if sorted-p
+                              entries
+                            (sort (copy-sequence entries)
+                                  (lambda (a b)
+                                    (< (or (plist-get a :time) 0.0)
+                                       (or (plist-get b :time) 0.0))))))))
+        (setq etaf-bili--danmaku-vec-memo (cons entries vec))
+        vec)))))
+
+(defun etaf-bili--danmaku-lower-bound (vec from)
+  "Return lowest index in sorted danmaku VEC with `:time' >= FROM (`O(log N)')."
+  (let ((lo 0)
+        (hi (length vec)))
+    (while (< lo hi)
+      (let* ((mid (/ (+ lo hi) 2))
+             (tm (or (plist-get (aref vec mid) :time) 0.0)))
+        (if (< tm from)
+            (setq lo (1+ mid))
+          (setq hi mid))))
+    lo))
+
+(defun etaf-bili--danmaku-slice (entries from limit)
+  "Return up to LIMIT danmaku items starting at FROM via `O(log N)' search."
+  (when entries
+    (let* ((vec (etaf-bili--danmaku-sorted-vec entries))
+           (len (length vec)))
+      (when (> len 0)
+        (let* ((idx (etaf-bili--danmaku-lower-bound vec from))
+               (start (if (< idx len) idx 0))
+               (end (min len (+ start (max 0 limit))))
+               (res nil))
+          (while (< start end)
+            (push (aref vec start) res)
+            (setq start (1+ start)))
+          (nreverse res))))))
+
+(defun etaf-bili-danmaku-window (entries seconds &optional span limit)
+  "Return up to LIMIT danmaku entries within [SECONDS - SPAN, SECONDS]."
+  (when (and entries (numberp seconds))
+    (let* ((from (max 0.0 (- seconds (or span 4.5))))
+           (to (+ seconds 0.4))
+           (cap (max 0 (or limit 3)))
+           (vec (etaf-bili--danmaku-sorted-vec entries))
+           (len (length vec))
+           (idx (etaf-bili--danmaku-lower-bound vec from))
+           (res nil)
+           (count 0))
+      (while (and (< idx len) (< count cap)
+                  (<= (or (plist-get (aref vec idx) :time) 0.0) to))
+        (push (aref vec idx) res)
+        (setq idx (1+ idx) count (1+ count)))
+      (nreverse res))))
+
 (provide 'etaf-bili-danmaku)
 ;;; etaf-bili-danmaku.el ends here

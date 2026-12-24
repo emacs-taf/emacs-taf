@@ -31,43 +31,29 @@
          (acc (plist-get p :accent))
          (asoft (plist-get p :accent-soft))
          (ok (plist-get p :ok))
-         (ok-soft (plist-get p :ok-soft))
          (warn (plist-get p :warn))
-         (warn-soft (plist-get p :warn-soft))
          (danger (plist-get p :danger))
-         (danger-soft (plist-get p :danger-soft))
-         (vio (plist-get p :violet))
-         (vio-soft (plist-get p :violet-soft))
          (dark-p (plist-get p :dark-p))
-         (orange (etaf-color-legible
-                  (etaf-color-mix warn danger 0.36) bg 4.5))
-         (orange-soft (etaf-color-mix bg orange (if dark-p 0.22 0.13))))
-    (list :subtle s2
-          :raised s1
+         (orange (etaf-color-legible (etaf-color-mix warn danger 0.36) bg 4.5)))
+    (list :subtle s2 :raised s1
           :pressed (plist-get p :border-subtle)
           :line (plist-get p :border-subtle)
           :faint (plist-get p :border-strong)
-          :cover s2
-          :sel (or (plist-get p :select) asoft)
-          :accent-text acc
-          :quote acc
+          :cover s2 :sel (or (plist-get p :select) asoft)
+          :accent-text acc :quote acc
           :plank-face (if dark-p s2 s3)
           :plank-top (if dark-p s3 s1)
           :plank-edge (if dark-p (plist-get p :sidebar)
                         (etaf-color-mix s3 ink 0.14))
           :gold warn
-          :red danger
-          :red-soft danger-soft
+          :red danger :red-soft (plist-get p :danger-soft)
           :orange orange
-          :orange-soft orange-soft
-          :yellow warn
-          :yellow-soft warn-soft
-          :green ok
-          :green-soft ok-soft
-          :blue acc
-          :blue-soft asoft
-          :purple vio
-          :purple-soft vio-soft)))
+          :orange-soft (etaf-color-mix bg orange (if dark-p 0.22 0.13))
+          :yellow warn :yellow-soft (plist-get p :warn-soft)
+          :green ok :green-soft (plist-get p :ok-soft)
+          :blue acc :blue-soft asoft
+          :purple (plist-get p :violet)
+          :purple-soft (plist-get p :violet-soft))))
 
 (etaf-define-app-theme etaf-reader
   :default 'bookshop
@@ -80,53 +66,49 @@
   (let ((ap (cdr (etaf-app-theme-spec 'etaf-reader))))
     (cond ((eq etaf-reader-theme 'sepia) 'sepia)
           ((memq ap '(light dark sepia)) ap)
-          ((plist-get (etaf-dual-theme-palette :app 'etaf-reader) :dark-p)
-           'dark)
+          ((plist-get (etaf-dual-theme-palette :app 'etaf-reader) :dark-p) 'dark)
           (t 'light))))
 
 (defconst etaf-reader--sepia-palette
-  (let ((p (etaf-host-theme-palette
-            :mode 'light :curated t :aliases t
-            :bg "#f6efdf" :fg "#3b3225" :surface-1 "#fbf6ea"
-            :surface-2 "#f0e7d3" :surface-3 "#e8dcc3" :track "#f0e7d3"
-            :accent "#8a6a2f" :accent-fg "#FFFFFF" :accent-soft "#ece0c6"
-            :select "#e2d2ae" :ok "#2E7D5B" :ok-soft "#dfe8d4"
-            :warn "#8a6a2f" :warn-soft "#e9db9f"
-            :danger "#b0453a" :danger-soft "#f0dcd4" :danger-border "#b0453a")))
-    (let ((enriched (append (list :violet "#6e5590" :violet-soft "#e7dff0"
-                                  :sidebar "#f0e7d3")
-                            p)))
-      (append (list :cover "#efe4cd" :quote "#7a6440"
-                    :plank-face "#e8dcc3" :plank-top "#fbf6ea"
-                    :plank-edge "#d6c6a4")
-              (etaf-reader--derive enriched)
-              enriched)))
+  (let* ((p (etaf-host-theme-palette
+             :mode 'light :curated t :aliases t
+             :bg "#f6efdf" :fg "#3b3225" :surface-1 "#fbf6ea"
+             :surface-2 "#f0e7d3" :surface-3 "#e8dcc3" :track "#f0e7d3"
+             :accent "#8a6a2f" :accent-fg "#FFFFFF" :accent-soft "#ece0c6"
+             :select "#e2d2ae" :ok "#2E7D5B" :ok-soft "#dfe8d4"
+             :warn "#8a6a2f" :warn-soft "#e9db9f"
+             :danger "#b0453a" :danger-soft "#f0dcd4" :danger-border "#b0453a"))
+         (enriched (append '(:violet "#6e5590" :violet-soft "#e7dff0" :sidebar "#f0e7d3") p)))
+    (append '(:cover "#efe4cd" :quote "#7a6440"
+              :plank-face "#e8dcc3" :plank-top "#fbf6ea" :plank-edge "#d6c6a4")
+            (etaf-reader--derive enriched)
+            enriched))
   "Warm bookshop sepia sub-palette for `etaf-reader'.")
 
-(defun etaf-reader--palette (&optional mode)
-  "Return resolved palette plist for MODE and `etaf-reader-theme'."
+(defun etaf-reader-palette (&optional mode frame)
+  "Return resolved palette plist for MODE, FRAME and `etaf-reader-theme'."
   (let ((req (or mode etaf-reader-theme)))
     (cond
      ((eq req 'sepia)
-      (if (memq (car (etaf-app-theme-spec 'etaf-reader)) '(bookshop))
+      (if (eq (car (etaf-app-theme-spec 'etaf-reader)) 'bookshop)
           etaf-reader--sepia-palette
         (etaf-dual-theme-palette
-         :family 'paper :appearance 'light :derive #'etaf-reader--derive)))
+         :family 'paper :appearance 'light :frame frame
+         :derive #'etaf-reader--derive)))
      ((memq req '(dark light auto))
-      (etaf-dual-theme-palette :app 'etaf-reader :appearance req))
+      (etaf-dual-theme-palette :app 'etaf-reader :appearance req :frame frame))
      (t
-      (etaf-dual-theme-palette :app 'etaf-reader)))))
+      (etaf-dual-theme-palette :app 'etaf-reader :frame frame)))))
 
 (defun etaf-reader-color (key &optional mode)
   "Return palette color named KEY, signaling `etaf-reader-error' if unknown."
-  (or (and (keywordp key) (plist-get (etaf-reader--palette mode) key))
+  (or (and (keywordp key) (plist-get (etaf-reader-palette mode) key))
       (signal 'etaf-reader-error (list (format "Unknown color: %S" key)))))
 
 (defun etaf-reader-format-colors (format &optional mode)
   "Return `(INK . FILL)' for ebook FORMAT under MODE."
-  (let ((p (etaf-reader--palette mode))
-        (fmt (intern (downcase (or format "")))))
-    (pcase fmt
+  (let ((p (etaf-reader-palette mode)))
+    (pcase (intern (downcase (or format "")))
       ('epub (cons (plist-get p :green) (plist-get p :green-soft)))
       ('pdf  (cons (plist-get p :red) (plist-get p :red-soft)))
       ('mobi (cons (plist-get p :orange) (plist-get p :orange-soft)))
@@ -135,7 +117,7 @@
 
 (defun etaf-reader-theme-defaults (&optional mode)
   "Return the ETAF UI token plist for MODE."
-  (let ((p (etaf-reader--palette mode)))
+  (let ((p (etaf-reader-palette mode)))
     (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-disabled-bg (plist-get p :panel2)

@@ -336,7 +336,7 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
          (on-title-cancel (plist-get actions :on-title-cancel))
          (on-start-title (plist-get actions :on-start-title))
          (on-open-page (plist-get actions :on-open-page))
-         (env (list :palette (tabella-doc-palette mode)
+         (env (list :palette (tabella-palette mode)
                     :line-grid nil
                     :open-link (lambda (url)
                                  (when on-open-link (funcall on-open-link url)))

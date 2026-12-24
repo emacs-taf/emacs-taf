@@ -205,6 +205,7 @@ Passing nil for VIEW restores the block's normal rendering.  Signals
 (defun etaf-org--request-async-assets (session)
   "Kick off async background asset jobs for a mounted SESSION."
   (when (buffer-live-p (plist-get session :buffer))
+    (etaf-org--warm-workspace-link-index session)
     (etaf-org-typeset-request
      session (etaf-org--env session) #'etaf-org--refresh-block-assets)
     (etaf-org-qrcode-request session #'etaf-org--refresh-block-assets)
@@ -458,15 +459,16 @@ Return the new theme mode symbol."
 (defun etaf-org--page-background (session)
   "Return the page background SESSION paints, or nil for frame-derived `auto'."
   (when (eq (etaf-org--read session :theme-source) 'palette)
-    (etaf-org-color :bg (etaf-org--session-palette session))))
+    (etaf-doc-theme-color (etaf-org--session-palette session) :bg)))
 
 (defun etaf-org--session-palette (session)
-  "Return SESSION's palette alist."
+  "Return SESSION's normalized palette alist."
   (let ((frame (etaf-org--display-frame session)))
-    (if (eq (etaf-org--read session :theme-source) 'palette)
-        (etaf-doc-theme-resolve
-         (etaf-org--read session :theme) 'etaf-org frame 'etaf-org-error)
-      (etaf-doc-theme-resolve 'auto 'etaf-org frame 'etaf-org-error))))
+    (etaf-doc-theme-palette
+     (if (eq (etaf-org--read session :theme-source) 'palette)
+         (etaf-doc-theme-resolve
+          (etaf-org--read session :theme) 'etaf-org frame 'etaf-org-error)
+       (etaf-doc-theme-resolve 'auto 'etaf-org frame 'etaf-org-error)))))
 
 (defun etaf-org--toc-depth (session)
   "Return SESSION's table of contents depth, or nil when hidden."

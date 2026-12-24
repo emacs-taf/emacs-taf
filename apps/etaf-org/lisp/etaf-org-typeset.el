@@ -4,9 +4,10 @@
 
 ;;; Commentary:
 ;;
-;; Org adapter over `etaf-doc-typeset' for Mermaid diagrams and MathJax display
-;; formulas via the shared QuickJS native worker, plus external `dot'/`graphviz',
-;; `plantuml' and inline `svg' source blocks.
+;; Thin Org adapter over `etaf-doc-typeset' for Mermaid diagrams and MathJax
+;; display formulas via the shared QuickJS native worker, plus external
+;; `dot'/`graphviz', `plantuml' and inline `svg' source blocks backed by
+;; `~/.cache/etaf-doc/'.
 
 ;;; Code:
 
@@ -25,9 +26,9 @@
 
 (defcustom etaf-org-typeset t
   "Whether display formulas and diagram source blocks are drawn as pictures.
-When nil, or when the native QuickJS module is unavailable, blocks keep their
-readable source text.  Rendering never blocks: newly finished pictures repaint
-only their owning block."
+When nil, or when the renderer is unavailable, blocks keep their readable
+source text.  Rendering never blocks: newly finished pictures repaint only
+their owning block."
   :type 'boolean
   :group 'etaf-org)
 
@@ -37,21 +38,18 @@ Each entry is `(LANG . FN)' where FN receives `(BLOCK ENV)' and returns an ETAF
 View, or nil to fall back to the built-in code/diagram renderer.")
 
 (defconst etaf-org-typeset--cache-directory
-  (expand-file-name "typeset/" etaf-org-cache--root-directory)
-  "Directory holding cached SVG files for formulas and Mermaid diagrams.")
+  (etaf-doc-cache-directory 'typeset)
+  "Shared `~/.cache/etaf-doc/typeset/' directory for formulas and Mermaid SVGs.")
 
 (defconst etaf-org-typeset--diagram-directory
-  (expand-file-name "diagrams/" etaf-org-cache--root-directory)
-  "Directory holding cached SVG files for Graphviz/PlantUML/inline SVG blocks.")
+  (etaf-doc-cache-directory 'diagrams)
+  "Shared `~/.cache/etaf-doc/diagrams/' directory for Graphviz/PlantUML/SVG.")
 
 (defconst etaf-org-typeset--scale 2
   "Pixels per point used when sizing rendered SVGs.")
 
 (defconst etaf-org-typeset--picture-version 9
   "Cache-busting pipeline version.")
-
-(defconst etaf-org-typeset--failed-ttl 120
-  "Seconds before a failed typeset entry expires for retry.")
 
 (defconst etaf-org-typeset--math-environments
   '("equation" "equation*" "align" "align*" "aligned" "gather" "gather*"
@@ -62,30 +60,14 @@ View, or nil to fall back to the built-in code/diagram renderer.")
   "LaTeX environment names routed to MathJax instead of highlighted source.")
 
 (defvar etaf-org-typeset--running (make-hash-table :test #'equal)
-  "Render jobs currently in flight, keyed by cache key.")
-
-(defvar etaf-org-typeset--failed (make-hash-table :test #'equal)
-  "Recent parse/render errors keyed by cache key as `(TIMESTAMP . MESSAGE)'.")
-
-(defun etaf-org-typeset-clear-failed ()
-  "Clear cached typeset failures so blocks retry on explicit reload."
-  (clrhash etaf-org-typeset--failed))
-
-(defun etaf-org-typeset--failed-p (key)
-  "Return non-nil when KEY failed within `etaf-org-typeset--failed-ttl' seconds."
-  (when-let* ((entry (gethash key etaf-org-typeset--failed)))
-    (if (and (consp entry)
-             (< (- (float-time) (car entry)) etaf-org-typeset--failed-ttl))
-        t
-      (remhash key etaf-org-typeset--failed)
-      nil)))
-
-(defun etaf-org-typeset--record-failure (key message)
-  "Record failure MESSAGE for KEY with current timestamp."
-  (puthash key (cons (float-time) message) etaf-org-typeset--failed))
+  "Native render jobs currently in flight, keyed by cache key.")
 
 (defvar etaf-org-typeset--native-hinted nil
   "Non-nil after hinting once per session about prebuilt native rendering.")
+
+(defun etaf-org-typeset-clear-failed ()
+  "Clear cached typeset failures so blocks retry on explicit reload."
+  (etaf-doc-typeset-clear-failed))
 
 (defun etaf-org-typeset--native-info ()
   "Return engine metadata plist when the native module is loaded, else nil."
@@ -111,22 +93,8 @@ View, or nil to fall back to the built-in code/diagram renderer.")
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org-typeset--page-colors (env)
-  "Return ENV's hex page colors keyed by role."
-  (let ((role (lambda (k) (etaf-org--hex-color (etaf-org--env-color env k)))))
-    (list :ink (funcall role :ink)
-          :panel (funcall role :panel)
-          :panel2 (funcall role :panel2)
-          :border (funcall role :border)
-          :muted (funcall role :muted)
-          :quote (funcall role :quote-bg)
-          :accent (funcall role :accent)
-          :ok (funcall role :ok)
-          :warn (funcall role :warn)
-          :important (funcall role :important)
-          :danger (funcall role :danger)
-          :page (etaf-org--hex-color
-                 (or (plist-get env :background)
-                     (etaf-org--env-color env :bg))))))
+  "Return ENV's 12 `#rrggbb' page color roles via `etaf-doc-typeset'."
+  (etaf-doc-typeset-page-colors env))
 
 (defun etaf-org-typeset--colors (env)
   "Return `(PALETTE-SYM . INK-HEX)' for ENV's page."
@@ -232,9 +200,10 @@ View, or nil to fall back to the built-in code/diagram renderer.")
 
 (defun etaf-org-typeset--path (kind key)
   "Return primary SVG cache path for KIND and KEY."
-  (if (memq kind '(mermaid math))
-      (expand-file-name (concat key ".svg") etaf-org-typeset--cache-directory)
-    (expand-file-name (concat key ".svg") etaf-org-typeset--diagram-directory)))
+  (expand-file-name (concat key ".svg")
+                    (if (memq kind '(mermaid math))
+                        etaf-org-typeset--cache-directory
+                      etaf-org-typeset--diagram-directory)))
 
 (defun etaf-org-typeset--picture (kind key)
   "Return cached SVG path for KIND and KEY, or nil."
@@ -268,105 +237,22 @@ View, or nil to fall back to the built-in code/diagram renderer.")
       block)))
 
 ;;; ---------------------------------------------------------------------------
-;;; External diagram runners (dot / plantuml) & request dispatch
+;;; Request dispatch & figure view (delegated to `etaf-doc-typeset')
 ;;; ---------------------------------------------------------------------------
-
-(defun etaf-org-typeset--track-session-job (session job)
-  "Register running subprocess JOB on SESSION for clean cancellation on close."
-  (when (and session job)
-    (let ((jobs (plist-get session :active-jobs)))
-      (plist-put session :active-jobs (cons job jobs)))))
-
-(defun etaf-org-typeset--untrack-session-job (session job)
-  "Remove settled subprocess JOB from SESSION's active job list."
-  (when (and session job)
-    (plist-put session :active-jobs (delq job (plist-get session :active-jobs)))))
-
-(defun etaf-org-typeset--finish-external-diagram (key kind tmpdir ink page-bg done res)
-  "Handle process result RES for external diagram KEY of KIND in TMPDIR."
-  (unwind-protect
-      (let* ((ok (and (eq (plist-get res :status) 'exit)
-                      (eql (plist-get res :exit) 0)))
-             (svg (when ok
-                    (if (eq kind 'dot)
-                        (plist-get res :output)
-                      (let ((out-svg (expand-file-name "diagram.svg" tmpdir)))
-                        (when (file-readable-p out-svg)
-                          (with-temp-buffer
-                            (insert-file-contents out-svg)
-                            (buffer-string))))))))
-        (if (and (stringp svg) (string-match-p "<svg\\b" svg))
-            (condition-case err
-                (let ((tinted (etaf-doc-typeset-tint-svg svg ink page-bg)))
-                  (etaf-doc-typeset-write-svg
-                   etaf-org-typeset--diagram-directory key tinted)
-                  (run-at-time 0 nil done))
-              (error
-               (etaf-org-typeset--record-failure key (error-message-string err))))
-          (etaf-org-typeset--record-failure
-           key (or (plist-get res :message) "external diagram failed"))))
-    (when (file-directory-p tmpdir)
-      (condition-case _err
-          (delete-directory tmpdir t)
-        (file-error nil)))))
-
-(defun etaf-org-typeset--start-external-diagram (session key kind source env done)
-  "Run `dot -Tsvg' or `plantuml -tsvg' portably and asynchronously for SOURCE."
-  (when-let* ((program (pcase kind
-                         ('dot (executable-find "dot"))
-                         ('plantuml (executable-find "plantuml"))
-                         (_ nil))))
-    (make-directory etaf-org-typeset--diagram-directory t)
-    (puthash key t etaf-org-typeset--running)
-    (let* ((colors (etaf-org-typeset--page-colors env))
-           (ink (plist-get colors :ink))
-           (page-bg (plist-get colors :page))
-           (tmpdir (make-temp-file "etaf-org-diag-" t))
-           (src-file (expand-file-name
-                      (if (eq kind 'plantuml) "diagram.puml" "diagram.dot")
-                      tmpdir))
-           (args (if (eq kind 'dot)
-                     (list program "-Tsvg" src-file)
-                   (list program "-tsvg" "-o" tmpdir src-file)))
-           (job nil))
-      (with-temp-file src-file (insert source))
-      (setq job
-            (etaf-process-run
-             args
-             :name (format "etaf-org-%s" kind)
-             :timeout 20
-             :callback
-             (lambda (res)
-               (etaf-org-typeset--untrack-session-job session job)
-               (remhash key etaf-org-typeset--running)
-               (etaf-org-typeset--finish-external-diagram
-                key kind tmpdir ink page-bg done res))))
-      (etaf-org-typeset--track-session-job session job))))
 
 (defun etaf-org-typeset--notify (session &optional on-refresh)
   "Coalesce repaint of SESSION via ON-REFRESH after pictures arrive."
-  (when (and (buffer-live-p (plist-get session :buffer))
-             (not (plist-get session :typeset-pending)))
-    (plist-put session :typeset-pending t)
-    (let ((timer
-           (run-at-time 0.15 nil
-                        (lambda ()
-                          (plist-put session :typeset-pending nil)
-                          (plist-put session :typeset-timer nil)
-                          (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp on-refresh))
-                            (funcall on-refresh session))))))
-      (plist-put session :typeset-timer timer))))
+  (etaf-doc-cache-schedule-refresh
+   session on-refresh :typeset-pending 0.15 :typeset-timer))
 
 (defun etaf-org-typeset--dispatch-entry (session env page entry &optional on-refresh)
-  "Dispatch async rendering for `(KIND SOURCE KEY)' ENTRY in SESSION.
-Calls ON-REFRESH with SESSION when the rendered picture is ready."
+  "Dispatch async rendering for `(KIND SOURCE KEY)' ENTRY in SESSION."
   (let ((kind (nth 0 entry))
         (source (nth 1 entry))
         (key (nth 2 entry)))
     (unless (or (etaf-org-typeset--picture kind key)
                 (gethash key etaf-org-typeset--running)
-                (etaf-org-typeset--failed-p key))
+                (etaf-doc-typeset-failed-p key))
       (cond
        ((memq kind '(mermaid math))
         (if (etaf-org-typeset-available-p)
@@ -380,19 +266,33 @@ Calls ON-REFRESH with SESSION when the rendered picture is ready."
                (lambda (msg fatal)
                  (remhash key etaf-org-typeset--running)
                  (when fatal
-                   (etaf-org-typeset--record-failure key msg)))))
+                   (etaf-doc-typeset-record-failure key msg)))
+               (lambda () (buffer-live-p (plist-get session :buffer)))))
           (when (and (not noninteractive)
                      (not etaf-org-typeset--native-hinted))
             (setq etaf-org-typeset--native-hinted t)
             (message "etaf-org: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering."))))
        ((memq kind '(dot plantuml))
-        (etaf-org-typeset--start-external-diagram
-         session key kind source env
-         (lambda () (etaf-org-typeset--notify session on-refresh))))))))
+        (let ((job nil))
+          (setq job
+                (etaf-doc-typeset-request-external
+                 key kind source (etaf-org-typeset--page-colors env)
+                 etaf-org-typeset--diagram-directory
+                 (lambda (_path)
+                   (plist-put session :active-jobs
+                              (delq job (plist-get session :active-jobs)))
+                   (etaf-org-typeset--notify session on-refresh))
+                 (lambda (_msg)
+                   (plist-put session :active-jobs
+                              (delq job (plist-get session :active-jobs))))
+                 (list :live-p
+                       (lambda () (buffer-live-p (plist-get session :buffer))))))
+          (when job
+            (plist-put session :active-jobs
+                       (cons job (plist-get session :active-jobs))))))))))
 
 (defun etaf-org-typeset-request (session env &optional on-refresh)
-  "Queue async rendering for uncached formulas and diagrams in SESSION using ENV.
-Invokes ON-REFRESH with SESSION when rendered SVGs arrive."
+  "Queue async rendering for uncached formulas and diagrams in SESSION."
   (when (and etaf-org-typeset
              (buffer-live-p (plist-get session :buffer))
              env)
@@ -407,7 +307,7 @@ Invokes ON-REFRESH with SESSION when rendered SVGs arrive."
                      (key (etaf-org-typeset--key kind source env))
                      ((not (etaf-org-typeset--picture kind key)))
                      ((not (gethash key etaf-org-typeset--running)))
-                     ((not (etaf-org-typeset--failed-p key))))
+                     ((not (etaf-doc-typeset-failed-p key))))
            (push (list kind source key) wanted))))
       (when wanted
         (let ((page (etaf-org-typeset--page-cache env))
@@ -420,63 +320,21 @@ Invokes ON-REFRESH with SESSION when rendered SVGs arrive."
                  (etaf-org-typeset--dispatch-entry
                   session env page entry on-refresh))))))))))
 
-;;; ---------------------------------------------------------------------------
-;;; Rendering a cached figure
-;;; ---------------------------------------------------------------------------
-
 (defun etaf-org--typeset-figure (kind path env &optional eq-number caption cached-pixels)
-  "Return the ETAF View for a cached formula or diagram PATH of KIND in ENV.
-Uses CACHED-PIXELS (pre-attached outside `:render') to avoid render-time I/O,
-and expands wide diagrams into the viewport breakout width when available."
-  (let* ((measure (max 24 (or (plist-get env :width) 88)))
-         (vp (or (plist-get env :viewport-width) measure))
-         (max-w (if (eq kind 'math)
-                    measure
-                  (max measure (min 148 (- vp 4)))))
-         (raw-px (or cached-pixels (etaf-org-typeset--image-pixels path)))
-         (pixels (when raw-px
-                   (if (memq kind '(mermaid math))
-                       (cons (/ (car raw-px) (float etaf-org-typeset--scale))
-                             (/ (cdr raw-px) (float etaf-org-typeset--scale)))
-                     raw-px)))
-         (grid (etaf-org-typeset--grid-for-pixels pixels (- max-w 2)
-                                                  (if (eq kind 'math) 16 44)))
-         (image (etaf-node 'image
-                           (list :src path
-                                 :columns (car grid)
-                                 :rows (cdr grid)
-                                 :adapter 'auto)
-                           nil)))
-    (if (eq kind 'math)
-        (let ((row (if eq-number
-                       (etaf-node 'flex
-                                  (list :width 'stretch :align-items 'center
-                                        :justify-content 'space-between)
-                                  (list (etaf-node 'box (list :width '(ch 4)) nil)
-                                        image
-                                        (etaf-node 'text
-                                                   (list :color (etaf-org--env-color env :muted))
-                                                   (list eq-number))))
-                     image)))
-          (etaf-node 'column
-                     (list :width 'stretch :max-width (list 'ch measure)
-                           :cross-align 'center :translate 'no)
-                     (list row)))
-      (etaf-node 'column
-                 (list :width 'stretch :max-width (list 'ch max-w)
-                       :cross-align 'center :item-gap '(lh 0) :translate 'no)
-                 (list
-                  (etaf-node 'box
-                             (list :on-press
-                                   (lambda ()
-                                     (etaf-org--act env :activate-media 'image path))
-                                   :role 'button :tab-index 0 :pointer 'hand
-                                   :help-echo (format "%s（RET 预览/打开）"
-                                                      (file-name-nondirectory path)))
-                             (list image))
-                  (etaf-node 'text
-                             (list :color (etaf-org--env-color env :muted))
-                             (list (or caption (format "▲ %s" kind)))))))))
+  "Return the ETAF View for a cached formula or diagram PATH of KIND in ENV."
+  (let ((measure (max 24 (or (plist-get env :width) 88))))
+    (etaf-doc-typeset-figure-view
+     kind path
+     (append
+      (list :width measure
+            :viewport-width (or (plist-get env :viewport-width) measure)
+            :pixels cached-pixels
+            :max-rows (if (eq kind 'math) 16 44)
+            :cell-metrics (etaf-org--cell-metrics)
+            :palette env
+            :eq-number eq-number
+            :on-activate (lambda (p) (etaf-org--act env :activate-media 'image p)))
+      (when caption (list :caption caption))))))
 
 (provide 'etaf-org-typeset)
 ;;; etaf-org-typeset.el ends here

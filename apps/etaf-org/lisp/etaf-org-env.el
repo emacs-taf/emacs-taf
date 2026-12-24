@@ -144,10 +144,38 @@
         (goto-char (point-min))
         (forward-line (1- line))))))
 
-(defun etaf-org--doc-ctx (env &optional extra)
-  "Build an `etaf-doc-ctx' adapter wrapping `etaf-org-env' ENV.
+(defun etaf-org--aligned-env (env)
+  "Propagate block text alignment onto ENV's `:legacy-env' when declared."
+  (let* ((leg (etaf-org-env-legacy-env env))
+         (type (etaf-org-type env))
+         (talign (pcase type
+                   ((or 'left 'justify) 'left)
+                   ('center 'center)
+                   ('right 'right)
+                   (_ (pcase (etaf-org-attr env :text-align)
+                        ('center 'center)
+                        ('end 'right)
+                        (_ nil))))))
+    (if (and leg talign (not (eq (plist-get leg :text-align) talign)))
+        (etaf-org-env-create
+         :session (etaf-org-env-session env)
+         :node (etaf-org-env-node env)
+         :width (etaf-org-env-width env)
+         :state (etaf-org-env-state env)
+         :state-scope (etaf-org-env-state-scope env)
+         :palette (etaf-org-env-palette env)
+         :theme (etaf-org-env-theme env)
+         :block (etaf-org-env-block env)
+         :slot (etaf-org-env-slot env)
+         :section (etaf-org-env-section env)
+         :legacy-env (plist-put (copy-sequence leg) :text-align talign))
+      env)))
+
+(defun etaf-org--doc-ctx (raw-env &optional extra)
+  "Build an `etaf-doc-ctx' adapter wrapping `etaf-org-env' RAW-ENV.
 Optional plist EXTRA overrides or extends keyword arguments."
-  (let* ((slot (etaf-org-env-slot env))
+  (let* ((env (etaf-org--aligned-env raw-env))
+         (slot (etaf-org-env-slot env))
          (scope (etaf-org-env-state-scope env))
          (base-id (or (and (listp slot) (plist-get slot :key))
                       (sxhash (etaf-org-env-node env))))
@@ -166,7 +194,12 @@ Optional plist EXTRA overrides or extends keyword arguments."
        :children-fn (lambda (&optional child) (etaf-org-children env child))
        :content-fn (lambda (_ctx) (etaf-org-content env))
        :render-fn (lambda (_ctx nodes) (etaf-org-render env nodes))
-       :child-view-fn (lambda (_ctx child) (etaf-org--paint child env))
+       :child-view-fn
+       (lambda (_ctx child)
+         (if (and (etaf-org-node-p child)
+                  (null (etaf-org-node-definition (etaf-org-node-type child))))
+             (etaf-org-content (etaf-org--env-for-node env child))
+           (etaf-org--paint child env)))
        :paint-node-fn (lambda (_ctx node) (etaf-org--paint node env))
        :narrow-fn (lambda (_ctx adjust-or-width)
                     (let ((w (if (functionp adjust-or-width)

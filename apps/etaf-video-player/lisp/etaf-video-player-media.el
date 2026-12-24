@@ -19,8 +19,41 @@
 (require 'etaf-media)
 (require 'etaf-video-player-subtitle)
 
+(defconst etaf-video-player--media-cache-limit 256
+  "Maximum probed media metadata entries retained in memory.")
+
 (defvar etaf-video-player--media-cache (make-hash-table :test #'equal)
-  "Cache of detailed media metadata plists keyed by expanded file path or URL.")
+  "Bounded (max 256) cache of detailed media metadata plists keyed by target.")
+
+(defvar etaf-video-player--media-lc (etaf-list-cache-create :interval 300)
+  "LRU `etaf-list-cache' backing `etaf-video-player--media-cache'.")
+
+(defvar etaf-video-player--media-lru-keys nil
+  "Most-recently-used target order for `etaf-video-player--media-cache'.")
+
+(defun etaf-video-player-media--cache-get (target)
+  "Return cached media metadata for TARGET and promote its LRU order."
+  (when (stringp target)
+    (when-let* ((info (or (gethash target etaf-video-player--media-cache)
+                          (car-safe (etaf-list-cache-rows
+                                     etaf-video-player--media-lc target)))))
+      (setq etaf-video-player--media-lru-keys
+            (cons target (delete target etaf-video-player--media-lru-keys)))
+      (etaf-list-cache-touch etaf-video-player--media-lc target)
+      info)))
+
+(defun etaf-video-player-media--cache-put (target info)
+  "Store INFO under TARGET in bounded `etaf-video-player--media-cache'."
+  (let ((keys (cons target (delete target etaf-video-player--media-lru-keys))))
+    (puthash target info etaf-video-player--media-cache)
+    (etaf-list-cache-put etaf-video-player--media-lc target (list info) 1)
+    (while (> (length keys) etaf-video-player--media-cache-limit)
+      (let ((victim (car (last keys))))
+        (setq keys (butlast keys))
+        (remhash victim etaf-video-player--media-cache)
+        (etaf-list-cache-put etaf-video-player--media-lc victim nil 0)))
+    (setq etaf-video-player--media-lru-keys keys)
+    info))
 
 (defun etaf-video-player-media-format-bytes (bytes)
   "Format integer BYTES as a concise human-readable size string."
@@ -94,7 +127,9 @@
   (let* ((json-object-type 'alist)
          (json-array-type 'list)
          (json-key-type 'symbol)
-         (data (ignore-errors (json-read-from-string raw))))
+         (data (condition-case nil
+                   (json-read-from-string raw)
+                 ((json-error end-of-file) nil))))
     (when (listp data)
       (let* ((fmt (alist-get 'format data))
              (streams (alist-get 'streams data))
@@ -148,7 +183,7 @@
 
 (defun etaf-video-player-media-cached (target)
   "Return cached detailed media info for TARGET, or nil."
-  (and (stringp target) (gethash target etaf-video-player--media-cache)))
+  (etaf-video-player-media--cache-get target))
 
 (defun etaf-video-player-media-probe-async (spec http-args callback)
   "Asynchronously probe detailed metadata and chapters for SPEC.
@@ -159,11 +194,12 @@ when cached).  Demo sources and missing `ffprobe' call CALLBACK with nil."
          (target (pcase kind
                    ('file (plist-get spec :file))
                    ('url (plist-get spec :url))))
-         (program (and target (executable-find etaf-video-ffprobe-program))))
+         (cached (etaf-video-player-media--cache-get target))
+         (program (and target (not cached)
+                       (executable-find etaf-video-ffprobe-program))))
     (cond
      ((null target) (funcall callback nil nil))
-     ((gethash target etaf-video-player--media-cache)
-      (funcall callback target (gethash target etaf-video-player--media-cache)))
+     (cached (funcall callback target cached))
      ((null program) (funcall callback target nil))
      (t
       (etaf-process-run
@@ -179,7 +215,7 @@ when cached).  Demo sources and missing `ffprobe' call CALLBACK with nil."
                                 (stringp (plist-get result :output)))
                        (etaf-video-player-media--parse-json (plist-get result :output) target))))
            (when info
-             (puthash target info etaf-video-player--media-cache))
+             (etaf-video-player-media--cache-put target info))
            (funcall callback target info))))))))
 
 (defun etaf-video-player-media-chapter-at (chapters position)

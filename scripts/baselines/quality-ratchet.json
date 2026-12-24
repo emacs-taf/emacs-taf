@@ -25,30 +25,8 @@
       "max_def_loc": 167,
       "max_depth": 25
     },
-    "apps/etaf-md/lisp/etaf-md-app.el": {
-      "max_depth": 17,
-      "swallowers": 1
-    },
-    "apps/etaf-md/lisp/etaf-md-assets.el": {
-      "max_depth": 17
-    },
-    "apps/etaf-ncm/etaf-ncm.el": {
-      "swallowers": 1
-    },
-    "apps/etaf-ncm/lisp/etaf-ncm-app.el": {
-      "max_def_loc": 401
-    },
-    "apps/etaf-ncm/lisp/etaf-ncm-cache.el": {
-      "swallowers": 2
-    },
-    "apps/etaf-ncm/lisp/etaf-ncm-meter.el": {
-      "swallowers": 1
-    },
     "apps/etaf-ncm/lisp/etaf-ncm-model.el": {
       "max_def_loc": 111
-    },
-    "apps/etaf-ncm/lisp/etaf-ncm-service.el": {
-      "swallowers": 4
     },
     "apps/etaf-ncm/lisp/etaf-ncm-views.el": {
       "max_def_loc": 104
@@ -98,24 +76,15 @@
       "max_depth": 20
     },
     "apps/etaf-term/lisp/etaf-term-app.el": {
-      "file_loc": 980,
-      "max_def_loc": 125,
-      "swallowers": 8
+      "file_loc": 981,
+      "max_def_loc": 125
     },
     "apps/etaf-term/lisp/etaf-term-backend.el": {
       "max_def_loc": 102,
-      "max_depth": 18,
-      "swallowers": 8
-    },
-    "apps/etaf-term/lisp/etaf-term-bridge.el": {
-      "swallowers": 6
+      "max_depth": 18
     },
     "apps/etaf-term/lisp/etaf-term-keys.el": {
-      "max_def_loc": 147,
-      "swallowers": 1
-    },
-    "apps/etaf-term/lisp/etaf-term-store.el": {
-      "swallowers": 2
+      "max_def_loc": 147
     },
     "apps/etaf-term/lisp/etaf-term-translate.el": {
       "max_def_loc": 105
@@ -159,16 +128,6 @@
       "max_def_loc": 247,
       "max_depth": 20,
       "swallowers": 10
-    },
-    "apps/etaf-video-player/lisp/etaf-video-player-app.el": {
-      "max_def_loc": 397,
-      "swallowers": 2
-    },
-    "apps/etaf-video-player/lisp/etaf-video-player-history.el": {
-      "swallowers": 4
-    },
-    "apps/etaf-video-player/lisp/etaf-video-player-media.el": {
-      "swallowers": 1
     },
     "apps/etaf-video-player/lisp/etaf-video-player-views.el": {
       "max_def_loc": 157,
@@ -382,8 +341,8 @@
       "max_def_loc": 107
     },
     "core/packages/etaf/lisp/etaf-dual-theme.el": {
-      "file_loc": 913,
-      "max_depth": 19
+      "file_loc": 936,
+      "max_depth": 20
     },
     "core/packages/etaf/lisp/etaf-events.el": {
       "max_depth": 19

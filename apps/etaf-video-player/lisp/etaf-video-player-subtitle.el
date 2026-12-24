@@ -123,13 +123,22 @@ FILE must be a readable SubRip or WebVTT file; otherwise
                           cues)))))))))
       (sort (nreverse cues) (lambda (a b) (< (car a) (car b)))))))
 
+(defvar etaf-video-player-subtitle--vec-memo nil
+  "Memoized `(CUES . VECTOR)' pair avoiding per-call `vconcat' consing.")
+
 (defun etaf-video-player-subtitle-text-at (cues seconds)
   "Return the text of the cue in CUES covering SECONDS, or nil.
 CUES is a sorted list (from `etaf-video-player-subtitle-parse') or vector of
 cues; SECONDS is the playback position.  Uses an upper-bound binary search so
 lookups stay O(log n) on vectors while still honoring overlapping cues."
   (when (and cues (numberp seconds))
-    (let* ((vec (if (vectorp cues) cues (vconcat cues)))
+    (let* ((vec (cond ((vectorp cues) cues)
+                      ((eq cues (car etaf-video-player-subtitle--vec-memo))
+                       (cdr etaf-video-player-subtitle--vec-memo))
+                      (t (let ((v (vconcat cues)))
+                           (setq etaf-video-player-subtitle--vec-memo
+                                 (cons cues v))
+                           v))))
            (len (length vec)))
       (when (> len 0)
         ;; Find the rightmost cue whose start <= seconds.

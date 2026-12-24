@@ -322,75 +322,35 @@ Runs only when `etaf-org-allow-local-read' is non-nil and SESSION is mounted."
 ;;; L2 Explicit Controlled Actions
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-org-assets--confirm-action (description)
-  "Check `etaf-org-allow-actions' gate for DESCRIPTION."
-  (pcase etaf-org-allow-actions
-    ('t t)
-    ('ask (if noninteractive
-              nil
-            (yes-or-no-p (format "etaf-org 执行确认：%s？ " description))))
-    (_ (message "可执行动作已禁用（etaf-org-allow-actions 为 nil）") nil)))
-
-(defun etaf-org-assets--finish-run-command (env start-time res)
-  "Record completion state from process result RES into ENV's block state."
-  (let* ((elapsed (max 0.0 (- (float-time) start-time)))
-         (exit-code (plist-get res :exit))
-         (raw-out (string-trim-right (or (plist-get res :output) "")))
-         (raw-err (string-trim-right (or (plist-get res :stderr) "")))
-         (combined (cond
-                    ((and (not (string-empty-p raw-out))
-                          (not (string-empty-p raw-err)))
-                     (concat raw-out "\n" raw-err))
-                    ((not (string-empty-p raw-out)) raw-out)
-                    (t raw-err)))
-         (lines (split-string combined "\n"))
-         (capped (if (> (length lines) 80)
-                     (concat (string-join (seq-take lines 80) "\n")
-                             (format "\n…（已截断，共 %d 行）" (length lines)))
-                   combined)))
-    (etaf-org-set-block-state
-     env :status (if (and (eq (plist-get res :status) 'exit)
-                          (eql exit-code 0))
-                     'ok 'error))
-    (etaf-org-set-block-state env :exit exit-code)
-    (etaf-org-set-block-state env :duration elapsed)
-    (etaf-org-set-block-state env :output capped)))
-
 (defun etaf-org-assets-run-command (env command &optional cwd)
   "Execute shell COMMAND for a `run' widget with explicit trust confirmation.
 Honors SESSION's `:on-action' interceptor and optional sandboxed CWD."
   (when (and (stringp command) (not (string-blank-p command)))
     (let* ((session (etaf-org-env-session env))
            (on-action (and session (plist-get session :on-action)))
-           (trimmed (string-trim command))
-           (dir (if (and (stringp cwd) (not (string-blank-p cwd)))
-                    (etaf-org-assets--safe-path session cwd)
-                  (etaf-org-assets--workspace-root session))))
-      (cond
-       ((and (functionp on-action)
-             (funcall on-action 'run (list :command trimmed :cwd dir :env env)))
-        t)
-       ((null dir)
-        (etaf-org-set-block-state env :status 'error)
-        (etaf-org-set-block-state env :output (format "工作目录超出工作区范围：%s" cwd)))
-       ((etaf-org-assets--confirm-action
-         (format "在 %s 中运行完整命令：\n%s" dir trimmed))
-        (let ((default-directory dir)
-              (start-time (float-time))
-              (job nil))
-          (etaf-org-set-block-state env :status 'running)
-          (etaf-org-set-block-state env :exit nil)
-          (etaf-org-set-block-state env :duration nil)
-          (etaf-org-set-block-state env :output "正在执行...")
-          (setq job
-                (etaf-process-run
-                 (list shell-file-name shell-command-switch trimmed)
-                 :name "etaf-org-run" :timeout 30 :directory dir
-                 :callback
-                 (lambda (res)
-                   (etaf-org-assets--untrack-job session job)
-                   (etaf-org-assets--finish-run-command env start-time res))))
-          (etaf-org-assets--track-job session job)))))))
+           (job nil))
+      (setq job
+            (etaf-doc-assets-run-command
+             (etaf-org-assets--workspace-root session)
+             command
+             (lambda (state)
+               (when (and job (not (eq (plist-get state :status) 'running)))
+                 (etaf-org-assets--untrack-job session job))
+               (etaf-org-set-block-state env :status (plist-get state :status))
+               (etaf-org-set-block-state env :exit (plist-get state :exit))
+               (etaf-org-set-block-state env :duration (plist-get state :duration))
+               (etaf-org-set-block-state env :output (plist-get state :output)))
+             (list :cwd cwd
+                   :policy etaf-org-allow-actions
+                   :timeout 30
+                   :name "etaf-org-run"
+                   :on-action
+                   (when (functionp on-action)
+                     (lambda (kind payload)
+                       (funcall on-action kind
+                                (plist-put (copy-sequence payload) :env env)))))))
+      (when (recordp job)
+        (etaf-org-assets--track-job session job)))))
 
 (defun etaf-org-assets--update-parent-cookies ()
   "Recompute `[n/m]' and `[p%]' cookies on the immediate enclosing heading.

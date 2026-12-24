@@ -25,8 +25,8 @@ Level 2 (publish-time & async assets — zero I/O in `:render')
                       `git-log'/`git-diff' for Git & Jujutsu) & L2 explicit `run'
 
 Level 3 (registered node definitions)
-  etaf-org-nodes      Core Org nodes + L0 layout/collection/interactive/showcase nodes
-  etaf-org-widgets    Visualization, comparison, L1, Org-exclusive & L2 widgets
+  etaf-org-nodes      Core Org AST nodes + shared `etaf-doc' 50-schema catalog installation
+  etaf-org-widgets    Org-exclusive workspace living widgets (`org-query', `kanban', `clock-summary', `transclude', `backlinks')
 
 Level 4 (views & reactive session model)
   etaf-org-views      Pure AST -> ETAF View rendering, chrome (filter, peek, lightbox)

@@ -32,13 +32,11 @@ lazily on idle."
   :group 'etaf-md)
 
 (defconst etaf-md-cache--root-directory
-  (expand-file-name "etaf-md/"
-                    (or (getenv "XDG_CACHE_HOME")
-                        (expand-file-name "~/.cache")))
-  "Root cache directory shared by `etaf-md' asset caches.")
+  (etaf-doc-cache-directory)
+  "Root cache directory (`~/.cache/etaf-doc/') shared across `etaf-doc' apps.")
 
 (defconst etaf-md-cache--image-directory
-  (expand-file-name "images/" etaf-md-cache--root-directory)
+  (etaf-doc-cache-directory 'images)
   "Directory storing asynchronously cached remote images.")
 
 (defconst etaf-md-cache--max-images-per-page 30
@@ -107,15 +105,8 @@ the image cache."
 (defun etaf-md-cache--notify-session (session &optional on-ready)
   "Coalesce repaint of SESSION after cached remote images become ready.
 Invokes ON-READY with SESSION when the buffer is still live."
-  (when (and (buffer-live-p (plist-get session :buffer))
-             (not (plist-get session :image-refresh-pending)))
-    (plist-put session :image-refresh-pending t)
-    (run-at-time 0.12 nil
-                 (lambda ()
-                   (plist-put session :image-refresh-pending nil)
-                   (when (and (buffer-live-p (plist-get session :buffer))
-                              (functionp on-ready))
-                     (funcall on-ready session))))))
+  (etaf-doc-cache-schedule-refresh
+   session on-ready :image-refresh-pending 0.12))
 
 (defun etaf-md-cache-warm-block (block)
   "Populate in-memory image cache from disk for any remote image URLs in BLOCK.

@@ -21,7 +21,6 @@
 (require 'etaf-org-views)
 (require 'etaf-org-nodes)
 (require 'etaf-org-widgets)
-(require 'etaf-org-widgets-org)
 (require 'etaf-org-live)
 (require 'etaf-org-app-commands)
 

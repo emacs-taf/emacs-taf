@@ -1,5 +1,4 @@
-;;; -*- lexical-binding: t; -*-
-;;; etaf-xiangqi-theme.el --- Unified dual-theme palettes for a xiangqi table
+;;; etaf-xiangqi-theme.el --- Unified dual-theme palettes for a xiangqi table -*- lexical-binding: t; -*-
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'etaf)
@@ -21,34 +20,23 @@
   :default 'paper
   :group 'etaf-xiangqi
   :title "中国象棋"
-  :derive #'etaf-xiangqi--derive)
+  :generate-helpers t
+  :derive #'etaf-xiangqi--derive
+  :token-overrides
+  (lambda (p)
+    (list :ui-disabled-bg (plist-get p :surface-2)
+          :ui-button-secondary-fg (plist-get p :ink-1)
+          :ui-button-ghost-fg (plist-get p :ink-2)
+          :xq-paper (plist-get p :xq-paper) :xq-line (plist-get p :xq-line)
+          :xq-edge (plist-get p :xq-edge) :xq-river (plist-get p :xq-river)
+          :xq-piece (plist-get p :xq-piece) :xq-shadow (plist-get p :xq-shadow)
+          :xq-red (plist-get p :xq-red) :xq-black (plist-get p :xq-black)
+          :xq-accent (plist-get p :xq-accent))))
 
-(defun etaf-xiangqi--theme-tokens (mode)
-  "Return reactive `etaf-ui' theme tokens for `etaf-xiangqi' under MODE."
-  (let* ((eff (if (eq mode 'dark) 'dark 'light))
-         (p (etaf-dual-theme-palette :app 'etaf-xiangqi :appearance eff)))
-    (etaf-host-theme-tokens
-     :palette p
-     :overrides (list :ui-disabled-bg (plist-get p :surface-2)
-                      :ui-button-secondary-fg (plist-get p :ink-1)
-                      :ui-button-ghost-fg (plist-get p :ink-2)
-                      :xq-paper (plist-get p :xq-paper)
-                      :xq-line (plist-get p :xq-line)
-                      :xq-edge (plist-get p :xq-edge)
-                      :xq-river (plist-get p :xq-river)
-                      :xq-piece (plist-get p :xq-piece)
-                      :xq-shadow (plist-get p :xq-shadow)
-                      :xq-red (plist-get p :xq-red)
-                      :xq-black (plist-get p :xq-black)
-                      :xq-accent (plist-get p :xq-accent)))))
+(defalias 'etaf-xiangqi--theme-tokens #'etaf-xiangqi-theme-defaults)
 
-(defconst etaf-xiangqi--light-theme
-  (etaf-xiangqi--theme-tokens 'light)
+(defconst etaf-xiangqi--light-theme (etaf-xiangqi-theme-defaults 'light)
   "Fallback light paper table and ivory pieces.")
-
-(defconst etaf-xiangqi--dark-theme
-  (etaf-xiangqi--theme-tokens 'dark)
-  "Fallback slate night board and ivory pieces.")
 
 (defun etaf-xiangqi--color (token)
   "Read reactive TOKEN from this instance's scoped theme."

@@ -607,10 +607,33 @@ Optional helper-generation keywords:
                (helpers (etaf-dual-theme--build-helper-forms sym var extras)))
     `(progn
        (defvar ,var)
+       (etaf-register-app-theme ',sym ,@reg-props)
        ,@(when fam-spec
-           `((etaf-dual-theme--register-family-spec ',sym ,def-form ,fam-spec)))
-       ,@helpers
-       (etaf-register-app-theme ',sym ,@reg-props))))
+           `((let ((spec ,fam-spec)
+                   (def-val ,def-form))
+               (when (and (listp spec) spec)
+                 (let* ((explicit-id (or (plist-get spec :id)
+                                         (plist-get spec :family)))
+                        (fam (cond
+                              ((and explicit-id (symbolp explicit-id))
+                               explicit-id)
+                              ((and (symbolp def-val)
+                                    def-val
+                                    (not (memq def-val
+                                               '(inherit auto light dark
+                                                 sepia native))))
+                               def-val)
+                              (t ',sym)))
+                        (clean (let (out (tail spec))
+                                 (while tail
+                                   (let ((k (pop tail)) (v (pop tail)))
+                                     (unless (memq k '(:id :family))
+                                       (push k out)
+                                       (push v out))))
+                                 (nreverse out))))
+                   (unless (memq fam (etaf-theme-families))
+                     (apply #'etaf-register-theme fam clean)))))))
+       ,@helpers)))
 
 ;;;###autoload
 (defun etaf-app-theme-variable (app)

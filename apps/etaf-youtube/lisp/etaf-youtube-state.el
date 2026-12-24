@@ -727,13 +727,21 @@ never rejects direct routes or muxed streams."
   (or (plist-get (etaf-youtube--read app :media) :subtitles)
       (plist-get (etaf-youtube--read app :video) :captions)))
 
+(defvar etaf-youtube--caption-vec-memo nil
+  "Memoized `(CAPTIONS . VECTOR)' pair avoiding per-tick `vconcat' consing.")
+
 (defun etaf-youtube--caption-text-at (app pos)
   "Return APP's subtitle text at POS via O(log N) search, or nil.
 Cues are half-open intervals: active from `start' inclusive to `end' exclusive."
   (when (and (etaf-youtube--read app :captions-on) (numberp pos))
     (let* ((captions (etaf-youtube--read app :captions))
            (vec (or (plist-get app :caption-vec)
-                    (and captions (vconcat (plist-get captions :cues))))))
+                    (when captions
+                      (if (eq captions (car etaf-youtube--caption-vec-memo))
+                          (cdr etaf-youtube--caption-vec-memo)
+                        (let ((v (vconcat (plist-get captions :cues))))
+                          (setq etaf-youtube--caption-vec-memo (cons captions v))
+                          v))))))
       (when (and (vectorp vec) (> (length vec) 0))
         (let ((lo 0) (hi (1- (length vec))) (best -1))
           (while (<= lo hi)

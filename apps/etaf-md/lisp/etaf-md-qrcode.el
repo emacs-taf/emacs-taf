@@ -17,7 +17,7 @@
 (require 'etaf-md-cache)
 
 (defconst etaf-md-qrcode--cache-directory
-  (expand-file-name "qrcode/" etaf-md-cache--root-directory)
+  (etaf-doc-cache-directory 'qrcode)
   "Directory holding one picture per QR block.")
 
 (defun etaf-md-qrcode-available-p ()

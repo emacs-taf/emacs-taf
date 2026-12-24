@@ -245,6 +245,9 @@
 ;; Install style RULES `(KEY VALUE)...' for SELECTOR `(TYPE :ATTR VAL ...)',
 ;; or clear rules for SELECTOR when RULES is nil.
 ;;
+;; Function: etaf-org-clear-attrs (&optional selector)
+;; Clear all style rules, or only rules matching SELECTOR when provided.
+;;
 ;; Function: etaf-org-set-view (type function &rest args)
 ;; Override the view paint FUNCTION of node TYPE (or pass nil to restore the
 ;; shipped view).  ARGS accepts `:extends', `:replace' and `:style-keys'.
@@ -418,10 +421,8 @@
 (require 'etaf-org-views-chrome)
 (require 'etaf-org-env)
 (require 'etaf-org-views)
-(require 'etaf-org-nodes-core)
 (require 'etaf-org-nodes)
 (require 'etaf-org-widgets)
-(require 'etaf-org-widgets-org)
 (require 'etaf-org-live)
 (require 'etaf-org-app-commands)
 (require 'etaf-org-app)

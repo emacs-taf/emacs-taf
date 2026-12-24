@@ -439,7 +439,7 @@ anywhere on the card opens the note sheet immediately (or restores in Trash)."
 (defun zettel-views-doc-body (markdown-text mode on-follow-link &optional model card)
   "Render full Markdown card body into ETAF Views via `etaf-doc'."
   (let* ((blocks (zettel-views--doc-blocks markdown-text model card))
-         (env (list :palette (zettel-doc-palette mode)
+         (env (list :palette (zettel-palette mode)
                     :line-grid t
                     :heading-underline nil
                     :link-hover t

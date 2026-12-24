@@ -63,6 +63,9 @@
 ;;   Install RULES for SELECTOR, or remove them with nil.  RULES is a list of
 ;;   (KEY VALUE); a later rule for the same selector replaces the earlier one.
 ;;
+;; Function: etaf-md-clear-attrs (&optional selector)
+;;   Clear all style rules, or only rules matching SELECTOR when provided.
+;;
 ;; Function: etaf-md-set-view (type function &rest args)
 ;;   Give TYPE the paint FUNCTION.  ARGS: :extends, :replace, :style-keys.
 ;;   A nil FUNCTION puts the previous paint back.
@@ -403,9 +406,9 @@
 ;;
 ;; Variable: etaf-md-remote-images (default t)
 ;; Whether displayed previews asynchronously download remote HTTP(S) images
-;; into the local disk cache (`~/.cache/etaf-md/images/') and repaint them in
-;; place once ready.  Headless sessions created by `etaf-md-create' never
-;; initiate network transfers.
+;; into the shared local disk cache (`~/.cache/etaf-doc/images/') and repaint
+;; them in place once ready.  Headless sessions created by `etaf-md-create'
+;; never initiate network transfers.
 ;;
 ;; Variable: etaf-md-cache-max-bytes (default 104857600)
 ;; Maximum total size in bytes retained per `etaf-md' disk cache directory
@@ -460,8 +463,6 @@
 (require 'etaf-md-model)
 (require 'etaf-md-env)
 (require 'etaf-md-views)
-(require 'etaf-md-components)
-(require 'etaf-md-widgets)
 (require 'etaf-md-nodes)
 (require 'etaf-md-live)
 (require 'etaf-md-app)

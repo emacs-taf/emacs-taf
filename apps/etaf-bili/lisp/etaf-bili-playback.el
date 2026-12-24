@@ -33,55 +33,44 @@
 ;;; Watch Workbench Bridge & Live Activity
 
 (defun etaf-bili--sync-activity (session pos dur)
-  "Publish SESSION's active video or audio playback to ETAF Live Activity."
+  "Publish SESSION's active playback via `etaf-media-publish-activity'."
   (let* ((src (etaf-value (etaf-bili--session-watch-source-ref session)))
          (in-watch (eq (etaf-value (etaf-bili--session-view-mode-ref session)) 'watch))
          (pip-on (and (etaf-value (etaf-bili--session-pip-active-ref session)) t))
          (audio-only (and (etaf-value (etaf-bili--session-watch-audio-only-ref session)) t))
          (playing (and (etaf-value (etaf-bili--session-watch-playing-ref session)) t)))
     (if (not (and src (or in-watch audio-only pip-on)))
-        (when (etaf-activity-get 'etaf-bili)
-          (etaf-activity-remove 'etaf-bili))
-      (let* ((raw-sec (max 0 (floor (or pos 0.0))))
-             (sec (if (and (or in-watch pip-on) (not audio-only) playing)
-                      (* 2 (/ raw-sec 2))
-                    raw-sec))
+        (etaf-media-publish-activity 'etaf-bili :clear t)
+      (let* ((qsec (* 2 (/ (max 0 (floor (or pos 0.0))) 2)))
              (max-sec (max 1 (floor (or dur 0.0))))
-             (state (if (or playing audio-only) 'active 'paused))
+             (active-p (or playing audio-only))
+             (state (if active-p 'active 'paused))
              (title (or (plist-get src :title) "哔哩哔哩"))
-             (existing (etaf-activity-get 'etaf-bili))
-             (existing-prog (and existing (plist-get existing :progress))))
-        (unless (and existing
-                     (eq (plist-get existing :state) state)
-                     (equal (plist-get existing :title) title)
-                     (equal (plist-get existing-prog :value) sec)
-                     (equal (plist-get existing-prog :max) max-sec))
-          (let* ((author (string-trim (or (plist-get src :author) "")))
-                 (buf (etaf-bili--session-buffer session))
-                 (sub-parts (delq nil
-                                  (list (unless (string-empty-p author) author)
-                                        (cond (audio-only "后台音频")
-                                              (pip-on "画中画"))
-                                        (format "%s / %s"
-                                                (etaf-bili--clock sec)
-                                                (etaf-bili--clock max-sec))))))
-            (etaf-activity-publish
-             'etaf-bili
-             (list
-              :app 'etaf-bili :kind 'media :priority 82 :state state
-              :icon (if (eq state 'active) "▶" "⏸")
-              :title title
-              :subtitle (mapconcat #'identity sub-parts " · ")
-              :compact title
-              :progress (list :value sec :max max-sec :unit 'seconds)
-              :open (lambda ()
-                      (when (and buf (buffer-live-p buf))
-                        (pop-to-buffer buf)))
-              :actions
-              (list (list :id 'toggle :label (if (eq state 'active) "⏸" "▶")
-                          :fn (lambda () (etaf-bili--watch-toggle session)))
-                    (list :id 'stop :label "停止"
-                          :fn (lambda () (etaf-bili--stop-all-playback session))))))))))))
+             (author (string-trim (or (plist-get src :author) "")))
+             (buf (etaf-bili--session-buffer session))
+             (sub-parts (delq nil
+                              (list (unless (string-empty-p author) author)
+                                    (cond (audio-only "后台音频")
+                                          (pip-on "画中画"))
+                                    (format "%s / %s"
+                                            (etaf-bili--clock qsec)
+                                            (etaf-bili--clock max-sec))))))
+        (etaf-media-publish-activity
+         'etaf-bili
+         :app 'etaf-bili :kind 'media :priority 82
+         :playing active-p :state state
+         :icon (if active-p "▶" "⏸")
+         :title title :compact title
+         :subtitle (mapconcat #'identity sub-parts " · ")
+         :position pos :duration max-sec
+         :open (lambda ()
+                 (when (and buf (buffer-live-p buf))
+                   (pop-to-buffer buf)))
+         :actions
+         (list (list :id 'toggle :label (if active-p "⏸" "▶")
+                     :fn (lambda () (etaf-bili--watch-toggle session)))
+               (list :id 'stop :label "停止"
+                     :fn (lambda () (etaf-bili--stop-all-playback session)))))))))
 
 (defun etaf-bili--watch-handle-ended (session)
   "Handle natural video completion by advancing to the next part or video."
@@ -90,8 +79,8 @@
 
 (defun etaf-bili--watch-tick-audio (session)
   "Advance estimated audio-only playback HUD for SESSION."
-  (when-let* ((proc (etaf-bili--session-audio-bg-process session))
-              ((process-live-p proc)))
+  (when-let* ((handle (etaf-bili--session-audio-bg-process session))
+              ((etaf-media-bg-audio-live-p handle)))
     (let* ((spd (or (etaf-value (etaf-bili--session-watch-speed-ref session)) 1))
            (dur (or (etaf-bili--session-watch-duration session) 0.0))
            (pos (+ (etaf-bili--session-audio-bg-base session)
@@ -352,8 +341,7 @@ If Audio-only mode or floating PiP is active, keep playback running!"
   (etaf-bili--bg-audio-stop session)
   (etaf-bili--pip-close session)
   (etaf-bili--watch-dm-cleanup session)
-  (when (etaf-activity-get 'etaf-bili)
-    (etaf-activity-remove 'etaf-bili))
+  (etaf-media-publish-activity 'etaf-bili :clear t)
   (setf (etaf-bili--session-playback session) nil)
   (etaf-batch
     (etaf-set-value (etaf-bili--session-watch-playing-ref session) nil)

@@ -10,6 +10,13 @@
   "WeChat Reading client built with ETAF and Ebox."
   :group 'applications)
 
+(defvar etaf-weread--theme-mode (etaf-ref 'auto)
+  "Live appearance of the reader.")
+
+(defconst etaf-weread--surface-modes
+  '((light . "亮") (auto . "随") (dark . "暗"))
+  "Host switch modes.")
+
 (defun etaf-weread--derive (p)
   "Derive WeRead domain roles (`:gold', `:selected', `:meter', `:cover', `:quote')."
   (let ((acc (plist-get p :accent))
@@ -30,34 +37,23 @@
   :title "微信读书"
   :derive #'etaf-weread--derive)
 
-(defvar etaf-weread--theme-mode (etaf-ref 'auto)
-  "Live appearance of the reader.")
-
-(defconst etaf-weread--surface-modes
-  '((light . "亮") (auto . "随") (dark . "暗"))
-  "Host switch modes.")
-
-(defun etaf-weread--palette (&optional mode)
+(defun etaf-weread-palette (&optional mode frame)
   "Return resolved dual-theme palette plist for MODE or live reader state."
   (let* ((m (or mode (etaf-value etaf-weread--theme-mode) etaf-weread-theme))
          (m (if (eq m 'auto) (etaf-appearance) m)))
-    (cond
-     ((eq m 'sepia)
-      (etaf-dual-theme-palette
-       :family 'paper :appearance 'light :derive #'etaf-weread--derive))
-     ((memq m '(dark light))
-      (etaf-dual-theme-palette :app 'etaf-weread :appearance m))
-     (t
-      (etaf-dual-theme-palette :app 'etaf-weread)))))
+    (etaf-dual-theme-palette
+     :app 'etaf-weread
+     :appearance (and (memq m '(dark light sepia)) m)
+     :frame frame)))
 
 (defun etaf-weread-color (key &optional mode)
   "Return palette color named KEY, signaling `etaf-weread-error' if unknown."
-  (or (and (keywordp key) (plist-get (etaf-weread--palette mode) key))
+  (or (and (keywordp key) (plist-get (etaf-weread-palette mode) key))
       (signal 'etaf-weread-error (list (format "Unknown color: %S" key)))))
 
 (defun etaf-weread-theme-defaults (&optional mode)
   "Return the ETAF UI token plist for MODE."
-  (etaf-host-theme-tokens :palette (etaf-weread--palette mode)))
+  (etaf-host-theme-tokens :palette (etaf-weread-palette mode)))
 
 (provide 'etaf-weread-theme)
 ;;; etaf-weread-theme.el ends here
