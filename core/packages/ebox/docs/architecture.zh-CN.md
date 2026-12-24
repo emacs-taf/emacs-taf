@@ -17,7 +17,8 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 | `ebox-text-metrics.el` | 像素宽度测量、CJK/禁则判定、Unicode 字素簇切分、窗口可用宽度计算与防抖显示变更监听。 |
 | `ebox-size.el` | 纯验证与解析 `(unit number)` 长度和尺寸函数。 |
 | `ebox-style-schema.el` | 样式属性定义、别名、简写拆分/展开与规范化表。 |
-| `ebox-style.el` | 值校验器、ECSS 包注册、共享 scope 与样式编译。 |
+| `ebox-style.el` | 值校验器、ECSS 包注册与样式编译。 |
+| `ebox-style-scope.el` | 不可变共享 ECSS style scope、选择器局部性/特征分析与挂载期 scope 缓存。 |
 | `ebox-measure.el` | `ebox--layout-ctx` 上下文、基于 `ebox-text-metrics` 的像素测量、字形宽度缓存、display space/twin 与行首 strut。 |
 | `ebox-emoji.el` | 超高回退字形检测缩放、回退字体族固定与非阻塞异步 macOS emoji 辅助程序编译。 |
 | `ebox-kitty.el` | Kitty 终端图形协议探测、Unicode placeholder 栅格与终端实时视频帧流。 |

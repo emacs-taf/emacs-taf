@@ -20,12 +20,16 @@ SOURCES = \
 	lisp/etaf-media-fullscreen.el \
 	lisp/etaf-media-controls.el \
 	lisp/etaf-media-viewer-theme.el \
+	lisp/etaf-media-transport.el \
 	lisp/etaf-media-viewer.el \
 	lisp/etaf-media-browser.el \
 	lisp/etaf-media-card-parts.el \
 	lisp/etaf-media-card.el \
 	lisp/etaf-media-workbench.el \
 	lisp/etaf-media-workbench-views.el \
+	lisp/etaf-media-image-cache.el \
+	lisp/etaf-media-history.el \
+	lisp/etaf-media-pip-kit.el \
 	etaf-media.el
 
 .PHONY: all compile load check clean structure-check setup-hooks acceptance api-check test

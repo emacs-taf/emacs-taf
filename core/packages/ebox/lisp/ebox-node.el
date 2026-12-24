@@ -17,9 +17,8 @@
 (require 'ebox-size)
 (require 'ebox-style-schema)
 (require 'ebox-style)
+(require 'ebox-style-scope)
 (require 'ebox-measure)
-
-(define-error 'ebox-error "Ebox error")
 
 (defconst ebox--box-tags '(box row column flex grid)
   "Tags that own child nodes.")

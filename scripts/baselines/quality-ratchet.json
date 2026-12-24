@@ -277,24 +277,12 @@
     "core/packages/etaf-ext/lisp/etaf-ext-core.el": {
       "swallowers": 2
     },
-    "core/packages/etaf-ext/lisp/etaf-ext-keys.el": {
-      "max_def_loc": 141,
-      "max_depth": 21,
-      "swallowers": 7
-    },
     "core/packages/etaf-ext/lisp/etaf-ext-runtime.el": {
-      "file_loc": 1043,
+      "file_loc": 1042,
       "swallowers": 8
     },
-    "core/packages/etaf-ext/lisp/etaf-ext-ui.el": {
-      "file_loc": 1322,
-      "max_def_loc": 395,
-      "max_depth": 28,
-      "swallowers": 5
-    },
     "core/packages/etaf-gamekit/lisp/etaf-gamekit-frame.el": {
-      "max_def_loc": 101,
-      "max_depth": 22,
+      "max_depth": 18,
       "swallowers": 1
     },
     "core/packages/etaf-gamekit/lisp/etaf-gamekit-session.el": {
@@ -326,10 +314,6 @@
     "core/packages/etaf-media/lisp/etaf-media-artwork.el": {
       "swallowers": 1
     },
-    "core/packages/etaf-media/lisp/etaf-media-card.el": {
-      "max_def_loc": 727,
-      "max_depth": 21
-    },
     "core/packages/etaf-media/lisp/etaf-media-fullscreen.el": {
       "swallowers": 1
     },
@@ -354,15 +338,8 @@
       "max_def_loc": 110,
       "max_depth": 17
     },
-    "core/packages/etaf-media/lisp/etaf-media-viewer.el": {
-      "max_def_loc": 691,
-      "max_depth": 20
-    },
     "core/packages/etaf-ui/lisp/etaf-ui-input.el": {
       "max_def_loc": 105
-    },
-    "core/packages/etaf-ui/lisp/etaf-ui-navigation.el": {
-      "max_depth": 17
     },
     "core/packages/etaf-ui/lisp/etaf-ui-reactions.el": {
       "max_depth": 20
@@ -374,18 +351,8 @@
     "core/packages/etaf-ui/lisp/etaf-ui-sheet.el": {
       "swallowers": 1
     },
-    "core/packages/etaf-ui/lisp/etaf-ui-surface.el": {
-      "file_loc": 862,
-      "max_def_loc": 332,
-      "max_depth": 22,
-      "swallowers": 8
-    },
-    "core/packages/etaf-ui/lisp/etaf-ui-table.el": {
-      "max_depth": 17
-    },
     "core/packages/etaf-ui/lisp/etaf-ui-virtual-list.el": {
-      "max_def_loc": 222,
-      "swallowers": 4
+      "max_def_loc": 222
     },
     "core/packages/etaf-ui/lisp/etaf-ui-window.el": {
       "max_def_loc": 162,

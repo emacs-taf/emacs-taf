@@ -336,5 +336,24 @@ error at integer boundaries.  This is a display operation, not CSS arithmetic."
          extent))
      values)))
 
+(defun ebox--viewport-units (value &optional units)
+  "Return UNITS plus the viewport units, vw and vh, that VALUE refers to."
+  (cond ((and (memq value '(vw vh)) (not (memq value units))) (cons value units))
+        ((consp value) (ebox--viewport-units (cdr value)
+                                             (ebox--viewport-units (car value) units)))
+        ((vectorp value)
+         (let ((i 0) (n (length value)))
+           (while (< i n)
+             (setq units (ebox--viewport-units (aref value i) units)
+                   i (1+ i)))
+           units))
+        (t units)))
+
+(defun ebox--cbh-relative-p (value)
+  "Return non-nil when block-size VALUE depends on the containing height."
+  (cond ((memq value '(% stretch)) t)
+        ((consp value) (or (ebox--cbh-relative-p (car value))
+                           (ebox--cbh-relative-p (cdr value))))))
+
 (provide 'ebox-size)
 ;;; ebox-size.el ends here

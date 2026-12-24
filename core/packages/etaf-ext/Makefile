@@ -8,6 +8,7 @@ SOURCES = \
 	lisp/etaf-ext-store.el \
 	lisp/etaf-ext-runtime.el \
 	lisp/etaf-ext-keys.el \
+	lisp/etaf-ext-ui-detail.el \
 	lisp/etaf-ext-ui.el \
 	lisp/etaf-ext-highlight.el \
 	lisp/etaf-ext-export-color.el \

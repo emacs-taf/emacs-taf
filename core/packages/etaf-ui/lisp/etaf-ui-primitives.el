@@ -125,42 +125,56 @@ ref directly; it owns no state or subscription of its own."
   (mapcar (lambda (key) (etaf-theme-token key (plist-get etaf-ui--style-palette key)))
           (etaf-ui--feedback-keys variant)))
 
-(defun etaf-ui--label-presentation (variant)
-  "Return semantic presentation for Label VARIANT."
-  (let* ((variant (or variant 'default))
-         (color-key
-          (pcase variant
-            ('muted :ui-muted-fg)
-            ('danger :ui-danger-fg)
-            ('success :ui-success-fg)
-            (_ :ui-fg)))
-         (theme (etaf-ui--style-tokens color-key)))
-    (list :variant variant
-          :color (plist-get theme color-key)
-          :font-weight (when (memq variant '(strong heading)) 'bold))))
+(defconst etaf-ui--label-default-fg
+  (etaf-theme-token :ui-fg "#252A2E")
+  "Cached default foreground token for `etaf-ui-label'.")
+
+(defconst etaf-ui--label-muted-fg
+  (etaf-theme-token :ui-muted-fg "#526174")
+  "Cached muted foreground token for `etaf-ui-label'.")
+
+(defconst etaf-ui--label-danger-fg
+  (etaf-theme-token :ui-danger-fg "#FF6B6B")
+  "Cached danger foreground token for `etaf-ui-label'.")
+
+(defconst etaf-ui--label-success-fg
+  (etaf-theme-token :ui-success-fg "#2F6B43")
+  "Cached success foreground token for `etaf-ui-label'.")
 
 (etaf-define-component etaf-ui-label (&key text variant)
   "Render TEXT in a semantic Label with ordinary Box layout."
   :view
-  (box
-   :class (let ((presentation (etaf-ui--label-presentation variant)))
-            (etaf-ui--class-value
-             "etaf-label"
-             (symbol-name (plist-get presentation :variant)) nil))
-   :color (plist-get (etaf-ui--label-presentation variant) :color)
-   :font-weight
-   (plist-get (etaf-ui--label-presentation variant) :font-weight)
-   (text (expr (etaf-ui--text-value text)))))
+  (box :class (concat "etaf-label " (symbol-name (or variant 'default)))
+       :color (pcase variant
+                ('muted etaf-ui--label-muted-fg)
+                ('danger etaf-ui--label-danger-fg)
+                ('success etaf-ui--label-success-fg)
+                (_ etaf-ui--label-default-fg))
+       :font-weight (when (memq variant '(strong heading)) 'bold)
+       (expr (etaf-ui--text-value text))))
 
 (etaf-define-component etaf-ui-badge (&key text (variant 'neutral))
   "Render compact TEXT status with semantic VARIANT styling."
-  :render
-  (let ((theme (etaf-ui--feedback-theme variant)))
-    (etaf-view
-     (box :class "etaf-badge" :role 'status :width 'max-content
-          :padding-inline '(ch 1) :font-weight 'bold
-          :color (nth 0 theme) :background-color (nth 1 theme)
-       (text (expr (etaf-ui--text-value text)))))))
+  :view
+  (box :class (concat "etaf-badge " (symbol-name (or variant 'neutral)))
+       :role 'status
+       (expr (etaf-ui--text-value text)))
+  :styles
+  (("&" :width max-content :padding-inline (ch 1) :font-weight bold
+        :color (etaf-theme-token :ui-fg "#252A2E")
+        :background-color (etaf-theme-token :ui-bg "#FFFDF8"))
+   ("&.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-success-bg "#DCEBDD"))
+   ("&.warning"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08")
+    :background-color (etaf-theme-token :ui-warning-bg "#FFF3D6"))
+   ("&.danger"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B")
+    :background-color (etaf-theme-token :ui-danger-bg "#FFF0F0"))
+   ("&.info"
+    :color (etaf-theme-token :ui-info-fg "#155E75")
+    :background-color (etaf-theme-token :ui-info-bg "#E0F2FE"))))
 
 (etaf-define-component etaf-ui-tag
     (&key text (variant 'neutral) closable on-close)
@@ -169,18 +183,34 @@ ref directly; it owns no state or subscription of its own."
   (etaf-check-prop :on-close on-close (or (not closable) (functionp on-close))
                    "a function when closable" 'etaf-ui-tag)
   :render
-  (let ((theme (etaf-ui--feedback-theme variant)))
-    (etaf-view
-     (row :class "etaf-tag" :item-gap '(ch 1) :width 'max-content
-          :padding-inline '(ch 1) :background-color (nth 1 theme)
-       (etaf-ui-label :text text :color (nth 0 theme))
-       (expr (when closable
+  (etaf-view
+   (row :class (concat "etaf-tag " (symbol-name (or variant 'neutral)))
+        :item-gap '(ch 1)
+     (box :class "etaf-tag-label" (expr (etaf-ui--text-value text)))
+     (expr (when closable
+             (let ((theme (etaf-ui--feedback-theme variant)))
                (etaf-view
-                (etaf-ui-button :label "×"
-                             :aria-label (format "Remove %s" (etaf-ui--text-value text))
-                             :variant 'ghost :color (nth 0 theme) :bgcolor (nth 1 theme)
-                             :border (nth 1 theme)
-                             :on-press on-close))))))))
+                (etaf-ui-button
+                 :label "×"
+                 :aria-label (format "Remove %s" (etaf-ui--text-value text))
+                 :variant 'ghost :color (nth 0 theme) :bgcolor (nth 1 theme)
+                 :on-press on-close)))))))
+  :styles
+  (("&" :width max-content :padding-inline (ch 1)
+        :color (etaf-theme-token :ui-fg "#252A2E")
+        :background-color (etaf-theme-token :ui-bg "#FFFDF8"))
+   ("&.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-success-bg "#DCEBDD"))
+   ("&.warning"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08")
+    :background-color (etaf-theme-token :ui-warning-bg "#FFF3D6"))
+   ("&.danger"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B")
+    :background-color (etaf-theme-token :ui-danger-bg "#FFF0F0"))
+   ("&.info"
+    :color (etaf-theme-token :ui-info-fg "#155E75")
+    :background-color (etaf-theme-token :ui-info-bg "#E0F2FE"))))
 
 (etaf-define-component etaf-ui-divider (&key (orientation 'horizontal) label)
   "Render a horizontal or vertical separator with optional horizontal LABEL."
@@ -189,19 +219,22 @@ ref directly; it owns no state or subscription of its own."
                    "horizontal or vertical" 'etaf-ui-divider)
   :render
   (if (eq orientation 'vertical)
-      (etaf-view
-       (box :class "etaf-divider" :width '(px 1) :height 'stretch
-            :background-color (etaf-theme-token :ui-border "#687386")))
+      (etaf-view (box :class "etaf-divider vertical"))
     (etaf-view
-     (flex :class "etaf-divider" :width 'stretch :align-items 'center
+     (flex :class "etaf-divider horizontal" :align-items 'center
            :column-gap (when label '(ch 1))
-       (box :flex-grow 1 :flex-basis '(px 0) :min-width '(px 0)
-            :height '(lh 1) :border-bottom
-            (etaf-ui--style-border (etaf-theme-token :ui-border "#687386")))
+       (box :class "etaf-divider-rule")
        (expr (when label (etaf-view (etaf-ui-label :text label :variant 'muted))))
-       (box :flex-grow 1 :flex-basis '(px 0) :min-width '(px 0)
-            :height '(lh 1) :border-bottom
-            (etaf-ui--style-border (etaf-theme-token :ui-border "#687386")))))))
+       (box :class "etaf-divider-rule"))))
+  :styles
+  (("&.vertical"
+    :width (px 1) :height stretch
+    :background-color (etaf-theme-token :ui-border "#687386"))
+   ("&.horizontal" :width stretch)
+   (".etaf-divider-rule"
+    :flex-grow 1 :flex-basis (px 0) :min-width (px 0) :height (lh 1)
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-border "#687386"))))
 
 (etaf-define-component etaf-ui-kbd (&key keys)
   "Render keyboard KEYS as a compact accessible keycap group."

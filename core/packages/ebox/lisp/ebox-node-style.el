@@ -15,29 +15,11 @@
 (require 'ebox-size)
 (require 'ebox-style-schema)
 (require 'ebox-style)
+(require 'ebox-style-scope)
 (require 'ebox-measure)
 (require 'ebox-node)
 
 ;;;; Computed style caching and cascade
-
-(defun ebox--viewport-units (value &optional units)
-  "Return UNITS plus the viewport units, vw and vh, that VALUE refers to."
-  (cond ((and (memq value '(vw vh)) (not (memq value units))) (cons value units))
-        ((consp value) (ebox--viewport-units (cdr value)
-                                             (ebox--viewport-units (car value) units)))
-        ((vectorp value)
-         (let ((i 0) (n (length value)))
-           (while (< i n)
-             (setq units (ebox--viewport-units (aref value i) units)
-                   i (1+ i)))
-           units))
-        (t units)))
-
-(defun ebox--cbh-relative-p (value)
-  "Return non-nil when block-size VALUE depends on the containing height."
-  (cond ((memq value '(% stretch)) t)
-        ((consp value) (or (ebox--cbh-relative-p (car value))
-                           (ebox--cbh-relative-p (cdr value))))))
 
 (defsubst ebox--cv (cs id)
   "Return computed value ID from CS."
@@ -176,18 +158,55 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
           (push entry result))))
     (nreverse result)))
 
+(defun ebox--projected-attributes (attrs used-attrs)
+  "Return subset of ATTRS alist whose keys appear in USED-ATTRS."
+  (when (and attrs used-attrs)
+    (let (acc)
+      (dolist (kv attrs (nreverse acc))
+        (when (member (car kv) used-attrs)
+          (push kv acc))))))
+
+(defun ebox--node-local-sig (node uses-id used-attrs)
+  "Return hash-consed local selector signature of NODE projected to SCOPES."
+  (let* ((derived (and ebox--derived-states-function
+                       (funcall ebox--derived-states-function node)))
+         (states (if derived
+                     (append (ebox-node-states node) derived)
+                   (ebox-node-states node))))
+    (if (and (not uses-id) (null used-attrs))
+        (ebox--intern-own-sig
+         (list (ebox-node-tag node)
+               nil
+               (ebox-node-classes node)
+               nil
+               states))
+      (ebox--intern-own-sig
+       (list (ebox-node-tag node)
+             (and uses-id (ebox-node-id node))
+             (ebox-node-classes node)
+             (ebox--projected-attributes (ebox-node-attributes node) used-attrs)
+             states)))))
+
 (defun ebox--style-key (node scopes)
   "Return the style cache key of NODE with applicable SCOPES, or nil."
   (if (null scopes)
       (list (ebox-node-tag node) (ebox-node-decls node))
     (let ((rest scopes)
           (ok t)
-          (need-ancestor nil))
+          (need-ancestor nil)
+          (uses-id nil)
+          (used-attrs nil))
       (while (and rest ok)
-        (pcase (ebox-style--scope-locality (caar rest))
-          ('local nil)
-          ('ancestor (setq need-ancestor t))
-          (_ (setq ok nil)))
+        (let ((sc (caar rest)))
+          (pcase (ebox-style--scope-locality sc)
+            ('local
+             (when (ebox-style-scope-uses-id sc)
+               (setq uses-id t))
+             (dolist (a (ebox-style-scope-used-attrs sc))
+               (unless (member a used-attrs)
+                 (push a used-attrs))))
+            ('ancestor (setq need-ancestor t))
+            (_ (setq ok nil))))
         (setq rest (cdr rest)))
       (when ok
         (if (not need-ancestor)
@@ -196,7 +215,7 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
                             (cons (ebox-style-scope-stylesheet (car entry))
                                   (eq (nth 1 entry) node)))
                           scopes)
-                  (ebox--node-effective-own-sig node))
+                  (ebox--node-local-sig node uses-id used-attrs))
           (list (ebox-node-tag node) (ebox-node-decls node)
                 (ebox--node-asig (ebox-node-parent node))
                 (mapcar (lambda (entry)
@@ -829,25 +848,6 @@ size expressions all resolve into pixels through the same path."
       0)))
 
 ;;;; Author DSL builder
-
-(defun ebox--dsl-unquote (value)
-  "Unquote one static DSL property VALUE."
-  (if (and (eq (car-safe value) 'quote) (consp (cdr value)) (null (cddr value)))
-      (cadr value)
-    value))
-
-(defun ebox--dsl-split (items)
-  "Split DSL ITEMS into (PROPS . CHILDREN)."
-  (let (props children)
-    (while items
-      (let ((item (pop items)))
-        (if (or (keywordp item) (ebox-style--custom-property-p item))
-            (progn
-              (unless items (signal 'ebox-error (list "Missing value for" item)))
-              (push item props)
-              (push (ebox--dsl-unquote (pop items)) props))
-          (push item children))))
-    (cons (nreverse props) (nreverse children))))
 
 (defun ebox-build (form)
   "Build a detached node tree from author FORM.

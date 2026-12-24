@@ -850,6 +850,7 @@
 (require 'ebox-size)
 (require 'ebox-style-schema)
 (require 'ebox-style)
+(require 'ebox-style-scope)
 (require 'ebox-measure)
 (require 'ebox-emoji)
 (require 'ebox-kitty)

@@ -25,6 +25,7 @@
 (declare-function etaf-video-mpv--native-poll-events "etaf-video-mpv" (handle))
 (declare-function etaf-video-mpv--native-async-start "etaf-video-mpv" (handle prefix width height &optional max-fps))
 (declare-function etaf-video-mpv--native-async-take "etaf-video-mpv" (handle))
+(declare-function etaf-gpu-info "etaf" (&optional buffer))
 (defvar etaf-video-render-backend)
 
 ;;;; Tier 1: HiDPI async ffmpeg PNG disk cache
@@ -373,23 +374,6 @@
     (setf (etaf-animated-image--instance-gpu-paused-for-vis instance) t)
     (etaf-video-mpv--native-set-property ctx "pause" t)))
 
-(defun etaf-animated-image--node-in-root-overlay-p (buf spans)
-  "Return non-nil when the animation in BUF lives inside a root overlay."
-  (when-let* ((first-beg (cadr (car spans)))
-              ((buffer-live-p buf))
-              (node (with-current-buffer buf
-                      (and (< first-beg (point-max))
-                           (get-text-property first-beg 'ebox-node)))))
-    (let ((cur node) (found nil))
-      (while (and cur (not found))
-        (let ((props (ebox-node-props cur)))
-          (when (and (eq (plist-get props :layer) 'root)
-                     (numberp (plist-get props :z-index))
-                     (>= (plist-get props :z-index) 1000))
-            (setq found t)))
-        (setq cur (ebox-node-parent cur)))
-      found)))
-
 (defun etaf-animated-image--span-has-overlay-p (beg end)
   "Return non-nil when an Emacs buffer overlay covers any char in BEG..END."
   (cl-some
@@ -450,21 +434,24 @@
                   (< ay1 by2) (> ay2 by1)))))
        (frame-list)))))
 
-(defun etaf-animated-image--gpu-occluded-p (instance rt buf spans rect frame)
+(defun etaf-animated-image--gpu-occluded-p (instance buf spans surf frame)
   "Return non-nil when any overlay, modal, or child frame intersects INSTANCE."
-  (when rect
-    (let ((is-child (and frame (frame-live-p frame) (frame-parent frame) t)))
-      (or (and (not is-child)
-               (fboundp 'etaf-runtime-overlay-active-p)
-               (etaf-runtime-overlay-active-p rt)
-               (not (etaf-animated-image--node-in-root-overlay-p buf spans)))
-          (etaf-animated-image--spans-occluded-p instance buf spans)
+  (when surf
+    (let ((is-child (and frame (frame-live-p frame) (frame-parent frame) t))
+          (pure-gpu (and buf (fboundp 'etaf-gpu-info)
+                         (plist-get (etaf-gpu-info buf) :active) t))
+          (rect (list (plist-get surf :x) (plist-get surf :y)
+                      (plist-get surf :w) (plist-get surf :h))))
+      (or (and (not is-child) (plist-get surf :occluded))
+          (and (not pure-gpu)
+               (etaf-animated-image--spans-occluded-p instance buf spans))
           (etaf-animated-image--child-frame-occludes-p frame rect)))))
 
 (defun etaf-animated-image--gpu-sync (instance &optional known-win)
   "Synchronize INSTANCE's native GPU overlay rect, clip box and occlusion."
   (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
     (let* ((rt (etaf-animated-image--instance-runtime instance))
+           (ref (etaf-animated-image--instance-ref instance))
            (buf (and rt (etaf-runtime-mounted-p rt) (etaf-runtime-buffer rt)))
            (win (if (and known-win (window-live-p known-win)
                          buf (eq (window-buffer known-win) buf))
@@ -479,16 +466,17 @@
             (etaf-animated-image--gpu-stop-timer instance)
             (etaf-animated-image--gpu-pause-for-vis instance ctx))
         (let* ((geom (etaf-animated-image--geometry instance))
-               (spans (etaf-animated-image--cached-spans instance rt buf))
-               (rect (and spans
-                          (etaf-video-mpv--gpu-window-rect
-                           win buf spans (plist-get geom :w) (plist-get geom :full-h)
-                           (plist-get geom :ch) (plist-get geom :top)
-                           (plist-get geom :bottom))))
+               (pure-gpu (and buf (fboundp 'etaf-gpu-info)
+                              (plist-get (etaf-gpu-info buf) :active) t))
+               (spans (unless pure-gpu
+                        (etaf-animated-image--cached-spans instance rt buf)))
+               (surf (etaf-video-mpv--gpu-window-rect
+                      rt ref win (plist-get geom :w) (plist-get geom :full-h)
+                      (plist-get geom :top) (plist-get geom :bottom)))
                (occluded (etaf-animated-image--gpu-occluded-p
-                          instance rt buf spans rect frame)))
+                          instance buf spans surf frame)))
           (cond
-           ((null rect)
+           ((not (and surf (plist-get surf :visible)))
             (etaf-animated-image--gpu-hide instance)
             (etaf-animated-image--gpu-stop-timer instance)
             (etaf-animated-image--gpu-pause-for-vis instance ctx)
@@ -504,18 +492,19 @@
               (setf (etaf-animated-image--instance-gpu-occluded instance) nil
                     (etaf-animated-image--instance-span-rev instance) nil)
               (etaf-animated-image--gpu-leave-occluded instance)
-              (setq spans (etaf-animated-image--cached-spans instance rt buf)
-                    rect (and spans
-                              (etaf-video-mpv--gpu-window-rect
-                               win buf spans (plist-get geom :w) (plist-get geom :full-h)
-                               (plist-get geom :ch) (plist-get geom :top)
-                               (plist-get geom :bottom)))))
-            (when rect
-              (let ((gpu (etaf-animated-image--instance-gpu-handle instance))
-                    (clip (list (nth 4 rect) (nth 5 rect) (nth 6 rect) (nth 7 rect))))
+              (setq spans (unless pure-gpu
+                            (etaf-animated-image--cached-spans instance rt buf))
+                    surf (etaf-video-mpv--gpu-window-rect
+                          rt ref win (plist-get geom :w) (plist-get geom :full-h)
+                          (plist-get geom :top) (plist-get geom :bottom))))
+            (when (and surf (plist-get surf :visible))
+              (let ((gpu (etaf-animated-image--instance-gpu-handle instance)))
                 (setf (etaf-animated-image--instance-gpu-visible instance) 'visible)
                 (etaf-video-mpv--gpu-configure
-                 gpu frame (nth 0 rect) (nth 1 rect) (nth 2 rect) (nth 3 rect) t clip)
+                 gpu frame
+                 (plist-get surf :x) (plist-get surf :y)
+                 (plist-get surf :w) (plist-get surf :h)
+                 t (plist-get surf :clip))
                 (when (etaf-animated-image--instance-gpu-paused-for-vis instance)
                   (setf (etaf-animated-image--instance-gpu-paused-for-vis instance) nil)
                   (when (etaf-animated-image--instance-playing instance)

@@ -30,22 +30,24 @@
            :duration 0.28 :easing 'ease-out
            :name 'etaf-ui-statistic)))
   :render
-  (let* ((muted (etaf-theme-token :ui-muted-fg "#687386"))
-         (target (etaf-ui--reactive-value value))
+  (let* ((target (etaf-ui--reactive-value value))
          (display (if (numberp target)
                       (etaf-ui--statistic-format (etaf-value shown) target)
                     (etaf-ui--text-value target))))
     (etaf-view
-     (column :class "etaf-statistic" :width 'stretch
-             :item-gap '(lh 0)
-             :padding '((lh 1) (ch 2))
-             :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
-             :border (etaf-ui--style-border
-                      (etaf-theme-token :ui-panel-border "#D9DDE3"))
+     (column :class "etaf-statistic" :item-gap '(lh 0)
        (etaf-ui-label :text label :variant 'muted)
-       (text :font-weight 'bold :color muted (expr display))
+       (box :class "etaf-statistic-value" (expr display))
        (expr (when trend
-               (etaf-view (etaf-ui-label :text trend :variant 'success))))))))
+               (etaf-view (etaf-ui-label :text trend :variant 'success)))))))
+  :styles
+  (("&" :width stretch :padding ((lh 1) (ch 2))
+        :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#D9DDE3"))
+   (".etaf-statistic-value"
+    :font-weight bold
+    :color (etaf-theme-token :ui-muted-fg "#687386"))))
 
 (etaf-define-component etaf-ui-statistic (&key label value trend animated)
   "Render a metric as a small panel: a muted caption, the figure, a trend.
@@ -58,21 +60,21 @@ caller decides the width."
   (if animated
       (etaf-view
        (etaf-ui--animated-statistic :label label :value value :trend trend))
-    (let ((muted (etaf-theme-token :ui-muted-fg "#687386")))
-      (etaf-view
-       (column :class "etaf-statistic" :width 'stretch
-               :item-gap '(lh 0)
-               :padding '((lh 1) (ch 2))
-               :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
-               :border (etaf-ui--style-border
-                        (etaf-theme-token :ui-panel-border "#D9DDE3"))
-         (etaf-ui-label :text label :variant 'muted)
-         (text :font-weight 'bold :color muted
-           ;; A reactive value reads like a Label text; a source object would
-           ;; reach the Text Host unresolved.
-           (expr (etaf-ui--text-value value)))
-         (expr (when trend
-                 (etaf-view (etaf-ui-label :text trend :variant 'success)))))))))
+    (etaf-view
+     (column :class "etaf-statistic" :item-gap '(lh 0)
+       (etaf-ui-label :text label :variant 'muted)
+       (box :class "etaf-statistic-value"
+            (expr (etaf-ui--text-value value)))
+       (expr (when trend
+               (etaf-view (etaf-ui-label :text trend :variant 'success)))))))
+  :styles
+  (("&" :width stretch :padding ((lh 1) (ch 2))
+        :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#D9DDE3"))
+   (".etaf-statistic-value"
+    :font-weight bold
+    :color (etaf-theme-token :ui-muted-fg "#687386"))))
 
 (defvar etaf-ui--avatar-cache (make-hash-table :test #'equal)
   "Round avatar image descriptors keyed by their source and pixel size.")
@@ -217,13 +219,12 @@ entry's dot or index anchored cleanly against the rail on its title row."
          (status-text (if (consp status) (plist-get status :text) status))
          (title (plist-get item :title))
          (content (plist-get item :content))
-         (border (etaf-theme-token :ui-border "#CBD5E1"))
          (marker
           (pcase list-style
             ('decimal
              (etaf-view
               (etaf-ui-label :text (format "%d." index)
-                          :variant 'muted)))
+                             :variant 'muted)))
             ('bullet
              (etaf-ui--dot-view
               (if status-variant (etaf-ui--status-token status-variant)
@@ -232,8 +233,6 @@ entry's dot or index anchored cleanly against the rail on its title row."
     (etaf-view
      (column :class "etaf-timeline-item" :width 'stretch
              :item-gap '(lh 0)
-             :border-left (etaf-ui--style-border border)
-             :padding '((lh 0) (ch 2) (lh 1) (ch 2))
        (flex :class "etaf-timeline-body" :width 'stretch
              :gap '((lh 0) (ch 1)) :align-items 'center
          (expr marker)
@@ -287,7 +286,12 @@ for a View, so a caller can compose a whole block under the title."
       (cl-loop
        for item in items
        for index from start
-       collect (etaf-ui--timeline-item item index list-style))))))
+       collect (etaf-ui--timeline-item item index list-style)))))
+  :styles
+  ((".etaf-timeline-item"
+    :border-left-width (px 1) :border-left-style solid
+    :border-left-color (etaf-theme-token :ui-border "#CBD5E1")
+    :padding ((lh 0) (ch 2) (lh 1) (ch 2)))))
 
 (provide 'etaf-ui-data-display)
 ;;; etaf-ui-data-display.el ends here

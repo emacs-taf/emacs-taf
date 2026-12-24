@@ -37,20 +37,35 @@
            :duration 0.22 :easing 'ease-out
            :name 'etaf-ui-progress)))
   :render
-  (let* ((theme (etaf-ui--feedback-theme variant))
-         (percent (max 0.0 (min 100.0 (etaf-animation-quantize
+  (let* ((percent (max 0.0 (min 100.0 (etaf-animation-quantize
                                        (etaf-value shown) 0.5))))
-         (rounded (round percent)))
+         (rounded (round percent))
+         (fill-cls (concat "etaf-progress-fill "
+                           (symbol-name (or variant 'success)))))
     (ignore value max)
     (etaf-view
-     (column :class "etaf-progress" :width 'stretch
+     (column :class "etaf-progress"
        (row :item-gap '(ch 1)
          (etaf-ui-label :text label :variant 'strong)
          (etaf-ui-label :text (format "%d%%" rounded) :variant 'muted))
-       (box :width 'stretch :height '(lh 1)
-            :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")
-         (box :width (list '% percent) :height '(lh 1)
-              :background-color (nth 0 theme)))))))
+       (box :class "etaf-progress-track"
+         (box :class fill-cls :width (list '% percent))))))
+  :styles
+  (("&" :width stretch)
+   (".etaf-progress-track"
+    :width stretch :height (lh 1)
+    :background-color (etaf-theme-token :ui-progress-track "#E2E8F0"))
+   (".etaf-progress-fill"
+    :height (lh 1)
+    :background-color (etaf-theme-token :ui-fg "#252A2E"))
+   (".etaf-progress-fill.success"
+    :background-color (etaf-theme-token :ui-success-fg "#2F6B43"))
+   (".etaf-progress-fill.warning"
+    :background-color (etaf-theme-token :ui-warning-fg "#8A4B08"))
+   (".etaf-progress-fill.danger"
+    :background-color (etaf-theme-token :ui-danger-fg "#FF6B6B"))
+   (".etaf-progress-fill.info"
+    :background-color (etaf-theme-token :ui-info-fg "#155E75"))))
 
 (etaf-define-component etaf-ui-progress
     (&key value (max 100) label (variant 'success) animated)
@@ -62,17 +77,32 @@
         (etaf-view
          (etaf-ui--animated-progress
           :value value :max max :label label :variant variant)))
-    (let* ((percent (round (etaf-ui--progress-percent value max)))
-           (theme (etaf-ui--feedback-theme variant)))
+    (let ((percent (round (etaf-ui--progress-percent value max)))
+          (fill-cls (concat "etaf-progress-fill "
+                            (symbol-name (or variant 'success)))))
       (etaf-view
-       (column :class "etaf-progress" :width 'stretch
+       (column :class "etaf-progress"
          (row :item-gap '(ch 1)
            (etaf-ui-label :text label :variant 'strong)
            (etaf-ui-label :text (format "%d%%" percent) :variant 'muted))
-         (box :width 'stretch :height '(lh 1)
-              :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")
-           (box :width (list '% percent) :height '(lh 1)
-                :background-color (nth 0 theme))))))))
+         (box :class "etaf-progress-track"
+           (box :class fill-cls :width (list '% percent)))))))
+  :styles
+  (("&" :width stretch)
+   (".etaf-progress-track"
+    :width stretch :height (lh 1)
+    :background-color (etaf-theme-token :ui-progress-track "#E2E8F0"))
+   (".etaf-progress-fill"
+    :height (lh 1)
+    :background-color (etaf-theme-token :ui-fg "#252A2E"))
+   (".etaf-progress-fill.success"
+    :background-color (etaf-theme-token :ui-success-fg "#2F6B43"))
+   (".etaf-progress-fill.warning"
+    :background-color (etaf-theme-token :ui-warning-fg "#8A4B08"))
+   (".etaf-progress-fill.danger"
+    :background-color (etaf-theme-token :ui-danger-fg "#FF6B6B"))
+   (".etaf-progress-fill.info"
+    :background-color (etaf-theme-token :ui-info-fg "#155E75"))))
 
 (etaf-define-component etaf-ui-alert
     (&key title message (variant 'info) dismissible on-dismiss)
@@ -85,19 +115,35 @@
                      (or (not dismissible) (functionp on-dismiss))
                      "a function when dismissible" 'etaf-ui-alert))
   :render
-  (let ((theme (etaf-ui--feedback-theme variant)))
-    (etaf-view
-     (flex :class "etaf-alert" :width 'stretch :role 'alert
-           :padding '((lh 1) (ch 2)) :column-gap '(ch 1)
-           :color (nth 0 theme) :background-color (nth 1 theme)
-       (column :flex-grow 1 :min-width '(px 0)
-         (etaf-ui-label :text title :variant 'strong :color (nth 0 theme))
-         (etaf-ui-label :text message :color (nth 0 theme) :wrap-mode 'word))
-       (expr
-        (when dismissible
-          (etaf-view
-           (etaf-ui-button :label "×" :variant 'ghost :aria-label "Dismiss"
-                        :on-press on-dismiss))))))))
+  (etaf-view
+   (flex :class (concat "etaf-alert " (symbol-name (or variant 'info)))
+         :role 'alert
+     (column :flex-grow 1 :min-width '(px 0)
+       (box :class "etaf-alert-title" (expr (etaf-ui--text-value title)))
+       (box :class "etaf-alert-message" :wrap-mode 'word
+            (expr (etaf-ui--text-value message))))
+     (expr
+      (when dismissible
+        (etaf-view
+         (etaf-ui-button :label "×" :variant 'ghost :aria-label "Dismiss"
+                         :on-press on-dismiss))))))
+  :styles
+  (("&" :width stretch :padding ((lh 1) (ch 2)) :column-gap (ch 1)
+        :color (etaf-theme-token :ui-fg "#252A2E")
+        :background-color (etaf-theme-token :ui-bg "#FFFDF8"))
+   ("&.info"
+    :color (etaf-theme-token :ui-info-fg "#155E75")
+    :background-color (etaf-theme-token :ui-info-bg "#E0F2FE"))
+   ("&.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-success-bg "#DCEBDD"))
+   ("&.warning"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08")
+    :background-color (etaf-theme-token :ui-warning-bg "#FFF3D6"))
+   ("&.danger"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B")
+    :background-color (etaf-theme-token :ui-danger-bg "#FFF0F0"))
+   (".etaf-alert-title" :font-weight bold)))
 
 (etaf-define-component etaf-ui-empty
     (&key (title "Nothing here") description action-label on-action)
@@ -107,12 +153,13 @@
                    (or (null action-label) (functionp on-action))
                    "a function when :action-label is supplied" 'etaf-ui-empty)
   :view
-  (column :class "etaf-empty" :width 'stretch :padding '((lh 1) (ch 2))
-          :cross-align 'center :item-gap '(lh 1)
+  (column :class "etaf-empty" :cross-align 'center
     (etaf-ui-label :text title :variant 'strong)
     (etaf-ui-label :text description :variant 'muted)
     (expr (when action-label
-            (etaf-view (etaf-ui-button :label action-label :on-press on-action))))))
+            (etaf-view (etaf-ui-button :label action-label :on-press on-action)))))
+  :styles
+  (("&" :width stretch :padding ((lh 1) (ch 2)) :item-gap (lh 1))))
 
 (etaf-define-component etaf-ui--animated-skeleton (&key width height)
   "Render a subtly pulsing loading placeholder on the shared clock."
@@ -138,8 +185,10 @@
   (if animated
       (etaf-view (etaf-ui--animated-skeleton :width width :height height))
     (etaf-view
-     (box :class "etaf-skeleton" :width width :height height
-          :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")))))
+     (box :class "etaf-skeleton" :width width :height height)))
+  :styles
+  (("&.etaf-skeleton"
+    :background-color (etaf-theme-token :ui-progress-track "#E2E8F0"))))
 
 (defconst etaf-ui--spinner-styles
   '((braille . (2 ("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")))
@@ -169,16 +218,28 @@
                          interval 0.09)
            :name 'etaf-ui-spinner)))
   :render
-  (let ((theme (etaf-ui--feedback-theme variant))
-        (glyph-width (car spec)))
+  (let ((glyph-width (car spec))
+        (glyph-cls (concat "etaf-spinner-glyph "
+                           (symbol-name (or variant 'info)))))
     (etaf-view
      (row :class (format "etaf-spinner %s" style) :role 'status
           :item-gap '(ch 1) :cross-align 'center
-       (box :width (list 'ch glyph-width) :height '(lh 1)
-            :flex-shrink 0 :color (nth 0 theme)
-         (text (expr (etaf-value frame))))
+       (box :class glyph-cls :width (list 'ch glyph-width)
+            (expr (etaf-value frame)))
        (expr (when label
-               (etaf-view (etaf-ui-label :text label :variant 'muted))))))))
+               (etaf-view (etaf-ui-label :text label :variant 'muted)))))))
+  :styles
+  ((".etaf-spinner-glyph"
+    :height (lh 1) :flex-shrink 0
+    :color (etaf-theme-token :ui-fg "#252A2E"))
+   (".etaf-spinner-glyph.info"
+    :color (etaf-theme-token :ui-info-fg "#155E75"))
+   (".etaf-spinner-glyph.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43"))
+   (".etaf-spinner-glyph.warning"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08"))
+   (".etaf-spinner-glyph.danger"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B"))))
 
 (provide 'etaf-ui-status)
 ;;; etaf-ui-status.el ends here

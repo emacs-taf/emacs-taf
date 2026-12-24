@@ -531,6 +531,105 @@
 ;; Render a centered dark cinema video stage with optional Retained-Host
 ;; subtitle strip.
 ;;
+;; Function: etaf-media-image-cache-create (&rest options)
+;;;###autoload (autoload 'etaf-media-image-cache-create "etaf-media" nil nil)
+;; Create a bounded async HTTP + LRU memory/disk image cache from OPTIONS
+;; (`:cache-dir', `:max-memory-entries', `:max-disk-files', `:headers-fn',
+;; `:proxy-fn', `:config-ttl', `:curl-program', `:timeout', `:default-ext').
+;;
+;; Function: etaf-media-image-cache-get (cache url &optional on-ready)
+;;;###autoload (autoload 'etaf-media-image-cache-get "etaf-media" nil nil)
+;; Return cached local file path for URL in CACHE immediately if on disk
+;; (touching LRU order), or return nil and schedule a coalesced async `curl'
+;; download with 60s negative TTL on failure and mtime disk eviction.
+;;
+;; Function: etaf-media-image-cache-file (cache url)
+;;;###autoload (autoload 'etaf-media-image-cache-file "etaf-media" nil nil)
+;; Return deterministic SHA1-named local file path under CACHE for URL without I/O.
+;;
+;; Function: etaf-media-image-cache-image (cache url &rest image-props)
+;;;###autoload (autoload 'etaf-media-image-cache-image "etaf-media" nil nil)
+;; Return bounded LRU-cached Emacs image descriptor (backed by `etaf-list-cache')
+;; for downloaded URL with IMAGE-PROPS, or nil if not yet on disk.
+;;
+;; Function: etaf-media-image-cache-prune (cache)
+;;;###autoload (autoload 'etaf-media-image-cache-prune "etaf-media" nil nil)
+;; Prune oldest cached files in CACHE beyond `:max-disk-files', returning
+;; the deleted file count.
+;;
+;; Function: etaf-media-image-cache-clear (cache &optional delete-disk)
+;;;###autoload (autoload 'etaf-media-image-cache-clear "etaf-media" nil nil)
+;; Clear CACHE's in-memory LRU cache (and disk files when DELETE-DISK is non-nil).
+;;
+;; Function: etaf-media-history-open (db-path &rest options)
+;;;###autoload (autoload 'etaf-media-history-open "etaf-media" nil nil)
+;; Open a unified `etaf-db'-backed playback progress and preference store at
+;; DB-PATH with OPTIONS (`:namespace' default "default", `:max-entries' default 1000).
+;;
+;; Function: etaf-media-history-close (store)
+;;;###autoload (autoload 'etaf-media-history-close "etaf-media" nil nil)
+;; Close media history STORE idempotently.
+;;
+;; Function: etaf-media-history-save-position (store item-id position &optional duration metadata)
+;;;###autoload (autoload 'etaf-media-history-save-position "etaf-media" nil nil)
+;; Upsert ITEM-ID's playback POSITION, optional DURATION, and JSON-encoded
+;; METADATA in STORE, pruning oldest items beyond `:max-entries'.
+;;
+;; Function: etaf-media-history-get-position (store item-id)
+;;;###autoload (autoload 'etaf-media-history-get-position "etaf-media" nil nil)
+;; Return saved progress plist `(:item-id :position :duration :updated-at :metadata)'
+;; for ITEM-ID in STORE, or nil.
+;;
+;; Function: etaf-media-history-recent (store &optional limit)
+;;;###autoload (autoload 'etaf-media-history-recent "etaf-media" nil nil)
+;; Return recent item progress plists from STORE ordered by `updated_at DESC'.
+;;
+;; Function: etaf-media-history-remove (store item-id)
+;;;###autoload (autoload 'etaf-media-history-remove "etaf-media" nil nil)
+;; Remove ITEM-ID from STORE's playback progress table.
+;;
+;; Function: etaf-media-history-put-pref (store key value)
+;;;###autoload (autoload 'etaf-media-history-put-pref "etaf-media" nil nil)
+;; Store JSON-encoded preference VALUE under KEY in STORE and return VALUE.
+;;
+;; Function: etaf-media-history-get-pref (store key &optional default)
+;;;###autoload (autoload 'etaf-media-history-get-pref "etaf-media" nil nil)
+;; Return preference KEY from STORE, or DEFAULT when unset.
+;;
+;; Function: etaf-media-bg-audio-start (&rest spec)
+;;;###autoload (autoload 'etaf-media-bg-audio-start "etaf-media" nil nil)
+;; Start a detached headless audio-only `mpv --no-video' (or `ffplay -nodisp
+;; -autoexit') process from SPEC (`:url', `:file', `:audio-url', `:headers',
+;; `:proxy', `:start-seconds', `:volume', `:speed', `:on-exit') and return handle.
+;;
+;; Function: etaf-media-bg-audio-stop (handle)
+;;;###autoload (autoload 'etaf-media-bg-audio-stop "etaf-media" nil nil)
+;; Stop background audio process HANDLE idempotently.
+;;
+;; Function: etaf-media-bg-audio-live-p (handle)
+;;;###autoload (autoload 'etaf-media-bg-audio-live-p "etaf-media" nil nil)
+;; Return non-nil while background audio process HANDLE is live.
+;;
+;; Function: etaf-media-pip-dimensions (&optional preset)
+;;;###autoload (autoload 'etaf-media-pip-dimensions "etaf-media" nil nil)
+;; Return standard `(WIDTH . HEIGHT)' cell dimensions for PiP PRESET
+;; (`compact', `default', or `large').
+;;
+;; Function: etaf-media-pip-standard-keys (&rest actions)
+;;;###autoload (autoload 'etaf-media-pip-standard-keys "etaf-media" nil nil)
+;; Return standard PiP `:keys' bindings from ACTIONS (`:on-toggle', `:on-close',
+;; `:on-restore', `:on-seek-back', `:on-seek-forward', `:on-mute', `:on-prev',
+;; `:on-next').
+;;
+;; Component: etaf-media-pip-shell (&key title subtitle status playing position duration video-view on-toggle on-close on-restore palette compact)
+;; Render a pure-Host (`ebox'/`etaf') Picture-in-Picture card shell with title,
+;; restore/close chrome, optional video/stage slot, and compact transport bar.
+;;
+;; Function: etaf-media-publish-activity (id &rest state)
+;;;###autoload (autoload 'etaf-media-publish-activity "etaf-media" nil nil)
+;; Publish or clear (`:clear t') a 2-second position-quantized live media
+;; activity ID via `etaf-activity-publish' / `etaf-activity-remove'.
+;;
 ;;; Code:
 
 (eval-and-compile
@@ -570,12 +669,16 @@
 (require 'etaf-media-fullscreen)
 (require 'etaf-media-controls)
 (require 'etaf-media-viewer-theme)
+(require 'etaf-media-transport)
 (require 'etaf-media-viewer)
 (require 'etaf-media-browser)
 (require 'etaf-media-card-parts)
 (require 'etaf-media-card)
 (require 'etaf-media-workbench)
 (require 'etaf-media-workbench-views)
+(require 'etaf-media-image-cache)
+(require 'etaf-media-history)
+(require 'etaf-media-pip-kit)
 
 (provide 'etaf-media)
 ;;; etaf-media.el ends here

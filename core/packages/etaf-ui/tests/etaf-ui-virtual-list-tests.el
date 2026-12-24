@@ -214,5 +214,81 @@
       ;; 10 large scroll jumps on 5,000 rows must stay well under 2 seconds even in batch.
       (should (< (plist-get r5000 :scroll-ms) 2000.0)))))
 
+(ert-deftest etaf-ui-virtual-list-derived-items-preserve-heights-and-prune-stale-keys ()
+  "Derived lists keep off-screen measured heights and prune stale row maps."
+  (let* ((buf (generate-new-buffer " *etaf-vl-derived-prune*"))
+         (tick (etaf-ref 0))
+         (batch-base (etaf-ref 0)))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (lambda ()
+             (let ((base (etaf-value batch-base))
+                   (ver (etaf-value tick)))
+               (etaf-view
+                (etaf-ui-virtual-list
+                 :ref 'vl-stream
+                 ;; Fresh `mapcar' list allocated on every render (derived list).
+                 :items (mapcar (lambda (offset)
+                                  (let ((k (+ base offset)))
+                                    (list :key k
+                                          :lines (if (< offset 3) 3 1)
+                                          :title (format "K%03d-v%d" k ver))))
+                                (number-sequence 0 19))
+                 :item-key (lambda (it) (plist-get it :key))
+                 :estimate-height 1
+                 :height 8
+                 :overscan 1
+                 :scroll-anchor 'top
+                 :render-item
+                 (lambda (it _idx _sel)
+                   (let ((lines (plist-get it :lines))
+                         (title (plist-get it :title)))
+                     (etaf-node
+                      'column (list :width 'stretch :item-gap '(lh 0))
+                      (cl-loop for l below lines
+                               collect (etaf-node 'box
+                                                  (list :height '(lh 1)
+                                                        :width 'stretch)
+                                                  (list (format "%s-L%d" title l))))))))))))
+          (let* ((rt (etaf-runtime-for-buffer buf))
+                 (find-row-sym
+                  (lambda (prefix)
+                    (car (cl-find-if
+                          (lambda (entry)
+                            (and (symbolp (car entry))
+                                 (string-prefix-p prefix (symbol-name (car entry)))))
+                          (etaf-runtime-host-props-entries rt)))))
+                 (k0-sym-initial (funcall find-row-sym "etaf-vlist-row-0")))
+            (should k0-sym-initial)
+            ;; Scroll past rows 0..2 so those 3-line rows are off-screen above.
+            (etaf-scroll-to rt 'vl-stream 12)
+            (let ((off-before (etaf-scroll-offset rt 'vl-stream)))
+              (should (> off-before 0))
+              ;; Re-render with a fresh derived `mapcar' list of the SAME keys:
+              ;; off-screen measured heights and surviving row refs stay stable.
+              (etaf-set-value tick 1)
+              (should (= off-before (etaf-scroll-offset rt 'vl-stream)))
+              (should (string-match-p "-v1-L0" (etaf-vl-tests--text buf)))
+              ;; Scroll back to top: key 0 still reuses its exact row ref symbol.
+              (etaf-scroll-to rt 'vl-stream 0)
+              (should (eq k0-sym-initial
+                          (funcall find-row-sym "etaf-vlist-row-0"))))
+            ;; Now stream 8 disjoint batches of 20 keys (80 rendered keys > 64)
+            ;; so stale keys from batch 0 are pruned from heights & row-ref-syms.
+            (dolist (next-base '(20 40 60 80 100 120 140 160))
+              (etaf-set-value batch-base next-base))
+            (should (string-match-p "K160-v1-L0" (etaf-vl-tests--text buf)))
+            ;; Re-introducing batch 0 allocates a fresh row-ref symbol for key 0,
+            ;; proving stale entries were pruned when map size exceeded limit.
+            (etaf-set-value batch-base 0)
+            (let ((k0-sym-reintroduced (funcall find-row-sym "etaf-vlist-row-0")))
+              (should k0-sym-reintroduced)
+              (should-not (eq k0-sym-initial k0-sym-reintroduced)))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf)))
+        (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
 (provide 'etaf-ui-virtual-list-tests)
 ;;; etaf-ui-virtual-list-tests.el ends here

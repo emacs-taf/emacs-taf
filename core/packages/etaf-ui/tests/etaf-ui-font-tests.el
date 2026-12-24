@@ -51,8 +51,10 @@
                                (etaf-ui-test-font-property buffer "WindowTitle" :height)))
               (should (funcall closes (or (nth 0 sizes) 1.5)
                                (etaf-ui-test-font-property
-                                buffer (if (and (display-graphic-p)
-                                                (image-type-available-p 'svg)) "⬤" "o")
+                                buffer (if (and (char-displayable-p ?●)
+                                                (char-displayable-p ?×)
+                                                (char-displayable-p ?−))
+                                           "●" "o")
                                 :height)))
               (dolist (text '("BodyLabel" "BodyHeading" "BodyButton" "BodyInput" "BodyFooter"))
                 (should (funcall closes (or (nth 1 sizes) 1.5)
@@ -131,12 +133,78 @@
         (etaf-unmount runtime))
       (kill-buffer buffer))))
 
+(ert-deftest etaf-ui-traffic-lights-render-face-glyphs-without-inline-svg ()
+  "Traffic lights render single-cell face glyphs without inline SVG images."
+  (let ((buffer (generate-new-buffer " *etaf-ui-face-lights*"))
+        (active (etaf-ref t)))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buffer
+           (etaf-view
+            (box :font-size 1.5
+              (column
+               (text "UnitRef")
+               (etaf-ui-window-controls
+                :active active
+                :on-close #'ignore
+                :on-minimize #'ignore
+                :on-maximize #'ignore)))))
+          (let* ((runtime (etaf-runtime-for-buffer buffer))
+                 (unicode-p (and (char-displayable-p ?●)
+                                 (char-displayable-p ?×)
+                                 (char-displayable-p ?−)))
+                 (idle-mark (if unicode-p "●" "o"))
+                 (hover-marks (if unicode-p '("×" "−" "+") '("x" "-" "+")))
+                 (controls
+                  (mapcar
+                   (lambda (label)
+                     (cl-find-if
+                      (lambda (entry)
+                        (equal label (plist-get (cdr entry) :aria-label)))
+                      (etaf-runtime-host-props-entries runtime)))
+                   '("Close" "Minimize" "Zoom")))
+                 (sizes-before
+                  (mapcar (lambda (entry)
+                            (etaf-host-ref-size runtime (car entry)))
+                          controls)))
+            (should (= (etaf-ui-test-font-property buffer "UnitRef" :height)
+                       (etaf-ui-test-font-property buffer idle-mark :height)))
+            (with-current-buffer buffer
+              (let ((pos (point-min)))
+                (while (< pos (point-max))
+                  (let ((disp (get-text-property pos 'display)))
+                    (should-not (eq (car-safe disp) 'image))
+                    (should-not (and (consp (car-safe disp))
+                                     (assq 'image disp))))
+                  (setq pos (1+ pos))))
+              (save-excursion
+                (goto-char (point-min))
+                (while (search-forward idle-mark nil t)
+                  (should-not (get-text-property (1- (point)) 'display)))))
+            (cl-loop for entry in controls for mark in hover-marks do
+                     (let ((hover (plist-get (cdr entry) :hover-content))
+                           (sz (etaf-host-ref-size runtime (car entry))))
+                       (should (equal mark hover))
+                       (should (= 1 (string-width hover)))
+                       (should-not (get-text-property 0 'display hover))
+                       (should (= 1 (cdr sz)))))
+            (etaf-set-value active nil)
+            (etaf-runtime-flush runtime)
+            (should (equal sizes-before
+                           (mapcar (lambda (entry)
+                                     (etaf-host-ref-size runtime (car entry)))
+                                   controls)))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
+        (etaf-unmount runtime))
+      (kill-buffer buffer))))
+
 (ert-deftest etaf-ui-traffic-lights-use-one-cell-ascii-without-svg ()
-  "No-SVG traffic lights retain inherited typography and controlled actions."
+  "Non-Unicode terminals fall back to one-cell ASCII traffic-light marks."
   (let ((buffer (generate-new-buffer " *etaf-ui-ascii-lights*"))
         (mode (etaf-ref 'normal)) actions)
     (unwind-protect
-        (cl-letf (((symbol-function 'image-type-available-p) (lambda (_type) nil)))
+        (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) nil)))
           (etaf-mount
            buffer
            (etaf-view

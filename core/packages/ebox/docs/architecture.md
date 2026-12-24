@@ -17,7 +17,8 @@ Implementation modules are organized by responsibility:
 | `ebox-text-metrics.el` | Pixel measurement, CJK/kinsoku predicates, Unicode grapheme clustering, window usable width, and debounced display watching. |
 | `ebox-size.el` | Pure validation and resolution of `(unit number)` lengths and size functions. |
 | `ebox-style-schema.el` | Property definitions, aliases, shorthand splitters/expanders, and normalizer tables. |
-| `ebox-style.el` | Value validators, ECSS package registration, shared scopes, and style compilation. |
+| `ebox-style.el` | Value validators, ECSS package registration, and style compilation. |
+| `ebox-style-scope.el` | Immutable shared ECSS style scopes, selector locality/feature analysis, and mounted scope caching. |
 | `ebox-measure.el` | `ebox--layout-ctx` pass context, `ebox-text-metrics`-backed pixel measurement, glyph width caches, display spaces/twins, and row struts. |
 | `ebox-emoji.el` | Tall fallback glyph detection/scaling, fallback family pinning, and non-blocking macOS emoji helper compilation. |
 | `ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids, and live TTY frame streaming. |

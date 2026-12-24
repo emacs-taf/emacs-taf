@@ -39,50 +39,42 @@
 (require 'etaf-media-source)
 (require 'etaf-media-video-render)
 
-(defun etaf-video--node-in-root-overlay-p (buffer spans)
-  "Return non-nil when the video canvas in BUFFER lives inside a root overlay."
-  (when-let* ((first-beg (cadr (car spans)))
-              (node (with-current-buffer buffer
-                      (get-text-property first-beg 'ebox-node))))
-    (let ((cur node) (found nil))
-      (while (and cur (not found))
-        (let ((props (ebox-node-props cur)))
-          (when (and (eq (plist-get props :layer) 'root)
-                     (numberp (plist-get props :z-index))
-                     (>= (plist-get props :z-index) 1000))
-            (setq found t)))
-        (setq cur (ebox-node-parent cur)))
-      found)))
+(declare-function etaf-gpu-info "etaf" (&optional buffer))
 
-(defun etaf-video--instance-gpu-occluded-p (instance runtime buffer spans _rows)
-  "Return non-nil when an in-buffer overlay/modal covers INSTANCE's canvas.
-A canvas whose bottom rows are clipped by a shorter container still has
-contiguous rendered row spans and remains visible (clamped to its rendered
-spans) rather than falsely treated as occluded."
-  (or (and (etaf-runtime-overlay-active-p runtime)
-           (not (etaf-video--node-in-root-overlay-p buffer spans)))
-      (null spans)
-      (let ((prev nil)
-            (gap nil))
-        (dolist (span spans)
-          (let ((row (car span)))
-            (when (and prev (integerp prev) (integerp row)
-                       (/= row (1+ prev)))
-              (setq gap t))
-            (setq prev row)))
-        gap)
-      (with-current-buffer buffer
-        (cl-some
-         (lambda (span)
-           (let ((beg (cadr span))
-                 (end (cddr span)))
-             (or (<= end beg)
-                 (not (eq (get-text-property beg 'etaf-video-canvas-owner) instance))
-                 (< (or (next-single-property-change
-                         beg 'etaf-video-canvas-owner nil end)
-                        end)
-                    end))))
-         spans))))
+(defun etaf-video--pure-gpu-mount-p (buffer)
+  "Return non-nil when BUFFER uses an active pure-GPU ETAF mount."
+  (and buffer (fboundp 'etaf-gpu-info)
+       (plist-get (etaf-gpu-info buffer) :active) t))
+
+(defun etaf-video--instance-gpu-occluded-p (instance buffer spans surf-occluded)
+  "Return non-nil when an overlay or modal covers INSTANCE's canvas.
+SURF-OCCLUDED comes from `etaf-host-surface-rect'; pure-GPU mounts rely on it
+directly without requiring text-buffer row SPANS."
+  (or surf-occluded
+      (unless (etaf-video--pure-gpu-mount-p buffer)
+        (or (null spans)
+            (let ((prev nil)
+                  (gap nil))
+              (dolist (span spans)
+                (let ((row (car span)))
+                  (when (and prev (integerp prev) (integerp row)
+                             (/= row (1+ prev)))
+                    (setq gap t))
+                  (setq prev row)))
+              gap)
+            (with-current-buffer buffer
+              (cl-some
+               (lambda (span)
+                 (let ((beg (cadr span))
+                       (end (cddr span)))
+                   (or (<= end beg)
+                       (not (eq (get-text-property beg 'etaf-video-canvas-owner)
+                                instance))
+                       (< (or (next-single-property-change
+                               beg 'etaf-video-canvas-owner nil end)
+                              end)
+                          end))))
+               spans))))))
 
 (defun etaf-video--instance-gpu-clear-snapshot (instance)
   "Release any temporary occlusion snapshot image held by INSTANCE."
@@ -94,6 +86,7 @@ spans) rather than falsely treated as occluded."
   "Hide GPU layer and paint one zero-disk GPU snapshot underneath overlays."
   (let* ((session (etaf-video--instance-session instance))
          (runtime (etaf-video--instance-runtime instance))
+         (buf (and runtime (etaf-runtime-buffer runtime)))
          (disp (etaf-video--instance-display-size instance))
          (dw (max 1 (or (car-safe disp) 640)))
          (dh (max 1 (or (cdr-safe disp) 360))))
@@ -102,6 +95,7 @@ spans) rather than falsely treated as occluded."
       (etaf-video-mpv--session-gpu-configure session nil 0 0 0 0 nil)
       (when (and (> (or (etaf-video-mpv--session-presented session) 0) 0)
                  runtime (etaf-runtime-mounted-p runtime)
+                 (not (etaf-video--pure-gpu-mount-p buf))
                  (image-type-available-p 'tiff))
         (when-let* ((snap (etaf-video-mpv--session-gpu-snapshot session dw dh)))
           (let* ((ascent (etaf-video--image-ascent
@@ -124,7 +118,10 @@ spans) rather than falsely treated as occluded."
 
 (defun etaf-video--instance-gpu-leave-occluded (instance)
   "Clear temporary occlusion snapshot before unhiding INSTANCE's GPU layer."
-  (etaf-video--instance-clear-canvas instance instance)
+  (let* ((rt (etaf-video--instance-runtime instance))
+         (buf (and rt (etaf-runtime-buffer rt))))
+    (unless (etaf-video--pure-gpu-mount-p buf)
+      (etaf-video--instance-clear-canvas instance instance)))
   (etaf-video--instance-gpu-clear-snapshot instance)
   (when-let* ((session (etaf-video--instance-session instance)))
     (etaf-video-mpv--gpu-schedule-redraw session 0.03)))
@@ -139,33 +136,32 @@ spans) rather than falsely treated as occluded."
   "Synchronize INSTANCE's native GPU overlay rectangle and occlusion state."
   (let* ((session (etaf-video--instance-session instance))
          (runtime (etaf-video--instance-runtime instance))
+         (ref (etaf-video--instance-ref instance))
          (buffer (and runtime (etaf-runtime-mounted-p runtime)
                       (etaf-runtime-buffer runtime))))
     (when (and session (etaf-video-mpv--session-p session)
                (etaf-video-mpv--session-gpu-p session))
       (let* ((window (and buffer (buffer-live-p buffer)
                           (get-buffer-window buffer t)))
-             (frame (and window (window-frame window)))
-             (visible-frame (and frame (frame-live-p frame)
-                                 (display-graphic-p frame)
-                                 (eq (frame-visible-p frame) t))))
-        (if (not visible-frame)
-            (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
-              (etaf-video--instance-gpu-hide instance session))
-          (let* ((applied (etaf-video--instance-applied instance))
-                 (rows (max 1 (or (plist-get applied :rows) 1)))
-                 (cache-key (cons (etaf-runtime-revision runtime)
-                                  (buffer-chars-modified-tick buffer)))
+             (disp (and window (etaf-video--instance-display-size instance)))
+             (surf (and disp (etaf-video-mpv--gpu-window-rect
+                              runtime ref window (car disp) (cdr disp))))
+             (frame (plist-get surf :frame)))
+        (if (not (and surf frame (frame-live-p frame) (display-graphic-p frame)))
+            (etaf-video--instance-gpu-hide instance session)
+          (let* ((pure-gpu (etaf-video--pure-gpu-mount-p buffer))
+                 (cache-key (list (etaf-runtime-revision runtime)
+                                  (buffer-chars-modified-tick buffer)
+                                  (plist-get surf :occluded)))
                  (cache-hit (equal cache-key
                                    (etaf-video--instance-gpu-span-rev instance)))
-                 (spans (if cache-hit
-                            (etaf-video--instance-gpu-spans instance)
-                          (etaf-host-ref-row-spans
-                           runtime (etaf-video--instance-ref instance))))
+                 (spans (cond (pure-gpu nil)
+                              (cache-hit (etaf-video--instance-gpu-spans instance))
+                              (t (etaf-host-ref-row-spans runtime ref))))
                  (occluded (if cache-hit
                                (etaf-video--instance-gpu-occluded-cached instance)
                              (etaf-video--instance-gpu-occluded-p
-                              instance runtime buffer spans rows))))
+                              instance buffer spans (plist-get surf :occluded)))))
             (unless cache-hit
               (setf (etaf-video--instance-gpu-span-rev instance) cache-key
                     (etaf-video--instance-gpu-spans instance) spans
@@ -175,38 +171,22 @@ spans) rather than falsely treated as occluded."
               (unless (etaf-video--instance-gpu-occluded instance)
                 (setf (etaf-video--instance-gpu-occluded instance) t)
                 (etaf-video--instance-gpu-enter-occluded instance frame))
-              (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
-                (etaf-video--instance-gpu-hide instance session)))
+              (etaf-video--instance-gpu-hide instance session))
              (t
               (when (etaf-video--instance-gpu-occluded instance)
                 (setf (etaf-video--instance-gpu-occluded instance) nil
                       (etaf-video--instance-gpu-span-rev instance) nil)
                 (etaf-video--instance-gpu-leave-occluded instance)
-                (setq spans (etaf-host-ref-row-spans runtime (etaf-video--instance-ref instance)))
-                (setf (etaf-video--instance-gpu-span-rev instance)
-                      (cons (etaf-runtime-revision runtime)
-                            (buffer-chars-modified-tick buffer))
-                      (etaf-video--instance-gpu-spans instance) spans
-                      (etaf-video--instance-gpu-occluded-cached instance) nil))
-              (let* ((disp (etaf-video--instance-display-size instance))
-                     (cell-h (max 1 (or (cdr (etaf-video--canvas-cell runtime frame))
-                                        (frame-char-height frame))))
-                     (rect (and disp
-                                (etaf-video-mpv--gpu-window-rect
-                                 window buffer spans
-                                 (car disp) (cdr disp) cell-h))))
-                (if (not rect)
-                    (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
-                      (etaf-video--instance-gpu-hide instance session))
-                  (let* ((fx (nth 0 rect))
-                         (fy (nth 1 rect))
-                         (fw (nth 2 rect))
-                         (fh (nth 3 rect))
-                         (clip (list (nth 4 rect) (nth 5 rect)
-                                     (nth 6 rect) (nth 7 rect))))
-                    (setf (etaf-video--instance-gpu-last-visible instance) 'visible)
-                    (etaf-video-mpv--session-gpu-configure
-                     session frame fx fy fw fh t clip))))))))))))
+                (setq surf (etaf-video-mpv--gpu-window-rect
+                            runtime ref window (car disp) (cdr disp))))
+              (if (not (and surf (plist-get surf :visible)))
+                  (etaf-video--instance-gpu-hide instance session)
+                (setf (etaf-video--instance-gpu-last-visible instance) 'visible)
+                (etaf-video-mpv--session-gpu-configure
+                 session frame
+                 (plist-get surf :x) (plist-get surf :y)
+                 (plist-get surf :w) (plist-get surf :h)
+                 t (plist-get surf :clip)))))))))))
 
 (defun etaf-video--sync-all-gpu-instances ()
   "Synchronize every mounted native GPU `etaf-video' instance."

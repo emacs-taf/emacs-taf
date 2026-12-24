@@ -35,7 +35,7 @@ When nil (default), falls back to `message'."
 (cl-defstruct (etaf-ext-context (:constructor etaf-ext--ctx-make) (:copier nil))
   "Live attachment handle handed to one extension on one mounted Runtime."
   id spec runtime state active-p
-  (trigger 'manual)
+  (trigger 'manual) (activity-key (make-symbol "etaf-ext-activity"))
   commit-timer scroll-timer
   popup-panel popup-buffer)
 
@@ -634,8 +634,7 @@ side window otherwise.  Requires `popup' permission."
 
 (defun etaf-ext--activity-key (ctx)
   "Return stable `etaf-activity' key owned by extension context CTX."
-  (cons 'etaf-ext (cons (etaf-ext-context-id ctx)
-                        (etaf-ext-context-runtime ctx))))
+  (etaf-ext-context-activity-key ctx))
 
 (defun etaf-ext-set-activity (ctx plist)
   "Publish a live ETAF activity owned by CTX from PLIST.

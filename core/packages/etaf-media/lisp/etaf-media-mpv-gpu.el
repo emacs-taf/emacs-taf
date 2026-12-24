@@ -11,6 +11,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'etaf)
 (require 'etaf-media-source)
 (require 'egfx nil t)
 
@@ -264,71 +265,49 @@ without forcing an unnecessary GPU frame repaint."
       (setf (etaf-video-mpv--gpu-ctx gpu) nil)
       (etaf-video-mpv--native-destroy ctx))))
 
-(defun etaf-video-mpv--gpu-anchor-span (window buffer spans)
-  "Locate first visible span anchor in WINDOW for BUFFER SPANS.
-Return `(XY ROW-INDEX BEG)' or nil when outside WINDOW."
-  (let* ((first-beg (cadr (car spans)))
-         (last-end (cddr (car (last spans))))
-         (same-buf (eq (window-buffer window) buffer))
-         (wstart (and same-buf (window-start window)))
-         (wend (and same-buf (window-end window)))
-         (in-range (or (not same-buf)
-                       (and (integerp first-beg) (integerp last-end)
-                            (< first-beg wend)
-                            (> last-end wstart)))))
-    (when in-range
-      (if (not same-buf)
-          (let* ((posn (and first-beg (posn-at-point first-beg window)))
-                 (xy (and posn (posn-x-y posn))))
-            (when xy (list xy 0 first-beg)))
-        (let ((idx 0)
-              (rest spans)
-              (found nil))
-          (while (and rest (null found))
-            (let* ((entry (car rest))
-                   (beg (cadr entry))
-                   (end (cddr entry)))
-              (when (and (integerp beg) (integerp end)
-                         (< beg wend) (> end wstart))
-                (let* ((posn (posn-at-point (max beg wstart) window))
-                       (xy (and posn (posn-x-y posn))))
-                  (when xy (setq found (list xy idx beg))))))
-            (setq idx (1+ idx)
-                  rest (cdr rest)))
-          found)))))
-
 (defun etaf-video-mpv--gpu-window-rect
-    (window buffer spans disp-w disp-h cell-h &optional top-inset bottom-inset)
-  "Compute clipped GPU overlay rect for SPANS in WINDOW displaying BUFFER.
-Returns `(FX FY FW FH CLIP-X CLIP-Y CLIP-W CLIP-H FIRST-VIS-BEG)' or nil
-when no part of the canvas intersects WINDOW's inside pixel edges."
-  (when (and window spans (> disp-w 0) (> disp-h 0))
-    (when-let* ((hit (etaf-video-mpv--gpu-anchor-span window buffer spans)))
-      (let* ((anchor (nth 0 hit))
-             (anchor-row (nth 1 hit))
-             (anchor-beg (nth 2 hit))
-             (edges (window-inside-pixel-edges window))
-             (wl (nth 0 edges))
-             (wt (nth 1 edges))
-             (wr (nth 2 edges))
-             (wb (nth 3 edges))
-             (ti (max 0 (or top-inset 0)))
-             (bi (max 0 (or bottom-inset 0)))
-             (row0-y (- (cdr anchor) (* anchor-row cell-h)))
-             (fx (+ wl (car anchor)))
-             (fy (+ wt row0-y ti))
-             (fw disp-w)
-             (fh (max 1 (- disp-h ti bi)))
-             (clip-x wl)
-             (clip-y wt)
-             (clip-w (max 0 (- wr wl)))
-             (clip-h (max 0 (- wb wt)))
-             (vx1 (max fx clip-x))
-             (vy1 (max fy clip-y))
-             (vx2 (min (+ fx fw) (+ clip-x clip-w)))
-             (vy2 (min (+ fy fh) (+ clip-y clip-h))))
-        (when (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))
-          (list fx fy fw fh clip-x clip-y clip-w clip-h anchor-beg))))))
+    (runtime ref &optional window disp-w disp-h top-inset bottom-inset)
+  "Resolve clipped GPU surface rect plist for Host REF in RUNTIME.
+Delegates pixel coordinates, clip box, pure-GPU mount geometry, and modal
+occlusion to `etaf-host-surface-rect'.  Optional WINDOW selects a window
+displaying RUNTIME's buffer; DISP-W and DISP-H supply explicit pixel bounds;
+TOP-INSET and BOTTOM-INSET trim vertical border insets.  Return a plist
+`(:frame :window :buffer :x :y :w :h :clip :visible :occluded)' or nil."
+  (when (and runtime ref (etaf-host-ref-live-p runtime ref))
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (win (and window (window-live-p window)
+                     buf (eq (window-buffer window) buf)
+                     window))
+           (surf (etaf-host-surface-rect runtime ref win)))
+      (when surf
+        (let* ((ti (max 0 (or top-inset 0)))
+               (bi (max 0 (or bottom-inset 0)))
+               (fx (plist-get surf :x))
+               (fy (+ (plist-get surf :y) ti))
+               (raw-w (or (and (numberp disp-w) (> disp-w 0) disp-w)
+                          (plist-get surf :width) 0))
+               (raw-h (or (and (numberp disp-h) (> disp-h 0) disp-h)
+                          (plist-get surf :height) 0))
+               (fw (max 1 (round raw-w)))
+               (fh (max 1 (- (round raw-h) ti bi)))
+               (clip (plist-get surf :clip))
+               (cx (nth 0 clip))
+               (cy (nth 1 clip))
+               (cw (nth 2 clip))
+               (ch (nth 3 clip))
+               (vx1 (max fx cx))
+               (vy1 (max fy cy))
+               (vx2 (min (+ fx fw) (+ cx cw)))
+               (vy2 (min (+ fy fh) (+ cy ch)))
+               (vis (and (> raw-w 0) (> raw-h 0)
+                         (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1) t)))
+          (list :frame (plist-get surf :frame)
+                :window (plist-get surf :window)
+                :buffer (plist-get surf :buffer)
+                :x fx :y fy :w fw :h fh
+                :clip clip
+                :visible vis
+                :occluded (and (plist-get surf :occluded) t)))))))
 
 (provide 'etaf-media-mpv-gpu)
 ;;; etaf-media-mpv-gpu.el ends here

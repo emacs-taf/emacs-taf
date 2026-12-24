@@ -72,6 +72,17 @@
    ((and (listp item) (plist-member item :id)) (plist-get item :id))
    (t index)))
 
+(defun etaf-ui--vlist-prune-table (table live-keys limit)
+  "Remove entries from hash TABLE absent from LIVE-KEYS when over LIMIT."
+  (when (> (hash-table-count table) limit)
+    (let (stale)
+      (maphash (lambda (k _v)
+                 (unless (gethash k live-keys)
+                   (push k stale)))
+               table)
+      (dolist (k stale)
+        (remhash k table)))))
+
 (defun etaf-ui--vlist-sync-items (state raw-items item-key)
   "Update STATE's cached vectors and key index when RAW-ITEMS changed."
   (unless (and (eq raw-items (etaf-ui--vlist-state-raw-items state))
@@ -84,17 +95,26 @@
                                      "a list, vector, or reactive source"
                                      'etaf-ui-virtual-list))))
            (n (length vec))
-           (keys (make-vector n nil))
-           (index-map (make-hash-table :test #'equal :size (max 16 n))))
+           (prev-keys (etaf-ui--vlist-state-keys-vec state))
+           (keys (make-vector n nil)))
       (dotimes (i n)
-        (let ((k (etaf-ui--vlist-item-key (aref vec i) i item-key)))
-          (aset keys i k)
-          (puthash k i index-map)))
+        (aset keys i (etaf-ui--vlist-item-key (aref vec i) i item-key)))
       (setf (etaf-ui--vlist-state-raw-items state) raw-items
-            (etaf-ui--vlist-state-vec state) vec
-            (etaf-ui--vlist-state-keys-vec state) keys
-            (etaf-ui--vlist-state-key-to-idx state) index-map
-            (etaf-ui--vlist-state-offsets-rev state) -1)))
+            (etaf-ui--vlist-state-vec state) vec)
+      (unless (and (equal keys prev-keys)
+                   (= (hash-table-count (etaf-ui--vlist-state-key-to-idx state)) n))
+        (let ((index-map (make-hash-table :test #'equal :size (max 16 n))))
+          (dotimes (i n)
+            (puthash (aref keys i) i index-map))
+          (setf (etaf-ui--vlist-state-keys-vec state) keys
+                (etaf-ui--vlist-state-key-to-idx state) index-map
+                (etaf-ui--vlist-state-offsets-rev state) -1)))
+      (let ((limit (max 64 (* 2 n)))
+            (live (etaf-ui--vlist-state-key-to-idx state)))
+        (etaf-ui--vlist-prune-table
+         (etaf-ui--vlist-state-heights state) live limit)
+        (etaf-ui--vlist-prune-table
+         (etaf-ui--vlist-state-row-ref-syms state) live limit))))
   state)
 
 (defun etaf-ui--vlist-ensure-offsets (state estimate-height rev)
@@ -199,16 +219,18 @@
              (top (car bounds))
              (bottom (cdr bounds))
              (vp (max 1 (etaf-ui--vlist-state-viewport-rows state)))
-             (cur (or (ignore-errors (etaf-scroll-offset rt container-ref))
-                      (etaf-ui--vlist-state-scroll-offset state)))
+             (live-container-p (etaf-host-ref-live-p rt container-ref))
+             (cur (if live-container-p
+                      (etaf-scroll-offset rt container-ref)
+                    (etaf-ui--vlist-state-scroll-offset state)))
              (target (cond
                       ((< top cur) top)
                       ((> bottom (+ cur vp)) (max 0 (- bottom vp)))
                       (t nil))))
         (when target
-          (let ((applied (or (ignore-errors
-                               (etaf-scroll-to rt container-ref target))
-                             target)))
+          (let ((applied (if live-container-p
+                             (etaf-scroll-to rt container-ref target)
+                           target)))
             (setf (etaf-ui--vlist-state-scroll-offset state) applied)
             (when (etaf-ui--vlist-needs-slide-p
                    state applied vp item-height estimate-height rev)
@@ -220,52 +242,57 @@
   "Measure container viewport height and dynamic row heights post-commit."
   (let ((rt (etaf-current-runtime)))
     (when (and rt (etaf-runtime-mounted-p rt))
-      (when-let* ((pending (etaf-ui--vlist-state-pending-scroll-to state)))
-        (setf (etaf-ui--vlist-state-pending-scroll-to state) nil)
-        (let ((applied (or (ignore-errors (etaf-scroll-to rt container-ref pending))
+      (let ((live-container-p (etaf-host-ref-live-p rt container-ref)))
+        (when-let* ((pending (etaf-ui--vlist-state-pending-scroll-to state)))
+          (setf (etaf-ui--vlist-state-pending-scroll-to state) nil)
+          (let ((applied (if live-container-p
+                             (etaf-scroll-to rt container-ref pending)
                            pending)))
-          (setf (etaf-ui--vlist-state-scroll-offset state) applied)))
-      (unless fixed-height
-        (when-let* ((sz (ignore-errors (etaf-host-ref-size rt container-ref)))
-                    (rows (cdr sz)))
-          (when (and (integerp rows) (> rows 0)
-                     (/= rows (etaf-ui--vlist-state-viewport-rows state)))
-            (setf (etaf-ui--vlist-state-viewport-rows state) rows)
-            (etaf-set-value measure-rev-ref
-                            (1+ (etaf-value measure-rev-ref))))))
-      (unless item-height
-        (let* ((heights (etaf-ui--vlist-state-heights state))
-               (key-to-idx (etaf-ui--vlist-state-key-to-idx state))
-               (rev (etaf-value measure-rev-ref))
-               (offs (etaf-ui--vlist-ensure-offsets state estimate-height rev))
-               (cur-off (or (ignore-errors (etaf-scroll-offset rt container-ref))
+            (setf (etaf-ui--vlist-state-scroll-offset state) applied)))
+        (unless fixed-height
+          (when-let* ((sz (and live-container-p
+                               (etaf-host-ref-size rt container-ref)))
+                      (rows (cdr sz)))
+            (when (and (integerp rows) (> rows 0)
+                       (/= rows (etaf-ui--vlist-state-viewport-rows state)))
+              (setf (etaf-ui--vlist-state-viewport-rows state) rows)
+              (etaf-set-value measure-rev-ref
+                              (1+ (etaf-value measure-rev-ref))))))
+        (unless item-height
+          (let* ((heights (etaf-ui--vlist-state-heights state))
+                 (key-to-idx (etaf-ui--vlist-state-key-to-idx state))
+                 (rev (etaf-value measure-rev-ref))
+                 (offs (etaf-ui--vlist-ensure-offsets state estimate-height rev))
+                 (cur-off (if live-container-p
+                              (etaf-scroll-offset rt container-ref)
                             (etaf-ui--vlist-state-scroll-offset state)))
-               (changed nil)
-               (anchor-delta 0))
-          (dolist (entry (etaf-ui--vlist-state-row-refs state))
-            (let* ((k (car entry))
-                   (rref (cdr entry))
-                   (sz (ignore-errors (etaf-host-ref-size rt rref)))
-                   (measured (and sz (cdr sz))))
-              (when (and (integerp measured) (> measured 0))
-                (let ((old (or (gethash k heights) estimate-height)))
-                  (unless (= measured old)
-                    (when-let* ((idx (gethash k key-to-idx)))
-                      (when (< (aref offs idx) cur-off)
-                        (setq anchor-delta (+ anchor-delta (- measured old)))))
-                    (puthash k measured heights)
-                    (setq changed t))))))
-          (when changed
-            (let ((next-rev (1+ rev)))
-              (etaf-ui--vlist-ensure-offsets state estimate-height next-rev)
-              (when (and (eq scroll-anchor 'top) (/= anchor-delta 0))
-                (let* ((next-off (max 0 (+ cur-off anchor-delta)))
-                       (applied (or (ignore-errors
-                                      (etaf-scroll-to rt container-ref next-off))
+                 (changed nil)
+                 (anchor-delta 0))
+            (dolist (entry (etaf-ui--vlist-state-row-refs state))
+              (let* ((k (car entry))
+                     (rref (cdr entry))
+                     (sz (and (etaf-host-ref-live-p rt rref)
+                              (etaf-host-ref-size rt rref)))
+                     (measured (and sz (cdr sz))))
+                (when (and (integerp measured) (> measured 0))
+                  (let ((old (or (gethash k heights) estimate-height)))
+                    (unless (= measured old)
+                      (when-let* ((idx (gethash k key-to-idx)))
+                        (when (< (aref offs idx) cur-off)
+                          (setq anchor-delta (+ anchor-delta (- measured old)))))
+                      (puthash k measured heights)
+                      (setq changed t))))))
+            (when changed
+              (let ((next-rev (1+ rev)))
+                (etaf-ui--vlist-ensure-offsets state estimate-height next-rev)
+                (when (and (eq scroll-anchor 'top) (/= anchor-delta 0))
+                  (let* ((next-off (max 0 (+ cur-off anchor-delta)))
+                         (applied (if (etaf-host-ref-live-p rt container-ref)
+                                      (etaf-scroll-to rt container-ref next-off)
                                     next-off)))
-                  (setf (etaf-ui--vlist-state-scroll-offset state) applied)
-                  (etaf-set-value scroll-ref applied)))
-              (etaf-set-value measure-rev-ref next-rev))))))))
+                    (setf (etaf-ui--vlist-state-scroll-offset state) applied)
+                    (etaf-set-value scroll-ref applied)))
+                (etaf-set-value measure-rev-ref next-rev)))))))))
 
 (defun etaf-ui--vlist-step
     (state container-ref selected-key-prop on-select

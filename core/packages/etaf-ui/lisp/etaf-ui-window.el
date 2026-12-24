@@ -14,47 +14,29 @@
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-button)
 
-(defvar etaf-ui--window-icon-cache (make-hash-table :test #'equal)
-  "Cached text-property SVG glyphs used by traffic-light hover labels.")
+(defun etaf-ui--window-unicode-controls-p ()
+  "Return non-nil when single-cell Unicode traffic-light glyphs can display."
+  (and (char-displayable-p ?●)
+       (char-displayable-p ?×)
+       (char-displayable-p ?−)))
 
-(defun etaf-ui--window-icon-size ()
-  "Return a traffic-light glyph size that fits the current frame line."
-  (let ((line-height (or (plist-get (etaf-display-capabilities) :cell-height) 16)))
-    (max 10 (min 16 (- line-height 4)))))
-
-(defun etaf-ui--window-hover-icon (symbol)
-  "Return an immutable cached traffic-light Text value for SYMBOL.
-The SVG circle fills with `currentColor', which Emacs resolves from the face
-foreground where the glyph is displayed.  The Host `:color' therefore paints
-the light, so an active-state change is a retained paint update rather than
-new Text content.  Without SVG, one-cell ASCII marks inherit the same font
-as neighboring text. Display size and SVG availability select variants."
-  (let* ((svg (plist-get (etaf-display-capabilities) :svg))
-         (size (etaf-ui--window-icon-size))
-         (variant (+ size (if svg 32 0)))
-         (variants (gethash symbol etaf-ui--window-icon-cache)))
-    (or (and variants (gethash variant variants))
-        (let ((text (copy-sequence
-                     (if svg symbol
-                       (pcase symbol
-                         ("⊗" "x") ("⊖" "-") ("⊕" "+") (_ "o"))))))
-          (unless variants
-            (setq variants (make-hash-table :test #'eql))
-            (puthash symbol variants etaf-ui--window-icon-cache))
-          (when svg
-            (let* ((path (pcase symbol
-                           ("⊗" "M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5")
-                           ("⊖" "M3.5 7H10.5")
-                           ("⊕" "M3.5 7H10.5M7 3.5V10.5")
-                           (_ "")))
-                   (image
-                    (create-image
-                     (format
-                      "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 14 14'><circle cx='7' cy='7' r='6.5' fill='currentColor'/><path d='%s' fill='none' stroke='#111111' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/></svg>"
-                      size size path)
-                     'svg t :ascent 'center)))
-              (put-text-property 0 (length text) 'display image text)))
-          (puthash variant text variants)))))
+(defun etaf-ui--window-control-glyph (kind)
+  "Return a single-cell face-rendered traffic-light glyph for KIND.
+KIND is `idle', `close', `minimize' or `zoom'.  The Host `:color' paints the
+glyph directly through Emacs faces without inline SVG or `create-image', so
+active/inactive changes stay retained paint updates and hover never shifts
+neighboring controls.  Non-Unicode terminals fall back to one-cell ASCII."
+  (if (etaf-ui--window-unicode-controls-p)
+      (pcase kind
+        ('close "×")
+        ('minimize "−")
+        ('zoom "+")
+        (_ "●"))
+    (pcase kind
+      ('close "x")
+      ('minimize "-")
+      ('zoom "+")
+      (_ "o"))))
 
 (defun etaf-ui--window-callback (property value component)
   "Validate optional callback VALUE for COMPONENT PROPERTY."
@@ -74,29 +56,30 @@ as neighboring text. Display size and SVG availability select variants."
   (etaf-ui--style-token :ui-window-title-fg))
 
 (etaf-define-component etaf-ui--window-control-surface
-    (&key active color hover-label aria-label callback group)
+    (&key active color hover-kind aria-label callback group)
   "Project one traffic light's paint directly onto a retained native target.
 This stateless surface also supports pure rendering."
   :view
   (box :class (if callback "etaf-button enabled etaf-window-control"
                 "etaf-button disabled etaf-window-control")
        :role 'button :aria-label aria-label
-       :width 'max-content :height '(lh 1)
        :pointer 'arrow :disabled (null callback)
        :tab-index (when callback 0) :on-press callback
        :color (if (etaf-ui--reactive-value active)
                   color (etaf-ui--window-control-inactive-color))
-       :background-color (etaf-ui--style-token :ui-window-title-bg)
-       :padding '((lh 0) (ch 0.30)) :font-weight 'bold
        :hover-group group
-       :hover-content (etaf-ui--window-hover-icon hover-label)
-       (text (expr (etaf-ui--window-hover-icon "⬤")))))
+       :hover-content (etaf-ui--window-control-glyph hover-kind)
+       (expr (etaf-ui--window-control-glyph 'idle)))
+  :styles
+  (("&" :width max-content :height (lh 1)
+        :padding ((lh 0) (ch 0.30)) :font-weight bold
+        :background-color (etaf-theme-token :ui-window-title-bg "#F7F9FC"))))
 
-(defun etaf-ui--window-action (active aria-label callback color hover-label group)
+(defun etaf-ui--window-action (active aria-label callback color hover-kind group)
   "Construct a controlled traffic light with caller-owned ACTIVE state."
   (etaf-node 'etaf-ui--window-control-surface
              (list :active active :aria-label aria-label :callback callback
-                   :color color :hover-label hover-label :group group)
+                   :color color :hover-kind hover-kind :group group)
              nil))
 
 (defun etaf-ui--window-handle (edge on-resize ref use &optional props)
@@ -315,13 +298,13 @@ policy; callbacks request caller-owned transitions."
           (append
            (when show-close
              (list (etaf-ui--window-action
-                    active "Close" on-close "#FF5F57" "⊗" group)))
+                    active "Close" on-close "#FF5F57" 'close group)))
            (when show-minimize
              (list (etaf-ui--window-action
-                    active "Minimize" on-minimize "#FEBC2E" "⊖" group)))
+                    active "Minimize" on-minimize "#FEBC2E" 'minimize group)))
            (when show-maximize
              (list (etaf-ui--window-action
-                    active "Zoom" zoom "#28C840" "⊕" group))))))
+                    active "Zoom" zoom "#28C840" 'zoom group))))))
     (etaf-node 'flex
                (list :class (etaf-ui--class-value
                              "etaf-window-controls" nil class)

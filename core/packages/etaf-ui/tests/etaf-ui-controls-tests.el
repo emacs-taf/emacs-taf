@@ -633,8 +633,13 @@ across palettes."
                    (etaf-view (etaf-ui-affordance-test--themed-button :variant variant :theme theme)))
                   (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                          (props (etaf-runtime-host-props-for runtime 'button))
+                         (pos (etaf-host-ref-position runtime 'button))
                          (hover (plist-get (plist-get props :hover-style) :background-color))
-                         (surface (or (plist-get props :background-color)
+                         (painted-bg
+                          (and pos (etaf-ui-label-test--face-value
+                                    (buffer-string) pos :background)))
+                         (surface (or painted-bg
+                                      (plist-get props :background-color)
                                       (plist-get theme :ui-bg)))
                          (rest (etaf-ui-affordance-test--contrast fg surface))
                          (hovered (etaf-ui-affordance-test--contrast fg hover)))

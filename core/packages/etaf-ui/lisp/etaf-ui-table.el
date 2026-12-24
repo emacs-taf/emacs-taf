@@ -123,17 +123,14 @@
 (defun etaf-ui--table-header (columns)
   "Return a Table header row for COLUMNS."
   (etaf-ui--table-validate-columns columns)
-  (let ((theme (etaf-ui--style-tokens :ui-table-border))
-        (fixed-text (etaf-ui--table-fixed-header-text columns)))
+  (let ((fixed-text (etaf-ui--table-fixed-header-text columns)))
     (etaf-node
      'row
      (append
       (unless fixed-text '(:padding ((lh 0) (ch 0))))
-      (list :class "etaf-table-header"
-            :border-bottom-width '(px 1) :border-bottom-style 'solid
-            :border-bottom-color (plist-get theme :ui-table-border)))
+      '(:class "etaf-table-header"))
      (if fixed-text
-         (list (etaf-node 'text nil (list fixed-text)))
+         (list fixed-text)
        (list (etaf-ui--table-grid
               columns (mapcar #'etaf-ui--table-header-cell columns)))))))
 
@@ -212,10 +209,7 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
             (when (and row-selected-p (not (functionp row-selected-p)))
               (error "ETAF Table :row-selected-p must be a function"))
             (and row-selected-p (funcall row-selected-p row))))
-         (host-ref nil)
-         (theme (etaf-ui--style-tokens
-                 :ui-table-border :ui-table-selected-fg
-                 :ui-table-selected-bg)))
+         (host-ref nil))
     (when interactive-p
       (unless (functionp on-row-press)
         (error "ETAF Table :on-row-press must be a function"))
@@ -229,16 +223,10 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
      'row
      (append
       (unless (etaf-ui--table-fixed-text-columns-p columns) '(:padding ((lh 0) (ch 0))))
-      (list :class (concat "etaf-table-row" (if selected-p " selected" ""))
+      (list :class (if selected-p "etaf-table-row selected" "etaf-table-row")
             :ref host-ref :role (when interactive-p 'button)
             :tab-index (when interactive-p 0)
             :aria-selected (and interactive-p selected-p t)
-            :color
-            (when selected-p (plist-get theme :ui-table-selected-fg))
-            :background-color
-            (when selected-p (plist-get theme :ui-table-selected-bg))
-            :border-bottom-width '(px 1) :border-bottom-style 'solid
-            :border-bottom-color (plist-get theme :ui-table-border)
             :on-press
             (when interactive-p
               (lambda () (funcall callback row-value)))))
@@ -248,7 +236,10 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
   "Render one retained Table header."
   :render (etaf-ui--table-header columns)
   :styles
-  (("&.etaf-table-header" :font-weight bold :padding ((lh 0) (ch 1)))
+  (("&.etaf-table-header"
+    :font-weight bold :padding ((lh 0) (ch 1))
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-table-border "#687386"))
    (".etaf-table-header-cell" :font-weight bold)))
 
 (etaf-define-component etaf-ui--table-row
@@ -258,7 +249,13 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
   (etaf-ui--table-row-node
    row columns row-ref on-row-press row-selected-p)
   :styles
-  (("&.etaf-table-row" :padding ((lh 0) (ch 1)))))
+  (("&.etaf-table-row"
+    :padding ((lh 0) (ch 1))
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-table-border "#687386"))
+   ("&.etaf-table-row.selected"
+    :color (etaf-theme-token :ui-table-selected-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-table-selected-bg "#DCEBDD"))))
 
 (etaf-define-component etaf-ui-table
     (&key columns rows row-key row-ref on-row-press row-selected-p)
@@ -279,7 +276,6 @@ callbacks even with equal contents; its stable key preserves cell state."
   :view
   (column
    :class "etaf-table"
-   :color (plist-get (etaf-ui--style-tokens :ui-fg) :ui-fg)
    (etaf-ui--table-header :columns columns)
    (column :class "etaf-table-body" :focus-group 'vertical
      (etaf-ui--table-row
@@ -287,7 +283,9 @@ callbacks even with equal contents; its stable key preserves cell state."
       :key (funcall row-key item)
       :row item :columns columns
       :row-ref row-ref :on-row-press on-row-press
-      :row-selected-p row-selected-p))))
+      :row-selected-p row-selected-p)))
+  :styles
+  (("&" :color (etaf-theme-token :ui-fg "#252A2E"))))
 
 (etaf-define-component etaf-ui-list (&key items on-select checkbox selected)
   "Render a list of item plists with :title and optional :description."
@@ -320,56 +318,57 @@ callbacks even with equal contents; its stable key preserves cell state."
     (etaf-check-prop :checkbox checkbox (or (null checkbox) (booleanp checkbox))
                      "a boolean or nil" 'etaf-ui-list))
   :render
-  (let* ((theme (etaf-ui--style-tokens
-                 :ui-muted-fg :ui-accent
-                 :ui-table-selected-bg :ui-table-selected-fg))
-         (muted (plist-get theme :ui-muted-fg)))
-    (etaf-view
-     (flex :class "etaf-list" :flex-direction 'column
-             :align-items 'stretch :width 'stretch :gap '((lh 0) (ch 0))
-             :focus-group 'vertical
-       (expr
-        (mapcar
-         (lambda (item)
-           (let* ((key (plist-get item :key))
-                  (current (and selected (equal key selected)))
-                  (checked (plist-get item :checked))
-                  (meta (plist-get item :meta)))
-             (etaf-view
-              (row :key key
-                   :class (etaf-ui--class-value
-                           "etaf-list-row"
-                           (cond ((and current checked) "selected done")
-                                 (current "selected")
-                                 (checked "idle done")
-                                 (t "idle"))
-                           nil)
-                   :width 'stretch :role 'button :tab-index 0
-                   :aria-label (plist-get item :title)
-                   :color (and current (plist-get theme :ui-table-selected-fg))
-                   :background-color (and current
-                                          (plist-get theme :ui-table-selected-bg))
-                   :on-press (and on-select
-                                  (lambda () (funcall on-select key)))
-                (expr (when checkbox
-                        (etaf-view
-                         (text :color (cond (checked muted)
-                                            (current (plist-get theme :ui-accent))
-                                            (t muted))
-                               (expr (concat (if checked "[x]" "[ ]") " "))))))
-                (text :color (and checked muted)
-                      (expr (plist-get item :title)))
-                (expr (when (plist-get item :description)
-                        (etaf-view
-                         (text :color muted
-                               (expr (concat "  " (plist-get item :description)))))))
-                (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(px 0) "")
-                (expr (when meta
-                        (etaf-view (text :color muted (expr meta)))))))))
-         items)))))
+  (etaf-view
+   (flex :class "etaf-list" :flex-direction 'column
+         :align-items 'stretch :width 'stretch :gap '((lh 0) (ch 0))
+         :focus-group 'vertical
+     (expr
+      (mapcar
+       (lambda (item)
+         (let* ((key (plist-get item :key))
+                (current (and selected (equal key selected)))
+                (checked (plist-get item :checked))
+                (meta (plist-get item :meta)))
+           (etaf-view
+            (row :key key
+                 :class (etaf-ui--class-value
+                         "etaf-list-row"
+                         (cond ((and current checked) "selected done")
+                               (current "selected")
+                               (checked "idle done")
+                               (t "idle"))
+                         nil)
+                 :width 'stretch :role 'button :tab-index 0
+                 :aria-label (plist-get item :title)
+                 :on-press (and on-select
+                                (lambda () (funcall on-select key)))
+              (expr (when checkbox
+                      (etaf-view
+                       (box :class (if (and current (not checked))
+                                       "etaf-list-check accent"
+                                     "etaf-list-check muted")
+                            (expr (concat (if checked "[x]" "[ ]") " "))))))
+              (box :class (if checked "etaf-list-title muted" "etaf-list-title")
+                   (expr (plist-get item :title)))
+              (expr (when (plist-get item :description)
+                      (etaf-view
+                       (box :class "etaf-list-muted"
+                            (expr (concat "  " (plist-get item :description)))))))
+              (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(px 0) "")
+              (expr (when meta
+                      (etaf-view
+                       (box :class "etaf-list-muted" (expr meta)))))))))
+       items))))
   :styles
   ((".etaf-list-row" :min-height (lh 1) :padding ((lh 0) (ch 1)))
-   (".etaf-list-row.done" :text-decoration-line (line-through))))
+   (".etaf-list-row.selected"
+    :color (etaf-theme-token :ui-table-selected-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-table-selected-bg "#DCEBDD"))
+   (".etaf-list-row.done" :text-decoration-line (line-through))
+   (".etaf-list-muted, .etaf-list-check.muted, .etaf-list-title.muted"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-list-check.accent"
+    :color (etaf-theme-token :ui-accent "#2F6FE4"))))
 
 (provide 'etaf-ui-table)
 ;;; etaf-ui-table.el ends here

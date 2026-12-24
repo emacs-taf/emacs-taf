@@ -478,6 +478,7 @@
 (require 'etaf-ext-store)
 (require 'etaf-ext-runtime)
 (require 'etaf-ext-keys)
+(require 'etaf-ext-ui-detail)
 (require 'etaf-ext-ui)
 (require 'etaf-ext-highlight)
 (require 'etaf-ext-export-color)

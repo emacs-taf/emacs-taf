@@ -34,7 +34,6 @@ use Table's unique keys and optional `:cell' row-to-View functions."
   :view
   (column
    :class "etaf-data-grid etaf-table"
-   :color (plist-get (etaf-ui--style-tokens :ui-fg) :ui-fg)
    (etaf-ui-label
     :if (let ((status (etaf-value (etaf-data-status controller))))
           (or (eq status 'refreshing)
@@ -53,8 +52,8 @@ use Table's unique keys and optional `:cell' row-to-View functions."
      :if (null (etaf-value (etaf-data-items controller)))
      :class (when (memq (etaf-value (etaf-data-status controller)) '(error cancelled))
               "etaf-data-grid-error")
-     :color (when (memq (etaf-value (etaf-data-status controller)) '(error cancelled))
-              (plist-get (etaf-ui--style-tokens :ui-data-grid-error-fg) :ui-data-grid-error-fg))
+     :variant (when (memq (etaf-value (etaf-data-status controller)) '(error cancelled))
+                'danger)
      :text (pcase (etaf-value (etaf-data-status controller))
              ('loading (or loading-label "Loading..."))
              ('error (or error-label "Unable to load data."))
@@ -70,7 +69,11 @@ use Table's unique keys and optional `:cell' row-to-View functions."
      :row-ref row-ref :on-row-press on-row-press
      :row-selected-p (lambda (row)
                        (etaf-ui--data-grid-row-selected-p controller row row-selected-p))))
-   (slot :name 'footer)))
+   (slot :name 'footer))
+  :styles
+  (("&" :color (etaf-theme-token :ui-fg "#252A2E"))
+   (".etaf-data-grid-error"
+    :color (etaf-theme-token :ui-data-grid-error-fg "#FF6B6B"))))
 
 (etaf-define-component etaf-ui-pagination
     (&key controller previous-ref next-ref previous-label next-label
@@ -81,11 +84,7 @@ Each Button captures its render's Controller; Runtime publishes that callback
 together with the visible control after a successful render."
   :render
   (let ((controller-value controller))
-    (let* ((theme (etaf-ui--style-tokens
-                   :ui-fg :ui-bg :ui-pagination-muted-fg))
-           (parent-color (or color (plist-get theme :ui-fg)))
-           (parent-bgcolor (or bgcolor (plist-get theme :ui-bg)))
-           (page (max 1 (or (and controller-value
+    (let* ((page (max 1 (or (and controller-value
                                  (etaf-value (etaf-data-page controller-value)))
                             1)))
            (page-size
@@ -104,16 +103,20 @@ together with the visible control after a successful render."
            (next-disabled (or loading-p (>= page pages)))
            (first-item (if (zerop total) 0
                          (1+ (* (1- page) page-size))))
-           (last-item (min total (* page page-size))))
+           (last-item (min total (* page page-size)))
+           (root-props
+            (append
+             (list :class (etaf-ui--class-value "etaf-pagination" nil class)
+                   :flex-direction 'row :align-items 'center
+                   :flex-wrap 'wrap :justify-content 'center
+                   :role 'navigation :aria-label (or aria-label "Pagination")
+                   :box-sizing 'border-box
+                   :gap '((lh 1) (px 16)))
+             (when color (list :color color))
+             (when bgcolor (list :background-color bgcolor))
+             (when padding (list :padding padding)))))
       (etaf-node
-       'flex
-       (list :class (etaf-ui--class-value "etaf-pagination" nil class)
-             :width 'stretch :flex-direction 'row :align-items 'center
-             :flex-wrap 'wrap :justify-content 'center
-             :role 'navigation :aria-label (or aria-label "Pagination")
-             :color parent-color :background-color parent-bgcolor
-             :box-sizing 'border-box :padding (or padding '((lh 0) (ch 1)))
-             :gap '((lh 1) (px 16)))
+       'flex root-props
        (list
         (etaf-node
          'column
@@ -143,7 +146,6 @@ together with the visible control after a successful render."
           (etaf-node
            'box
            (list :class "etaf-pagination-summary" :text-align 'center
-                 :color (plist-get theme :ui-pagination-muted-fg)
                  :wrap-mode 'none :min-width 'max-content)
            (list (format "%d–%d of %d" first-item last-item total)))))
         (etaf-node
@@ -162,8 +164,12 @@ together with the visible control after a successful render."
                  (lambda () (etaf-data-next-page controller-value)))
            nil)))))))
   :styles
-  (("&" :width stretch)
-   (".etaf-pagination-label" :font-weight bold)))
+  (("&" :width stretch :padding ((lh 0) (ch 1))
+        :color (etaf-theme-token :ui-fg "#252A2E")
+        :background-color (etaf-theme-token :ui-bg "#FFFDF8"))
+   (".etaf-pagination-label" :font-weight bold)
+   (".etaf-pagination-summary"
+    :color (etaf-theme-token :ui-pagination-muted-fg "#526174"))))
 
 
 

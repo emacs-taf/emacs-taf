@@ -80,10 +80,20 @@
                      (entry (cl-find-if
                              (lambda (entry) (equal label (plist-get (cdr entry) :aria-label)))
                              (etaf-runtime-host-props-entries runtime)))
+                     (pos (etaf-host-ref-position runtime (car entry)))
+                     (face (and pos (get-text-property pos 'face)))
+                     (painted-bg
+                      (cond
+                       ((and (listp face) (keywordp (car face)))
+                        (plist-get face :background))
+                       ((listp face)
+                        (cl-some (lambda (f)
+                                   (and (listp f) (plist-get f :background)))
+                                 face))))
                      (props (cdr entry)))
                 (should (equal before after))
                 (should (plist-get props :aria-selected))
-                (should (stringp (plist-get props :background-color)))
+                (should (stringp painted-bg))
                 (should-not (plist-get props :hover-style))))))))))
 
 (ert-deftest etaf-ui-gallery-overview-keeps-preview-content-whole ()

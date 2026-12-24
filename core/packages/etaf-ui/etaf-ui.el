@@ -635,8 +635,9 @@
 ;; "Zoom" control has one stable target: it calls ON-RESTORE while MODE is
 ;; `maximized' and ON-MAXIMIZE otherwise.  MODE and ACTIVE may be scalars,
 ;; refs or computed values; the rendered structure never depends on them.
-;; SVG lights fit the frame line. Without SVG, inherited one-cell ASCII `o'
-;; marks show `x', `-' and `+' on hover, preserving the same action targets.
+;; Traffic-light glyphs inherit the title row's typography and active/inactive
+;; Theme foregrounds without inline SVG images; non-Unicode terminals fall back
+;; to one-cell ASCII `o', `x', `-' and `+' marks, preserving action targets.
 ;;
 ;; Component: etaf-ui-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 ;; Parameters:
@@ -1536,6 +1537,7 @@ nothing about where the package directory is.")
 (require 'etaf-ui-data-display)
 (require 'etaf-ui-navigation)
 (require 'etaf-ui-virtual-list)
+(require 'etaf-ui-surface-portal)
 (require 'etaf-ui-surface)
 (require 'etaf-ui-reactions)
 (require 'etaf-ui-table)

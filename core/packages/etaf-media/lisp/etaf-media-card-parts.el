@@ -161,57 +161,59 @@ Inner card column width is derived automatically from its horizontal padding."
                token)))
     (if (and (stringp val) (string-prefix-p "#" val)) val fallback)))
 
+(defun etaf-media-card--hover-props (hovered focused)
+  "Build `:on-hover' and focus event props updating HOVERED and FOCUSED refs."
+  (list :on-hover (lambda (h)
+                    (let ((val (and h t)))
+                      (unless (eq val (and (etaf-value hovered) t))
+                        (etaf-set-value hovered val))))
+        :on-focus-enter (lambda ()
+                          (unless (etaf-value focused)
+                            (etaf-set-value focused t)))
+        :on-focus-leave (lambda ()
+                          (when (etaf-value focused)
+                            (etaf-set-value focused nil)))))
+
 (defun etaf-media-card--sync-probe
-    (src kind exists playable source-size poster
-         probe-ref poster-path-ref mounted-box buffer)
-  "Probe media metadata and trigger async video poster extraction outside render."
-  (let* ((skip-probe
-          (and (memq kind '(image animation video audio))
-               (not (eq exists :auto))
-               (not (eq playable :auto))
-               (or source-size (memq kind '(audio)))))
-         (res (if (or skip-probe (not (stringp src)))
-                  nil
-                (etaf-media--probe-async
-                 src (unless (eq kind 'auto) kind)
-                 (lambda (full)
-                   (when (and (car mounted-box) (buffer-live-p buffer))
-                     (etaf-set-value probe-ref full)))))))
-    (unless (equal res (etaf-value probe-ref))
-      (etaf-set-value probe-ref res))
-    (let* ((eff-kind
-            (cond
-             ((memq kind '(image animation video audio)) kind)
-             (res (plist-get res :kind))
-             (t (let ((ext (etaf-media--source-extension src)))
-                  (cond
-                   ((member ext etaf-media-video-extensions) 'video)
-                   ((member ext etaf-media-audio-extensions) 'audio)
-                   (t 'image))))))
-           (remote (if res (plist-get res :remote)
-                     (etaf-media--remote-url-p src)))
-           (local-path (unless remote (etaf-media--local-path src)))
-           (eff-exists
-            (cond
-             ((not (eq exists :auto)) (and exists t))
-             ((consp src) t)
-             (res (and (plist-get res :exists) t))
-             (t (and local-path (file-readable-p local-path)
-                     (not (file-directory-p local-path))))))
-           (explicit-poster
-            (and (stringp poster) (not (string-empty-p poster))
-                 (let ((lp (etaf-media--local-path poster)))
-                   (and lp (file-readable-p lp) lp))))
-           (p-path
-            (or explicit-poster
-                (when (and (eq eff-kind 'video) eff-exists local-path)
-                  (etaf-media-probe--video-poster
-                   local-path
-                   (lambda (out)
+    (src kind exists playable source-size probe-ref mounted-box buffer)
+  "Probe media metadata and kind outside `:render' into PROBE-REF."
+  (let* ((explicit-kind (memq kind '(image animation video audio)))
+         (skip-probe (and explicit-kind
+                          (not (eq exists :auto))
+                          (not (eq playable :auto))
+                          (or source-size (eq kind 'audio))))
+         (kind-only (and (not explicit-kind)
+                         (not (eq exists :auto))
+                         (not (eq playable :auto))
+                         source-size))
+         (res (cond
+               ((or skip-probe (not (stringp src))) nil)
+               (kind-only (list :kind (etaf-media-kind src)))
+               (t (etaf-media--probe-async
+                   src (unless (eq kind 'auto) kind)
+                   (lambda (full)
                      (when (and (car mounted-box) (buffer-live-p buffer))
-                       (etaf-set-value poster-path-ref out))))))))
-      (unless (equal p-path (etaf-value poster-path-ref))
-        (etaf-set-value poster-path-ref p-path)))))
+                       (etaf-set-value probe-ref full))))))))
+    (unless (equal res (etaf-value probe-ref))
+      (etaf-set-value probe-ref res))))
+
+(defun etaf-media-card--sync-video-poster
+    (local-path eff-exists poster poster-path-ref mounted-box buffer)
+  "Resolve explicit `:poster' or extract async first-frame poster for video."
+  (let* ((explicit-poster
+          (and (stringp poster) (not (string-empty-p poster))
+               (let ((lp (etaf-media--local-path poster)))
+                 (and lp (file-readable-p lp) lp))))
+         (p-path
+          (or explicit-poster
+              (when (and eff-exists local-path)
+                (etaf-media-probe--video-poster
+                 local-path
+                 (lambda (out)
+                   (when (and (car mounted-box) (buffer-live-p buffer))
+                     (etaf-set-value poster-path-ref out))))))))
+    (unless (equal p-path (etaf-value poster-path-ref))
+      (etaf-set-value poster-path-ref p-path))))
 
 (defun etaf-media-card--icon-btn (icon help on-press &optional color hover-bg width controls)
   "Render one compact single-row icon control button."

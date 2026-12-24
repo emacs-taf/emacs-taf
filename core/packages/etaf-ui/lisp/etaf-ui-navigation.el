@@ -38,6 +38,13 @@ optional symbol `:ref' a caller can address the tab control by."
       (push (plist-get item :label) labels))
     items))
 
+(defconst etaf-ui--tabs-hover-style
+  (list :background-color
+        (etaf-theme-token :ui-panel-hover-bg
+                          (etaf-theme-token :ui-panel-bg "#F6F7F9"
+                                            #'etaf-state-hover-shift)))
+  "Cached `:hover-style' plist for unselected tabs.")
+
 (etaf-define-component etaf-ui-tabs
     (&key items active on-change (variant 'underline) (framed t))
   "Render controlled navigation TABS.
@@ -57,81 +64,77 @@ The strip is one Tab stop, entered at the selected tab: Left and Right move
 focus inside it and RET selects the focused tab.  At either end the key is
 consumed instead of wrapping or ringing."
   :render
-    (let* ((items (etaf-ui--navigation-items items 'etaf-ui-tabs))
-           (active (etaf-ui--reactive-value active))
-           (muted (etaf-theme-token :ui-muted-fg "#687386"))
-           (ink (etaf-theme-token :ui-panel-fg "#1F2328"))
-           (surface (etaf-theme-token :ui-accent-soft-bg "#E8EFFD"))
-           (hover-bg (etaf-theme-token :ui-panel-bg "#F6F7F9"
-                                       #'etaf-ui--state-hover-shift))
-           (line (etaf-theme-token :ui-panel-border "#D9DDE3")))
-    (etaf-check-prop :active active (cl-some (lambda (item) (equal active (plist-get item :key))) items)
+  (let* ((items (etaf-ui--navigation-items items 'etaf-ui-tabs))
+         (active (etaf-ui--reactive-value active))
+         (last-idx (1- (length items))))
+    (etaf-check-prop :active active
+                     (cl-some (lambda (item) (equal active (plist-get item :key))) items)
                      "a key present in :items" 'etaf-ui-tabs)
     (etaf-check-prop :on-change on-change (functionp on-change)
                      "a function" 'etaf-ui-tabs)
     (etaf-check-prop :framed framed (booleanp framed)
                      "a boolean" 'etaf-ui-tabs)
-    (etaf-node 'row
-               (list :class (format "etaf-tabs %s" variant) :role 'tablist
-                     :focus-group 'horizontal
-                     :width 'stretch :item-gap '(ch 0))
-      (seq-map-indexed
-       (lambda (item index)
-         (let* ((key (plist-get item :key))
-                (label (plist-get item :label))
-                (count (plist-get item :count))
-                (selected (equal key active))
-                (tab-ref (plist-get item :ref))
-                (content (when count
-                           (etaf-view
-                            (row :item-gap '(ch 0)
-                              (text (expr (concat " " label " ")))
-                              (box :color muted
-                                (text (expr (concat
-                                             (if (numberp count)
+    (etaf-node
+     'row
+     (list :class (format "etaf-tabs %s" variant) :role 'tablist
+           :focus-group 'horizontal :width 'stretch :item-gap '(ch 0))
+     (seq-map-indexed
+      (lambda (item index)
+        (let* ((key (plist-get item :key))
+               (label (plist-get item :label))
+               (count (plist-get item :count))
+               (selected (equal key active))
+               (tab-ref (plist-get item :ref))
+               (tab-cls (concat "etaf-tab"
+                                (if selected " selected" "")
+                                (if framed " framed" "")
+                                (if (or framed (< index last-idx)) " rule-right" "")
+                                (if (and framed (zerop index)) " rule-left" "")))
+               (content (when count
+                          (etaf-view
+                           (row :item-gap '(ch 0)
+                             (expr (concat " " label " "))
+                             (box :class "etaf-tab-count"
+                               (expr (concat (if (numberp count)
                                                  (number-to-string count)
                                                count)
-                                             " ")))))))))
-           ;; A tab is a box, not a Button: the catalog's button paints a
-           ;; selected fill, and a tablist marks its choice with a filled
-           ;; segment inside a shared hairline frame.  Only the first tab
-           ;; draws a left edge; the others share their neighbour's right
-           ;; edge, so the dividers stay one pixel wide.  Only unselected tabs
-           ;; carry hover feedback so active states never stack.
-           (etaf-node 'column
-                      (append
-                       (list :role 'tab
-                             :tab-index 0
-                             :width 'max-content
-                             :color (if selected ink muted)
-                             :background-color (and selected surface)
-                             :pointer (unless selected 'hand)
-                             :hover-style (unless selected
-                                            (list :background-color hover-bg))
-                             :border-top (when framed
-                                           (etaf-ui--style-border line))
-                             :border-right
-                             (when (or framed (< index (1- (length items))))
-                               (etaf-ui--style-border line))
-                             :border-bottom (when framed
-                                              (etaf-ui--style-border line))
-                             :border-left (when (and framed (zerop index))
-                                            (etaf-ui--style-border line))
-                             :aria-selected selected
-                             :aria-label (if count
-                                             (format "%s %s" label count)
-                                           label)
-                             :on-press (lambda () (funcall on-change key)))
-                       (when tab-ref
-                         (list :ref tab-ref)))
-                      ;; A tab paints its own label: the box is the control
-                      ;; the pointer and the keyboard address, and the text
-                      ;; inside it is what the reader sees.
-                      (if count
-                          (list content)
-                        (list (etaf-node 'text nil
-                                         (list (concat " " label " "))))))))
-       items))))
+                                             " "))))))))
+          (etaf-node
+           'column
+           (append
+            (list :class tab-cls
+                  :role 'tab
+                  :tab-index 0
+                  :pointer (unless selected 'hand)
+                  :hover-style (unless selected etaf-ui--tabs-hover-style)
+                  :aria-selected selected
+                  :aria-label (if count (format "%s %s" label count) label)
+                  :on-press (lambda () (funcall on-change key)))
+            (when tab-ref (list :ref tab-ref)))
+           (if count
+               (list content)
+             (list (concat " " label " "))))))
+      items)))
+  :styles
+  ((".etaf-tab"
+    :width max-content
+    :color (etaf-theme-token :ui-muted-fg "#687386"))
+   (".etaf-tab.selected"
+    :color (etaf-theme-token :ui-panel-fg "#1F2328")
+    :background-color (etaf-theme-token :ui-accent-soft-bg "#E8EFFD"))
+   (".etaf-tab-count"
+    :color (etaf-theme-token :ui-muted-fg "#687386"))
+   (".etaf-tab.framed"
+    :border-top-width (px 1) :border-top-style solid
+    :border-top-color (etaf-theme-token :ui-panel-border "#D9DDE3")
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-panel-border "#D9DDE3"))
+   (".etaf-tab.rule-right"
+    :border-right-width (px 1) :border-right-style solid
+    :border-right-color (etaf-theme-token :ui-panel-border "#D9DDE3"))
+   (".etaf-tab.rule-left"
+    :border-left-width (px 1) :border-left-style solid
+    :border-left-color (etaf-theme-token :ui-panel-border "#D9DDE3"))))
 
 (etaf-define-component etaf-ui-accordion
     (&key items open on-toggle (multiple t))
@@ -279,20 +282,12 @@ The number sits in a soft badge, and the body hangs from a rail so a reader
 follows the order instead of re-reading the numbers."
   (let ((label (plist-get item :label))
         (content (plist-get item :content))
-        (marker (etaf-ui--steps-marker list-style index))
-        (muted (etaf-theme-token :ui-muted-fg "#687386"))
-        (accent (etaf-theme-token :ui-accent "#2563EB"))
-        (soft (etaf-theme-token :ui-accent-soft-bg "#E8EFFD")))
+        (marker (etaf-ui--steps-marker list-style index)))
     (etaf-view
      (flex :class "etaf-steps-item" :width 'stretch
            :gap '((lh 0) (ch 1)) :align-items 'start
-       (box :class "etaf-steps-marker" :width '(ch 3)
-            :text-align 'center :font-weight 'bold
-            :color accent :background-color soft
-         (expr marker))
+       (box :class "etaf-steps-marker" (expr marker))
        (column :class "etaf-steps-body" :width 'stretch :item-gap '(lh 0)
-               :border-left (etaf-ui--style-border muted)
-               :padding '((lh 0) (ch 2) (lh 1) (ch 2))
          (etaf-ui-label :text label :variant 'strong)
          (expr
           (cond ((functionp content) (funcall content))
@@ -360,9 +355,18 @@ and ON-CHANGE."
   (let ((current (etaf-ui--reactive-value current)))
     (if (eq orientation 'vertical)
         (etaf-ui--steps-vertical items start list-style)
-      (etaf-ui--steps-horizontal items current on-change))))
+      (etaf-ui--steps-horizontal items current on-change)))
+  :styles
+  ((".etaf-steps-marker"
+    :width (ch 3) :text-align center :font-weight bold
+    :color (etaf-theme-token :ui-accent "#2563EB")
+    :background-color (etaf-theme-token :ui-accent-soft-bg "#E8EFFD"))
+   (".etaf-steps-body"
+    :border-left-width (px 1) :border-left-style solid
+    :border-left-color (etaf-theme-token :ui-muted-fg "#687386")
+    :padding ((lh 0) (ch 2) (lh 1) (ch 2)))))
 
-(defun etaf-ui--hint-bar-item (key label muted)
+(defun etaf-ui--hint-bar-item (key label)
   "Build one compact `[KEY] LABEL' pair for `etaf-ui-key-hint-bar'."
   (let ((cap (if (and (> (length key) 1)
                       (string-prefix-p "[" key)
@@ -371,21 +375,18 @@ and ON-CHANGE."
                (format "[%s]" key))))
     (etaf-node
      'flex (list :align-items 'center :flex-shrink 0 :gap '((lh 0) (ch 1)))
-     (list (etaf-node 'text (list :color muted) (list cap))
-           (etaf-node 'text (list :color muted) (list label))))))
+     (list cap label))))
 
 (etaf-define-component etaf-ui-key-hint-bar
     (&key items (show-core t))
   "Render a compact single-line bottom keyboard hint bar."
   :render
-  (let* ((tokens (etaf-ui--style-tokens :ui-muted-fg))
-         (muted (or (plist-get tokens :ui-muted-fg) "#687386"))
-         (parts nil))
+  (let ((parts nil))
     (dolist (it items)
       (let ((k (and (consp it) (if (keywordp (car it)) (plist-get it :key) (car it))))
             (l (and (consp it) (if (keywordp (car it)) (plist-get it :label) (cdr it)))))
         (when (and (stringp k) (stringp l))
-          (push (etaf-ui--hint-bar-item k l muted) parts))))
+          (push (etaf-ui--hint-bar-item k l) parts))))
     (when show-core
       (let ((qj (if (boundp 'etaf-key-quick-jump)
                     (symbol-value 'etaf-key-quick-jump)
@@ -397,17 +398,19 @@ and ON-CHANGE."
                      (symbol-value 'etaf-key-help-open)
                    "?")))
         (when (stringp qj)
-          (push (etaf-ui--hint-bar-item qj "Jump" muted) parts))
+          (push (etaf-ui--hint-bar-item qj "Jump") parts))
         (when (stringp pal)
-          (push (etaf-ui--hint-bar-item pal "Commands" muted) parts))
+          (push (etaf-ui--hint-bar-item pal "Commands") parts))
         (when (stringp hlp)
-          (push (etaf-ui--hint-bar-item hlp "Help" muted) parts))))
+          (push (etaf-ui--hint-bar-item hlp "Help") parts))))
     (etaf-node 'flex
                (list :class "etaf-key-hint-bar"
-                     :width 'stretch :align-items 'center
+                     :align-items 'center
                      :flex-wrap 'nowrap :overflow 'hidden
-                     :gap '((lh 0) (ch 2)) :color muted)
-               (nreverse parts))))
+                     :gap '((lh 0) (ch 2)))
+               (nreverse parts)))
+  :styles
+  (("&" :width stretch :color (etaf-theme-token :ui-muted-fg "#687386"))))
 
 (provide 'etaf-ui-navigation)
 ;;; etaf-ui-navigation.el ends here

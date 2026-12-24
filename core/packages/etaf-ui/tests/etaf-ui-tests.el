@@ -223,6 +223,78 @@ sizes its row to its own content instead of wrapping."
       (when-let* ((buffer (get-buffer buffer-name)))
         (kill-buffer buffer)))))
 
+(etaf-define-component etaf-ui-test--focus-variant-buttons ()
+  "Primary, secondary, ghost, and explicit-bgcolor buttons under known tokens."
+  :setup
+  (etaf-theme-provide
+   '(:ui-button-primary-bg "#2F6FE4"
+     :ui-button-primary-hover-bg "#1D4ED8"
+     :ui-button-secondary-bg "#DCE7FA"
+     :ui-button-secondary-hover-bg "#BFDBFE"
+     :ui-button-ghost-hover-bg "#EAE6DF"))
+  :view
+  (row :item-gap '(ch 2)
+    (etaf-ui-button :ref 'p :label "PrimaryBtn" :variant 'primary :on-press #'ignore)
+    (etaf-ui-button :ref 's :label "SecondaryBtn" :variant 'secondary :on-press #'ignore)
+    (etaf-ui-button :ref 'g :label "GhostBtn" :variant 'ghost :on-press #'ignore)
+    (etaf-ui-button :ref 'o :label "OverrideBtn" :variant 'primary
+                    :bgcolor "#335577" :on-press #'ignore)))
+
+(ert-deftest etaf-ui-button-variants-highlight-on-focus-unless-bgcolor-overridden ()
+  "Primary, secondary, and ghost buttons apply `:focus' fills; `:bgcolor' wins."
+  (let ((buffer-name " *etaf-ui-button-variant-focus-test*"))
+    (unwind-protect
+        (progn
+          (etaf-mount buffer-name (etaf-view (etaf-ui-test--focus-variant-buttons)))
+          (let* ((runtime (etaf-runtime-for-buffer buffer-name))
+                 (buffer (get-buffer buffer-name))
+                 (bg-at
+                  (lambda (label)
+                    (with-current-buffer buffer
+                      (save-excursion
+                        (goto-char (point-min))
+                        (search-forward label)
+                        (let ((face (get-text-property (1- (point)) 'face)))
+                          (cond
+                           ((and (listp face) (keywordp (car face)))
+                            (plist-get face :background))
+                           ((listp face)
+                            (cl-some (lambda (f)
+                                       (and (listp f) (plist-get f :background)))
+                                     face))))))))
+                 (sizes-before
+                  (mapcar (lambda (r) (etaf-host-ref-size runtime r))
+                          '(p s g o))))
+            ;; Default variants emit no inline `:background-color' Host prop.
+            (dolist (r '(p s g))
+              (should-not (plist-get (etaf-runtime-host-props-for runtime r)
+                                     :background-color)))
+            (should (equal "#335577"
+                           (plist-get (etaf-runtime-host-props-for runtime 'o)
+                                      :background-color)))
+            (should (equal "#2F6FE4" (funcall bg-at "PrimaryBtn")))
+            (should (equal "#DCE7FA" (funcall bg-at "SecondaryBtn")))
+            (should-not (funcall bg-at "GhostBtn"))
+            (should (equal "#335577" (funcall bg-at "OverrideBtn")))
+            ;; Focusing each variant paints its distinct focus token without moving boxes.
+            (etaf-focus runtime 'p)
+            (should (equal "#1D4ED8" (funcall bg-at "PrimaryBtn")))
+            (etaf-focus runtime 's)
+            (should (equal "#2F6FE4" (funcall bg-at "PrimaryBtn")))
+            (should (equal "#BFDBFE" (funcall bg-at "SecondaryBtn")))
+            (etaf-focus runtime 'g)
+            (should (equal "#EAE6DF" (funcall bg-at "GhostBtn")))
+            ;; Explicit caller `:bgcolor' overrides the component `:focus' style.
+            (etaf-focus runtime 'o)
+            (should (equal "#335577" (funcall bg-at "OverrideBtn")))
+            (should (equal sizes-before
+                           (mapcar (lambda (r) (etaf-host-ref-size runtime r))
+                                   '(p s g o))))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer-name)))
+        (etaf-unmount runtime))
+      (when-let* ((buffer (get-buffer buffer-name)))
+        (kill-buffer buffer)))))
+
 (ert-deftest etaf-ui-button-disabled-preserves-explicit-theme-surface ()
   "A disabled Button keeps explicit dark presentation props in its surface."
   (let ((buffer-name " *etaf-ui-themed-disabled-button-test*"))
