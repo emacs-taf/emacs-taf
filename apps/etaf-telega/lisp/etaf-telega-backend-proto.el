@@ -15,9 +15,9 @@
 
 (declare-function telega-chat-get "telega-chat" (chat-id &optional offline-p))
 (declare-function telega-chat-title "telega-chat" (chat &optional fmt-type no-badges))
-(declare-function telega-chat-match-p "telega-chat" (chat chat-temex &optional no-error))
+(declare-function telega-chat-match-p "telega-chat" (chat chat-temex))
 (declare-function telega-chat--info-locally "telega-chat" (chat))
-(declare-function telega-msg-match-p "telega-msg" (msg msg-temex &optional no-error))
+(declare-function telega-msg-match-p "telega-msg" (msg msg-temex))
 (declare-function telega-msg-content-text "telega-msg"
                   (msg &optional with-speech-recognition-p))
 (declare-function telega-msg-sender-title "telega-msg" (msg-sender &rest args))
@@ -103,13 +103,17 @@ When SINGLE-LINE is non-nil, collapse line breaks into single spaces."
 
 (defun etaf-telega-backend--chat-match-p (chat temex)
   "Return non-nil when Telega CHAT matches TEMEX without signaling."
-  (and (listp chat) (fboundp 'telega-chat-match-p)
-       (telega-chat-match-p chat temex t) t))
+  (when (and (listp chat) (fboundp 'telega-chat-match-p))
+    (condition-case nil
+        (and (telega-chat-match-p chat temex) t)
+      ((wrong-type-argument void-variable cl-assertion-failed) nil))))
 
 (defun etaf-telega-backend--msg-match-p (msg temex)
   "Return non-nil when Telega MSG matches TEMEX without signaling."
-  (and (listp msg) (fboundp 'telega-msg-match-p)
-       (telega-msg-match-p msg temex t) t))
+  (when (and (listp msg) (fboundp 'telega-msg-match-p))
+    (condition-case nil
+        (and (telega-msg-match-p msg temex) t)
+      ((wrong-type-argument void-variable cl-assertion-failed) nil))))
 
 (defun etaf-telega-backend--file-renew (place prop)
   "Return refreshed Telega file object at PLACE's PROP safely, or nil."

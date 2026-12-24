@@ -82,8 +82,8 @@
                        (mapcar (lambda (line)
                                  (let ((s (string-trim line)))
                                    (if (string-match "\\`\\(.+?\\)[ \t]*[:：][ \t]*\\(.+\\)\\'" s)
-                                       (cons (string-trim (match-string 1 s))
-                                             (string-trim (match-string 2 s)))
+                                       (let ((k (match-string 1 s)) (v (match-string 2 s)))
+                                         (cons (string-trim k) (string-trim v)))
                                      (unless (string-empty-p s) (cons s "")))))
                                (etaf-md--widget-list-items env)))))
       (etaf-doc-widget-keymap-view (etaf-md--doc-ctx env) pairs))))
@@ -93,9 +93,11 @@
   (let ((s (string-trim (or line ""))))
     (cond
      ((string-match "\\`\\[\\([^]]+\\)\\](\\([^)]+\\))\\'" s)
-      (cons (string-trim (match-string 1 s)) (string-trim (match-string 2 s))))
+      (let ((k (match-string 1 s)) (v (match-string 2 s)))
+        (cons (string-trim k) (string-trim v))))
      ((string-match "\\`\\(.+?\\)[ \t]*|[ \t]*\\(.+\\)\\'" s)
-      (cons (string-trim (match-string 1 s)) (string-trim (match-string 2 s))))
+      (let ((k (match-string 1 s)) (v (match-string 2 s)))
+        (cons (string-trim k) (string-trim v))))
      ((not (string-empty-p s)) (cons s nil)))))
 
 (etaf-md--define-shipped 'breadcrumb

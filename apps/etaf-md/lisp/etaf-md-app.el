@@ -460,8 +460,9 @@ bounds proportional line estimation when POS sits on unspanned chrome."
             :on-open (lambda () (etaf-md-assets-open-symbol session name)))))
    ((and (stringp help)
          (string-match "\\`\\[\\[\\([^]#|]+\\)\\(?:#\\([^]|]+\\)\\)?\\]\\]\\'" help))
-    (let* ((target (string-trim (match-string 1 help)))
+    (let* ((raw-target (match-string 1 help))
            (anchor (match-string 2 help))
+           (target (string-trim raw-target))
            (dir (or (plist-get session :dir) default-directory))
            (file (cl-find-if #'file-readable-p
                              (list (expand-file-name target dir)

@@ -484,11 +484,11 @@
              collect
              (cond
               ((string-match "\\`\\([^=]+\\)=\\(.*\\)\\'" item)
-               (cons (string-trim (match-string 1 item))
-                     (string-trim (match-string 2 item))))
+               (let ((k (match-string 1 item)) (v (match-string 2 item)))
+                 (cons (string-trim k) (string-trim v))))
               ((string-match "\\`\\(.+\\)[ \t]+\\([^ \t]+\\)\\'" item)
-               (cons (string-trim (match-string 1 item))
-                     (string-trim (match-string 2 item))))
+               (let ((k (match-string 1 item)) (v (match-string 2 item)))
+                 (cons (string-trim k) (string-trim v))))
               (t (cons item ""))))))
 
 (etaf-org--define-shipped 'statusbar

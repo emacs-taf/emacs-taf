@@ -212,7 +212,8 @@ NAME is a symbol from `etaf-doc-markdown-flavors' `:extensions' list."
 (defun etaf-doc-markdown--annotation-definition (line)
   "Return (LABEL . TEXT) when LINE defines an inline annotation `[+label]:'."
   (when (string-match "\\` ? ? ?\\[\\+\\([^]]+\\)\\]:[ \t]*\\(.*\\)\\'" line)
-    (cons (string-trim (match-string 1 line)) (match-string 2 line))))
+    (let ((label (match-string 1 line)) (body (match-string 2 line)))
+      (cons (string-trim label) body))))
 
 (defun etaf-doc-markdown--abbreviation-definition (line)
   "Return (WORD . TITLE) when LINE defines an abbreviation `*[WORD]: TITLE'."
@@ -236,11 +237,12 @@ NAME is a symbol from `etaf-doc-markdown-flavors' `:extensions' list."
 (defun etaf-doc-markdown--reference-definition (line)
   "Return (LABEL URL TITLE) when LINE defines a link reference."
   (when (string-match "\\` ? ? ?\\[\\([^]]+\\)\\]:[ \t]*\\(.*\\)\\'" line)
-    (let ((raw-label (match-string 1 line))
-          (label (downcase (string-trim (match-string 1 line))))
-          (rest (string-trim (match-string 2 line)))
-          (url nil)
-          (title nil))
+    (let* ((raw-label (match-string 1 line))
+           (raw-rest (match-string 2 line))
+           (label (downcase (string-trim raw-label)))
+           (rest (string-trim raw-rest))
+           (url nil)
+           (title nil))
       (unless (and (etaf-doc-markdown-extension-p 'annotation)
                    (string-prefix-p "+" raw-label))
         (when (and (not (string-empty-p rest))

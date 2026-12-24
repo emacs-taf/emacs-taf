@@ -169,8 +169,8 @@
   "Split TEXT on first ASCII or fullwidth colon into `(LABEL . VALUE)'."
   (let ((s (or text "")))
     (if (string-match "\\`\\([^：:]+\\)[：:]\\s-*\\(.*\\)\\'" s)
-        (cons (string-trim (match-string 1 s))
-              (string-trim (match-string 2 s)))
+        (let ((k (match-string 1 s)) (v (match-string 2 s)))
+          (cons (string-trim k) (string-trim v)))
       (cons (string-trim s) ""))))
 
 (etaf-md--define-shipped 'form

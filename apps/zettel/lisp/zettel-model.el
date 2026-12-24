@@ -479,8 +479,9 @@ Returns plist `(:vis LIST :two-zone-p BOOL :pinned LIST :others LIST
   (let ((trimmed (string-trim (or text ""))))
     (if (string-match "\\`#[ \t]+\\([^\n]+\\)\\(?:\n+\\(\\(?:.\\|\n\\)*\\)\\)?\\'"
                       trimmed)
-        (cons (string-trim (match-string 1 trimmed))
-              (string-trim (or (match-string 2 trimmed) "")))
+        (let ((raw-title (match-string 1 trimmed))
+              (raw-body (or (match-string 2 trimmed) "")))
+          (cons (string-trim raw-title) (string-trim raw-body)))
       (cons (or fallback-title "") trimmed))))
 
 (defun zettel-model-editable-text (model id)

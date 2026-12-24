@@ -228,10 +228,12 @@ Supports fixed-width, table, list, src/example, drawer and paragraph bodies."
                   :args (string-trim (or (match-string 2 line) "")))
             (1+ index)))
      ((string-match "\\`[ \t]*#\\+INCLUDE:[ \t]*\\(\"[^\"]+\"\\|[^ \t]+\\)\\(.*\\)\\'" line)
-      (cons (list :type 'include-card
-                  :target (string-trim (or (match-string 1 line) "") "\"" "\"")
-                  :args (string-trim (or (match-string 2 line) "")))
-            (1+ index)))
+      (let ((raw-target (or (match-string 1 line) ""))
+            (raw-args (or (match-string 2 line) "")))
+        (cons (list :type 'include-card
+                    :target (string-trim raw-target "\"" "\"")
+                    :args (string-trim raw-args))
+              (1+ index))))
      ((string-match etaf-org--keyword-line-regexp line)
       (cons (list :type 'keyword
                   :key (upcase (match-string 1 line))
