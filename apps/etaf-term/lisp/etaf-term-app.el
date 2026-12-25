@@ -158,22 +158,18 @@ buffer open with an exit banner offering Restart and Close actions."
       (when (and rt pane (null dlg) (null comp)
                  (memq mode '(semi-char char))
                  (etaf-host-ref-live-p rt 'active-term-surface))
-        (when-let* ((buf (etaf-term--workbench-buffer wb))
-                    ((buffer-live-p buf)))
-          (with-current-buffer buf
-            (setq-local cursor-type nil)))
-        (when (not (etaf-passthrough-active-p rt))
+        (when-let* ((buf (etaf-term--workbench-buffer wb)) ((buffer-live-p buf)))
+          (with-current-buffer buf (setq-local cursor-type nil)))
+        (when (etaf-text-input-active-p rt) (etaf-text-input-end 'blur))
+        (unless (etaf-passthrough-active-p rt)
           (let ((km (etaf-term--build-passthrough-keymap
-                     (lambda () (etaf-term--active-pane wb))
-                     mode
-                     (lambda (next-mode) (etaf-term--set-mode wb next-mode))
-                     (lambda (key &rest args)
-                       (apply #'etaf-term--call-action wb key args)))))
+                     (lambda () (etaf-term--active-pane wb)) mode
+                     (lambda (m) (etaf-term--set-mode wb m))
+                     (lambda (k &rest a) (apply #'etaf-term--call-action wb k a)))))
             (condition-case nil
                 (setf (etaf-term--workbench-passthrough-session wb)
                       (etaf-passthrough-begin
-                       rt 'active-term-surface
-                       :keymap km
+                       rt 'active-term-surface :keymap km
                        :on-leave (lambda ()
                                    (unless (etaf-term--workbench-closed-p wb)
                                      (etaf-term--set-mode wb 'nav)))))

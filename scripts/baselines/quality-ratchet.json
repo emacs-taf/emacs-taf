@@ -51,7 +51,7 @@
       "max_depth": 20
     },
     "apps/etaf-term/lisp/etaf-term-app.el": {
-      "file_loc": 981,
+      "file_loc": 977,
       "max_def_loc": 125
     },
     "apps/etaf-term/lisp/etaf-term-backend.el": {
