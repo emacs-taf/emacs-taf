@@ -624,6 +624,7 @@ silently doing nothing against the real backend."
                             ((:op :volume :value 60) "volume 60 --json")
                             ((:op :seek :seconds -10) "seek -10 --json")
                             ((:op :shuffle :on t) "shuffle on --json")
+                            ((:op :quit) "quit --json")
                             ((:op :cover :id 42 :file "art.png")
                              "cover 42 --download art.png --force --json")))
               (setq reply nil)
@@ -811,6 +812,125 @@ backend player before the buffer is gone."
           (should-not (get-buffer etaf-ncm-buffer-name)))
       (when (get-buffer etaf-ncm-buffer-name)
         (kill-buffer etaf-ncm-buffer-name)))))
+
+(ert-deftest etaf-ncm-tests-quit-stops-owned-player-after-close ()
+  "Quitting after closing the window still stops a player this Emacs started."
+  (setq etaf-ncm-tests--requests nil)
+  (let ((etaf-ncm-buffer-name " *etaf-ncm-tests-quit-after-close*")
+        (app (etaf-ncm-tests--session)))
+    (unwind-protect
+        (progn
+          (etaf-ncm-open app)
+          (etaf-ncm-refresh app)
+          (etaf-ncm-press-row app 2)
+          (etaf-ncm-press-row app 2)
+          (etaf-ncm-close)
+          (should-not (get-buffer etaf-ncm-buffer-name))
+          (should-not (etaf-ncm-tests--request :stop))
+          (etaf-ncm-quit)
+          (should (etaf-ncm-tests--request :stop)))
+      (when (get-buffer etaf-ncm-buffer-name)
+        (kill-buffer etaf-ncm-buffer-name)))))
+
+(ert-deftest etaf-ncm-tests-quit-runs-cli-quit-on-windows-without-unix-socket ()
+  "On Windows, `etaf-ncm-quit' invokes `netease-cli.mjs quit' without `mpv.sock'.
+Windows `mpv' uses a named pipe rather than a Unix domain socket file, so quit
+must never be skipped when `mpv.sock' is absent."
+  (skip-unless (executable-find etaf-ncm-node-program))
+  (let* ((directory (make-temp-file "etaf-ncm-win-quit" t))
+         (state-dir (expand-file-name "state" directory))
+         (scripts (expand-file-name "scripts" directory))
+         (api (expand-file-name "netease-api.mjs" scripts))
+         (cli (expand-file-name "netease-cli.mjs" scripts))
+         (log (expand-file-name "quit.log" directory))
+         (etaf-ncm-buffer-name " *etaf-ncm-tests-win-quit*"))
+    (unwind-protect
+        (progn
+          (make-directory state-dir t)
+          (make-directory scripts t)
+          (with-temp-file api
+            (insert "console.log(JSON.stringify({ ok: true, songs: [], items: [] }));\n"))
+          (with-temp-file cli
+            (insert "import { appendFileSync } from 'node:fs';\n"
+                    (format "appendFileSync(%s, JSON.stringify({ argv: process.argv.slice(2), stateDir: process.env.NETEASE_MUSIC_STATE_DIR }) + '\\n');\n"
+                            (prin1-to-string log))
+                    "console.log(JSON.stringify({ ok: true, quit: true, running: false }));\n"))
+          (let* ((client (etaf-ncm-make-client :backend-directory directory
+                                               :state-directory state-dir
+                                               :timeout 10))
+                 (app (etaf-ncm-create :client client)))
+            (etaf-ncm-open app)
+            (let ((system-type 'windows-nt))
+              (etaf-ncm-quit)))
+          (should-not (get-buffer etaf-ncm-buffer-name))
+          (should (file-readable-p log))
+          (let ((content (with-temp-buffer
+                           (insert-file-contents log)
+                           (buffer-string))))
+            (should (string-match-p "\"quit\",\"--json\"" content))
+            (should (string-match-p (regexp-quote state-dir) content))))
+      (when (get-buffer etaf-ncm-buffer-name)
+        (kill-buffer etaf-ncm-buffer-name))
+      (delete-directory directory t))))
+
+(ert-deftest etaf-ncm-tests-quit-sends-ipc-quit-and-clears-keepalive-on-posix ()
+  "On POSIX, `etaf-ncm-quit' sends IPC `quit' on `mpv.sock' and cleans `keepalive.pid'."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((directory (make-temp-file "etaf-ncm-posix-quit" t))
+         (state-dir (expand-file-name "state" directory))
+         (scripts (expand-file-name "scripts" directory))
+         (api (expand-file-name "netease-api.mjs" scripts))
+         (cli (expand-file-name "netease-cli.mjs" scripts))
+         (sock-path (expand-file-name "mpv.sock" state-dir))
+         (pid-file (expand-file-name "keepalive.pid" state-dir))
+         (etaf-ncm-buffer-name " *etaf-ncm-tests-posix-quit*")
+         (received "")
+         server sleeper)
+    (unwind-protect
+        (progn
+          (make-directory state-dir t)
+          (make-directory scripts t)
+          (with-temp-file api
+            (insert "console.log(JSON.stringify({ ok: true, songs: [], items: [] }));\n"))
+          (with-temp-file cli
+            (insert "console.log(JSON.stringify({ ok: true, state: 'idle', count: 0 }));\n"))
+          (setq server
+                (make-network-process
+                 :name "etaf-ncm-test-mpv-sock"
+                 :server t
+                 :family 'local
+                 :service sock-path
+                 :noquery t
+                 :filter (lambda (proc chunk)
+                           (setq received (concat received chunk))
+                           (when (string-match-p "\"quit\"" received)
+                             (delete-process proc)))))
+          (when (executable-find "sleep")
+            (setq sleeper (start-process "etaf-ncm-test-keepalive" nil "sleep" "30"))
+            (set-process-query-on-exit-flag sleeper nil)
+            (with-temp-file pid-file
+              (insert (number-to-string (process-id sleeper)))))
+          (let* ((client (etaf-ncm-make-client :backend-directory directory
+                                               :state-directory state-dir
+                                               :timeout 10))
+                 (app (etaf-ncm-create :client client)))
+            (etaf-ncm-open app)
+            (etaf-ncm-quit))
+          (should-not (get-buffer etaf-ncm-buffer-name))
+          (should (string-match-p "\"command\":\\[\"quit\"\\]" received))
+          (should-not (file-exists-p pid-file))
+          (when sleeper
+            (let ((deadline (+ (float-time) 1.0)))
+              (while (and (process-live-p sleeper) (< (float-time) deadline))
+                (accept-process-output nil 0.02)))
+            (should-not (process-live-p sleeper))))
+      (when (get-buffer etaf-ncm-buffer-name)
+        (kill-buffer etaf-ncm-buffer-name))
+      (when (and sleeper (process-live-p sleeper))
+        (delete-process sleeper))
+      (when (and server (process-live-p server))
+        (delete-process server))
+      (delete-directory directory t))))
 
 (ert-deftest etaf-ncm-tests-exiting-emacs-stops-only-the-player-it-started ()
   "Exiting Emacs stops a player the app started, and leaves other playback.

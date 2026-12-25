@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import {
   m3uOf, queueFiles, queueIndexOf, readQueue, readUrls, songOfEntry, writeQueue, writeUrls,
 } from './lib/queue.mjs';
+import { quitMpv } from './mpv-ctl.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API = join(HERE, 'netease-api.mjs');
@@ -259,7 +260,7 @@ async function startKeepalive() {
   // 日志跟 shell 入口用同一个文件，出问题时直接看 keepalive.log。
   const log = await open(join(STATE_DIR, 'keepalive.log'), 'a');
   const child = spawn(process.execPath, [REFRESH], {
-    detached: true, stdio: ['ignore', log.fd, log.fd], env: process.env,
+    detached: true, stdio: ['ignore', log.fd, log.fd], env: process.env, windowsHide: true,
   });
   child.unref();
   await writeFile(KEEPALIVE_PID, String(child.pid), 'utf8');
@@ -463,6 +464,16 @@ const COMMANDS = {
   next: () => transport('next'),
   prev: () => transport('prev'),
   stop: () => transport('stop'),
+  quit: async () => {
+    await stopKeepalive();
+    const result = await quitMpv({ stateDir: STATE_DIR });
+    return {
+      conclusion: result.was_running ? '已退出播放器' : '播放器未运行',
+      quit: true,
+      running: false,
+      source: 'mpv',
+    };
+  },
 
   volume: ({ args: [value] }) => setting('volume', value),
   seek: ({ args: [value] }) => setting('seek', value ?? '0'),

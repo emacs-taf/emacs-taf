@@ -1206,6 +1206,7 @@ Runs synchronously because `kill-emacs' provides no event loop for an
 asynchronous reply.  Return non-nil when an owned player was stopped."
   (when-let* ((owner etaf-ncm--player-owner))
     (setq etaf-ncm--player-owner nil)
+    (etaf-ncm-cancel owner)
     (etaf-ncm--stop-synchronously owner)
     t))
 

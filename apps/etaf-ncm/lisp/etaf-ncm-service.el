@@ -142,38 +142,74 @@ requests, or 0 when CLIENT is not a subprocess client."
       (setf (etaf-ncm--client-pending client) nil))
     count))
 
-(defun etaf-ncm--player-live-p (client)
-  "Return non-nil when CLIENT's backend player answers on its socket.
-A stale socket left by a crashed mpv must read as not live: the stop below
-would otherwise start a fresh daemon only to stop it, delaying Emacs exit."
-  (when (etaf-ncm--client-p client)
-    (let ((socket (expand-file-name
-                   "mpv.sock" (etaf-ncm--client-state-directory client))))
-      (and (file-exists-p socket)
-           (condition-case nil
-               (let ((process (make-network-process :name "etaf-ncm-mpv-probe"
-                                                    :family 'local :service socket
-                                                    :noquery t)))
-                 (delete-process process)
-                 t)
-             (error nil))))))
+(defun etaf-ncm--stop-keepalive (client)
+  "Stop CLIENT's background URL keepalive process if `keepalive.pid' exists."
+  (let ((pid-file (expand-file-name
+                   "keepalive.pid" (etaf-ncm--client-state-directory client))))
+    (when (file-readable-p pid-file)
+      (let ((pid (condition-case nil
+                     (with-temp-buffer
+                       (insert-file-contents pid-file)
+                       (let ((text (string-trim (buffer-string))))
+                         (and (string-match-p "\\`[0-9]+\\'" text)
+                              (string-to-number text))))
+                   (file-error nil))))
+        (when (and pid (> pid 0) (fboundp 'signal-process))
+          (condition-case nil
+              (signal-process pid 'SIGTERM)
+            ((file-error process-error) nil)))
+        (condition-case nil
+            (delete-file pid-file)
+          (file-error nil))))))
+
+(defun etaf-ncm--mpv-socket-quit (client)
+  "Send IPC `quit' directly over CLIENT's `mpv.sock' without spawning Node.
+Return `:sent' when `mpv' accepted the quit frame, `:dead' when no live
+socket exists, or `:fallback' when the CLI quit path should handle it."
+  (let* ((state-dir (etaf-ncm--client-state-directory client))
+         (socket (expand-file-name "mpv.sock" state-dir))
+         (lock (expand-file-name "mpv.start.lock" state-dir)))
+    (if (not (file-exists-p socket))
+        (if (file-exists-p lock) :fallback :dead)
+      (let ((proc (condition-case nil
+                      (make-network-process :name "etaf-ncm-mpv-quit"
+                                            :family 'local :service socket
+                                            :coding 'utf-8-unix
+                                            :noquery t)
+                    ((file-error process-error) nil))))
+        (if (null proc)
+            (if (file-exists-p lock) :fallback :dead)
+          (unwind-protect
+              (condition-case nil
+                  (progn
+                    (process-send-string proc "{\"command\":[\"quit\"]}\n")
+                    (let ((deadline (+ (float-time) 0.5)))
+                      (while (and (process-live-p proc) (< (float-time) deadline))
+                        (accept-process-output proc 0.02)))
+                    :sent)
+                ((file-error process-error) :fallback))
+            (when (process-live-p proc)
+              (delete-process proc))))))))
 
 (defun etaf-ncm--stop-synchronously (client)
-  "Stop CLIENT's backend player without running the event loop.
-`kill-emacs' runs no timers and waits for no asynchronous process, so the
-stop request is executed through `call-process' instead of the client's
-subprocess protocol.  A function client has no process to run, so it
-gets the documented (:op :stop) request it can answer.  A player that is
-not running is left alone, and every failure is ignored: quitting must
-never fail because the backend is unavailable."
+  "Quit CLIENT's backend player without running the event loop.
+On POSIX, stops any keepalive process and sends IPC `quit' directly over
+`mpv.sock' without spawning Node.  On Windows, or when the direct socket
+path needs fallback, runs `netease-cli.mjs quit' through `call-process'
+so the Windows named-pipe `mpv' process and keepalive exit cleanly
+without spawning a new player.  Function clients receive `(:op :stop)'."
   (condition-case nil
       (if (etaf-ncm--client-p client)
-          (when (etaf-ncm--player-live-p client)
-            (let ((command (etaf-ncm--client-command client (list :op :stop)))
-                  (process-environment (etaf-ncm--environment client)))
-              (apply #'call-process (car command) nil nil nil (cdr command))))
+          (progn
+            (unless (eq system-type 'windows-nt)
+              (etaf-ncm--stop-keepalive client))
+            (when (or (eq system-type 'windows-nt)
+                      (eq (etaf-ncm--mpv-socket-quit client) :fallback))
+              (let ((command (etaf-ncm--client-command client (list :op :quit)))
+                    (process-environment (etaf-ncm--environment client)))
+                (apply #'call-process (car command) nil nil nil (cdr command)))))
         (etaf-ncm-client-call client (list :op :stop) #'ignore))
-    (error nil)))
+    ((etaf-ncm-error file-error process-error) nil)))
 
 (defconst etaf-ncm--browse-resources
   '((:daily . "daily") (:liked . "liked") (:fm . "fm") (:recent . "recent")
@@ -352,7 +388,7 @@ the rest are the arguments.  Signal `etaf-ncm-error' for an unknown request."
       ;; Signing in and everything a playing session does go through the Node
       ;; entry: one implementation for every system, and it needs no shell.
       ((or :login-sms :login-sms-code :status :queue :play :add :jump
-           :volume :seek :pause :resume :toggle :next :previous :stop
+           :volume :seek :pause :resume :toggle :next :previous :stop :quit
            :like :unlike :shuffle :repeat :cover)
        (cons (etaf-ncm--program node cli)
              (cons cli (etaf-ncm--cli-arguments request))))
@@ -517,6 +553,7 @@ do not depend on a shell being present."
      (:next '("next"))
      (:previous '("prev"))
      (:stop '("stop"))
+     (:quit '("quit"))
      (:like '("like"))
      (:unlike '("unlike"))
      (:cover
@@ -673,6 +710,7 @@ name as part of that name."
          (utf8 (and existing (string-match-p "\\(?:UTF-8\\|utf8\\)" existing)))
          (base (seq-remove (lambda (entry)
                              (or (string-prefix-p "NETEASE_COOKIE=" entry)
+                                 (string-prefix-p "NETEASE_MUSIC_STATE_DIR=" entry)
                                  (and (not utf8)
                                       (or (string-prefix-p "LC_ALL=" entry)
                                           (string-prefix-p "LC_CTYPE=" entry)

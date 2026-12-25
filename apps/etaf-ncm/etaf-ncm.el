@@ -369,7 +369,7 @@
 ;; Send REQUEST to CLIENT and call CALLBACK once with its reply.
 ;; REQUEST is a plist starting with `:op' (`:browse', `:search', `:lyric',
 ;; `:session', `:status', `:queue', `:play', `:add', `:jump', `:volume',
-;; `:seek', `:pause', `:resume', `:toggle', `:next', `:previous', `:stop',
+;; `:seek', `:pause', `:resume', `:toggle', `:next', `:previous', `:stop', `:quit',
 ;; `:like', `:unlike', `:liked-ids', `:shuffle', `:repeat', `:queue-save',
 ;; `:queue-load', `:login-sms' or `:login-sms-code').
 ;; CALLBACK receives `(:ok DATA)' on success and `(:error MESSAGE :hint HINT)' on

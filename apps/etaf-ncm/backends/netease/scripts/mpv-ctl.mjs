@@ -11,7 +11,7 @@
 //   mpv-ctl reload <m3u>                             按 m3u 新地址接回整条队列（当前那首不动）
 //   mpv-ctl attach <m3u> --at N                      整队接手：当前那首继续放，其余按 m3u 补齐（N 为 0 基序号）
 //   mpv-ctl status                                   当前状态（真值）
-//   mpv-ctl pause|resume|toggle|next|prev|stop
+//   mpv-ctl pause|resume|toggle|next|prev|stop|quit
 //   mpv-ctl volume [0-130] | seek <秒|+n|-n> | shuffle on|off | repeat off|list|single (on=list)
 //   mpv-ctl append <m3u|url> | remove <1-based index> | clear
 import net from 'node:net';
@@ -20,29 +20,35 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const DIR = process.env.NETEASE_MPV_DIR || process.env.NETEASE_MUSIC_STATE_DIR
-  || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'netease-music');
-// mpv 在 Windows 上只能开命名管道（没有 unix socket）。管道名跟着状态目录走，
-// 同一个状态目录永远控制同一个播放器；Linux/macOS 仍是目录里的 socket 文件。
-// 名字要先归一化：Emacs 传来的是 `c:/…`、CLI 自己算的是 `C:\…`，同一目录的两种
-// 写法哈希出两个管道名，就会各起一个 mpv，播放和状态分别落在两个进程上。
-const CANONICAL = process.platform === 'win32' ? path.resolve(DIR).toLowerCase() : path.resolve(DIR);
-const SOCK = process.platform === 'win32'
-  ? `\\\\.\\pipe\\netease-ncm-${createHash('sha1').update(CANONICAL).digest('hex').slice(0, 12)}`
-  : path.join(DIR, 'mpv.sock');
-const START_LOCK = path.join(DIR, 'mpv.start.lock');
-const LOG = path.join(DIR, 'mpv.log');
-fs.mkdirSync(DIR, { recursive: true });
+function resolvePaths(dirOverride) {
+  const dir = dirOverride || process.env.NETEASE_MPV_DIR || process.env.NETEASE_MUSIC_STATE_DIR
+    || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'netease-music');
+  // mpv 在 Windows 上只能开命名管道（没有 unix socket）。管道名跟着状态目录走，
+  // 同一个状态目录永远控制同一个播放器；Linux/macOS 仍是目录里的 socket 文件。
+  // 名字要先归一化：Emacs 传来的是 `c:/…`、CLI 自己算的是 `C:\…`，同一目录的两种
+  // 写法哈希出两个管道名，就会各起一个 mpv，播放和状态分别落在两个进程上。
+  const canonical = process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir);
+  const sock = process.platform === 'win32'
+    ? `\\\\.\\pipe\\netease-ncm-${createHash('sha1').update(canonical).digest('hex').slice(0, 12)}`
+    : path.join(dir, 'mpv.sock');
+  return {
+    dir,
+    sock,
+    startLock: path.join(dir, 'mpv.start.lock'),
+    log: path.join(dir, 'mpv.log'),
+  };
+}
 
 const die = (code, hint, rc) => {
   console.error(JSON.stringify({ error: code, hint }));
   process.exit(rc);
 };
 
-function connect(timeoutMs = 1500) {
+function connect(timeoutMs = 1500, sockPath = resolvePaths().sock) {
   return new Promise((resolve) => {
-    const s = net.connect(SOCK);
+    const s = net.connect(sockPath);
     const t = setTimeout(() => {
       s.destroy();
       resolve(null);
@@ -62,7 +68,17 @@ function connect(timeoutMs = 1500) {
 function makeClient(sock) {
   let buf = '';
   let id = 0;
+  let closed = false;
   const pending = new Map();
+  const flushPending = (reason) => {
+    closed = true;
+    for (const [rid, entry] of pending) {
+      pending.delete(rid);
+      entry.resolve({ __error: reason });
+    }
+  };
+  sock.on('error', () => flushPending('closed'));
+  sock.on('close', () => flushPending('closed'));
   sock.on('data', (d) => {
     buf += d.toString();
     let i;
@@ -82,8 +98,9 @@ function makeClient(sock) {
       }
     }
   });
-  const send = (command, timeoutMs = 4000) =>
-    new Promise((resolve) => {
+  const send = (command, timeoutMs = 4000) => {
+    if (closed || sock.destroyed) return Promise.resolve({ __error: 'closed' });
+    return new Promise((resolve) => {
       const rid = ++id;
       const t = setTimeout(() => {
         pending.delete(rid);
@@ -95,47 +112,100 @@ function makeClient(sock) {
           resolve(v);
         },
       });
-      sock.write(JSON.stringify({ command, request_id: rid }) + '\n');
+      try {
+        sock.write(JSON.stringify({ command, request_id: rid }) + '\n');
+      } catch {
+        pending.delete(rid);
+        clearTimeout(t);
+        resolve({ __error: 'closed' });
+      }
     });
-  return { send, close: () => sock.end() };
+  };
+  const waitClosed = (timeoutMs = 1500) => {
+    if (closed || sock.destroyed) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = (v) => {
+        clearTimeout(t);
+        sock.off('close', onClose);
+        resolve(v);
+      };
+      const onClose = () => done(true);
+      const t = setTimeout(() => done(false), timeoutMs);
+      t.unref();
+      sock.once('close', onClose);
+    });
+  };
+  return { send, waitClosed, close: () => { if (!sock.destroyed) sock.end(); } };
 }
 
-async function ensureMpv() {
-  let sock = await connect(300);
+function hasFreshStartLock(startLock) {
+  try {
+    return Date.now() - fs.statSync(startLock).mtimeMs <= 15000;
+  } catch {
+    return false;
+  }
+}
+
+export async function quitMpv({ stateDir, waitMs = 1500 } = {}) {
+  const paths = resolvePaths(stateDir);
+  let sock = await connect(300, paths.sock);
+  if (!sock && hasFreshStartLock(paths.startLock)) {
+    const deadline = Date.now() + 2000;
+    while (!sock && hasFreshStartLock(paths.startLock) && Date.now() < deadline) {
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(100);
+      // eslint-disable-next-line no-await-in-loop
+      sock = await connect(300, paths.sock);
+    }
+  }
+  if (!sock) {
+    return { command: 'quit', quit: true, running: false, was_running: false };
+  }
+  const c = makeClient(sock);
+  const closed = c.waitClosed(waitMs);
+  await c.send(['quit'], waitMs);
+  await closed;
+  c.close();
+  return { command: 'quit', quit: true, running: false, was_running: true };
+}
+
+async function ensureMpv(paths = resolvePaths()) {
+  let sock = await connect(300, paths.sock);
   if (sock) return makeClient(sock);
+  fs.mkdirSync(paths.dir, { recursive: true });
   // 所有调用方都可能同时发现「没有守护进程」。mpv 遇到已存在的 socket 会先删
   // 再绑，两个调用各起一个就会留下一个谁都控不到的孤儿播放器（实测两个 mpv
   // 同秒出生、播放走一个、stop 打另一个）。用目录锁把启动串行化：锁在手上
   // 的那个负责起进程，其余等它的 socket。
   const deadline = Date.now() + 10000;
-  if (!acquireStartLock()) {
+  if (!acquireStartLock(paths.startLock)) {
     while (Date.now() < deadline) {
       await sleep(200);
-      sock = await connect(300);
+      sock = await connect(300, paths.sock);
       if (sock) return makeClient(sock);
     }
-    die('deps', `mpv 没起来（等 ${START_LOCK} 超时；看日志 ${LOG}）`, 3);
+    die('deps', `mpv 没起来（等 ${paths.startLock} 超时；看日志 ${paths.log}）`, 3);
   }
   try {
     // 拿锁之前可能已被别人起好，先再连一次。
-    sock = await connect(300);
+    sock = await connect(300, paths.sock);
     if (sock) return makeClient(sock);
-    const out = fs.openSync(LOG, 'a');
+    const out = fs.openSync(paths.log, 'a');
     const child = spawn(
       'mpv',
-      ['--idle=yes', '--no-video', '--force-window=no', '--audio-display=no', '--no-terminal', '--prefetch-playlist=yes', `--input-ipc-server=${SOCK}`, '--volume=70'],
-      { detached: true, stdio: ['ignore', out, out] },
+      ['--idle=yes', '--no-video', '--force-window=no', '--audio-display=no', '--no-terminal', '--prefetch-playlist=yes', `--input-ipc-server=${paths.sock}`, '--volume=70'],
+      { detached: true, stdio: ['ignore', out, out], windowsHide: true },
     );
     child.unref();
     while (Date.now() < deadline) {
       await sleep(250);
-      sock = await connect(300);
+      sock = await connect(300, paths.sock);
       if (sock) return makeClient(sock);
     }
   } finally {
-    fs.rmSync(START_LOCK, { recursive: true, force: true });
+    fs.rmSync(paths.startLock, { recursive: true, force: true });
   }
-  die('deps', `mpv 没起来（日志 ${LOG}）：确认 mpv 已安装并在 PATH 上`, 3);
+  die('deps', `mpv 没起来（日志 ${paths.log}）：确认 mpv 已安装并在 PATH 上`, 3);
 }
 
 function sleep(ms) {
@@ -143,16 +213,16 @@ function sleep(ms) {
 }
 
 // 起过 mpv 的进程崩溃时锁会留下；只信任新鲜锁（15 秒内），旧锁清掉重抢。
-function acquireStartLock() {
+function acquireStartLock(startLock) {
   for (;;) {
     try {
-      fs.mkdirSync(START_LOCK);
+      fs.mkdirSync(startLock);
       return true;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - fs.statSync(START_LOCK).mtimeMs > 15000) {
-          fs.rmSync(START_LOCK, { recursive: true, force: true });
+        if (Date.now() - fs.statSync(startLock).mtimeMs > 15000) {
+          fs.rmSync(startLock, { recursive: true, force: true });
           continue;
         }
       } catch { continue; }
@@ -161,22 +231,56 @@ function acquireStartLock() {
   }
 }
 
-const argv = process.argv.slice(2);
-const CMD = argv[0];
-const opts = {};
-const pos = [];
-for (let i = 1; i < argv.length; i++) {
-  if (argv[i] === '--title') opts.title = argv[++i];
-  else if (argv[i] === '--index') opts.index = +argv[++i];
-  else if (argv[i] === '--at') opts.at = +argv[++i];
-  else pos.push(argv[i]);
-}
-
 const GOOD = {
   pause: ['set_property', 'pause', true],
   resume: ['set_property', 'pause', false],
 };
+const NO_SPAWN_CMDS = new Set(['quit', 'stop', 'clear', 'status', 'playlist', 'reload', 'attach']);
+
+function idleResponse(cmd) {
+  switch (cmd) {
+    case 'stop':
+    case 'clear':
+      return { command: cmd, stopped: true, running: false };
+    case 'playlist':
+      return { command: 'playlist', pos: -1, count: 0, entries: [] };
+    case 'reload':
+      return { command: 'reload', reloaded: false, reason: 'idle' };
+    case 'attach':
+      return { command: 'attach', attached: false, reason: 'idle' };
+    case 'status':
+      return {
+        command: 'status',
+        idle: true,
+        playing: false,
+        paused: false,
+        pos: -1,
+        count: 0,
+        elapsed: null,
+        duration: null,
+        volume: null,
+        title: '',
+        path: '',
+        repeat: false,
+        repeat_mode: 'off',
+        shuffle: false,
+      };
+    default:
+      return null;
+  }
+}
+
 async function main() {
+  const argv = process.argv.slice(2);
+  const CMD = argv[0];
+  const opts = {};
+  const pos = [];
+  for (let i = 1; i < argv.length; i++) {
+    if (argv[i] === '--title') opts.title = argv[++i];
+    else if (argv[i] === '--index') opts.index = +argv[++i];
+    else if (argv[i] === '--at') opts.at = +argv[++i];
+    else pos.push(argv[i]);
+  }
   const repeatMode = (pos[0] || 'on') === 'on' ? 'list' : pos[0];
   if (CMD === 'repeat' && (pos.length > 1 || !['off', 'list', 'single'].includes(repeatMode))) {
     die('usage', '用法：repeat off|list|single（on = list）', 2);
@@ -184,11 +288,26 @@ async function main() {
   if (CMD === 'remove' && (pos.length !== 1 || !/^\d+$/.test(pos[0]) || !Number.isSafeInteger(+pos[0]) || +pos[0] < 1)) {
     die('usage', '用法：remove <队列序号，从 1 开始>', 2);
   }
-  if (CMD === 'clear' && pos.length) die('usage', '用法：clear', 2);
+  if ((CMD === 'clear' || CMD === 'quit') && pos.length) die('usage', `用法：${CMD}`, 2);
   if (CMD === 'play' && opts.index !== undefined && (!Number.isSafeInteger(opts.index) || opts.index < 0)) {
     die('usage', '--index 需要从 0 开始的序号', 2);
   }
-  const c = await ensureMpv();
+  if (CMD === 'quit') {
+    console.log(JSON.stringify(await quitMpv()));
+    return;
+  }
+  const paths = resolvePaths();
+  let c;
+  if (NO_SPAWN_CMDS.has(CMD)) {
+    const sock = await connect(300, paths.sock);
+    if (!sock) {
+      console.log(JSON.stringify(idleResponse(CMD)));
+      return;
+    }
+    c = makeClient(sock);
+  } else {
+    c = await ensureMpv(paths);
+  }
   const get = (p) => c.send(['get_property', p]);
   const checked = async (command) => {
     const result = await c.send(command);
@@ -448,9 +567,22 @@ async function main() {
       break;
     }
     default:
-      die('usage', `未知命令 ${CMD || '(空)'}：play/append/reload/attach/status/playlist/jump/remove/clear/pause/resume/toggle/next/prev/stop/volume/seek/shuffle/repeat`, 2);
+      die('usage', `未知命令 ${CMD || '(空)'}：play/append/reload/attach/status/playlist/jump/remove/clear/pause/resume/toggle/next/prev/stop/quit/volume/seek/shuffle/repeat`, 2);
   }
   console.log(JSON.stringify(out));
   c.close();
 }
-main().catch((e) => die('internal', String(e && e.message ? e.message : e), 5));
+
+function isEntrypoint() {
+  if (!process.argv[1]) return false;
+  const resolveReal = (p) => {
+    try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+  };
+  const a = resolveReal(process.argv[1]);
+  const b = resolveReal(fileURLToPath(import.meta.url));
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+if (isEntrypoint()) {
+  main().catch((e) => die('internal', String(e && e.message ? e.message : e), 5));
+}
