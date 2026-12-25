@@ -372,7 +372,7 @@
 
 ;;;; Node composition cache
 
-(defconst ebox--line-cache-max 256
+(defconst ebox--line-cache-max 8192
   "Largest margin-box height whose composed lines a node caches.")
 
 (defun ebox--node-parts (node i)
@@ -426,6 +426,7 @@ The list is cached on NODE and shared; callers copy it before changing it."
              (not (ebox-cs-btop cs)) (not (ebox-cs-bbot cs))
              (not (ebox-cs-shaped cs)) (not (ebox-cs-hidden cs))
              (not (ebox-node-overlays node)) (not (ebox-node-inter node))
+             (not (ebox--node-scopes-use-hover-p node))
              (>= i 0) (< i (ebox-geo-vh geo)))
         (ebox--compose-fast-stack geo cs i)
       (let ((parts
@@ -437,7 +438,9 @@ The list is cached on NODE and shared; callers copy it before changing it."
                               node geo (- i mt)
                               (when (> mr 0) (list (ebox--space mr face))))))
                  (if (> ml 0) (cons (ebox--space ml face) inner) inner)))))
-        (if (and (ebox-node-inter node) ebox--decorate-function)
+        (if (and ebox--decorate-function
+                 (or (ebox-node-inter node)
+                     (ebox--node-scopes-use-hover-p node)))
             (let ((line (funcall ebox--decorate-function node (ebox--join-fresh parts) t)))
               (puthash line (ebox-node-w node) ebox--part-widths)
               (list line))

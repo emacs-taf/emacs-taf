@@ -136,6 +136,69 @@ consumed instead of wrapping or ringing."
     :border-left-width (px 1) :border-left-style solid
     :border-left-color (etaf-theme-token :ui-panel-border "#D9DDE3"))))
 
+(defun etaf-ui--accordion-item-nodes
+    (item last open multiple on-toggle line fg header-bg header-hover-bg)
+  "Return header and optional body nodes for one `etaf-ui-accordion' ITEM."
+  (let* ((key (plist-get item :key))
+         (expanded (member key open))
+         (content (plist-get item :content))
+         (_ (etaf-check-prop :content content
+                             (or (stringp content) (functionp content))
+                             "a string or zero-argument function"
+                             'etaf-ui-accordion))
+         (body-view (when expanded
+                      (cond
+                       ((functionp content) (funcall content))
+                       ((not (string-blank-p content))
+                        (etaf-node 'etaf-ui-label (list :text content) nil)))))
+         (has-body (and expanded body-view
+                        (not (and (stringp body-view)
+                                  (string-blank-p body-view))))))
+    ;; A row that carries :ref keeps the same Host across a repaint, so a
+    ;; caller that re-renders around the accordion updates the title in place
+    ;; instead of leaving the previous header above the new one.
+    (delq
+     nil
+     (list
+      (etaf-node 'etaf-ui-button
+                 (append
+                  (list :label (etaf-ui--disclosure-label
+                                (plist-get item :label)
+                                (if expanded 'chevron-down 'chevron-right) t)
+                        :aria-label (plist-get item :label)
+                        :aria-expanded (if expanded t 'false)
+                        :variant 'ghost
+                        :color fg
+                        :bgcolor header-bg
+                        :hover-style (list :background-color header-hover-bg)
+                        :width 'stretch
+                        :pointer 'hand
+                        :font-weight 'bold
+                        :padding '((lh 0) (ch 2))
+                        :border-bottom (when (or has-body (not last))
+                                         (etaf-ui--style-border line))
+                        :on-press
+                        (lambda ()
+                          (funcall on-toggle
+                                   (if expanded
+                                       (delete key (copy-sequence open))
+                                     (if multiple
+                                         (cons key (copy-sequence open))
+                                       (list key))))))
+                  (when-let* ((acc-ref (plist-get item :ref)))
+                    (list :ref acc-ref)))
+                 nil)
+      (when has-body
+        (etaf-node
+         'box
+         (append
+          (list :class (if last
+                           "etaf-accordion-body"
+                         "etaf-accordion-body ruled"))
+          (when-let* ((ref (plist-get item :ref)))
+            (list :ref (intern (format "%s-body" ref)))))
+         (list body-view)))))))
+
 (etaf-define-component etaf-ui-accordion
     (&key items open on-toggle (multiple t))
   "Render disclosure ITEMS controlled by OPEN keys.
@@ -161,7 +224,8 @@ body and neighbouring rows by consistent hairlines."
          (header-hover-bg (etaf-theme-token
                            :ui-panel-hover-bg
                            (etaf-theme-token :ui-panel-bg "#FFFDF8"
-                                             'etaf-ui--state-hover-shift))))
+                                             'etaf-ui--state-hover-shift)))
+         (last-idx (1- (length items))))
     (etaf-check-prop :open open
                      (and (proper-list-p open)
                           (cl-every (lambda (key)
@@ -169,75 +233,21 @@ body and neighbouring rows by consistent hairlines."
                                     open)
                           (or multiple (<= (length open) 1)))
                      "a list of item keys" 'etaf-ui-accordion)
-    (etaf-node 'column
-               (list :class "etaf-accordion" :width 'stretch
-                     :item-gap '(lh 0)
-                     :border (etaf-ui--style-border line)
-                     :overflow 'hidden)
-      (cl-loop
-       for item in items
-       for index from 0
-       append
-       (let* ((key (plist-get item :key))
-              (expanded (member key open))
-              (content (plist-get item :content))
-              (last (= index (1- (length items))))
-              (_ (etaf-check-prop :content content
-                                  (or (stringp content) (functionp content))
-                                  "a string or zero-argument function"
-                                  'etaf-ui-accordion))
-              (body-view (when expanded
-                           (cond
-                            ((functionp content) (funcall content))
-                            ((not (string-blank-p content))
-                             (etaf-node 'etaf-ui-label (list :text content) nil)))))
-              (has-body (and expanded body-view
-                             (not (and (stringp body-view)
-                                       (string-blank-p body-view))))))
-         ;; A row that carries :ref keeps the same Host across a repaint, so a
-         ;; caller that re-renders around the accordion updates the title in
-         ;; place instead of leaving the previous header above the new one.
-         (delq
-          nil
-          (list
-           (etaf-node 'etaf-ui-button
-                      (append
-                       (list :label (etaf-ui--disclosure-label
-                                     (plist-get item :label)
-                                     (if expanded 'chevron-down 'chevron-right) t)
-                             :aria-label (plist-get item :label)
-                             :aria-expanded (if expanded t 'false)
-                             :variant 'ghost
-                             :color fg
-                             :bgcolor header-bg
-                             :hover-style (list :background-color header-hover-bg)
-                             :width 'stretch
-                             :pointer 'hand
-                             :font-weight 'bold
-                             :padding '((lh 0) (ch 2))
-                             :border-bottom (when (or has-body (not last))
-                                              (etaf-ui--style-border line))
-                             :on-press
-                             (lambda ()
-                               (funcall on-toggle
-                                        (if expanded
-                                            (delete key (copy-sequence open))
-                                          (if multiple
-                                              (cons key (copy-sequence open))
-                                            (list key))))))
-                       (when-let* ((acc-ref (plist-get item :ref)))
-                         (list :ref acc-ref)))
-                      nil)
-           (when has-body
-             (etaf-node
-              'box
-              (append
-               (list :width 'stretch
-                     :padding '((lh 1) (ch 2))
-                     :border-bottom (unless last (etaf-ui--style-border line)))
-               (when-let* ((ref (plist-get item :ref)))
-                 (list :ref (intern (format "%s-body" ref)))))
-              (list body-view))))))))))
+    (etaf-node 'column '(:class "etaf-accordion")
+      (cl-loop for item in items
+               for index from 0
+               append (etaf-ui--accordion-item-nodes
+                       item (= index last-idx) open multiple on-toggle
+                       line fg header-bg header-hover-bg))))
+  :styles
+  (("&" :width stretch :item-gap (lh 0) :overflow hidden
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#D9DDE3"))
+   (".etaf-accordion-body"
+    :width stretch :padding ((lh 1) (ch 2)))
+   (".etaf-accordion-body.ruled"
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-panel-border "#D9DDE3"))))
 
 (etaf-define-component etaf-ui-breadcrumb (&key items on-select)
   "Render a breadcrumb trail from string ITEMS.
@@ -251,8 +261,7 @@ ON-SELECT, when supplied, receives the zero-based item index."
     (etaf-check-prop :on-select on-select (or (null on-select) (functionp on-select))
                      "a function or nil" 'etaf-ui-breadcrumb))
   :render
-  (etaf-node 'row (list :class "etaf-breadcrumb" :width 'stretch
-                        :item-gap '(ch 1) :focus-group 'horizontal)
+  (etaf-node 'row '(:class "etaf-breadcrumb" :focus-group horizontal)
              (cl-loop for item in items for index from 0 append
                       (let ((selected-index index))
                        (list (if on-select
@@ -267,7 +276,9 @@ ON-SELECT, when supplied, receives the zero-based item index."
                               (etaf-node 'etaf-ui-label (list :text item) nil))
                             (unless (= index (1- (length items)))
                               (etaf-node 'etaf-ui-label
-                                         (list :text "/" :variant 'muted) nil)))))))
+                                         (list :text "/" :variant 'muted) nil))))))
+  :styles
+  (("&" :width stretch :item-gap (ch 1))))
 
 (defun etaf-ui--steps-marker (list-style index)
   "Return the step marker LIST-STYLE draws at INDEX."

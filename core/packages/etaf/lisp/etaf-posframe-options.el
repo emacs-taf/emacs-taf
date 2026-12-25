@@ -231,12 +231,7 @@ this binds to the already-placed rectangles in oldest-first order.")
   "Call external hook or callback FN with ARGS, logging LABEL failures."
   (condition-case err
       (apply fn args)
-    (error
-     (display-warning 'etaf-posframe
-                      (format "ETAF panel %s failed: %s"
-                              label (error-message-string err))
-                      :debug)
-     nil)))
+    (error (etaf--warn-error label err))))
 
 ;;; Panel accessors & frame predicates
 

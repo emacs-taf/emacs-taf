@@ -111,6 +111,9 @@ while `@', `.', `-', `_' and `=' stay readable and work on `file:' mirrors.")
 ;;; Dates
 ;;; ---------------------------------------------------------------------------
 
+(defconst maillist--time-label-cache-limit 2048
+  "Maximum timestamp entries retained in `maillist--time-label-cache'.")
+
 (defvar maillist--day-cache nil
   "Cached (MINUTE TODAY YESTERDAY YEAR WEEK-AGO) for fast date labels.")
 
@@ -125,10 +128,8 @@ while `@', `.', `-', `_' and `=' stay readable and work on `file:' mirrors.")
       (let ((vals (list (format-time-string "%Y-%m-%d")
                         (format-time-string "%Y-%m-%d" (time-subtract nil 86400))
                         (format-time-string "%Y")
-                        (format-time-string "%Y-%m-%d"
-                                            (time-subtract nil (* 7 86400))))))
-        (setq maillist--day-cache (cons minute vals))
-        vals))))
+                        (format-time-string "%Y-%m-%d" (time-subtract nil (* 7 86400))))))
+        (cdr (setq maillist--day-cache (cons minute vals)))))))
 
 (defun maillist--time-value (stamp)
   "Return STAMP parsed as a time value, or nil when it is not a timestamp."
@@ -146,9 +147,9 @@ threads are not confused with this year's mail."
   (if (not (stringp stamp)) ""
     (let ((minute (floor (/ (float-time) 60))))
       (unless (and (eql minute (car maillist--time-label-cache))
-                   (< (hash-table-count (cdr maillist--time-label-cache)) 1024))
-        (setq maillist--time-label-cache
-              (cons minute (make-hash-table :test #'equal))))
+                   (< (hash-table-count (cdr maillist--time-label-cache))
+                      maillist--time-label-cache-limit))
+        (setq maillist--time-label-cache (cons minute (make-hash-table :test #'equal))))
       (let ((table (cdr maillist--time-label-cache)))
         (or (gethash stamp table)
             (let ((label

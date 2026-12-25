@@ -489,14 +489,6 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   (etaf--keys-bind-navigation-primitives etaf--modal-base-map t)
   (set-keymap-parent etaf--modal-base-map etaf--keys-boundary-guard-map))
 
-;;;###autoload
-(defun etaf-keys-rebuild-base-maps ()
-  "Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes."
-  (etaf--keys-rebuild-base-maps)
-  (when (functionp etaf--keys-sync-all-function)
-    (funcall etaf--keys-sync-all-function)))
-
-(setq etaf--keys-rebuild-base-maps-function #'etaf-keys-rebuild-base-maps)
 (let ((prebound nil))
   (when (keymapp etaf-base-map)
     (map-keymap (lambda (ev b) (push (cons (vector ev) b) prebound))

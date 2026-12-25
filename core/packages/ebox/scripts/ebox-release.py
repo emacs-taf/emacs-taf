@@ -55,8 +55,9 @@ def run(args, cwd=None, env=None, timeout=180):
 
 def lock_entries(lock):
     """Validate and select required dependencies."""
-    if lock.get("schema") != 1 or set(lock.get("dependencies", {})) != {"ecss"}:
-        raise ValueError("Expected schema 1 with pinned ecss dependencies")
+    deps = set(lock.get("dependencies", {}))
+    if lock.get("schema") != 1 or not ({"ecss"} <= deps <= {"ecss", "ekp"}):
+        raise ValueError("Expected schema 1 with pinned ecss/ekp dependencies")
     entries = dict(lock["dependencies"])
     for name, entry in entries.items():
         if not re.fullmatch(r"[0-9a-f]{40}", entry["revision"]):

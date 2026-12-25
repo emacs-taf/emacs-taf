@@ -119,6 +119,24 @@
   (etaf-youtube--merge-chapters app)
   (etaf-media-watch-tick (plist-get app :watch)))
 
+(defconst etaf-youtube--media-cache-limit 64
+  "Maximum resolved video stream entries retained in `:media-cache'.")
+
+(defun etaf-youtube--media-cache-put (cache id entry)
+  "Insert ENTRY under video ID in bounded 64-entry hash-table CACHE."
+  (when (and (>= (hash-table-count cache) etaf-youtube--media-cache-limit)
+             (not (gethash id cache)))
+    (let ((oldest-key nil)
+          (oldest-at most-positive-fixnum))
+      (maphash (lambda (k v)
+                 (let ((at (or (plist-get v :at) 0)))
+                   (when (< at oldest-at)
+                     (setq oldest-at at
+                           oldest-key k))))
+               cache)
+      (when oldest-key
+        (remhash oldest-key cache))))
+  (puthash id entry cache))
 (defun etaf-youtube--resolve-media (app id &optional quality start-pos force)
   "Resolve video ID's media at QUALITY (or APP's choice) for APP."
   (let* ((quality (or quality (etaf-youtube--read app :quality) 720))
@@ -145,7 +163,8 @@
                     (media (if (and (numberp start-pos) (> start-pos 5))
                                (plist-put (copy-sequence raw) :start-offset start-pos)
                              raw)))
-               (puthash id (list :media raw :at (float-time)) cache)
+               (etaf-youtube--media-cache-put
+                cache id (list :media raw :at (float-time)))
                (etaf-youtube--apply-resolved-media app media start-pos))
            (etaf-youtube--set app :loading-reason nil)
            (etaf-batch

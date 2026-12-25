@@ -202,8 +202,7 @@ captured values."
                      (or (null current) (assoc current options))
                      "nil or a value in :options" 'etaf-ui-segmented)
     (etaf-view
-     (row :class "etaf-segmented" :role 'tablist :item-gap '(ch 2)
-          :focus-group 'horizontal
+     (row :class "etaf-segmented" :role 'tablist :focus-group 'horizontal
        (expr
         (mapcar
          (lambda (option)
@@ -218,7 +217,9 @@ captured values."
                               :disabled disabled
                               :on-press (and (not disabled) callback
                                              (lambda () (funcall callback key)))))))
-         options))))))
+         options)))))
+  :styles
+  (("&" :item-gap (ch 2))))
 
 (provide 'etaf-ui-button)
 ;;; etaf-ui-button.el ends here

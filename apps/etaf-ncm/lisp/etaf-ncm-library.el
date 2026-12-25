@@ -151,6 +151,7 @@ SCOPE is `song' (default) or `playlist'.  An empty KEYWORD signals
   (let* ((rows (etaf-ncm--read app :rows))
          (selected (etaf-ncm--read app :selection)))
     (list :selection selected
+          :window-start (etaf-ncm--read app :window-start)
           :selected (list (plist-get (nth selected rows) :kind)
                           (plist-get (nth selected rows) :id)))))
 
@@ -164,8 +165,18 @@ SCOPE is `song' (default) or `playlist'.  An empty KEYWORD signals
                        fallback 0)))
          (selection (max 0 (min (max 0 (1- (length rows)))
                                 (funcall locate (plist-get position :selected)
-                                         (plist-get position :selection))))))
-    (etaf-ncm--write app :selection selection)))
+                                         (plist-get position :selection)))))
+         (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size)))
+         (raw-win (etaf-ncm--clamp-window-start
+                   app (or (plist-get position :window-start) 0)))
+         (win-start (cond ((< selection raw-win) selection)
+                          ((>= selection (+ raw-win page))
+                           (max 0 (- (1+ selection) page)))
+                          (t raw-win))))
+    (etaf-ncm--write app :selection selection)
+    (etaf-ncm--write app :window-start win-start)
+    (etaf-ncm--write app :slot-start (etaf-ncm--slot-start-for app win-start))
+    (etaf-ncm--request-list-scroll app win-start)))
 
 (defun etaf-ncm--show-cached-list (app key keep-position-p)
   "Show APP's cached rows for KEY when one exists, without a loading state.
@@ -183,10 +194,16 @@ they are already looking at."
 
 (defun etaf-ncm--clamp-list-position (app)
   "Keep APP's selection and page inside its current rows."
-  (let ((total (length (etaf-ncm--read app :rows))))
+  (let* ((total (length (etaf-ncm--read app :rows)))
+         (prev-win (or (etaf-ncm--read app :window-start) 0))
+         (win-start (etaf-ncm--clamp-window-start app prev-win)))
     (etaf-ncm--write app :selection
                      (max 0 (min (max 0 (1- total))
                                  (etaf-ncm--read app :selection))))
+    (etaf-ncm--write app :window-start win-start)
+    (etaf-ncm--write app :slot-start (etaf-ncm--slot-start-for app win-start))
+    (unless (= win-start prev-win)
+      (etaf-ncm--request-list-scroll app win-start))
     (etaf-ncm--refresh-slots app)))
 
 (defun etaf-ncm--load (app key request &optional background keep-position-p)

@@ -11,7 +11,7 @@ The manual documents the version combination in the table below. Except for EKP 
 | --- | --- | --- |
 | `ecss` | 0.1.5 | Emacs 28.1 |
 | `ekp` | 1.0.11 | Emacs 29.1 |
-| `ebox` | 3.1.20 | Emacs 29.1, `ecss 0.1.5` |
+| `ebox` | 3.1.20 | Emacs 29.1, `ecss 0.1.5`, `ekp 1.0.11` |
 | `etaf` | 0.3.27 | Emacs 29.1, `ebox 3.1.20`, `ecss 0.1.5` |
 | `etaf-ui` | 0.3.22 | Emacs 29.1, `etaf 0.3.27` |
 | `etaf-media` | 0.1.6 | Emacs 29.1, `etaf 0.3.27`, `ebox 3.1.20` |

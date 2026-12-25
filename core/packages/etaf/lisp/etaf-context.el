@@ -14,6 +14,16 @@
 
 (define-error 'etaf-context-error "Invalid ETAF Context operation")
 
+(cl-defstruct (etaf--frame (:constructor etaf--frame-create)
+                           (:copier etaf--frame-copy))
+  "Active execution frame for Runtime and Component evaluation."
+  ictx runtime context instance props slots slots-ref state
+  setup-defined-p setup-complete-p parent-style-owners
+  component-phase)
+
+(defvar etaf--current-frame nil
+  "Active `etaf--frame' for the current Runtime or Component evaluation.")
+
 (cl-defstruct (etaf-context
                (:constructor etaf--context-create))
   "One inherited Context frame owned by a Component instance."

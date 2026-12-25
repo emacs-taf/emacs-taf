@@ -5,7 +5,7 @@ PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$
 LOAD_PATH = -L . -L lisp -L tests \
 	-L $(PROVIDER_ROOT)/etaf \
 	-L $(PROVIDER_ROOT)/etaf-ui \
-	-L $(PROVIDER_ROOT)/ebox \
+	-L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ekp \
 	-L $(PROVIDER_ROOT)/ecss
 SOURCES = lisp/etaf-term-theme.el lisp/etaf-term-render.el lisp/etaf-term-backend.el lisp/etaf-term-keys.el
 SOURCES += lisp/etaf-term-store.el lisp/etaf-term-bridge.el lisp/etaf-term-surface.el

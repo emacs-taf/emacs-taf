@@ -58,10 +58,7 @@ dismissable.  Otherwise dismiss the layer and return non-nil if handled.")
   "Abnormal hook of zero-argument functions returning extra reserved vectors.")
 
 (defvar etaf--keys-rebuild-base-maps-function nil
-  "Internal late-bound callback rebuilding `etaf-base-map'.")
-
-(defvar etaf--keys-sync-all-function nil
-  "Internal late-bound callback refreshing all mounted Runtimes' keymaps.")
+  "Internal late-bound callback rebuilding `etaf-base-map' and syncing keys.")
 
 (defvar etaf--keys-options-epoch 0
   "Monotonic counter incremented whenever an `etaf-keys' option changes.")
@@ -192,10 +189,6 @@ Application keymaps sit above `etaf-base-map' and always win cleanly."
 (defvar etaf--keymap-doc-table (make-hash-table :test #'eq :weakness 'key)
   "Weak metadata table mapping keymaps (and symbols) to `(:group :entries)'.")
 
-(defun etaf--keys-event (key)
-  "Return the event vector of KEY, a `kbd' string or a key vector."
-  (vconcat (if (stringp key) (kbd key) key)))
-
 (defun etaf--keys-pointer-event-p (events)
   "Return non-nil when event vector EVENTS starts with a pointer/wheel event."
   (and (> (length events) 0)
@@ -203,20 +196,11 @@ Application keymaps sit above `etaf-base-map' and always win cleanly."
        (string-match-p "mouse\\|wheel\\|drag" (symbol-name (aref events 0)))
        t))
 
-(defun etaf--keys-prefix-p (prefix sequence)
-  "Return non-nil when PREFIX is a proper prefix of SEQUENCE."
-  (and (< (length prefix) (length sequence))
-       (equal prefix (substring sequence 0 (length prefix)))))
-
 (defun etaf--keys-overlap-p (a b)
   "Return non-nil when key vectors A and B are equal or prefix-conflict."
   (or (equal a b)
       (etaf--keys-prefix-p a b)
       (etaf--keys-prefix-p b a)))
-
-(defun etaf--keys-reserved-events ()
-  "Return non-printable interrupt events reserved against extension/input maps."
-  (list [escape] [?\C-g]))
 
 ;;;###autoload
 (defun etaf-keys-reserved-events ()
@@ -350,25 +334,6 @@ and help display; remaining `(KEY COMMAND [LABEL])' forms bind commands."
          (etaf-keymap-define-entries
           ,name ',name ,group ,parent (list ,@entry-forms))))))
 
-(defun etaf--keymap-single-p (value)
-  "Return non-nil when VALUE is a keymap or a symbol naming one."
-  (or (keymapp value)
-      (and (symbolp value) value
-           (or (not (boundp value))
-               (null (symbol-value value))
-               (keymapp (symbol-value value))))))
-
-(defun etaf--keymap-prop-validate (value)
-  "Validate Host `:keymap' property VALUE."
-  (unless (or (null value)
-              (etaf--keymap-single-p value)
-              (and (proper-list-p value)
-                   (not (keymapp value))
-                   (cl-every #'etaf--keymap-single-p value)))
-    (signal 'etaf-renderer-error
-            (list ":keymap must be a keymap, keymap symbol, list, or nil")))
-  value)
-
 (defun etaf--resolve-keymap-prop (value)
   "Resolve Host `:keymap' property VALUE into a list of `(MAP . SYM-OR-NIL)'."
   (cond
@@ -442,88 +407,30 @@ and help display; remaining `(KEY COMMAND [LABEL])' forms bind commands."
   "Resolve effective key string or vector for key ENTRY in RUNTIME, or nil."
   (etaf--keys-resolve-entry-key runtime entry))
 
-(defun etaf--keys-validate-entry-shape (entry)
-  "Validate shape of one `:keys' ENTRY."
-  (unless (and (proper-list-p entry) (<= 2 (length entry) 4)
-               (or (stringp (car entry))
-                   (vectorp (car entry))
-                   (keywordp (car entry)))
-               (functionp (nth 1 entry))
-               (or (null (nth 2 entry)) (stringp (nth 2 entry)))
-               (or (< (length entry) 4)
-                   (null (nth 3 entry))
-                   (symbolp (nth 3 entry))
-                   (stringp (nth 3 entry))))
-    (signal 'etaf-renderer-error
-            (list (format ":keys entry must be (KEY COMMAND [LABEL [REF]]): %S"
-                          entry)))))
-
-(defun etaf--keys-validate (keys)
-  "Validate legacy Host `:keys' list KEYS."
-  (unless (proper-list-p keys)
-    (signal 'etaf-renderer-error
-            (list ":keys must be a list of (KEY COMMAND [LABEL])")))
-  (let ((reserved (etaf--keys-reserved-events))
-        seen seen-slots)
-    (dolist (entry keys)
-      (etaf--keys-validate-entry-shape entry)
-      (let* ((raw-key (car entry))
-             (eff-key (if (keywordp raw-key)
-                          (progn
-                            (when (memq raw-key seen-slots)
-                              (signal 'etaf-renderer-error
-                                      (list (format ":keys duplicate slot %S"
-                                                    raw-key))))
-                            (push raw-key seen-slots)
-                            (cdr (assq raw-key etaf-key-standard-actions)))
-                        raw-key)))
-        (when (or (not (keywordp raw-key)) eff-key)
-          (let ((events (etaf--keys-event eff-key)))
-            (when (= (length events) 0)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys entry binds no key: %S" entry))))
-            (when (member (vector (aref events 0)) reserved)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys sequence %s binds a reserved key"
-                                    (key-description events)))))
-            (when (member events seen)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys binds duplicate key %s in same scope"
-                                    (key-description events)))))
-            (when (cl-some (lambda (other)
-                             (or (etaf--keys-prefix-p other events)
-                                 (etaf--keys-prefix-p events other)))
-                           seen)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys sequence %s conflicts with a prefix"
-                                    (key-description events)))))
-            (push events seen))))))
-  keys)
-
 (defun etaf--keys-run (runtime ref command)
   "Execute COMMAND for Host REF in RUNTIME inside an event batch boundary."
   (unless (etaf-runtime-mounted-p runtime)
     (user-error "The ETAF Runtime is no longer mounted"))
   (when (symbolp command) (setq this-command command))
-  (let ((etaf--current-frame (etaf--frame-set-runtime runtime))
-        (etaf--current-event (list :runtime runtime :host-ref ref
-                                   :kind 'key :payload nil)))
-    (etaf-runtime-event-begin runtime)
-    (unwind-protect
-        (let ((boundary (etaf--boundary-for-host runtime ref)))
-          (if boundary
-              (condition-case err
-                  (if (commandp command)
-                      (call-interactively command)
-                    (funcall command))
-                (error
-                 (etaf-call-with-batch
-                  (lambda () (etaf--boundary-trip boundary err 'event)))
-                 nil))
-            (if (commandp command)
-                (call-interactively command)
-              (funcall command))))
-      (etaf-runtime-event-end runtime))))
+  (etaf--with-runtime-frame runtime
+    (let ((etaf--current-event (list :runtime runtime :host-ref ref
+                                     :kind 'key :payload nil)))
+      (etaf-runtime-event-begin runtime)
+      (unwind-protect
+          (let ((boundary (etaf--boundary-for-host runtime ref)))
+            (if boundary
+                (condition-case err
+                    (if (commandp command)
+                        (call-interactively command)
+                      (funcall command))
+                  (error
+                   (etaf-call-with-batch
+                    (lambda () (etaf--boundary-trip boundary err 'event)))
+                   nil))
+              (if (commandp command)
+                  (call-interactively command)
+                (funcall command))))
+        (etaf-runtime-event-end runtime)))))
 
 ;;;###autoload
 (defun etaf-keys-run (runtime ref command)
@@ -640,100 +547,11 @@ and help display; remaining `(KEY COMMAND [LABEL])' forms bind commands."
                                     (etaf--keys-ensure-interactive fn))))))))))
       ov-map)))
 
-;;;; Host scope chain queries
+;;;; Host dismiss and activation targets
 
 (defconst etaf--keys-toggle-roles
   '("checkbox" "switch" "radio" "menuitemcheckbox" "menuitemradio")
   "ARIA roles whose focused control toggles on unbound `SPC'.")
-
-(defun etaf--keys-props (runtime ref)
-  "Return RUNTIME's committed semantic props of Host REF without copying."
-  (let ((seg (etaf--runtime-host-seg runtime ref)))
-    (and seg (etaf--host-props (etaf--seg-data seg)))))
-
-(defun etaf--keys-boundary-p (runtime ref)
-  "Return non-nil when REF bounds keyboard operation in RUNTIME."
-  (let ((props (etaf--keys-props runtime ref)))
-    (memq (plist-get props :focus-scope) '(local modal))))
-
-;;;###autoload
-(defun etaf-keys-boundary-p (runtime ref)
-  "Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf--keys-boundary-p runtime ref))
-
-(defun etaf--keys-chain (runtime &optional from)
-  "Return RUNTIME's active Host chain from FROM or focus/point outward."
-  (let* ((buffer (etaf-runtime-buffer runtime))
-         (mount (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
-         (scope (and mount (ebox-focus-scope buffer)))
-         (focus (and mount (ebox-focused-node buffer)))
-         (focus-ref (and focus (etaf-runtime-node-host-ref runtime focus)))
-         (local (and focus-ref
-                     (cl-some (lambda (ref)
-                                (eq (plist-get (etaf--keys-props runtime ref)
-                                               :focus-scope)
-                                    'local))
-                              (cons focus-ref
-                                    (etaf-runtime-host-ancestor-refs
-                                     runtime focus-ref)))))
-         (here (and mount (null from) (not local)
-                    (with-current-buffer buffer (ebox-node-at (point) buffer))))
-         (node (or (and from (etaf-runtime-host-node runtime from))
-                   (if (and focus (or local (null here) (eq here focus)
-                                      (ebox-node-ancestor-p focus here)))
-                       focus
-                     (or here focus))
-                   scope))
-         (node (if (and node scope
-                        (or (eq node scope) (ebox-node-ancestor-p scope node)))
-                   node
-                 scope))
-         (ref (and node (etaf-runtime-node-host-ref runtime node)))
-         chain)
-    (when ref
-      (catch 'done
-        (dolist (each (cons ref (etaf-runtime-host-ancestor-refs runtime ref)))
-          (push each chain)
-          (when (etaf--keys-boundary-p runtime each)
-            (throw 'done nil)))))
-    (nreverse chain)))
-
-;;;###autoload
-(defun etaf-keys-chain (runtime &optional from)
-  "Return RUNTIME's active Host ref chain from FROM (or focus/point) outward."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf--keys-chain runtime from))
-
-(defun etaf--keys-scope-root (runtime &optional from)
-  "Return the keyboard navigation root node of RUNTIME."
-  (let ((buffer (etaf-runtime-buffer runtime)))
-    (when (and (buffer-live-p buffer) (ebox-buffer-mount buffer))
-      (with-current-buffer buffer
-        (let ((ref (car (last (etaf--keys-chain runtime from)))))
-          (if (etaf--keys-boundary-p runtime ref)
-              (etaf-runtime-host-node runtime ref)
-            (ebox-focus-scope (current-buffer))))))))
-
-;;;###autoload
-(defun etaf-keys-scope-root (runtime &optional from)
-  "Return the Ebox root node of RUNTIME's active keyboard scope from FROM."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf--keys-scope-root runtime from))
-
-(defun etaf--keys-scope-stops (runtime)
-  "Return RUNTIME's engine-ordered focus stops within its keyboard scope."
-  (let ((root (etaf--keys-scope-root runtime)))
-    (when root
-      (cl-remove-if-not
-       (lambda (node) (or (eq root node) (ebox-node-ancestor-p root node)))
-       (ebox-focus-stops (etaf-runtime-buffer runtime))))))
-
-;;;###autoload
-(defun etaf-keys-scope-stops (runtime)
-  "Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf--keys-scope-stops runtime))
 
 (defun etaf--keys-dismiss-ref (runtime chain)
   "Return the nearest enabled Host in CHAIN with an `:on-dismiss' handler."

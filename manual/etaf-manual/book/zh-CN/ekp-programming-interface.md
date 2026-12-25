@@ -235,7 +235,121 @@ LINE 以可选连字符结尾时返回非 nil。
 
 **错误。** error→ `wrong-type-argument` `(ekp-layout-gap GAP)`：GAP 是另一种值时。
 
-**参见。** `ekp-layout-gap-natural-pixel`。
+**参见。** `ekp-layout-gap-natural-pixel`、`ekp-layout-gap-source-start`。
+
+#### Function: ekp-layout-gap-source-start (gap)
+
+返回 GAP 所替换源文本区间的起始偏移。
+
+**语义。** 偏移索引 `ekp-layout-plan-string`；与 `ekp-layout-gap-source-end` 合起来标识被这条伸缩空白替换的精确词间或字间区间。
+
+**返回。** 从零计数的字符下标。
+
+**错误。** error→ `wrong-type-argument` `(ekp-layout-gap GAP)`：GAP 是另一种值时。
+
+**参见。** `ekp-layout-gap-source-end`、`ekp-layout-gap-target-pixel`。
+
+#### Function: ekp-layout-gap-source-end (gap)
+
+返回紧接在 GAP 所替换源文本区间之后的结束偏移。
+
+**语义。** 对于在相邻汉字之间插入而不替换源字符的合成字间胶，该值等于 `ekp-layout-gap-source-start`。
+
+**返回。** 从零计数的排他结束下标。
+
+**错误。** error→ `wrong-type-argument` `(ekp-layout-gap GAP)`：GAP 是另一种值时。
+
+**参见。** `ekp-layout-gap-source-start`、`ekp-layout-gap-target-pixel`。
+
+## 共享文本度量与 Unicode 分类原语
+
+EKP 提供 Ring-0 唯一真源的中日文禁则判定、Unicode 字符簇切分、共享离屏工作缓冲区像素测量与防抖显示变更监听原语，供 EKP 与 Ebox 共同复用。
+
+#### Function: ekp-text-metrics-cjk-char-p (char)
+
+当 CHAR 落在标准中日韩表意文字或全角 Unicode 区段内时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-cjk-fullwidth-punct-p`。
+
+#### Function: ekp-text-metrics-cjk-fullwidth-punct-p (char)
+
+当 CHAR 为全角中日文标点字符时返回非 `nil`（排除表意数字与全角字母数字）。
+
+**参见。** `ekp-text-metrics-kinsoku-no-start-p`、`ekp-text-metrics-kinsoku-no-end-p`。
+
+#### Function: ekp-text-metrics-kinsoku-no-start-p (char)
+
+当 CHAR 按禁则不得出现在折行行首时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-kinsoku-no-end-p`。
+
+#### Function: ekp-text-metrics-kinsoku-no-end-p (char)
+
+当 CHAR 按禁则不得出现在折行行尾（开括号、前引号与货币前缀）时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-kinsoku-no-start-p`。
+
+#### Function: ekp-text-metrics-extension-char-p (char)
+
+当 CHAR 扩展前一个字符簇（组合音标、变体选择符、肤色修饰符与 `ZWJ`）时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-cluster-end`。
+
+#### Function: ekp-text-metrics-regional-indicator-p (char)
+
+当 CHAR 为 Unicode 区域指示符（`U+1F1E6`..`U+1F1FF`）时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-cluster-end`。
+
+#### Function: ekp-text-metrics-zero-width-attaching-p (char)
+
+当零宽字符 CHAR 依附于前一字形且不产生断点时返回非 `nil`。
+
+**参见。** `ekp-text-metrics-extension-char-p`、`ekp-text-metrics-cluster-end`。
+
+#### Function: ekp-text-metrics-cluster-end (string start end)
+
+返回 STRING 中从 START 开始（不超过 END）的单个 Unicode 字符簇的排他结束下标。
+
+**语义。** 把组合序列、`ZWJ` emoji 链与成对国旗区域指示符保持为不可拆分的测量与断行原子。
+
+**参见。** `ekp-text-metrics-extension-char-p`、`ekp-text-metrics-regional-indicator-p`。
+
+#### Function: ekp-text-metrics-buffer-locals ()
+
+返回影响字形显示度量的缓冲区局部变量符号列表（如 `face-remapping-alist` 与 `text-scale-mode-amount`）。
+
+**参见。** `ekp-text-metrics-string-pixel-width`。
+
+#### Function: ekp-text-metrics-string-pixel-width (string &optional buffer)
+
+通过共享离屏缓冲区 `" *ekp-text-metrics*"`，按 BUFFER 的字体与 face 重映射上下文返回 STRING 的渲染像素宽度。
+
+**参见。** `ekp-text-metrics-string-pixel-size`、`ebox-string-pixel-width`。
+
+#### Function: ekp-text-metrics-string-pixel-size (string &optional buffer)
+
+返回 STRING 在 BUFFER 显示上下文中的渲染像素尺寸 `(WIDTH . HEIGHT)`。
+
+**参见。** `ekp-text-metrics-string-pixel-width`。
+
+#### Function: ekp-text-metrics-window-usable-width (&optional window)
+
+返回活动窗口 WINDOW（默认当前选中窗口）正文区域的可用内部像素宽度；窗口无效时返回 `nil`。
+
+**参见。** `ekp-buffer-measure`。
+
+#### Function: ekp-text-metrics-watch-display (key callback &optional debounce)
+
+注册键 KEY：在字体、主题或显示度量变化静默 DEBOUNCE 秒后以变更原因列表调用 `CALLBACK`。
+
+**参见。** `ekp-text-metrics-unwatch-display`。
+
+#### Function: ekp-text-metrics-unwatch-display (key)
+
+注销显示变更监听器 KEY；若此前处于激活状态则返回非 `nil`。
+
+**参见。** `ekp-text-metrics-watch-display`。
 
 ## 缓存
 

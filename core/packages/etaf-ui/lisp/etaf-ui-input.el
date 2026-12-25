@@ -94,11 +94,8 @@ and would then break the parent into one item per line."
   (etaf-node
    'flex
    (append
-    (list :class "etaf-field" :flex-direction 'row :align-items 'center
-          :flex-wrap 'wrap :gap '((lh 0) (ch 1)))
+    '(:class "etaf-field")
     row-props
-    (unless (plist-member row-props :width)
-      (list :width 'stretch))
     (when ref (list :ref ref)))
    (append
     (unless hide-label
@@ -109,6 +106,35 @@ and would then break the parent into one item per line."
 
 (defconst etaf-ui--select-chip-limit 4
   "Largest option count that `etaf-ui-select' presents as inline chips.")
+
+(defun etaf-ui--select-validate-choices (options current label placeholder)
+  "Validate `etaf-ui-select' OPTIONS, CURRENT, LABEL and PLACEHOLDER.
+Return a fresh copy of OPTIONS."
+  (etaf-check-prop :options options (proper-list-p options)
+                   "an alist of unique values and labels" 'etaf-ui-select)
+  (let ((choices (copy-tree options))
+        values labels)
+    (dolist (option choices)
+      (etaf-check-prop :options options
+                       (and (consp option)
+                            (or (symbolp (car option))
+                                (numberp (car option))
+                                (stringp (car option)))
+                            (stringp (cdr option))
+                            (not (equal (cdr option) ""))
+                            (not (member (car option) values))
+                            (not (member (cdr option) labels)))
+                       "an alist of unique scalar values and unique nonempty string labels"
+                       'etaf-ui-select)
+      (push (car option) values)
+      (push (cdr option) labels))
+    (etaf-check-prop :value current
+                     (or (null current) (assoc current choices))
+                     "nil or a value in :options" 'etaf-ui-select)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-select)
+    (etaf-check-prop :placeholder placeholder (stringp placeholder)
+                     "a string" 'etaf-ui-select)
+    choices))
 
 (etaf-define-component etaf-ui-select
     (&key (value etaf-ui--unsupplied) options (label "Select") (placeholder "—")
@@ -133,89 +159,69 @@ forms.  Selection never opens the minibuffer."
   (let* ((input (etaf-ui--controlled-input 'etaf-ui-select :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input))
-         choices
-         values labels)
-    (etaf-check-prop :options options (proper-list-p options)
-                     "an alist of unique values and labels" 'etaf-ui-select)
-    (setq choices (copy-tree options))
-    (dolist (option choices)
-      (etaf-check-prop :options options
-                       (and (consp option)
-                            (or (symbolp (car option))
-                                (numberp (car option))
-                                (stringp (car option)))
-                            (stringp (cdr option))
-                            (not (equal (cdr option) ""))
-                            (not (member (car option) values))
-                            (not (member (cdr option) labels)))
-                       "an alist of unique scalar values and unique nonempty string labels"
-                       'etaf-ui-select)
-      (push (car option) values)
-      (push (cdr option) labels))
-    (etaf-check-prop :value current
-                     (or (null current) (assoc current choices))
-                     "nil or a value in :options" 'etaf-ui-select)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-select)
-    (etaf-check-prop :placeholder placeholder (stringp placeholder)
-                     "a string" 'etaf-ui-select)
-    (let* ((caption (cdr (assoc current choices)))
-           (inactive (or disabled (null choices)))
-           (chips (or (eq presentation 'chips)
-                      (and (eq presentation 'auto)
-                           (<= (length choices) etaf-ui--select-chip-limit))))
-           (choose (lambda (option)
-                     (setf (etaf-value open) nil)
-                     (when callback (funcall callback (car option))))))
-      (etaf-ui--input-field
-       label hide-label
-       (if chips
-           (mapcar
-            (lambda (option)
-              (let ((selected (equal (car option) current)))
-                (etaf-node
-                 'etaf-ui-button
-                 (list :key (cdr option) :label (cdr option)
-                       :aria-label (cdr option)
-                       :class (etaf-ui--class-value
-                               "etaf-select-chip" (if selected "selected" "unselected") nil)
-                       :variant 'ghost :aria-selected selected
-                       :disabled inactive
-                       :on-press (unless inactive
-                                   (lambda () (funcall choose option))))
-                 nil)))
-            choices)
-         (list
-          (etaf-node
-           'etaf-ui-button
-           (list :id anchor :ref ref
-                 :label (etaf-ui--disclosure-label (or caption placeholder) 'chevron-down)
-                 :aria-label label :variant 'secondary
-                 :class "etaf-select-anchor"
-                 :disabled inactive
-                 :on-press (unless inactive
-                             (lambda ()
-                               (setf (etaf-value open) (not (etaf-value open))))))
-           nil)
-          (etaf-node
-           'etaf-ui-popover
-           (list :open (and (not inactive) (etaf-value open))
-                 :anchor anchor :width width
-                 :on-close (lambda () (setf (etaf-value open) nil)))
-           (mapcar
-            (lambda (option)
-              (let ((selected (equal (car option) current)))
-                (etaf-node
-                 'etaf-ui-button
-                 (list :key (cdr option)
-                       :label (cdr option)
-                       :aria-label (cdr option)
-                       :class (etaf-ui--class-value
-                               "etaf-select-option" (if selected "selected" "unselected") nil)
-                       :variant 'ghost :width 'stretch :aria-selected selected
-                       :on-press (lambda () (funcall choose option)))
-                 nil)))
-            choices))))
-       (and chips ref)))))
+         (choices (etaf-ui--select-validate-choices
+                   options current label placeholder))
+         (caption (cdr (assoc current choices)))
+         (inactive (or disabled (null choices)))
+         (chips (or (eq presentation 'chips)
+                    (and (eq presentation 'auto)
+                         (<= (length choices) etaf-ui--select-chip-limit))))
+         (choose (lambda (option)
+                   (setf (etaf-value open) nil)
+                   (when callback (funcall callback (car option))))))
+    (etaf-ui--input-field
+     label hide-label
+     (if chips
+         (mapcar
+          (lambda (option)
+            (let ((selected (equal (car option) current)))
+              (etaf-node
+               'etaf-ui-button
+               (list :key (cdr option) :label (cdr option)
+                     :aria-label (cdr option)
+                     :class (etaf-ui--class-value
+                             "etaf-select-chip" (if selected "selected" "unselected") nil)
+                     :variant 'ghost :aria-selected selected
+                     :disabled inactive
+                     :on-press (unless inactive
+                                 (lambda () (funcall choose option))))
+               nil)))
+          choices)
+       (list
+        (etaf-node
+         'etaf-ui-button
+         (list :id anchor :ref ref
+               :label (etaf-ui--disclosure-label (or caption placeholder) 'chevron-down)
+               :aria-label label :variant 'secondary
+               :class "etaf-select-anchor"
+               :disabled inactive
+               :on-press (unless inactive
+                           (lambda ()
+                             (setf (etaf-value open) (not (etaf-value open))))))
+         nil)
+        (etaf-node
+         'etaf-ui-popover
+         (list :open (and (not inactive) (etaf-value open))
+               :anchor anchor :width width
+               :on-close (lambda () (setf (etaf-value open) nil)))
+         (mapcar
+          (lambda (option)
+            (let ((selected (equal (car option) current)))
+              (etaf-node
+               'etaf-ui-button
+               (list :key (cdr option)
+                     :label (cdr option)
+                     :aria-label (cdr option)
+                     :class (etaf-ui--class-value
+                             "etaf-select-option" (if selected "selected" "unselected") nil)
+                     :variant 'ghost :width 'stretch :aria-selected selected
+                     :on-press (lambda () (funcall choose option)))
+               nil)))
+          choices))))
+     (and chips ref)))
+  :styles
+  (("&" :width stretch :flex-direction row :align-items center
+        :flex-wrap wrap :gap ((lh 0) (ch 1)))))
 
 (etaf-define-component etaf-ui-number-input
     (&key (value etaf-ui--unsupplied) label
@@ -301,7 +307,10 @@ property."
                            (and maximum current-value
                                 (> (1+ current-value) maximum)))
              :on-press (unless disabled (funcall step 1)))
-       nil)))))
+       nil))))
+  :styles
+  (("&" :width stretch :flex-direction row :align-items center
+        :flex-wrap wrap :gap ((lh 0) (ch 1)))))
 
 (provide 'etaf-ui-input)
 ;;; etaf-ui-input.el ends here

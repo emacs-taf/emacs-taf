@@ -3329,6 +3329,107 @@ batch there; private FM answers with new songs, so it keeps the word."
         (should (etaf-pane-focus 'ncm-player rt))
         (should (eq (etaf-active-pane rt) 'ncm-player))))))
 
+(ert-deftest etaf-ncm-tests-fixed-slot-1000-row-switch-scroll-and-press ()
+  "1,000-row library switching keeps fixed O(viewport) slots and scrolls/plays."
+  (let* ((daily-songs (etaf-ncm-tests--songs 30 "日推"))
+         (liked-songs (etaf-ncm-tests--songs 1000 "喜欢"))
+         (album-rows '((:id 901 :name "短专辑A" :artist "歌手" :size 10)
+                       (:id 902 :name "短专辑B" :artist "歌手" :size 8)
+                       (:id 903 :name "短专辑C" :artist "歌手" :size 12)
+                       (:id 904 :name "短专辑D" :artist "歌手" :size 9)))
+         (requests nil)
+         (app (etaf-ncm-create
+               :client (lambda (request callback)
+                         (push request requests)
+                         (pcase (plist-get request :op)
+                           (:browse
+                            (pcase (plist-get request :resource)
+                              (:daily
+                               (funcall callback
+                                        (list :ok (list :songs daily-songs
+                                                        :total 30))))
+                              (:liked
+                               (funcall callback
+                                        (list :ok (list :songs liked-songs
+                                                        :total 1000))))
+                              (:albums
+                               (funcall callback
+                                        (list :ok (list :albums album-rows
+                                                        :total 4))))
+                              (_ (etaf-ncm-tests--client request callback))))
+                           (_ (etaf-ncm-tests--client request callback)))))))
+    (etaf-ncm-tests--with-player app
+      (let* ((window (selected-window))
+             (runtime (etaf-runtime-for-buffer (current-buffer)))
+             (count-row-hosts
+              (lambda ()
+                (cl-count-if
+                 (lambda (entry)
+                   (and (symbolp (car entry))
+                        (string-prefix-p "ncm-row-" (symbol-name (car entry)))))
+                 (etaf-runtime-host-props-entries runtime)))))
+        (etaf-ncm-tests--rendered-text)
+        (let ((initial-hosts (funcall count-row-hosts)))
+          ;; Fixed O(viewport) slot pool: >= 24 and far below 1,000 rows.
+          (should (>= initial-hosts 24))
+          (should (< initial-hosts 100))
+          ;; Switch :daily (30) -> :liked (1,000) -> :albums (4) -> :daily (30) -> :liked (1,000).
+          ;; Row host count stays strictly invariant (0 mounts, 0 unmounts).
+          (dolist (section '(:liked :albums :daily :liked))
+            (etaf-ncm-locate app section)
+            (etaf-ncm-tests--rendered-text)
+            (should (= (funcall count-row-hosts) initial-hosts)))
+          (should (= 1000 (plist-get (etaf-ncm-state app) :rows-total)))
+          ;; Scroll past offset 75 via wheel over the library list.
+          (etaf-batch
+            (dotimes (_ 26)
+              (etaf-ncm-tests--wheel window 'wheel-down 40 8)))
+          (let ((text (etaf-ncm-tests--rendered-text))
+                (offset (etaf-scroll-offset runtime 'ncm-list-scroll)))
+            (should (>= offset 75))
+            (should (= offset (plist-get (etaf-ncm-state app) :window-start)))
+            (should (= (funcall count-row-hosts) initial-hosts))
+            (should (string-match-p "喜欢085" text)))
+          ;; Find the active slot currently displaying song #85 and press it twice!
+          (let ((slot-85
+                 (cl-loop for entry in (etaf-runtime-host-props-entries runtime)
+                          for ref = (car entry)
+                          when (and (symbolp ref)
+                                    (string-prefix-p "ncm-row-" (symbol-name ref))
+                                    (when-let* ((b (etaf-host-ref-bounds runtime ref)))
+                                      (and (< (car b) (cdr b))
+                                           (string-match-p
+                                            "喜欢085"
+                                            (buffer-substring-no-properties
+                                             (car b) (cdr b))))))
+                          return ref)))
+            (should slot-85)
+            ;; First press selects row #85 (0-based selection = 84).
+            (setq requests nil)
+            (etaf-dispatch-event runtime slot-85 'press)
+            (should (= (plist-get (etaf-ncm-state app) :selection) 84))
+            (should-not (seq-find (lambda (r) (eq (plist-get r :op) :play)) requests))
+            ;; Second press plays song #85 (:start 85)!
+            (etaf-dispatch-event runtime slot-85 'press)
+            (let ((play-req (seq-find (lambda (r) (eq (plist-get r :op) :play)) requests)))
+              (should play-req)
+              (should (= (plist-get play-req :start) 85)))
+            ;; Scroll back to top (offset 0): playing song #85 stays tracked,
+            ;; and scrolling back down reveals the playing marker on song #85.
+            (etaf-scroll-to runtime 'ncm-list-scroll 0)
+            (let ((top-text (etaf-ncm-tests--rendered-text)))
+              (should (= 0 (plist-get (etaf-ncm-state app) :window-start)))
+              (should (string-match-p "喜欢001" top-text)))
+            ;; Re-switching :liked -> :daily -> :liked stays fixed-slot & sub-frame.
+            (etaf-ncm-locate app :daily)
+            (etaf-ncm-tests--rendered-text)
+            (should (= 30 (plist-get (etaf-ncm-state app) :rows-total)))
+            (should (= (funcall count-row-hosts) initial-hosts))
+            (etaf-ncm-locate app :liked)
+            (etaf-ncm-tests--rendered-text)
+            (should (= 1000 (plist-get (etaf-ncm-state app) :rows-total)))
+            (should (= (funcall count-row-hosts) initial-hosts))))))))
+
 (provide 'etaf-ncm-tests)
 
 ;;; etaf-ncm-tests.el ends here

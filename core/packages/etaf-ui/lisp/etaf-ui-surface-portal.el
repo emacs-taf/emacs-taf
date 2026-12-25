@@ -203,19 +203,13 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
 
 (defun etaf-ui--surface-card-children (title close compact spacious body footer)
   "Return nodes of a card with TITLE, CLOSE, COMPACT, SPACIOUS, BODY and FOOTER."
-  (let ((border-tok (etaf-ui--style-token :ui-panel-border))
-        (fg-tok (etaf-ui--style-token :ui-panel-fg))
+  (let ((fg-tok (etaf-ui--style-token :ui-panel-fg))
         (muted-tok (etaf-ui--style-token :ui-muted-fg)))
     (append
      (when title
        (list
         (etaf-node
-         'flex
-         (list :class "etaf-surface-header"
-               :width 'stretch :flex-direction 'row
-               :justify-content 'space-between :align-items 'center
-               :padding '((lh 0) (ch 2))
-               :border-bottom (etaf-ui--style-border border-tok))
+         'flex '(:class "etaf-surface-header")
          (append
           (list (etaf-node 'etaf-ui-label
                            (list :text title :variant 'strong :color fg-tok)
@@ -236,14 +230,8 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
                  body))
      (when footer
        (list
-        (etaf-node 'flex
-                   (list :class "etaf-surface-footer"
-                         :width 'stretch :flex-direction 'row
-                         :justify-content 'flex-end :align-items 'center
-                         :gap '((lh 0) (ch 1)) :padding '((lh 0) (ch 2)))
-                   footer)
-        (etaf-node 'box (list :class "etaf-surface-footer-air" :height '(lh 1))
-                   nil))))))
+        (etaf-node 'flex '(:class "etaf-surface-footer") footer)
+        (etaf-node 'box '(:class "etaf-surface-footer-air") nil))))))
 
 (etaf-define-component etaf-ui--modal-backdrop
     (&key ref level target-brightness use-portal on-close)
@@ -257,10 +245,6 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
             target)))
     (etaf-node 'box
                (list :ref ref
-                     :position 'absolute :layer 'root
-                     :left '(px 0) :top '(lh 0)
-                     :width '(% 100) :height '(% 100)
-                     :z-index 1001
                      :class "etaf-modal-backdrop"
                      :backdrop-filter (list 'brightness brightness)
                      :role 'presentation :tab-index -1
@@ -269,7 +253,12 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
                      :on-press (lambda ()
                                  (when (etaf-event-pointer-p)
                                    (funcall on-close))))
-               nil)))
+               nil))
+  :styles
+  (("&" :position absolute :layer root
+        :left (px 0) :top (lh 0)
+        :width (% 100) :height (% 100)
+        :z-index 1001)))
 
 (etaf-define-component etaf-ui--modal-portal-root
     (&key state theme-ref appearance-ref)
@@ -308,7 +297,18 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
       (plist-get spec :body) (plist-get spec :footer))))
   :styles
   (("&" :color (etaf-theme-token :ui-panel-fg "#252A2E")
-        :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8"))))
+        :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8"))
+   (".etaf-surface-header"
+    :width stretch :flex-direction row
+    :justify-content space-between :align-items center
+    :padding ((lh 0) (ch 2))
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-surface-footer"
+    :width stretch :flex-direction row
+    :justify-content flex-end :align-items center
+    :gap ((lh 0) (ch 1)) :padding ((lh 0) (ch 2)))
+   (".etaf-surface-footer-air" :height (lh 1))))
 
 (defun etaf-ui--modal-portal-view (state theme-ref appearance-ref)
   "Return a View builder for STATE, THEME-REF and APPEARANCE-REF."
@@ -319,15 +319,11 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
                      :appearance-ref appearance-ref)
                nil)))
 
-(defun etaf-ui--modal-host-fn ()
-  "Return the registered `child-frame' Portal host function, or nil."
-  (etaf-portal-host 'child-frame))
-
 (defun etaf-ui--portal-eligible-p (modal center anchor side)
   "Return non-nil when MODAL, CENTER, ANCHOR and SIDE allow a child-frame portal."
   (and modal center (not anchor) (not side)
        etaf-ui-modal-use-child-frame
-       (functionp (etaf-ui--modal-host-fn))
+       (functionp (etaf-portal-host 'child-frame))
        (not noninteractive)
        (plist-get (etaf-display-capabilities) :child-frame)))
 
@@ -341,45 +337,6 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
             append (list key (etaf-ui--resolve-theme-token
                               inherited (etaf-ui--style-token key))))))
 
-(defun etaf-ui--portal-handle-live-p (handle)
-  "Return non-nil when portal HANDLE still owns a live child runtime."
-  (and handle
-       (let ((rt-fn (plist-get handle :runtime-fn)))
-         (or (not (functionp rt-fn)) (funcall rt-fn)))))
-
-(defun etaf-ui--portal-open-host
-    (host-fn buffer win panel help-p latest-spec
-             portal-state portal-theme portal-appearance)
-  "Invoke HOST-FN to mount a child-frame portal for BUFFER and WIN.
-PANEL, HELP-P, LATEST-SPEC, PORTAL-STATE, PORTAL-THEME and
-PORTAL-APPEARANCE configure the child runtime."
-  (funcall
-   host-fn
-   (list :key (cons buffer panel)
-         :parent-buffer buffer
-         :parent-window win
-         :panel panel
-         :title (plist-get latest-spec :title)
-         :width-px (plist-get latest-spec :width-px)
-         :height-rows (plist-get latest-spec :height-rows)
-         :max-height-rows (plist-get latest-spec :max-height-rows)
-         :help-p help-p
-         :theme portal-theme
-         :appearance portal-appearance
-         :view (etaf-ui--modal-portal-view
-                portal-state portal-theme portal-appearance)
-         :on-close (plist-get latest-spec :on-close))))
-
-(defun etaf-ui--portal-sync-theme (latest-spec portal-theme portal-appearance)
-  "Sync LATEST-SPEC into reactive refs PORTAL-THEME and PORTAL-APPEARANCE."
-  (let ((theme-plist (plist-get latest-spec :theme))
-        (app-mode (plist-get latest-spec :appearance)))
-    (unless (equal theme-plist (etaf-value portal-theme))
-      (setf (etaf-value portal-theme) theme-plist))
-    (when (and (memq app-mode '(light dark))
-               (not (eq app-mode (etaf-value portal-appearance))))
-      (setf (etaf-value portal-appearance) app-mode))))
-
 (cl-defstruct (etaf-ui--portal-ctrl (:constructor etaf-ui--portal-ctrl-make)
                                     (:copier nil))
   "Mutable lifecycle state for one mounted `etaf-ui--modal-portal-bridge'."
@@ -388,6 +345,59 @@ PORTAL-APPEARANCE configure the child runtime."
   spec-fn start-anim-fn
   handle opening dirty last-spec retry-timer (retries 0)
   mounted cleanup registration)
+
+(defun etaf-ui--portal-handle-live-p (handle)
+  "Return non-nil when portal HANDLE still owns a live child runtime."
+  (and handle
+       (let ((rt-fn (plist-get handle :runtime-fn)))
+         (or (not (functionp rt-fn)) (funcall rt-fn)))))
+
+(defun etaf-ui--portal-close-handle (ctrl)
+  "Close and clear CTRL's active child-frame portal handle, if any."
+  (when-let* ((handle (etaf-ui--portal-ctrl-handle ctrl)))
+    (setf (etaf-ui--portal-ctrl-handle ctrl) nil
+          (etaf-ui--portal-ctrl-last-spec ctrl) nil)
+    (let ((close-fn (plist-get handle :close)))
+      (when (functionp close-fn)
+        (funcall close-fn)))))
+
+(defun etaf-ui--portal-apply-spec (ctrl spec)
+  "Publish SPEC into CTRL's reactive portal state, theme and appearance refs."
+  (let ((theme-plist (plist-get spec :theme))
+        (app-mode (plist-get spec :appearance))
+        (portal-theme (etaf-ui--portal-ctrl-portal-theme ctrl))
+        (portal-appearance (etaf-ui--portal-ctrl-portal-appearance ctrl)))
+    (unless (equal theme-plist (etaf-value portal-theme))
+      (setf (etaf-value portal-theme) theme-plist))
+    (when (and (memq app-mode '(light dark))
+               (not (eq app-mode (etaf-value portal-appearance))))
+      (setf (etaf-value portal-appearance) app-mode))
+    (setf (etaf-value (etaf-ui--portal-ctrl-portal-state ctrl)) spec
+          (etaf-ui--portal-ctrl-last-spec ctrl) spec)))
+
+(defun etaf-ui--portal-open-host (ctrl host-fn win spec)
+  "Invoke HOST-FN to mount a child-frame portal for CTRL on WIN with SPEC."
+  (let ((buffer (etaf-ui--portal-ctrl-buffer ctrl))
+        (panel (etaf-ui--portal-ctrl-panel ctrl))
+        (portal-state (etaf-ui--portal-ctrl-portal-state ctrl))
+        (portal-theme (etaf-ui--portal-ctrl-portal-theme ctrl))
+        (portal-appearance (etaf-ui--portal-ctrl-portal-appearance ctrl)))
+    (funcall
+     host-fn
+     (list :key (cons buffer panel)
+           :parent-buffer buffer
+           :parent-window win
+           :panel panel
+           :title (plist-get spec :title)
+           :width-px (plist-get spec :width-px)
+           :height-rows (plist-get spec :height-rows)
+           :max-height-rows (plist-get spec :max-height-rows)
+           :help-p (etaf-ui--portal-ctrl-help-p ctrl)
+           :theme portal-theme
+           :appearance portal-appearance
+           :view (etaf-ui--modal-portal-view
+                  portal-state portal-theme portal-appearance)
+           :on-close (plist-get spec :on-close)))))
 
 (defun etaf-ui--portal-schedule-retry (ctrl)
   "Schedule a scoped retry of `etaf-ui--portal-sync' on CTRL when window lags."
@@ -408,61 +418,48 @@ PORTAL-APPEARANCE configure the child runtime."
                     (setf (etaf-ui--portal-ctrl-retry-timer ctrl) nil)
                     (etaf-ui--portal-sync ctrl))))))))))
 
-(defun etaf-ui--portal-mount-new (ctrl latest-spec)
-  "Open or schedule a new child-frame portal for CTRL with LATEST-SPEC."
-  (let* ((buffer (etaf-ui--portal-ctrl-buffer ctrl))
-         (win (and (buffer-live-p buffer) (get-buffer-window buffer t)))
-         (host-fn (and (window-live-p win) (etaf-ui--modal-host-fn))))
-    (if (not (window-live-p win))
-        (etaf-ui--portal-schedule-retry ctrl)
-      (when host-fn
-        (setf (etaf-ui--portal-ctrl-retries ctrl) 0
-              (etaf-ui--portal-ctrl-opening ctrl) t
-              (etaf-ui--portal-ctrl-dirty ctrl) nil)
-        (unwind-protect
-            (let ((handle (etaf-ui--portal-open-host
-                           host-fn buffer win
-                           (etaf-ui--portal-ctrl-panel ctrl)
-                           (etaf-ui--portal-ctrl-help-p ctrl)
-                           latest-spec
-                           (etaf-ui--portal-ctrl-portal-state ctrl)
-                           (etaf-ui--portal-ctrl-portal-theme ctrl)
-                           (etaf-ui--portal-ctrl-portal-appearance ctrl))))
-              (when handle
-                (if (etaf-ui--portal-ctrl-mounted ctrl)
-                    (progn
-                      (setf (etaf-ui--portal-ctrl-handle ctrl) handle)
-                      (funcall (etaf-ui--portal-ctrl-start-anim-fn ctrl)))
-                  (let ((close-fn (plist-get handle :close)))
-                    (when (functionp close-fn) (funcall close-fn))))))
-          (setf (etaf-ui--portal-ctrl-opening ctrl) nil))
-        (when (and (etaf-ui--portal-ctrl-dirty ctrl)
-                   (etaf-ui--portal-ctrl-mounted ctrl)
-                   (etaf-ui--portal-ctrl-handle ctrl))
-          (setf (etaf-ui--portal-ctrl-dirty ctrl) nil)
-          (etaf-ui--portal-sync ctrl))))))
-
 (defun etaf-ui--portal-sync (ctrl)
-  "Synchronize CTRL's child-frame portal with its latest derived spec."
-  (let ((latest-spec (funcall (etaf-ui--portal-ctrl-spec-fn ctrl))))
-    (when (and (etaf-ui--portal-ctrl-mounted ctrl) latest-spec)
-      (if (etaf-ui--portal-ctrl-opening ctrl)
-          (setf (etaf-ui--portal-ctrl-dirty ctrl) t)
+  "Single-path sync of CTRL's child-frame portal over `etaf-portal-host'."
+  (when (etaf-ui--portal-ctrl-mounted ctrl)
+    (if (etaf-ui--portal-ctrl-opening ctrl)
+        (setf (etaf-ui--portal-ctrl-dirty ctrl) t)
+      (when-let* ((spec (funcall (etaf-ui--portal-ctrl-spec-fn ctrl))))
         (let ((handle (etaf-ui--portal-ctrl-handle ctrl)))
-          (unless (and handle
-                       (equal latest-spec (etaf-ui--portal-ctrl-last-spec ctrl)))
-            (etaf-ui--portal-sync-theme
-             latest-spec
-             (etaf-ui--portal-ctrl-portal-theme ctrl)
-             (etaf-ui--portal-ctrl-portal-appearance ctrl))
-            (setf (etaf-value (etaf-ui--portal-ctrl-portal-state ctrl)) latest-spec
-                  (etaf-ui--portal-ctrl-last-spec ctrl) latest-spec)
-            (if (etaf-ui--portal-handle-live-p handle)
-                (let ((update (plist-get handle :update)))
-                  (when (functionp update)
-                    (funcall update latest-spec)))
-              (setf (etaf-ui--portal-ctrl-handle ctrl) nil)
-              (etaf-ui--portal-mount-new ctrl latest-spec))))))))
+          (if (etaf-ui--portal-handle-live-p handle)
+              (unless (equal spec (etaf-ui--portal-ctrl-last-spec ctrl))
+                (etaf-ui--portal-apply-spec ctrl spec)
+                (let ((update-fn (plist-get handle :update)))
+                  (when (functionp update-fn)
+                    (funcall update-fn spec))))
+            (setf (etaf-ui--portal-ctrl-handle ctrl) nil
+                  (etaf-ui--portal-ctrl-last-spec ctrl) nil)
+            (let* ((buffer (etaf-ui--portal-ctrl-buffer ctrl))
+                   (win (and (buffer-live-p buffer)
+                             (get-buffer-window buffer t)))
+                   (host-fn (and (window-live-p win)
+                                 (etaf-portal-host 'child-frame))))
+              (if (not (window-live-p win))
+                  (etaf-ui--portal-schedule-retry ctrl)
+                (when (functionp host-fn)
+                  (etaf-ui--portal-apply-spec ctrl spec)
+                  (setf (etaf-ui--portal-ctrl-retries ctrl) 0
+                        (etaf-ui--portal-ctrl-opening ctrl) t
+                        (etaf-ui--portal-ctrl-dirty ctrl) nil)
+                  (unwind-protect
+                      (when-let* ((opened (etaf-ui--portal-open-host
+                                           ctrl host-fn win spec)))
+                        (if (etaf-ui--portal-ctrl-mounted ctrl)
+                            (progn
+                              (setf (etaf-ui--portal-ctrl-handle ctrl) opened)
+                              (funcall (etaf-ui--portal-ctrl-start-anim-fn ctrl)))
+                          (let ((close-fn (plist-get opened :close)))
+                            (when (functionp close-fn)
+                              (funcall close-fn)))))
+                    (setf (etaf-ui--portal-ctrl-opening ctrl) nil))
+                  (when (and (etaf-ui--portal-ctrl-dirty ctrl)
+                             (etaf-ui--portal-ctrl-mounted ctrl))
+                    (setf (etaf-ui--portal-ctrl-dirty ctrl) nil)
+                    (etaf-ui--portal-sync ctrl)))))))))))
 
 (defun etaf-ui--portal-install-lifecycle
     (ctrl buffer panel backdrop-ref return-focus on-close-prop)
@@ -494,10 +491,7 @@ BACKDROP-REF, RETURN-FOCUS and ON-CLOSE-PROP wire focus and dismissal."
      (when (timerp (etaf-ui--portal-ctrl-retry-timer ctrl))
        (cancel-timer (etaf-ui--portal-ctrl-retry-timer ctrl))
        (setf (etaf-ui--portal-ctrl-retry-timer ctrl) nil))
-     (when-let* ((handle (etaf-ui--portal-ctrl-handle ctrl)))
-       (setf (etaf-ui--portal-ctrl-handle ctrl) nil)
-       (let ((close-fn (plist-get handle :close)))
-         (when (functionp close-fn) (funcall close-fn))))
+     (etaf-ui--portal-close-handle ctrl)
      (when-let* ((cleanup (etaf-ui--portal-ctrl-cleanup ctrl)))
        (funcall cleanup))
      (when-let* ((reg (etaf-ui--portal-ctrl-registration ctrl)))

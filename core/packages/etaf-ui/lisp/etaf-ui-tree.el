@@ -120,13 +120,15 @@ document can show a directory without adding tab stops."
                              "a list of expanded keys" 'etaf-ui-tree))
          (flat (etaf-ui--tree-items items expanded)))
     (etaf-view
-     (column :class "etaf-tree" :width 'stretch :item-gap '(lh 0)
+     (column :class "etaf-tree"
              :focus-group (unless (and lines (null on-toggle)) 'vertical)
        (expr
         (mapcar (lambda (entry)
                   (etaf-ui--tree-entry-view
                    entry expanded lines on-toggle on-select))
-                flat))))))
+                flat)))))
+  :styles
+  (("&" :width stretch :item-gap (lh 0))))
 
 (etaf-define-component etaf-ui-command-palette
     (&key open (title "Command palette") items on-select on-close)

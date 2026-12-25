@@ -61,9 +61,9 @@ installed, `etaf-notify' does not echo a fallback message.")
   "Run abnormal HOOK with ARGS while isolating individual observer errors."
   (dolist (fn (copy-sequence (symbol-value hook)))
     (when (functionp fn)
-      (condition-case nil
+      (condition-case err
           (apply fn args)
-        (error nil)))))
+        (error (etaf--warn-error 'activity-hook err))))))
 
 (defun etaf-activity--state-rank (state)
   "Return sort rank for activity STATE (smaller ranks earlier)."

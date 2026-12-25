@@ -24,6 +24,9 @@
 
 (defvar etaf--runtimes)
 
+(defvar-local etaf--keys-runtime nil
+  "Buffer-local mounted Runtime owning this buffer's keyboard slot.")
+
 ;;;; O(1) Scope Stack Composition
 
 (defun etaf--keys-compile-layers-map (runtime)
@@ -275,7 +278,7 @@
         base))))
 
 (defun etaf--keys-guard-match-p (guard live-p pt tick rev focus scope state
-                                       ext-rev win-w help-p)
+                                       ext-rev help-p)
   "Return non-nil when pre-allocated scalar vector GUARD matches live inputs."
   (and (vectorp guard)
        (eq  (aref guard 0) live-p)
@@ -286,20 +289,19 @@
        (eq  (aref guard 5) scope)
        (eq  (aref guard 6) state)
        (eql (aref guard 7) ext-rev)
-       (eql (aref guard 8) win-w)
-       (eql (aref guard 9) etaf--keys-options-epoch)
-       (eq  (aref guard 10) etaf-direction-scheme)
-       (eq  (aref guard 11) etaf-key-control-directions)
-       (eq  (aref guard 12) etaf-key-standard-actions)
-       (eq  (aref guard 13) etaf-key-app-overrides)
-       (eq  (aref guard 14) help-p)))
+       (eql (aref guard 8) etaf--keys-options-epoch)
+       (eq  (aref guard 9) etaf-direction-scheme)
+       (eq  (aref guard 10) etaf-key-control-directions)
+       (eq  (aref guard 11) etaf-key-standard-actions)
+       (eq  (aref guard 12) etaf-key-app-overrides)
+       (eq  (aref guard 13) help-p)))
 
 (defun etaf--keys-guard-store (runtime live-p pt tick rev focus scope state
-                                       ext-rev win-w help-p)
-  "Update RUNTIME's pre-allocated 15-slot scalar guard vector in place."
+                                       ext-rev help-p)
+  "Update RUNTIME's pre-allocated 14-slot scalar guard vector in place."
   (let ((g (or (etaf-runtime-key-sync-guard runtime)
                (setf (etaf-runtime-key-sync-guard runtime)
-                     (make-vector 15 nil)))))
+                     (make-vector 14 nil)))))
     (aset g 0 live-p)
     (aset g 1 pt)
     (aset g 2 tick)
@@ -308,13 +310,12 @@
     (aset g 5 scope)
     (aset g 6 state)
     (aset g 7 ext-rev)
-    (aset g 8 win-w)
-    (aset g 9 etaf--keys-options-epoch)
-    (aset g 10 etaf-direction-scheme)
-    (aset g 11 etaf-key-control-directions)
-    (aset g 12 etaf-key-standard-actions)
-    (aset g 13 etaf-key-app-overrides)
-    (aset g 14 help-p)))
+    (aset g 8 etaf--keys-options-epoch)
+    (aset g 9 etaf-direction-scheme)
+    (aset g 10 etaf-key-control-directions)
+    (aset g 11 etaf-key-standard-actions)
+    (aset g 12 etaf-key-app-overrides)
+    (aset g 13 help-p)))
 
 (defun etaf--keys-sync (runtime &optional force)
   "Synchronize RUNTIME's `etaf--keys-alist' slot in O(1) when scope changes."
@@ -332,11 +333,6 @@
                (scope (and live (ebox-focus-scope buffer)))
                (state (or (etaf-runtime-key-state runtime) 'navigation))
                (ext-rev (or (etaf-runtime-key-ext-rev runtime) 0))
-               (sel (selected-window))
-               (win (if (eq (window-buffer sel) buffer)
-                        sel
-                      (get-buffer-window buffer nil)))
-               (win-w (if win (window-total-width win) -1))
                (help-p (and (functionp etaf-keys-help-active-function)
                             (funcall etaf-keys-help-active-function runtime)
                             t)))
@@ -344,10 +340,9 @@
                        (etaf-runtime-key-cache-sig runtime)
                        (etaf--keys-guard-match-p
                         (etaf-runtime-key-sync-guard runtime)
-                        live-p pt tick rev focus scope state ext-rev win-w
-                        help-p))
+                        live-p pt tick rev focus scope state ext-rev help-p))
             (etaf--keys-guard-store
-             runtime live-p pt tick rev focus scope state ext-rev win-w help-p)
+             runtime live-p pt tick rev focus scope state ext-rev help-p)
             (let* ((session-map (etaf-runtime-ext-get runtime 'key-session-map))
                    (chain (and live (eq state 'navigation)
                                (etaf--keys-chain runtime)))
@@ -440,6 +435,12 @@ When FORCE is non-nil, bypass the scope cache signature."
                  (etaf--keys-sync runtime t)))
              etaf--runtimes)))
 
+;;;###autoload
+(defun etaf-keys-rebuild-base-maps ()
+  "Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes."
+  (etaf--keys-rebuild-base-maps)
+  (etaf--keys-sync-all))
+
 (defun etaf--keys-set-state (runtime state &optional session-map)
   "Transition RUNTIME's single keyboard slot to STATE with SESSION-MAP."
   (when (and runtime (etaf-runtime-mounted-p runtime))
@@ -453,16 +454,30 @@ When FORCE is non-nil, bypass the scope cache signature."
         (etaf--keys-ensure-ascii-input runtime)))))
 
 (defun etaf--keys-post-command ()
-  "Keep the current Runtime buffer's keymap scope synchronized after commands."
-  (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+  "Synchronize the current buffer's keymap only when point or state drifted."
+  (when-let* ((runtime etaf--keys-runtime))
     (when (etaf-runtime-mounted-p runtime)
-      (etaf--keys-sync runtime))))
+      (let ((g (etaf-runtime-key-sync-guard runtime)))
+        (unless (and g
+                     (etaf-runtime-key-cache-sig runtime)
+                     (eql (aref g 1) (point))
+                     (eql (aref g 3) (etaf-runtime-rev runtime))
+                     (eq  (aref g 6) (or (etaf-runtime-key-state runtime)
+                                         'navigation))
+                     (eql (aref g 7) (or (etaf-runtime-key-ext-rev runtime) 0))
+                     (eql (aref g 8) etaf--keys-options-epoch)
+                     (eq  (aref g 9) etaf-direction-scheme)
+                     (eq  (aref g 10) etaf-key-control-directions)
+                     (eq  (aref g 11) etaf-key-standard-actions)
+                     (eq  (aref g 12) etaf-key-app-overrides))
+          (etaf--keys-sync runtime))))))
 
 ;;;; Lifecycle & focus hooks (zero flush/scroll/timer hooks)
 
 (defun etaf--keys-install (runtime)
   "Install RUNTIME's single keyboard emulation slot and minimal hooks."
   (with-current-buffer (etaf-runtime-buffer runtime)
+    (setq-local etaf--keys-runtime runtime)
     (add-hook 'ebox-focus-change-functions #'etaf--keys-focus-change nil t)
     (add-hook 'pre-command-hook #'etaf--keys-pre-command nil t)
     (add-hook 'post-command-hook #'etaf--keys-post-command nil t)
@@ -481,6 +496,7 @@ When FORCE is non-nil, bypass the scope cache signature."
   (let ((buffer (etaf-runtime-buffer runtime)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
+        (kill-local-variable 'etaf--keys-runtime)
         (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
         (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
         (remove-hook 'post-command-hook #'etaf--keys-post-command t)
@@ -650,15 +666,12 @@ When FORCE is non-nil, bypass the scope cache signature."
             1)
         0))))
 
-(setq etaf--keys-sync-all-function #'etaf--keys-sync-all
+(setq etaf--keys-rebuild-base-maps-function #'etaf-keys-rebuild-base-maps
       etaf-behavior--move-bindings-function #'etaf--keys-move-bindings
       etaf-behavior--resize-bindings-function #'etaf--keys-resize-bindings
-      etaf--keymap-prop-validate-function #'etaf--keymap-prop-validate
-      etaf--keys-validate-function #'etaf--keys-validate
       etaf--keys-install-function #'etaf--keys-install
       etaf--keys-uninstall-function #'etaf--keys-uninstall
       etaf--keys-sync-function #'etaf--keys-sync
-      etaf--keys-scope-root-function #'etaf--keys-scope-root
       etaf--keys-set-state-function #'etaf--keys-set-state)
 
 (provide 'etaf-keys)

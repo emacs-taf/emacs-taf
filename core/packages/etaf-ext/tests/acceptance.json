@@ -5,6 +5,7 @@
     "lisp",
     "tests",
     "../ebox",
+    "../ekp",
     "../ecss",
     "../etaf",
     "../etaf-ui",

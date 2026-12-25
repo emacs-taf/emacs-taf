@@ -40,29 +40,23 @@ names the input for `etaf-text-input-begin'."
                                            bind value on-change))
          (text (or (etaf-ui--reactive-value (car input)) ""))
          (change (cdr input))
-         (target (or ref field-ref))
-         (muted (etaf-ui--style-token :ui-muted-fg)))
+         (target (or ref field-ref)))
     (etaf-node
      'flex
      (list :class "etaf-search-field" :role 'search :tab-index -1
-           :flex-direction 'row :align-items 'center
-           :width width :min-width '(ch 0) :flex-shrink 1
+           :width width
            :flex-grow (if (eq width 'stretch) 1 0)
            :flex-basis (when (eq width 'stretch) '(ch 0))
-           :column-gap '(ch 1) :padding-inline '(ch 2) :padding-block '(lh 0.5)
-           :border-radius '(px 16) :pointer 'text
-           :background-color (etaf-ui--style-token :ui-search-bg)
-           :color (etaf-ui--style-token :ui-search-fg)
+           :pointer 'text
            :on-press (lambda () (etaf-text-input-begin runtime target)))
      (delq
       nil
       (list
        (and icon
-            (etaf-node 'box (list :flex-shrink 0 :color muted)
+            (etaf-node 'box '(:class "etaf-search-field-icon")
                        (list (etaf-ui-icon 'search :min-width 1))))
        (etaf-node
-        'box (list :flex-grow 1 :flex-shrink 1 :flex-basis '(ch 0)
-                   :min-width '(ch 0))
+        'box '(:class "etaf-search-field-input")
         (list (etaf-node
                'etaf-text-input
                (list :value text :on-change change :label placeholder
@@ -71,7 +65,7 @@ names the input for `etaf-text-input-begin'."
                      :on-cancel on-cancel :keys keys :ref target)
                nil)))
        (and (not (string-empty-p text))
-            (etaf-node 'box (list :flex-shrink 0 :color muted :pointer 'hand)
+            (etaf-node 'box '(:class "etaf-search-field-clear" :pointer hand)
                        (list (etaf-ui-icon
                               'close :min-width 1 :help-echo "Clear"
                               :on-press (lambda ()
@@ -79,7 +73,19 @@ names the input for `etaf-text-input-begin'."
                                             (etaf-text-input-end 'blur))
                                           (funcall change "")
                                           (when on-clear (funcall on-clear))
-                                          (etaf-text-input-begin runtime target)))))))))))
+                                          (etaf-text-input-begin runtime target))))))))))
+  :styles
+  (("&" :flex-direction row :align-items center
+        :min-width (ch 0) :flex-shrink 1
+        :column-gap (ch 1) :padding-inline (ch 2) :padding-block (lh 0.5)
+        :border-radius (px 16)
+        :background-color (etaf-theme-token :ui-search-bg "#EEF2F6")
+        :color (etaf-theme-token :ui-search-fg "#16202C"))
+   (".etaf-search-field-icon, .etaf-search-field-clear"
+    :flex-shrink 0
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-search-field-input"
+    :flex-grow 1 :flex-shrink 1 :flex-basis (ch 0) :min-width (ch 0))))
 
 (provide 'etaf-ui-field)
 ;;; etaf-ui-field.el ends here

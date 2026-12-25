@@ -35,7 +35,11 @@ hex form is read directly instead of through it."
   (when (stringp color)
     (cond
      ((string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" color) (upcase color))
-     (t (when-let* ((channels (ignore-errors (color-name-to-rgb color))))
+     ((or (string-empty-p color) (string-prefix-p "unspecified" color)) nil)
+     (t (when-let* ((frame (selected-frame))
+                    (channels (if (window-system frame)
+                                  (color-name-to-rgb color frame)
+                                (tty-color-values color frame))))
           (when (cl-every #'numberp channels)
             (apply #'format "#%02X%02X%02X"
                    (mapcar (lambda (channel)

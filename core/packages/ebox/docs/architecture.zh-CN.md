@@ -14,7 +14,7 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 
 | 模块 | 职责 |
 | --- | --- |
-| `ebox-text-metrics.el` | 像素宽度测量、CJK/禁则判定、Unicode 字素簇切分、窗口可用宽度计算与防抖显示变更监听。 |
+| `ebox-text-metrics.el` | 薄适配层，将像素宽度测量、CJK/禁则判定、Unicode 字素簇切分、窗口可用宽度计算与防抖显示变更监听委托给 `ekp-text-metrics-*`。 |
 | `ebox-size.el` | 纯验证与解析 `(unit number)` 长度和尺寸函数。 |
 | `ebox-style-schema.el` | 样式属性定义、别名、简写拆分/展开与规范化表。 |
 | `ebox-style.el` | 值校验器、ECSS 包注册与样式编译。 |
@@ -24,8 +24,9 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 | `ebox-kitty.el` | Kitty 终端图形协议探测、Unicode placeholder 栅格与终端实时视频帧流。 |
 | `ebox-image.el` | 图片准备、converter 协议、不可变 raster cache 与亮度合成。 |
 | `ebox-node.el` | Retained node record、分块子序列、O(1) ECSS 结构/兄弟适配器、dirty 失效、批处理与公开 DOM 变更。 |
-| `ebox-node-style.el` | Hash-consed computed-style 级联、face interning、author DSL 构建（`ebox-build`）与样式检查。 |
-| `ebox-inline.el` | `ebox-geo`/`ebox-para` 记录、行内片段构建、基于 `ebox-text-metrics` 的禁则折行与像素级文本切分。 |
+| `ebox-node-style.el` | Hash-consed computed-style 级联、悬停重算判定、face interning 与 author DSL 构建（`ebox-build`）。 |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` 记录、行内片段构建、禁则折行与像素级文本切分。 |
+| `ebox-inline-optimal.el` | 基于 `ekp-layout-plan` 的 `:wrap-mode optimal` Knuth-Plass 段落最优折行与两端对齐。 |
 | `ebox-damage.el` | 浮层宿主登记、锚定定位、行缓存失效与 root-line edit 规划。 |
 | `ebox-layout.el` | 固有尺寸、布局缓存、block/flow/column/row/image 布局与容器分发钩子。 |
 | `ebox-relayout.el` | 局部重排、堆叠容器增量插删与静止浮层内部 damage 保留。 |
@@ -35,7 +36,7 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 | `ebox-paint.el` | 行组合、图片背景合成、按 z-index 排序的浮层拼接与行首 strut。 |
 | `ebox-writer.el` | `ebox-mount` 记录、稀疏行锚点、位置跟踪与片段级增量 buffer 差分写入。 |
 | `ebox-buffer.el` | Mount 生命周期、显示本地变量所有权、画布/fringe 背景同步、`ebox--layout-ctx` flush 编排、viewport 测量与 refit。 |
-| `ebox-query.el` | 几何、盒模型度量、行区间、边界、绘制快照、预排序浮层遮挡缓存、命中测试与 ECSS 选择器查询。 |
+| `ebox-query.el` | 几何、盒模型度量、行区间、边界、绘制快照、预排序浮层遮挡缓存、零分配命中测试、样式检查与 ECSS 选择器查询。 |
 | `ebox-viewport.el` | 基于 `ebox--tm-watch-display` 的窗口尺寸、文本缩放、主题与字体变更桥接（随存活 mount 启停）。 |
 | `ebox-scroll.el` | 交互派生选择器状态、节点存活判定、容器滚动、滚轮分发与双指横向滑动手势。 |
 | `ebox-focus.el` | 焦点组、原生 `:focus-scope`（`local` 与 `modal`）、Tab 顺序、方向焦点与 `ebox-call-with-input`。 |
@@ -141,7 +142,7 @@ layout 产生 geometry；paint 按 root line 懒组合。node line 是由 margin
 
 hover 反馈需要知道指针位置，但 buffer 常驻 `track-mouse` 会把整个 frame 的移动都变成输入，包括移到别的窗口上的移动；命令循环随后会带着这个 buffer 执行那个窗口的 `mouse-movement` 绑定。Ebox 因此在每个 hover 目标上画一个 `help-echo` 探针：Emacs 不需要 `track-mouse` 就会在指针移动时调用它，它绘制进入状态并启动一个短的指针守卫。守卫在拥有该窗口的 frame 内解析指针位置：用 `mouse-pixel-position` 减 `window-pixel-edges`，两者都相对同一个 frame；不要拿指针相对整个显示器的位置去减窗口报告的绝对边缘。子 frame 可能相对父 frame 摆放，而它报告的绝对边缘不含那段原点，两个坐标系一混，命中判定就会落到指针下面几行而不是指针所指的那一行。守卫只在仍有反馈可画时跟着指针，指针离开后恢复原状，再次进入仍由同一个探针接手。每段的原始帮助保存在 `ebox-help-echo` 中并由探针返回，echo area 与 tooltip 的输出因此不变。所有状态 face 都遵循这条规则：状态样式只声明它要改的属性，原生 face 复述节点自己的墨色、字重、斜体与装饰；静止 face 是共享并 intern 的对象，状态 face 先复制再叠加覆盖。样式变化因此会清掉装饰缓存并重建 face，而不是保留上一次的颜色。替换声明属性时立即清空缓存，包括不再组合新行的隐藏节点；节点或声明能力退役后，没有全局缓存继续持有这些包含回调的交互属性。
 
-原生 mouse-face 区间遇到中间穿插内容就会断开。指针移动时因此会在悬停节点边界内的全部匹配片段上附加临时 face overlay，让并排多行元素整体高亮而不波及相邻区域。在同一目标内移动不做额外工作；flush 发布时只刷新该目标的片段，不重建布局或文本。离开 buffer、关闭 buffer mode 或杀掉 buffer 时释放这些临时绘制。
+仅含纯 face 属性的 `:hover-style` 且无 `:hover` ECSS 选择器时，完全交由 Emacs C 层 `mouse-face` 原生渲染：Ebox 不挂载 `help-echo` 探针、不启动守卫定时器，指针移动不触发任何样式重算或 buffer 行重写。只有携带 `:hover-content`、`:hover` 回调、非 face 悬停绘制属性（`:border-color`、`:opacity`、`:box-shadow`、`:transform`、`:background-gradient`）、外部 `:paint-target` 挂载或命中 `:hover` ECSS 规则的目标才安装 `help-echo` 探针与短周期指针守卫，并在指针离开后恢复原状。
 
 overlay 拼接进它覆盖的行时不做字符串连接。`ebox--split-parts` 在 overlay 的像素列处切分底层 parts；跨越切点的 string 变为按宽度截取的 substring 加边缘空白（空白保留被切单元除 `display` 外的属性，交互因此不丢失），组合出的 string 把像素宽度记录在 `ebox--part-widths` 中，后续拼接无需重新测量。没有边框的 overlay 行保持为 part list，因此移动 overlay 的成本是覆盖行数乘以各行的 part 数。
 

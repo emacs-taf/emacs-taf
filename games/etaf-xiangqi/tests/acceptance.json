@@ -6,6 +6,7 @@
     "../etaf-ui",
     "../etaf",
     "../ebox",
+    "../ekp",
     "../ecss"
   ],
   "support": []

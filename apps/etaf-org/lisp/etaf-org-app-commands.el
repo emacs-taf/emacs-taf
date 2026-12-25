@@ -61,8 +61,7 @@ rely solely on `M-x' / `M-X' interactive commands or your own bindings."
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
         (when-let* ((session (etaf-app-state)))
-          (when (and (listp session)
-                     (etaf-ref-p (plist-get session :document))
+          (when (and (etaf-org--session-p session)
                      (not (memq session seen))
                      (eq (etaf-org--read session :theme-mode) 'auto))
             (push session seen)
@@ -85,7 +84,7 @@ rely solely on `M-x' / `M-X' interactive commands or your own bindings."
 (defun etaf-org--current-session ()
   "Return the preview session of the current buffer."
   (let ((state (etaf-app-state)))
-    (if (and (listp state) (etaf-ref-p (plist-get state :document)))
+    (if (etaf-org--session-p state)
         state
       (user-error "Not an ETAF org preview buffer"))))
 
@@ -100,7 +99,7 @@ rely solely on `M-x' / `M-X' interactive commands or your own bindings."
           (cl-find-if
            (lambda (buf)
              (when-let* ((st (and (buffer-live-p buf) (etaf-app-state buf)))
-                         ((listp st))
+                         ((etaf-org--session-p st))
                          (bf (plist-get st :file)))
                (equal (etaf-org--canonical-file bf) target)))
            (buffer-list))))))

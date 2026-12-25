@@ -117,5 +117,97 @@
     (etaf-unmount runtime)
     (should-not (etaf-text-input-active-p))))
 
+(etaf-define-component etaf-ui-control-theme-test--styles-probe (&key theme size)
+  "Probe declarative `:styles' theme resolution and `:focus' cascade rank."
+  :setup (etaf-theme-provide theme)
+  :view
+  (column :width '(ch 50)
+    (etaf-ui-label :ref 'muted-lbl :text "MutedCaption" :variant 'muted)
+    (etaf-ui-edge-panel :ref 'edge-pnl :title "EdgeTitle" :status "Ready"
+      (etaf-ui-label :text "Body"))
+    (row :height '(lh 1)
+      (box :width (list 'px (etaf-value size)) "Pane")
+      (etaf-ui-pane-resizer :ref 'resizer :size size
+                            :on-change (lambda (w) (etaf-set-value size w))))))
+
+(defun etaf-ui-control-theme-test--face-val (pos attr)
+  "Extract ATTR (`:foreground' or `:background') from `face' at buffer POS."
+  (let ((face (get-text-property pos 'face)))
+    (cl-labels ((pick (f)
+                  (cond ((null f) nil)
+                        ((and (consp f) (keywordp (car f))) (plist-get f attr))
+                        ((listp f) (cl-some #'pick f))
+                        (t nil))))
+      (pick face))))
+
+(ert-deftest etaf-ui-declarative-styles-resolve-theme-and-focus-rank ()
+  "Migrated `:styles' components react to Theme changes without inline overrides crushing `:focus'."
+  (let ((buffer (generate-new-buffer " *declarative-styles-test*"))
+        (theme (etaf-ref '(:ui-muted-fg "#617283"
+                           :ui-panel-bg "#121a24"
+                           :ui-panel-fg "#e4ebf3"
+                           :ui-panel-border "#334455"
+                           :ui-divider-bg "#2a3542"
+                           :ui-accent "#4488ee"
+                           :ui-accent-soft-bg "#1d3557")))
+        (size (etaf-ref 20)))
+    (unwind-protect
+        (progn
+          (etaf-mount buffer
+                      (etaf-view
+                       (etaf-ui-control-theme-test--styles-probe
+                        :theme theme :size size))
+                      '(:viewport-width 600 :viewport-height 16))
+          (let ((rt (etaf-runtime-for-buffer buffer)))
+            ;; No inline `:color' or `:background-color' on migrated roots.
+            (should-not (plist-get (etaf-runtime-host-props-for rt 'muted-lbl)
+                                   :color))
+            (should-not (plist-get (etaf-runtime-host-props-for rt 'edge-pnl)
+                                   :background-color))
+            (should-not (plist-get (etaf-runtime-host-props-for rt 'resizer)
+                                   :background-color))
+            (with-current-buffer buffer
+              (let ((pos (save-excursion
+                           (goto-char (point-min))
+                           (search-forward "MutedCaption")
+                           (match-beginning 0))))
+                (should (equal "#617283"
+                               (etaf-ui-control-theme-test--face-val
+                                pos :foreground))))
+              ;; Unfocused `etaf-ui-pane-resizer' paints `:ui-divider-bg' via `:styles'.
+              (let ((rpos (etaf-host-ref-position rt 'resizer)))
+                (should rpos)
+                (should (equal "#2a3542"
+                               (etaf-ui-control-theme-test--face-val
+                                rpos :foreground))))
+              ;; Focusing `etaf-ui-pane-resizer' activates `&:focus' in `:styles'.
+              (etaf-focus rt 'resizer)
+              (etaf-runtime-flush rt)
+              (let ((rpos (etaf-host-ref-position rt 'resizer)))
+                (should rpos)
+                (should (equal "#4488ee"
+                               (etaf-ui-control-theme-test--face-val
+                                rpos :foreground))))
+              ;; Updating Theme ref restyles `:styles' rules and `&:focus' live.
+              (setf (etaf-value theme)
+                    (plist-put (plist-put (copy-sequence (etaf-value theme))
+                                          :ui-muted-fg "#995522")
+                               :ui-accent "#ee7733"))
+              (etaf-runtime-flush rt)
+              (let ((pos (save-excursion
+                           (goto-char (point-min))
+                           (search-forward "MutedCaption")
+                           (match-beginning 0)))
+                    (rpos (etaf-host-ref-position rt 'resizer)))
+                (should (equal "#995522"
+                               (etaf-ui-control-theme-test--face-val
+                                pos :foreground)))
+                (should (equal "#ee7733"
+                               (etaf-ui-control-theme-test--face-val
+                                rpos :foreground)))))))
+      (when-let* ((rt (etaf-runtime-for-buffer buffer)))
+        (etaf-unmount rt))
+      (kill-buffer buffer))))
+
 (provide 'etaf-ui-theme-tokens-tests)
 ;;; etaf-ui-theme-tokens-tests.el ends here

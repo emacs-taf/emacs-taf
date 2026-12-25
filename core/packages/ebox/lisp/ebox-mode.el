@@ -302,7 +302,7 @@
           (if (and (numberp sw) (> sw 1.0))
               (> sw threshold)
             (let ((w (or (plist-get (cdr img) :width)
-                         (and (display-graphic-p)
+                         (and (window-system (selected-frame))
                               (fboundp 'image-size)
                               (condition-case nil
                                   (car (image-size img t))

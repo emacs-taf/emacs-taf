@@ -96,7 +96,7 @@ ON-CHANGE receives (YEAR MONTH DAY)."
          (row-views
           (mapcar
            (lambda (calendar-row)
-             (etaf-node 'row (list :item-gap '(ch 1))
+             (etaf-node 'row '(:class "etaf-calendar-row")
                         (mapcar (lambda (day)
                                   (etaf-ui--calendar-day-node
                                    day year number name value on-change))
@@ -104,16 +104,18 @@ ON-CHANGE receives (YEAR MONTH DAY)."
            rows)))
     (etaf-node
      'column
-     (list :class "etaf-calendar" :width 'stretch :item-gap '(lh 1)
-           :focus-group 'grid)
+     (list :class "etaf-calendar" :focus-group 'grid)
      (append
-      (list (etaf-node 'row (list :item-gap '(ch 1))
+      (list (etaf-node 'row '(:class "etaf-calendar-row")
                        (list (etaf-node 'etaf-ui-label (list :text label :variant 'strong) nil)
                              (etaf-node 'etaf-ui-label
                                         (list :text (format "%s %d" name year)
                                               :variant 'muted) nil)))
-            (etaf-node 'row (list :item-gap '(ch 1)) week-views))
-      row-views))))
+            (etaf-node 'row '(:class "etaf-calendar-row") week-views))
+      row-views)))
+  :styles
+  (("&" :width stretch :item-gap (lh 1))
+   (".etaf-calendar-row" :item-gap (ch 1))))
 
 (provide 'etaf-ui-date)
 ;;; etaf-ui-date.el ends here

@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'macroexp)
 (require 'etaf-reactive)
+(require 'etaf-context)
 (require 'etaf-view)
 (require 'etaf-compiler)
 
@@ -162,8 +163,6 @@ or refresh its captured values, even when its source text is unchanged."
     (signal 'wrong-type-argument (list 'functionp function)))
   (let ((etaf--allow-component-redefinition t))
     (funcall function)))
-
-(declare-function etaf-theme-token-p "etaf-context" (value))
 
 (defun etaf--slot-composable-children (name content)
   "Return NAME's CONTENT as caller-owned composable children."

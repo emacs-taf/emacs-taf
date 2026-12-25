@@ -309,10 +309,11 @@ policy; callbacks request caller-owned transitions."
                (list :class (etaf-ui--class-value
                              "etaf-window-controls" nil class)
                      :role 'toolbar :aria-label "Window controls"
-                     :focus-group 'horizontal
-                     :width 'max-content :height '(lh 1)
-                     :align-items 'center :column-gap '(ch 0.15))
-               actions)))
+                     :focus-group 'horizontal)
+               actions))
+  :styles
+  (("&" :width max-content :height (lh 1)
+        :align-items center :column-gap (ch 0.15))))
 
 (etaf-define-component etaf-ui--window-title-surface
     (&key title active title-font-size font-family)
@@ -322,17 +323,20 @@ updates rather than title-bar re-renders."
   :view
   ;; Equal fixed side columns keep the title at the geometric center without
   ;; a positioned child, preserving Ebox's host line-height invariant.
-  (box :width 'stretch :height '(lh 1)
-       :flex-grow 1 :flex-basis '(px 0)
-       :min-width '(px 0) :text-align 'center
-       :font-weight 'bold
-       :color (if (etaf-ui--reactive-value active)
-                  (etaf-ui--style-token :ui-window-title-active-fg)
-                (etaf-ui--style-token :ui-window-title-fg))
+  (box :class (if (etaf-ui--reactive-value active)
+                  "etaf-window-title active"
+                "etaf-window-title")
        (text :font-size title-font-size :font-family font-family
              ;; A reactive title is read like a reactive Label text; passing
              ;; the source through would reach the Text Host as an object.
-             (expr (etaf-ui--text-value title)))))
+             (expr (etaf-ui--text-value title))))
+  :styles
+  (("&" :width stretch :height (lh 1)
+        :flex-grow 1 :flex-basis (px 0)
+        :min-width (px 0) :text-align center :font-weight bold
+        :color (etaf-theme-token :ui-window-title-fg "#7B8794"))
+   ("&.active"
+    :color (etaf-theme-token :ui-window-title-active-fg "#16202C"))))
 
 (defun etaf-ui--window-title-style ()
   "Return the presentation shared by a title bar and its corner resize cells.
@@ -390,7 +394,6 @@ is nil to inherit typography, or a size ratio (1 is body text)."
                      "a scalar hover group key" 'etaf-ui-window-chrome))
   :render
   (let* ((group (or group ref 'etaf-ui-window-controls))
-         (title-style (etaf-ui--window-title-style))
          (extra-actions (append (etaf-current-slot 'actions)
                                 (etaf-current-slot 'default)))
          (left-actions
@@ -409,9 +412,7 @@ is nil to inherit typography, or a size ratio (1 is body text)."
                            :font-family font-family)
                      nil))
          (right-actions
-          (etaf-node 'flex
-                     (list :width '(ch 10) :height '(lh 1) :flex-shrink 0
-                           :align-items 'center :justify-content 'end)
+          (etaf-node 'flex '(:class "etaf-window-chrome-actions")
                      extra-actions))
          (children (list (etaf-node 'text nil (list " "))
                          left-actions title-node right-actions)))
@@ -421,18 +422,22 @@ is nil to inherit typography, or a size ratio (1 is body text)."
      (flex :class (etaf-ui--class-value "etaf-window-chrome"
                                         (etaf-ui--window-mode mode) class)
            :role 'heading :ref ref
-           :width 'stretch
-           :height '(lh 1) :z-index 30
            :font-size title-font-size :font-family font-family
            :pointer 'hand :drag-lock-modifier drag-lock-modifier
-           :align-items 'center :justify-content 'center
-           :padding '((lh 0) (ch 0))
-           :background-color (plist-get title-style :background-color)
-           :color (plist-get title-style :color)
-           :border-bottom (plist-get title-style :border-bottom)
            :on-drag on-move
            :use use
-           (expr children)))))
+           (expr children))))
+  :styles
+  (("&" :width stretch :height (lh 1) :z-index 30
+        :align-items center :justify-content center
+        :padding ((lh 0) (ch 0))
+        :background-color (etaf-theme-token :ui-window-title-bg "#F7F9FC")
+        :color (etaf-theme-token :ui-window-title-fg "#7B8794")
+        :border-bottom-width (px 1) :border-bottom-style solid
+        :border-bottom-color (etaf-theme-token :ui-window-border "#D6DEE7"))
+   (".etaf-window-chrome-actions"
+    :width (ch 10) :height (lh 1) :flex-shrink 0
+    :align-items center :justify-content end)))
 
 (etaf-define-component etaf-ui-resizable-panel
     (&key (x '(px 0)) (y '(lh 0)) width height (position 'absolute)
@@ -504,8 +509,7 @@ or a size ratio (1 is body text); FONT-FAMILY likewise inherits when nil."
                      (or (null font-family) (stringp font-family))
                      "a string or nil" 'etaf-ui-resizable-panel))
   :render
-  (let* ((theme (etaf-ui--style-tokens :ui-window-fg :ui-window-bg :ui-window-border))
-         (content (etaf-current-slot 'default))
+  (let* ((content (etaf-current-slot 'default))
          (header (etaf-current-slot 'header))
          (edges (and resizable (or on-resize resize-use) resize-edges))
          (framed (or header edges)))
@@ -524,17 +528,19 @@ or a size ratio (1 is body text); FONT-FAMILY likewise inherits when nil."
           :max-width (etaf-ui--reactive-value max-width)
           :min-height (etaf-ui--reactive-value min-height)
           :max-height (etaf-ui--reactive-value max-height)
-          :color (plist-get theme :ui-window-fg)
-          :background-color (plist-get theme :ui-window-bg)
           :font-size font-size :font-family font-family
-          :border (etaf-ui--style-border (plist-get theme :ui-window-border))
           :overflow (or overflow 'hidden) :ref ref :role (or role 'region)
           :on-drag on-move :use use :id id :drag-lock-modifier drag-lock-modifier
           (expr (if framed
                     (etaf-ui--panel-frame content edges on-resize
                                          resize-refs resize-use header header-style
                                          drag-lock-modifier full-bleed)
-                  content))))))
+                  content)))))
+  :styles
+  (("&" :color (etaf-theme-token :ui-window-fg "#16202C")
+        :background-color (etaf-theme-token :ui-window-bg "#FFFFFF")
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-window-border "#D6DEE7"))))
 
 (defun etaf-ui--window-keys (title-ref movable handle-refs edges)
   "Return window-wide `:keys' that move TITLE-REF and resize through handles.
@@ -747,12 +753,20 @@ in the theme accent color and steps the width one column per Left or
 Right press.  The width stays caller-owned; REF reaches the rendered
 divider so callers can focus or address it."
   :styles
-  (("&:focus"
+  (("&" :height stretch :flex-shrink 0)
+   ("&.line-right"
+    :border-left-width (px 1) :border-left-style solid
+    :border-left-color (etaf-theme-token :ui-divider-bg "#DCE3EB"))
+   ("&.line-left"
+    :border-right-width (px 1) :border-right-style solid
+    :border-right-color (etaf-theme-token :ui-divider-bg "#DCE3EB"))
+   ("&:focus"
     :background-color (etaf-theme-token :ui-accent-soft-bg "#E8EFFD")
     :border-left-color (etaf-theme-token :ui-accent "#2563EB")
-    :border-right-color (etaf-theme-token :ui-accent "#2563EB")))
-  :bindings ((origin (list nil))
-             (focused (etaf-ref nil)))
+    :border-right-color (etaf-theme-token :ui-accent "#2563EB"))
+   ("&.no-line:focus"
+    :background-color (etaf-theme-token :ui-accent "#2563EB")))
+  :bindings ((origin (list nil)))
   :validate
   (progn
     (etaf-check-prop :side side (memq side '(left right)) "left or right"
@@ -764,30 +778,23 @@ divider so callers can focus or address it."
       (etaf-check-prop :bound bound (or (null bound) (numberp bound))
                        "a pixel count or nil" 'etaf-ui-pane-resizer)))
   :render
-  (let* ((is-focused (etaf-value focused))
-         (bg (if is-focused
-                 (etaf-ui--style-token (if line :ui-accent-soft-bg :ui-accent))
-               background))
-         (line-color (if is-focused
-                         (etaf-ui--style-token :ui-accent)
-                       (etaf-ui--style-token :ui-divider-bg)))
-         (width (lambda (gesture)
-                  (let* ((dx (car (plist-get gesture :delta)))
-                         (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
-                    (round (min (or max next) (max (or min next) next)))))))
+  (let ((width (lambda (gesture)
+                 (let* ((dx (car (plist-get gesture :delta)))
+                        (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
+                   (round (min (or max next) (max (or min next) next))))))
+        (cls (concat "etaf-pane-resizer "
+                     (if line
+                         (if (eq side 'right) "line-right" "line-left")
+                       "no-line"))))
     (etaf-node
      'box
      (append
-      (list :class "etaf-pane-resizer" :role 'separator
+      (list :class cls :role 'separator
             :ref ref
             :aria-label "Resize pane" :pointer 'hdrag
             :aria-orientation 'vertical
             :tab-index (when (or on-change on-end) 0)
             :width (if (> (car (etaf-ui--canvas-cell)) 1) '(px 5) '(px 1))
-            :height 'stretch :flex-shrink 0
-            :background-color bg
-            :on-focus-enter (lambda () (setf (etaf-value focused) t))
-            :on-focus-leave (lambda () (setf (etaf-value focused) nil))
             :on-drag
             (lambda (gesture)
               (pcase (plist-get gesture :phase)
@@ -800,12 +807,7 @@ divider so callers can focus or address it."
                        (setcar origin nil)
                        (when on-end (funcall on-end next))))))
                 ('cancel (setcar origin nil)))))
-      (and line
-           (if (eq side 'right)
-               (list :border-left-width '(px 1) :border-left-style 'solid
-                     :border-left-color line-color)
-             (list :border-right-width '(px 1) :border-right-style 'solid
-                   :border-right-color line-color))))
+      (when background (list :background-color background)))
      nil)))
 
 

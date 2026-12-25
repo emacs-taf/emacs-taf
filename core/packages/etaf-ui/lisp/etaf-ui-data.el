@@ -273,24 +273,26 @@ them the series' own range is used.  LABEL names the chart above it."
     (etaf-check-prop :height height (and (integerp height) (> height 0))
                      "a positive row count" 'etaf-ui-braille-chart))
   :render
-  (let* ((colours (etaf-ui--style-tokens :ui-accent :ui-muted-fg))
-         (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace")))
+  (let ((mono (or (face-attribute 'fixed-pitch :family nil t) "monospace")))
     (etaf-node
      'column
-     (list :class "etaf-braille-chart" :ref ref
-           :width (list 'ch width) :item-gap '(lh 0))
+     (list :class "etaf-braille-chart" :ref ref :width (list 'ch width))
      (append
       (when label
-        (list (etaf-node 'text
-                         (list :color (plist-get colours :ui-muted-fg))
+        (list (etaf-node 'text '(:class "etaf-braille-chart-label")
                          (list label))))
       (mapcar
        (lambda (row)
          (etaf-node 'text
-                    (list :font-family mono
-                          :color (plist-get colours :ui-accent))
+                    (list :class "etaf-braille-chart-row" :font-family mono)
                     (list row)))
-       (etaf-ui--braille-rows values width height min max))))))
+       (etaf-ui--braille-rows values width height min max)))))
+  :styles
+  (("&" :item-gap (lh 0))
+   (".etaf-braille-chart-label"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-braille-chart-row"
+    :color (etaf-theme-token :ui-accent "#2F6FE4"))))
 
 (provide 'etaf-ui-data)
 ;;; etaf-ui-data.el ends here

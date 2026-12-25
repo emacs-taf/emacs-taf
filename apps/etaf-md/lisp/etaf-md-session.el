@@ -53,15 +53,19 @@
       (etaf-set-value ref value))
     value))
 
+(defun etaf-md--session-p (state)
+  "Return non-nil when STATE is an `etaf-md' preview session plist."
+  (and (listp state)
+       (eq (plist-get state :session-kind) 'etaf-md)
+       (etaf-ref-p (plist-get state :document))
+       t))
+
 (defun etaf-md--preview-buffer-p (&optional buffer)
   "Return non-nil when BUFFER (default current) hosts an `etaf-md' preview."
   (let ((buf (or buffer (current-buffer))))
     (when (buffer-live-p buf)
       (with-current-buffer buf
-        (let ((state (etaf-app-state)))
-          (and (listp state)
-               (etaf-ref-p (plist-get state :document))
-               t))))))
+        (etaf-md--session-p (etaf-app-state))))))
 
 (defun etaf-md--preview-command-p (_symbol buffer)
   "Completion predicate limiting preview commands to active preview buffers."
@@ -70,8 +74,7 @@
 (defun etaf-md--current-session ()
   "Return the preview session of the current buffer."
   (let ((state (etaf-app-state)))
-    (if (and (listp state)
-             (etaf-ref-p (plist-get state :document)))
+    (if (etaf-md--session-p state)
         state
       (user-error "Not an ETAF markdown preview buffer"))))
 

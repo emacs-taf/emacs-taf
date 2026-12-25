@@ -553,7 +553,9 @@ A unit straddling X is replaced by spaces of the two partial widths."
           (setq pieces (ebox--push-pad pieces (ebox-cs-br cs)
                                        (ebox--border-face (ebox-cs-brc cs)))))
         (setq pieces (ebox--push-pad pieces (ebox--hpx (ebox-cs-mr cs) cs 0) parent-face)))))
-    (when (and (ebox-node-inter node) ebox--decorate-function)
+    (when (and ebox--decorate-function
+               (or (ebox-node-inter node)
+                   (ebox--node-scopes-use-hover-p node)))
       (let ((cell pieces))
         (while (and cell (not (eq cell mark)))
           (setcar (car cell) (funcall ebox--decorate-function node (caar cell)))
@@ -783,6 +785,8 @@ Absolutely positioned descendants stay dirty; their host lays them out."
     ((or 'right 'end) (max 0 free))
     (_ 0)))
 
+(defvar ebox-optimal-line-break-function)
+
 (defun ebox--layout-para (para width)
   "Wrap PARA's inline nodes to WIDTH pixels and cache its lines."
   (let* ((owner (ebox-para-owner para))
@@ -806,7 +810,13 @@ Absolutely positioned descendants stay dirty; their host lays them out."
           (aset lines 0 (if (> one width)
                             (car (ebox--split-at (ebox--join strings) width))
                           (ebox--join strings))))
-      (let ((broken (ebox--break-lines pieces width wrap clip))
+      (let ((broken (or (and (eq wrap 'optimal)
+                             (functionp ebox-optimal-line-break-function)
+                             (funcall ebox-optimal-line-break-function
+                                      pieces width align padface clip))
+                        (ebox--break-lines pieces width
+                                           (if (eq wrap 'optimal) 'word wrap)
+                                           clip)))
             (i 0))
         (setq lines (make-vector (length broken) nil))
         (dolist (line broken)

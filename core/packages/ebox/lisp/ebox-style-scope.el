@@ -19,7 +19,7 @@
                                 (:copier nil))
   "Shared author scope: a stable membership identity and one rule snapshot."
   identity stylesheet rules origin locality explicit-inherit
-  uses-id used-attrs mounted)
+  uses-id uses-hover used-attrs mounted)
 
 (defconst ebox-style--inherit-values
   (list (ecss-wide-value 'inherit) (ecss-important (ecss-wide-value 'inherit)))
@@ -41,6 +41,10 @@
 (defvar ebox-style--stylesheet-features-cache
   (make-hash-table :test #'eq :weakness 'key)
   "Weak cache mapping `ecss-stylesheet' to `(USES-ID . USED-ATTRS)'.")
+
+(defvar ebox-style--stylesheet-hover-cache
+  (make-hash-table :test #'eq :weakness 'key)
+  "Weak cache mapping `ecss-stylesheet' to `:hover' selector usage flag.")
 
 (defvar ebox-style--stylesheets (make-hash-table :test 'equal)
   "Compiled stylesheets keyed by (ORIGIN . RULES).")
@@ -114,6 +118,29 @@ positional pseudo-classes, and `[key=...]' attribute selectors."
          (when (consp sub)
            (ebox-style--selector-collect-features sub box)))))))
 
+(defun ebox-style--selector-uses-hover-p (selector)
+  "Return non-nil when validated SELECTOR inspects `:hover'."
+  (and (consp selector)
+       (if (eq (car selector) :state)
+           (equal (nth 1 selector) "hover")
+         (cl-some #'ebox-style--selector-uses-hover-p (cdr selector)))))
+
+(defun ebox-style--stylesheet-uses-hover-p (stylesheet)
+  "Return non-nil when STYLESHEET contains any rule matching `:hover'."
+  (let ((cached (gethash stylesheet ebox-style--stylesheet-hover-cache 'unset)))
+    (if (not (eq cached 'unset))
+        cached
+      (let ((found nil)
+            (rules (ecss-stylesheet-rules stylesheet)))
+        (while (and rules (not found))
+          (let ((rule (car rules)))
+            (when (or (ebox-style--selector-uses-hover-p (ecss-rule-selector rule))
+                      (when-let* ((sc (ecss-rule-scope rule)))
+                        (ebox-style--selector-uses-hover-p sc)))
+              (setq found t)))
+          (setq rules (cdr rules)))
+        (puthash stylesheet found ebox-style--stylesheet-hover-cache)))))
+
 (defun ebox-style--stylesheet-features (stylesheet)
   "Return cached `(USES-ID . USED-ATTRS)' pair for STYLESHEET."
   (or (gethash stylesheet ebox-style--stylesheet-features-cache)
@@ -164,6 +191,8 @@ positional pseudo-classes, and `[key=...]' attribute selectors."
               (ebox-style--stylesheet-explicit-inherit-p sheet)
               (ebox-style-scope-uses-id scope)
               (car features)
+              (ebox-style-scope-uses-hover scope)
+              (ebox-style--stylesheet-uses-hover-p sheet)
               (ebox-style-scope-used-attrs scope)
               (cdr features)
               (ebox-style-scope-mounted scope)
@@ -179,6 +208,11 @@ positional pseudo-classes, and `[key=...]' attribute selectors."
   "Return non-nil when Ebox style SCOPE contains an explicit `inherit' rule."
   (ebox-style--scope-sync scope)
   (ebox-style-scope-explicit-inherit scope))
+
+(defun ebox-style--scope-uses-hover-p (scope)
+  "Return non-nil when Ebox style SCOPE contains a `:hover' selector rule."
+  (ebox-style--scope-sync scope)
+  (ebox-style-scope-uses-hover scope))
 
 (defun ebox-style--mounted-ecss-scope (scope root)
   "Return cached compiled `ecss-scope' for Ebox style SCOPE mounted at ROOT."

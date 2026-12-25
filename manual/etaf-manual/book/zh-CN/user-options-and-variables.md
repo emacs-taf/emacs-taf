@@ -4,6 +4,12 @@
 
 <!-- index: 变量; 用户选项; 参数 -->
 
+## 文本
+
+| 变量 | 用途 |
+| --- | --- |
+| [`ebox-optimal-line-break-function`](text.md#variable-ebox-optimal-line-break-function) | `:wrap-mode optimal` 段落调用的断行函数，默认为基于 `ekp-layout-plan` 的全局最优断行器。 |
+
 ## 图像
 
 | 变量 | 用途 |

@@ -257,7 +257,8 @@
 (defun ekp-showcase ()
   "Open the interactive ekp feature & performance showcase."
   (interactive)
-  (ignore-errors (ekp-c-module-load))
+  (when (fboundp 'module-load)
+    (condition-case nil (ekp-c-module-load) (file-error nil)))
   (let ((buf (get-buffer-create "*ekp-showcase*")))
     (with-current-buffer buf
       ;; The width sweep re-justifies the whole buffer dozens of

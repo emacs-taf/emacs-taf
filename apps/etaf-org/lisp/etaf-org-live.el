@@ -337,7 +337,7 @@ full incremental publish is required."
 Works from either the preview buffer itself or a source Org buffer whose
 preview is currently open."
   (or (let ((st (etaf-app-state)))
-        (and (listp st) (etaf-ref-p (plist-get st :document)) st))
+        (and (etaf-org--session-p st) st))
       (when-let* ((state (buffer-local-value 'etaf-org--live-state (current-buffer)))
                   (s (plist-get state :session))
                   ((buffer-live-p (plist-get s :buffer))))

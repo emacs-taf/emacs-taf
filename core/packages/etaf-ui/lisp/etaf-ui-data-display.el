@@ -151,8 +151,7 @@ height; BACKGROUND replaces VARIANT's colors with white initials on it."
          (initials (if (string-empty-p initials)
                        (if (string-empty-p name) "?"
                          (upcase (substring name 0 (min 2 (length name)))))
-                     initials))
-         (theme (etaf-ui--feedback-theme variant)))
+                     initials)))
     (unless (and (integerp lines) (> lines 0))
       (signal 'wrong-type-argument (list 'natnump lines)))
     (let* ((columns (etaf-ui--avatar-columns size lines))
@@ -174,19 +173,50 @@ height; BACKGROUND replaces VARIANT's colors with white initials on it."
                         columns lines))))
       (if image
           (etaf-view
-           (box :class "etaf-avatar" :role 'img :aria-label name
+           (box :class "etaf-avatar circle" :role 'img :aria-label name
                 :width (list 'ch columns) :height (list 'lh lines)
-                :flex-shrink 0
              (image :src image :columns columns :rows lines)))
-        (etaf-view
-         (box :class "etaf-avatar" :role 'img :aria-label name :width size
-              :height (list 'lh lines) :box-sizing 'border-box
-              :padding-top (list 'lh (/ (1- lines) 2))
-              :text-align 'center :font-weight 'bold
-              :color (if background "#FFFFFF" (nth 0 theme))
-              :background-color (or background (nth 1 theme))
-              :border (unless background (nth 2 theme))
-           (text (expr initials))))))))
+        (let ((cls (concat "etaf-avatar square "
+                           (symbol-name (or variant 'info))
+                           (if background " custom-bg" " framed"))))
+          (etaf-node
+           'box
+           (append
+            (list :class cls :role 'img :aria-label name :width size
+                  :height (list 'lh lines)
+                  :padding-top (list 'lh (/ (1- lines) 2)))
+            (when background (list :background-color background)))
+           (list (etaf-node 'text nil (list initials))))))))
+  :styles
+  (("&" :flex-shrink 0)
+   ("&.square"
+    :box-sizing border-box :text-align center :font-weight bold
+    :color (etaf-theme-token :ui-fg "#252A2E")
+    :background-color (etaf-theme-token :ui-bg "#FFFDF8"))
+   ("&.square.framed"
+    :border-width (px 1) :border-style solid
+    :border-color (etaf-theme-token :ui-border "#687386"))
+   ("&.square.info"
+    :color (etaf-theme-token :ui-info-fg "#155E75")
+    :background-color (etaf-theme-token :ui-info-bg "#E0F2FE"))
+   ("&.square.info.framed"
+    :border-color (etaf-theme-token :ui-info-border "#38A3C7"))
+   ("&.square.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43")
+    :background-color (etaf-theme-token :ui-success-bg "#DCEBDD"))
+   ("&.square.success.framed"
+    :border-color (etaf-theme-token :ui-success-border "#6D8A73"))
+   ("&.square.warning"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08")
+    :background-color (etaf-theme-token :ui-warning-bg "#FFF3D6"))
+   ("&.square.warning.framed"
+    :border-color (etaf-theme-token :ui-warning-border "#D99A2B"))
+   ("&.square.danger"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B")
+    :background-color (etaf-theme-token :ui-danger-bg "#FFF0F0"))
+   ("&.square.danger.framed"
+    :border-color (etaf-theme-token :ui-danger-border "#CF6A6A"))
+   ("&.square.custom-bg" :color "#FFFFFF")))
 
 (defun etaf-ui--dot-view (color)
   "Return a small round marker drawn in COLOR.

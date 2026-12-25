@@ -34,6 +34,10 @@ Names the set does not contain fall through to the requested set.")
 (defvar etaf-ui--icon-cache (make-hash-table :test #'equal)
   "Cached fonts, faces and images, keyed by frame and default typography.")
 
+(defconst etaf-ui--icon-fallback-typography
+  '(nil :inherit default :height 1.0)
+  "Fallback `(DEFAULT-INFO . SAFE-FACE)' without a graphic default font.")
+
 (defun etaf-ui--icon-name (name)
   "Normalize symbolic or string icon NAME to a symbol."
   (cond ((and name (symbolp name)) name)
@@ -52,10 +56,11 @@ Treat the stored SPEC as immutable; re-register to change it.  Return NAME."
   (unless (and name (symbolp name) (proper-list-p spec)
                (zerop (% (length spec) 2)))
     (user-error "Invalid icon set name/specification: %S" name))
-  (let ((kind (plist-get spec :kind))
-        (glyphs (plist-get spec :glyphs))
-        (paths (plist-get spec :paths))
-        (draw (plist-get spec :draw)))
+  (let* ((kind (plist-get spec :kind))
+         (glyphs (plist-get spec :glyphs))
+         (paths (plist-get spec :paths))
+         (draw (plist-get spec :draw))
+         (names-table nil))
     (unless
         (pcase kind
           ('font (and (stringp (plist-get spec :family))
@@ -85,9 +90,16 @@ Treat the stored SPEC as immutable; re-register to change it.  Return NAME."
                                         (functionp (cdr entry)))) draw))))
           (_ nil))
       (user-error "Invalid %S icon set specification for %S" kind name))
-    (let ((keys (mapcar #'car (append glyphs paths draw))))
-      (unless (= (length keys) (length (delete-dups (copy-sequence keys))))
-        (user-error "Duplicate icon names in %S" name)))
+    (setq names-table
+          (make-hash-table :test #'eq
+                           :size (max 8 (+ (length glyphs)
+                                           (length paths)
+                                           (length draw)))))
+    (dolist (alist (list glyphs paths draw))
+      (dolist (item alist)
+        (when (gethash (car item) names-table)
+          (user-error "Duplicate icon names in %S" name))
+        (puthash (car item) t names-table)))
     (unless (and (proper-list-p (plist-get spec :fallback))
                  (cl-every
                   (lambda (entry)
@@ -95,10 +107,12 @@ Treat the stored SPEC as immutable; re-register to change it.  Return NAME."
                          (stringp (cdr entry))
                          (string-match-p "\\`[ -~]+\\'" (cdr entry))))
                   (plist-get spec :fallback)))
-      (user-error "Icon fallbacks must be nonempty printable ASCII strings")))
-  (if-let* ((entry (assq name etaf-ui--icon-sets)))
-      (setcdr entry spec)
-    (setq etaf-ui--icon-sets (append etaf-ui--icon-sets (list (cons name spec)))))
+      (user-error "Icon fallbacks must be nonempty printable ASCII strings"))
+    (let ((stored (list :spec spec :names-table names-table)))
+      (if-let* ((entry (assq name etaf-ui--icon-sets)))
+          (setcdr entry stored)
+        (setq etaf-ui--icon-sets
+              (append etaf-ui--icon-sets (list (cons name stored)))))))
   (clrhash etaf-ui--icon-cache)
   name)
 
@@ -115,7 +129,7 @@ Existing rendered values remain valid until their next render.  Return nil."
 
 (defun etaf-ui-icon-set-spec (name)
   "Return the stored specification for NAME, or nil when absent."
-  (cdr (assq name etaf-ui--icon-sets)))
+  (plist-get (cdr (assq name etaf-ui--icon-sets)) :spec))
 
 (defun etaf-ui--icon-spec (name)
   "Return NAME's specification, signaling a usage error if absent."
@@ -131,14 +145,23 @@ invented from other sets; use the component for fallback lookup."
                              (plist-get spec :paths) (plist-get spec :draw))))
     (delete-dups (cl-mapcan #'etaf-ui-icon-names (etaf-ui-icon-sets)))))
 
+(defun etaf-ui--icon-default-typography (frame)
+  "Return cached `(DEFAULT-INFO . SAFE-FACE)' pair for FRAME."
+  (let* ((font (and (display-graphic-p frame) (face-font 'default frame)))
+         (key (list 'default-font frame font)))
+    (or (gethash key etaf-ui--icon-cache)
+        (puthash key
+                 (if-let* ((info (and font (font-info font frame))))
+                     (cons info (font-face-attributes font frame))
+                   etaf-ui--icon-fallback-typography)
+                 etaf-ui--icon-cache))))
+
 (defun etaf-ui--icon-default-info (frame)
   "Return the default font's native metrics on FRAME, or nil without one.
 A frame can report graphics while its default face font is still unresolved,
 as a batch or daemon frame does; callers then keep the one-line icon height
 contract instead of asking `font-info' about a nil font."
-  (when-let* (((display-graphic-p frame))
-              (font (face-font 'default frame)))
-    (font-info font frame)))
+  (car (etaf-ui--icon-default-typography frame)))
 
 (defun etaf-ui--icon-font (spec pixels frame)
   "Open SPEC's exact family at PIXELS on FRAME, without font substitution."
@@ -305,35 +328,38 @@ row boundaries by the caller."
   (etaf-ui--icon-spec etaf-ui-icon-default-set)
   ;; One read for the whole icon: the glyph clamp, the image canvas and the
   ;; slice rows all use the row height the canvas draws.
-  (let* ((line (cdr (etaf-ui--canvas-cell)))
+  (let* ((frame (selected-frame))
+         (line (cdr (etaf-ui--canvas-cell)))
          (requested (and set (etaf-ui-icon-set-spec set)))
-         (text-display (not (display-graphic-p)))
+         (text-display (not (display-graphic-p frame)))
          (terminal-set (and text-display etaf-ui-terminal-icon-set))
          (candidates
           (delete-dups
            ;; A terminal cannot draw an SVG set; the registered terminal set is
            ;; its implementation there, so it goes first instead of the artwork.
-           (if (and text-display (eq set 'svg)
-                    (eq (plist-get requested :kind) 'svg))
-               (list terminal-set set etaf-ui-icon-default-set 'sys 'svg)
-             (append (list set)
-                     (and terminal-set (list terminal-set))
-                     (list etaf-ui-icon-default-set 'sys 'svg)))))
+           (if text-display
+               (if (and (eq set 'svg) (eq (plist-get requested :kind) 'svg))
+                   (list terminal-set set etaf-ui-icon-default-set 'sys 'svg)
+                 (list set terminal-set etaf-ui-icon-default-set 'sys 'svg))
+             (list set etaf-ui-icon-default-set 'sys 'svg))))
          spec presentation chosen)
     (catch 'found
       (dolist (candidate candidates)
-        (when-let* ((entry (and candidate (etaf-ui-icon-set-spec candidate))))
-          (when (memq name (etaf-ui-icon-names candidate))
-            (let ((fontp (eq (plist-get entry :kind) 'font)))
-              (setq presentation
-                    (and fontp (etaf-ui--icon-font-presentation
-                                candidate entry size (selected-frame) line)))
-              (when (or (not fontp) (not (display-graphic-p))
-                        (and presentation
-                             (font-has-char-p (cadr presentation)
-                                              (string-to-char (cdr (assq name (plist-get entry :glyphs)))))))
-                (setq spec entry chosen candidate)
-                (throw 'found t)))))))
+        (when-let* ((entry (and candidate (cdr (assq candidate etaf-ui--icon-sets))))
+                    ((gethash name (plist-get entry :names-table))))
+          (let* ((entry-spec (plist-get entry :spec))
+                 (fontp (eq (plist-get entry-spec :kind) 'font)))
+            (setq presentation
+                  (and fontp (etaf-ui--icon-font-presentation
+                              candidate entry-spec size frame line)))
+            (when (or (not fontp) text-display
+                      (and presentation
+                           (font-has-char-p
+                            (cadr presentation)
+                            (string-to-char
+                             (cdr (assq name (plist-get entry-spec :glyphs)))))))
+              (setq spec entry-spec chosen candidate)
+              (throw 'found t))))))
     (let* ((image (and chosen (etaf-ui--icon-svg-p)
                        ;; Draw font glyphs into the canvas too: an icon font's
                        ;; ink often exceeds its declared ascent and descent, so
@@ -352,10 +378,8 @@ row boundaries by the caller."
                    (or (cdr (assq name (plist-get spec :glyphs)))
                        (etaf-ui--icon-text name spec)))
                   (t (etaf-ui--icon-text name spec))))
-           (default (etaf-ui--icon-default-info (selected-frame)))
-           (safe-face (if default
-                          (font-face-attributes (face-font 'default))
-                        '(:inherit default :height 1.0)))
+           (typography (etaf-ui--icon-default-typography frame))
+           (safe-face (cdr typography))
            values)
       (dotimes (row lines)
         (let ((value (copy-sequence (if (or image (= row 0)) text " "))))
@@ -370,7 +394,7 @@ row boundaries by the caller."
             ;; default face there would paint the default background behind
             ;; each glyph, so a one-cell mark and a two-cell mark would show
             ;; differently sized squares instead of one aligned column.
-            (when (and (display-graphic-p)
+            (when (and (not text-display)
                        (not (and presentation (= row 0))))
               (put-text-property 0 (length value) 'face safe-face value)))
           (when paint (add-face-text-property 0 (length value) paint nil value))
@@ -395,6 +419,28 @@ must not be mutated; each returned string can be changed independently."
   (etaf-ui--icon-content (etaf-ui--icon-name name) set size lines
                          (etaf-ui--icon-paint face color)))
 
+(defun etaf-ui--icon-host-props
+    (id ref class on-press aria-label tab-index min-width lines paint help-echo)
+  "Build root `column' Host plist for an icon or toggle-icon box."
+  (let ((fg (plist-get paint :foreground))
+        (bg (plist-get paint :background))
+        (props (list :class (etaf-ui--class-value "etaf-ui-icon" nil class)
+                     :role (if on-press 'button 'img)
+                     :aria-label aria-label
+                     :min-width (list 'ch min-width)
+                     :height (list 'lh lines))))
+    (when id (setq props (cons :id (cons id props))))
+    (when ref (setq props (cons :ref (cons ref props))))
+    (when on-press
+      (setq props (cons :on-press
+                        (cons on-press
+                              (cons :tab-index (cons (or tab-index 0) props))))))
+    (when fg (setq props (cons :color (cons fg props))))
+    (when bg (setq props (cons :background-color (cons bg props))))
+    ;; An explicit nil would block the enclosing control's help.
+    (when help-echo (setq props (cons :help-echo (cons help-echo props))))
+    props))
+
 (etaf-define-component etaf-ui-icon
     (&key name set (size 1.0) color face (lines 1) (min-width 2)
           help-echo on-press tab-index aria-label id class ref)
@@ -415,21 +461,18 @@ palette and defaults to a string HELP-ECHO, then NAME."
            (values (etaf-ui--icon-content name set size lines paint)))
       (etaf-node
        'column
-       (append
-        (list :id id :ref ref :class (etaf-ui--class-value "etaf-ui-icon" nil class)
-              :role (if on-press 'button 'img)
-              :aria-label (etaf-ui--icon-label aria-label help-echo name)
-              :on-press on-press :tab-index (and on-press (or tab-index 0))
-              :width 'max-content :min-width (list 'ch min-width)
-              :height (list 'lh lines) :overflow 'hidden
-              :color (plist-get paint :foreground)
-              :background-color (plist-get paint :background))
-        ;; An explicit nil would block the enclosing control's help.
-        (when help-echo (list :help-echo help-echo)))
+       (etaf-ui--icon-host-props
+        id ref class on-press
+        (etaf-ui--icon-label aria-label help-echo name)
+        tab-index min-width lines paint help-echo)
        (mapcar (lambda (value)
-                 (etaf-node 'box (list :height '(lh 1) :width 'stretch
-                                      :text-align 'center :overflow 'hidden)
-                            (list (etaf-node 'text nil (list value))))) values)))))
+                 (etaf-node 'box '(:class "etaf-ui-icon-row")
+                            (list (etaf-node 'text nil (list value)))))
+               values))))
+  :styles
+  (("&" :width max-content :overflow hidden)
+   (".etaf-ui-icon-row"
+    :height (lh 1) :width stretch :text-align center :overflow hidden)))
 
 (cl-defun etaf-ui-icon (name &key set (size 1.0) color face (lines 1)
                             (min-width 2) help-echo on-press tab-index aria-label
@@ -470,36 +513,51 @@ ON-PRESS target.  ARIA-LABEL defaults to a string HELP-ECHO, then \"OFF / ON\"."
                      "a boolean or a reactive source" 'etaf-ui-toggle-icon)
     (let* ((off (etaf-ui--icon-name off))
            (on (etaf-ui--icon-name on))
-           (paint (etaf-ui--icon-paint face color))
-           (off-values (etaf-ui--icon-content off set size lines paint))
-           (on-values (etaf-ui--icon-content on set size lines
-                                             (etaf-ui--icon-paint face (or on-color color)))))
-      (etaf-view
-       (column :id id :ref ref :class (etaf-ui--class-value "etaf-ui-icon" nil class)
-               :role (if on-press 'button 'img)
-               :aria-label (etaf-ui--icon-label
-                            aria-label help-echo
-                            (format "%s / %s" (symbol-name off) (symbol-name on)))
-               :on-press on-press :tab-index (and on-press (or tab-index 0))
-               :help-echo help-echo
-               :width 'max-content :min-width (list 'ch min-width)
-               :height (list 'lh lines) :overflow 'hidden
-               :color (plist-get paint :foreground)
-               :background-color (plist-get paint :background)
-         (etaf-ui--toggle-icon-row :if (>= lines 1) :row 0
-                                  :value value :off off-values :on on-values)
-         (etaf-ui--toggle-icon-row :if (>= lines 2) :row 1
-                                  :value value :off off-values :on on-values))))))
-
-(etaf-define-component etaf-ui--toggle-icon-row
-    (&key row value off on)
-  "Render one centred toggle row: OFF or ON selected by VALUE.
-Internal sibling of `etaf-ui-toggle-icon'; its text reads VALUE directly so a
-change stays a retained Host update rather than a Component rerender."
-  :render
-  (etaf-view
-   (box :height '(lh 1) :width 'stretch :text-align 'center :overflow 'hidden
-     (text (expr (nth row (if (etaf-ui--reactive-value value) on off)))))))
+           (reactive-p (or (etaf-ref-p value) (etaf-computed-p value)))
+           (off-paint (etaf-ui--icon-paint face color))
+           (on-paint (if (or reactive-p value)
+                         (if (or (null on-color) (equal on-color color))
+                             off-paint
+                           (etaf-ui--icon-paint face on-color))
+                       off-paint))
+           (label (etaf-ui--icon-label
+                   aria-label help-echo
+                   (format "%s / %s" (symbol-name off) (symbol-name on))))
+           (props (etaf-ui--icon-host-props
+                   id ref class on-press label tab-index min-width lines
+                   (if (and (not reactive-p) value) on-paint off-paint)
+                   help-echo)))
+      (if (not reactive-p)
+          (let ((values (etaf-ui--icon-content
+                         (if value on off) set size lines
+                         (if value on-paint off-paint))))
+            (etaf-node
+             'column props
+             (mapcar (lambda (v)
+                       (etaf-node 'box '(:class "etaf-ui-icon-row")
+                                  (list (etaf-node 'text nil (list v)))))
+                     values)))
+        (let* ((off-values (etaf-ui--icon-content off set size lines off-paint))
+               (on-values (etaf-ui--icon-content on set size lines on-paint))
+               (off-0 (car off-values))
+               (on-0 (car on-values))
+               (row-0 (etaf-view
+                       (box :class "etaf-ui-icon-row"
+                         (text (expr (if (etaf-value value) on-0 off-0)))))))
+          (etaf-node
+           'column props
+           (if (= lines 2)
+               (let ((off-1 (cadr off-values))
+                     (on-1 (cadr on-values)))
+                 (list row-0
+                       (etaf-view
+                        (box :class "etaf-ui-icon-row"
+                          (text (expr (if (etaf-value value) on-1 off-1)))))))
+             (list row-0)))))))
+  :styles
+  (("&" :width max-content :overflow hidden)
+   (".etaf-ui-icon-row"
+    :height (lh 1) :width stretch :text-align center :overflow hidden)))
 
 ;; Built-in maps contain only real glyphs.  A style is allowed to provide a
 ;; subset: for example the installed Octicons has no pause or music glyph.

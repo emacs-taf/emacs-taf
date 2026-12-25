@@ -351,6 +351,10 @@ kept returning the paragraph resolved under the previous style."
         (let* ((gaps (ekp-layout-line-gaps line))
                (gap (and (> (length gaps) 0) (aref gaps 0))))
           (when gap
+            (should (integerp (ekp-layout-gap-source-start gap)))
+            (should (integerp (ekp-layout-gap-source-end gap)))
+            (should (<= (ekp-layout-gap-source-start gap)
+                        (ekp-layout-gap-source-end gap)))
             (should (numberp (ekp-layout-gap-natural-pixel gap)))
             (should (numberp (ekp-layout-gap-target-pixel gap))))))))
   ;; An overlong single token under the natural policy carries no lines.
@@ -361,6 +365,36 @@ kept returning the paragraph resolved under the previous style."
   ;; Foreign values are rejected by the record readers.
   (should-error (ekp-layout-plan-lines 5) :type 'wrong-type-argument)
   (should-error (ekp-layout-gap-target-pixel 5) :type 'wrong-type-argument))
+
+(ert-deftest ekp-test-text-metrics-public-primitives ()
+  "Public `ekp-text-metrics-*' primitives cover CJK/kinsoku, clusters, measurement, and watching."
+  (should (ekp-text-metrics-cjk-char-p ?汉))
+  (should-not (ekp-text-metrics-cjk-char-p ?A))
+  (should (ekp-text-metrics-cjk-fullwidth-punct-p ?。))
+  (should-not (ekp-text-metrics-cjk-fullwidth-punct-p ?〇))
+  (should (ekp-text-metrics-kinsoku-no-start-p ?。))
+  (should (ekp-text-metrics-kinsoku-no-end-p ?（))
+  (should (ekp-text-metrics-extension-char-p #x0301))
+  (should (ekp-text-metrics-regional-indicator-p #x1F1E6))
+  (should (ekp-text-metrics-zero-width-attaching-p #x200D))
+  (should-not (ekp-text-metrics-zero-width-attaching-p #x200B))
+  (let ((emoji (string #x1F44D #x1F3FD ?A)))
+    (should (= (ekp-text-metrics-cluster-end emoji 0 (length emoji)) 2)))
+  (should (memq 'face-remapping-alist (ekp-text-metrics-buffer-locals)))
+  (should (= (ekp-text-metrics-string-pixel-width "") 0))
+  (should (> (ekp-text-metrics-string-pixel-width "abc") 0))
+  (let ((sz (ekp-text-metrics-string-pixel-size "abc")))
+    (should (consp sz))
+    (should (> (car sz) 0))
+    (should (> (cdr sz) 0)))
+  (should (integerp (ekp-text-metrics-window-usable-width (selected-window))))
+  (let ((key 'ekp-test-watcher))
+    (unwind-protect
+        (progn
+          (should (eq (ekp-text-metrics-watch-display key #'ignore 0.05) key))
+          (should (ekp-text-metrics-unwatch-display key))
+          (should-not (ekp-text-metrics-unwatch-display key)))
+      (ekp-text-metrics-unwatch-display key))))
 
 (provide 'ekp-tests)
 ;;; ekp-tests.el ends here

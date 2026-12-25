@@ -14,7 +14,8 @@ A justification call flows through five stages:
    ▼
  ① Tokenize          ekp--split-to-boxes          (lisp/ekp-utils.el + lisp/ekp-text-metrics.el)
    │                 Latin words / CJK chars / emoji clusters / space runs → boxes,
-   │                 grapheme clustering and zero-width attachment via lisp/ekp-text-metrics.el
+   │                 grapheme clustering, kinsoku predicates, pixel measurement, and
+   │                 display-change watching exported via `ekp-text-metrics-*'
    ▼
  ② Hyphenate         ekp--split-with-hyphen       (lisp/ekp-para.el + lisp/ekp-hyphen.el)
    │                 Latin word boxes → syllable boxes (Liang patterns)

@@ -28,9 +28,9 @@ the writable BIND ref owns the selected value; the Component owns no state."
                      (or (null current) (assoc current options))
                      "nil or a value in :options" 'etaf-ui-radio)
     (etaf-view
-     (column :class "etaf-radio-group" :role 'radiogroup :width 'stretch
+     (column :class "etaf-radio-group" :role 'radiogroup
        (etaf-ui-label :text label :variant 'strong)
-       (row :item-gap '(ch 1) :focus-group 'horizontal
+       (row :class "etaf-radio-options" :focus-group 'horizontal
          (expr
           (mapcar
            (lambda (option)
@@ -49,7 +49,10 @@ the writable BIND ref owns the selected value; the Component owns no state."
                                       (lambda () (funcall callback key))))
                  (when selected (list :hover-style nil)))
                 nil)))
-           options)))))))
+           options))))))
+  :styles
+  (("&" :width stretch)
+   (".etaf-radio-options" :item-gap (ch 1))))
 
 (defun etaf-ui--toggle-control
     (component style checked label on-change disabled bind)
@@ -176,8 +179,8 @@ largest STEP-aligned value not greater than MAX.  MAX need not be aligned."
                           (zerop (% (- current min) step)))
                      "an integer aligned to :step within :min..:max" 'etaf-ui-slider)
     (etaf-view
-     (column :class "etaf-slider" :width 'stretch
-       (row :item-gap '(ch 1)
+     (column :class "etaf-slider"
+       (row :class "etaf-slider-header"
          (etaf-ui-label :text label :variant 'strong)
          (etaf-ui-label :text (format "%d" current) :variant 'muted))
        (etaf-ui-button :label (format "◀  %d  ▶" current) :variant 'secondary
@@ -200,7 +203,10 @@ largest STEP-aligned value not greater than MAX.  MAX need not be aligned."
                                           (zerop (% (- next min) step)))
                                (user-error "%s must be aligned to %d from %d to %d"
                                            label step min max))
-                             (funcall callback next)))))))))
+                             (funcall callback next))))))))
+  :styles
+  (("&" :width stretch)
+   (".etaf-slider-header" :item-gap (ch 1))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Range
@@ -263,6 +269,21 @@ nil."
                               (round snapped)
                             snapped)))))))
 
+(defun etaf-ui--range-rule (bar-height)
+  "Build the single-row SVG or Unicode rule string for BAR-HEIGHT percent."
+  (if (plist-get (etaf-display-capabilities) :svg)
+      (let* ((width (max 1 (ceiling (or (car (etaf-viewport))
+                                        (frame-pixel-width)))))
+             (height (cdr (etaf-ui--canvas-cell)))
+             (ink (max 1 (round (* height (/ bar-height 100.0)))))
+             (image
+              (create-image
+               (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect y='%d' width='%d' height='%d' fill='currentColor'/></svg>"
+                       width height (/ (- height ink) 2) width ink)
+               'svg t :ascent 'center :scale 1)))
+        (propertize " " 'display (list (list 'slice 0 0 width height) image)))
+    (make-string 512 ?─)))
+
 (etaf-define-component etaf-ui-range
     (&key value (min 0) (max 100) step key-step on-change on-commit disabled
           color track-color (bar-height 40)
@@ -321,27 +342,9 @@ defaults to STEP, else a twentieth of the span."
              ;; The track is measured for hit-testing, so it always has a ref.
              (track-target (or ref (gensym "etaf-range-track-"))))
   :render
-  (let* ((rule
-          (if (plist-get (etaf-display-capabilities) :svg)
-              (let* (;; The canvas only needs to cover the live viewport.
-                     ;; A long text rule converted to one huge SVG can exceed
-                     ;; native image limits when its frame becomes compact.
-                     (width (max 1 (ceiling (or (car (etaf-viewport))
-                                                (frame-pixel-width)))))
-                     (height (cdr (etaf-ui--canvas-cell)))
-                     (ink (max 1 (round (* height (/ bar-height 100.0)))))
-                     (image
-                      (create-image
-                       (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect y='%d' width='%d' height='%d' fill='currentColor'/></svg>"
-                               width height (/ (- height ink) 2) width ink)
-                       'svg t :ascent 'center :scale 1)))
-                (propertize " " 'display (list (list 'slice 0 0 width height) image)))
-            (make-string 512 ?─)))
+  (let* ((rule (etaf-ui--range-rule bar-height))
          ;; Read controlled/drag sources inside the Host getter, not the
          ;; Component render. A pointer move then changes only Fill geometry.
-         ;; MIN and MAX follow the same contract: a reactive bound keeps a
-         ;; duration change on the retained width binding instead of
-         ;; subscribing this Component to the source.
          (filled (lambda ()
                    (let* ((raw (etaf-ui--reactive-value value))
                           (bounds (etaf-ui--range-live-bounds min max))
@@ -362,8 +365,6 @@ defaults to STEP, else a twentieth of the span."
                             (next (and (numberp low) (numberp high)
                                        (etaf-ui--range-value-at-ratio ratio low high step)))
                             (live (cons ratio raw)))
-                       ;; Preview and authoritative value changes share the
-                       ;; same retained Fill binding and atomic commit.
                        (unless (equal (etaf-value drag) live)
                          (etaf-set-value drag live))
                        (if commit
@@ -383,7 +384,6 @@ defaults to STEP, else a twentieth of the span."
                                  ('min low)
                                  ('max high)
                                  (_ (max low (min high (+ current (* move amount))))))))
-                    ;; Integer bounds and steps keep integer values.
                     (when (and (integerp low) (integerp high)
                                (not (floatp step)) (not (floatp key-step)))
                       (setq next (round next)))
@@ -399,42 +399,40 @@ defaults to STEP, else a twentieth of the span."
                           ('right (funcall (funcall key-report 1)) 'handled)
                           (_ 'release))))))
     (etaf-view
-     (flex :flex-direction 'row :class "etaf-range" :width 'stretch :height '(lh 1)
-          :position 'relative :z-index 0 :overflow 'hidden
-          :role 'slider :tab-index (unless disabled 0)
-          :aria-orientation 'horizontal :keys keys :on-direction direction
-          :aria-label (or label "Range")
-          :disabled disabled
-          :pointer 'hand
-          :on-press (and (not disabled)
-                         ;; Keyboard activation carries no pointer gesture.
-                         (lambda (&optional gesture)
-                           (when gesture
-                             (funcall report gesture nil)
-                             (funcall report gesture t))))
-          :on-drag (and (not disabled)
-                        (lambda (gesture)
-                          ;; Keyboard steps carry relative deltas, not a
-                          ;; pointer position; the range's own keys own them.
-                          (unless (plist-get gesture :keyboard)
-                            (funcall report gesture (eq (plist-get gesture :phase) 'end)))))
-          :ref track-target :id (symbol-name track-target)
-       ;; A one-row image keeps the bar's ink independent of font glyphs.
-       ;; Keep the rule in the line until box composition clips its image
-       ;; slice; overflow hidden on this text box would drop the whole glyph.
-       ;; The flow track keeps the entire row measurable for hit-testing.
-       (box :height '(lh 1) :wrap-mode 'none :flex-grow 1 :flex-basis '(px 0)
-            :min-width '(px 0)
-            :color (or track-color (etaf-theme-token :ui-range-track "#C9CED6"))
+     (flex :class "etaf-range"
+           :role 'slider :tab-index (unless disabled 0)
+           :aria-orientation 'horizontal :keys keys :on-direction direction
+           :aria-label (or label "Range")
+           :disabled disabled
+           :pointer 'hand
+           :on-press (and (not disabled)
+                          (lambda (&optional gesture)
+                            (when gesture
+                              (funcall report gesture nil)
+                              (funcall report gesture t))))
+           :on-drag (and (not disabled)
+                         (lambda (gesture)
+                           (unless (plist-get gesture :keyboard)
+                             (funcall report gesture (eq (plist-get gesture :phase) 'end)))))
+           :ref track-target :id (symbol-name track-target)
+       (box :class "etaf-range-track" :color track-color
          (text (expr rule)))
-       ;; The fill paints above the track and moves through its retained
-       ;; geometry, so a playing second or a drag step resizes one Host
-       ;; instead of publishing a new View.
-       (box :position 'absolute :z-index 0 :left '(px 0) :top '(lh 0)
-            :width (funcall filled) :height '(lh 1) :wrap-mode 'none
-            :color (or color (etaf-theme-token :ui-range-fill "#D8232A"))
+       (box :class "etaf-range-fill"
+            :width (funcall filled)
+            :color color
             :ref fill-target :id (symbol-name fill-target)
-         (text (expr rule)))))))
+         (text (expr rule))))))
+  :styles
+  (("&" :flex-direction row :width stretch :height (lh 1)
+        :position relative :z-index 0 :overflow hidden)
+   (".etaf-range-track"
+    :height (lh 1) :wrap-mode none :flex-grow 1
+    :flex-basis (px 0) :min-width (px 0)
+    :color (etaf-theme-token :ui-range-track "#C9CED6"))
+   (".etaf-range-fill"
+    :position absolute :z-index 0 :left (px 0) :top (lh 0)
+    :height (lh 1) :wrap-mode none
+    :color (etaf-theme-token :ui-range-fill "#D8232A"))))
 
 (cl-defun etaf-ui-toggle-strip (&key options value on-change theme label surface)
   "Return OPTIONS as a one-row toggle, a propertized string.

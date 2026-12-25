@@ -410,4 +410,76 @@ four-sided card keeps one consistent background across corners and sides."
     (should (equal (plist-get (get-text-property 0 'face bot-row) :background) "#111111"))
     (should (equal (plist-get (get-text-property 2 'face bot-row) :background) "#111111"))))
 
+(ert-deftest ebox-optimal-wrap-mode-plans-paragraphs-via-ekp ()
+  "`:wrap-mode optimal' delegates paragraph breaking and justification to `ekp'."
+  (let* ((map (ebox-keymap-create :activate #'ignore))
+         (text "alpha beta gamma delta epsilon zeta eta theta iota kappa")
+         (ragged (ebox-render
+                  (list 'box :width '(px 18) :wrap-mode 'optimal
+                        :color "#112233"
+                        :hover-style '(:background-color "#ddeeff")
+                        :keymap map
+                        text)))
+         (justified (ebox-render
+                     (list 'box :width '(px 18) :wrap-mode 'optimal
+                           :text-align 'justify
+                           :color "#112233"
+                           text)))
+         (rlines (split-string ragged "\n"))
+         (jlines (split-string justified "\n")))
+    (should (> (length rlines) 2))
+    (should (> (length jlines) 2))
+    ;; Text and interaction properties survive EKP line planning intact.
+    (should (equal (plist-get (get-text-property 0 'face (car rlines)) :foreground)
+                   "#112233"))
+    (should (eq (get-text-property 0 'keymap (car rlines)) map))
+    (should (equal (plist-get (get-text-property 0 'mouse-face (car rlines)) :background)
+                   "#ddeeff"))
+    ;; Every justified non-final line spans the exact 18px box width without trailing filler.
+    (dolist (jline (butlast jlines))
+      (should (= (ebox-string-pixel-width jline) 18))
+      (should-not (eq (aref jline (1- (length jline))) ?\s)))
+    ;; Custom `ebox-optimal-line-break-function' hook can override optimal breaking.
+    (let* ((hook-called nil)
+           (orig ebox-optimal-line-break-function)
+           (ebox-optimal-line-break-function
+            (lambda (pieces width align padface clip)
+              (setq hook-called (list width align))
+              (funcall orig pieces width align padface clip))))
+      (ebox-render (list 'box :width '(px 18) :wrap-mode 'optimal "aa bb cc dd ee ff gg"))
+      (should (equal hook-called '(18 left))))))
+
+(ert-deftest ebox-tall-mount-retains-line-caches-and-incremental-writes ()
+  "Tall mounts up to 8,192 lines and beyond update single rows incrementally."
+  (let* ((rows (cl-loop for i from 1 to 1200
+                        collect (ebox-node-create
+                                 'box nil
+                                 (list (ebox-text-create (format "Row %04d" i))))))
+         (root (ebox-node-create 'column '(:width (px 80)) rows))
+         (buf (generate-new-buffer " *ebox-tall-cache*")))
+    (unwind-protect
+        (progn
+          (ebox-mount buf root :width 80 :height 1200)
+          (ebox-node-set-text (car (ebox-node-children (nth 900 rows))) "Row 0901!")
+          (let ((rep (ebox-buffer-update-report buf)))
+            (should (eq (plist-get rep :strategy) 'lines))
+            (should (= (plist-get rep :lines) 1)))
+          (with-current-buffer buf
+            (should (string-match-p "Row 0901!" (buffer-string))))
+          ;; Exceeding 8,192 lines rotates the two-generation written cache cleanly.
+          (let* ((big-rows (cl-loop for i from 1 to 8500
+                                    collect (ebox-node-create
+                                             'box nil
+                                             (list (ebox-text-create (format "L%04d" i))))))
+                 (big-root (ebox-node-create 'column '(:width (px 60)) big-rows)))
+            (ebox-mount buf big-root :width 60 :height 8500)
+            (dolist (idx '(10 4200 8490 10 4200))
+              (ebox-node-set-text (car (ebox-node-children (nth idx big-rows)))
+                                  (format "U%04d" idx)))
+            (with-current-buffer buf
+              (should (string-match-p "U8490" (buffer-string))))))
+      (when (buffer-live-p buf)
+        (ebox-unmount-buffer buf)
+        (kill-buffer buf)))))
+
 ;;; ebox-rendering-tests.el ends here

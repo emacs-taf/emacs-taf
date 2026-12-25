@@ -46,6 +46,27 @@
                  (etaf-ncm-open app))))
   app)
 
+(defun etaf-ncm--make-initial-slots (playing-id)
+  "Return `(ROW-SLOTS . ROW-PLAYING)' vectors for the initial slot pool."
+  (let* ((pool (max etaf-ncm--min-slot-pool
+                    (+ etaf-ncm-page-size (* 2 etaf-ncm--slot-overscan))))
+         (slots (vconcat
+                 (cl-loop for index from 0 below pool
+                          collect (etaf-ref
+                                   nil :name
+                                   (intern (format "etaf-ncm-row-%d" index))))))
+         (playing (vconcat
+                   (cl-loop for slot across slots
+                            collect (let ((watched slot))
+                                      (etaf-computed
+                                       (lambda ()
+                                         (let ((row (etaf-value watched))
+                                               (played (etaf-value playing-id)))
+                                           (and row played
+                                                (equal (plist-get row :id)
+                                                       played))))))))))
+    (cons slots playing)))
+
 (cl-defun etaf-ncm-create (&key client cache-file)
   "Create a player session that talks to CLIENT.
 CLIENT defaults to `etaf-ncm-client-factory' when that is bound, and otherwise
@@ -58,22 +79,10 @@ client persists in its state directory; function clients default to memory."
                      (if etaf-ncm-client-factory
                          (funcall etaf-ncm-client-factory)
                        (etaf-ncm-make-client))))
-         ;; One retained source per visible row slot.  A list reply writes
-         ;; these sources, and the row Hosts read them in place, so switching
-         ;; libraries publishes prepared text and paint instead of rebuilding
-         ;; the list view.
          (playing-id (etaf-ref nil :name 'etaf-ncm-playing-id))
-         (row-slots (vconcat (cl-loop for index from 0 below etaf-ncm-page-size
-                                      collect (etaf-ref nil :name
-                                                        (intern (format "etaf-ncm-row-%d" index))))))
-         (row-playing (vconcat (cl-loop for slot across row-slots
-                                        collect (let ((watched slot))
-                                                  (etaf-computed
-                                                   (lambda ()
-                                                     (let ((row (etaf-value watched))
-                                                           (played (etaf-value playing-id)))
-                                                       (and row played
-                                                            (equal (plist-get row :id) played)))))))))
+         (initial-slots (etaf-ncm--make-initial-slots playing-id))
+         (row-slots (car initial-slots))
+         (row-playing (cdr initial-slots))
          (cache-file (or cache-file (etaf-ncm--client-cache-file client)))
          ;; Lyrics and cover files persist in a SQLite database beside the
          ;; library snapshot.  A function client without a snapshot path keeps
@@ -91,6 +100,10 @@ client persists in its state directory; function clients default to memory."
           :playing-id playing-id
           :row-slots row-slots
           :row-playing row-playing
+          :window-start (etaf-ref 0 :name 'etaf-ncm-window-start)
+          :slot-start (etaf-ref 0 :name 'etaf-ncm-slot-start)
+          :canvas-rows (etaf-ref 1 :name 'etaf-ncm-canvas-rows)
+          :scroll-request (etaf-ref nil :name 'etaf-ncm-scroll-request)
           :page-label (etaf-ref "" :name 'etaf-ncm-page-label)
           :loaded-label (etaf-ref "" :name 'etaf-ncm-loaded-label)
           :empty-note (etaf-ref "" :name 'etaf-ncm-empty-note)
@@ -787,6 +800,7 @@ present), `:loading', `:error' and `:message'."
           :query (etaf-ncm--read app :query)
           :items (mapcar (lambda (row) (etaf-ncm--decorate-row app row)) rows)
           :visible (mapcar (lambda (row) (etaf-ncm--decorate-row app row)) (nth 0 page))
+          :window-start (etaf-ncm--read app :window-start)
           :selection (etaf-ncm--read app :selection)
           :page-size (etaf-ncm--read app :page-size)
           :viewport-width

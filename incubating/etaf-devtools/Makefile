@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 POSFRAME_DIR ?= $(lastword $(sort $(wildcard $(HOME)/.emacs.d/elpa/posframe-*)))
-PROVIDERS = -L ../../core/packages/etaf -L ../../core/packages/etaf-ui -L ../../core/packages/ebox -L ../../core/packages/ecss
+PROVIDERS = -L ../../core/packages/etaf -L ../../core/packages/etaf-ui -L ../../core/packages/ebox -L ../../core/packages/ekp -L ../../core/packages/ecss
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS) $(if $(POSFRAME_DIR),-L $(POSFRAME_DIR))
 SOURCES = \
 	lisp/etaf-devtools-core.el \
@@ -57,7 +57,7 @@ api-check:
 	  echo "  make -C incubating/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) $(if $(POSFRAME_DIR),-L $(POSFRAME_DIR)) --eval '(setq load-prefer-newer t)' -l ../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../../core/packages/ecss -L ../../core/packages/ebox -L ../../core/packages/etaf -L ../../core/packages/etaf-ui
+API_PROVIDER_PATH = -L ../../core/packages/ecss -L ../../core/packages/ebox -L ../../core/packages/ekp -L ../../core/packages/etaf -L ../../core/packages/etaf-ui
 
 check: structure-check compile acceptance api-check
 

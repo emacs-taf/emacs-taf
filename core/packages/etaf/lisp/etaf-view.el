@@ -132,14 +132,20 @@ for its :src, :columns, :rows, :adapter and :inset properties.")
   "Declarative structural control-flow and lexical-binding heads in `etaf-view'.")
 
 (defconst etaf--ordinary-elisp-heads
-  '(and or not if case pcase
-    letrec letrec* prog prog1 prog2 progn
+  '(and or not if case pcase if-let if-let* when-let when-let* and-let*
+    letrec letrec* prog prog1 prog2 progn ignore
     while dolist dotimes cl-loop mapcar mapc mapcan
-    save-excursion save-restriction save-window-excursion
+    cl-letf cl-labels cl-flet cl-block cl-return cl-return-from
+    save-excursion save-restriction save-window-excursion save-current-buffer
     condition-case condition-case-unless-debug unwind-protect
     catch throw signal error user-error quote function lambda
-    setq setq-default setf psetf psetq incf decf push pop
-    funcall apply apply-partially eval macroexpand)
+    setq setq-default setf psetf psetq incf decf cl-incf cl-decf push pop
+    funcall apply apply-partially eval macroexpand
+    + - * / % = /= < > <= >= 1+ 1- max min
+    format concat list cons append nconc reverse nreverse
+    car cdr caar cadr cdar cddr nth nthcdr elt aref
+    plist-get assq assoc memq member gethash puthash remhash
+    etaf-value etaf-ref etaf-computed etaf-node etaf-view)
   "Elisp heads that must appear inside `expr', not as View children.")
 
 (defvar etaf--view-registry (make-hash-table :test #'eq)
@@ -459,8 +465,7 @@ COMPONENT-NAME labels diagnostics."
 COMPONENT-NAME identifies the forwarding owner for diagnostics."
   (let* ((copy (copy-sequence call))
          (spec (etaf--component-call-spec call))
-         (declared (mapcar #'etaf--component-prop-key
-                           (etaf--component-spec-props spec)))
+         (declared (etaf--component-spec-prop-keys spec))
          (props (copy-sequence (etaf--component-call-props call)))
          (forwarded (copy-sequence (etaf--component-call-attrs call)))
          (tail attrs))
@@ -512,42 +517,71 @@ COMPONENT-NAME identifies the forwarding owner for diagnostics."
      "View keys must be non-nil symbols, integers, or strings: %S" key))
   (if (stringp key) (copy-sequence key) key))
 
+(defvar etaf--prop-key-cache (make-hash-table :test #'eq)
+  "Memoized mapping from ordinary prop symbols to `:prop' keywords.")
+
+(defvar etaf--component-prop-keys-cache
+  (make-hash-table :test #'eq :weakness 'key)
+  "Weak `eq' cache mapping each `etaf--component-spec' to declared keywords.")
+
 (defun etaf--component-prop-key (name)
   "Return the keyword used to pass Component prop NAME."
   (if (keywordp name)
       name
-    (etaf--keyword-for-name name)))
+    (or (gethash name etaf--prop-key-cache)
+        (puthash name (etaf--keyword-for-name name) etaf--prop-key-cache))))
+
+(defun etaf--component-spec-prop-keys (spec)
+  "Return cached list of declared prop keywords for Component SPEC."
+  (let ((props (etaf--component-spec-props spec)))
+    (and props
+         (or (gethash spec etaf--component-prop-keys-cache)
+             (puthash spec (mapcar #'etaf--component-prop-key props)
+                      etaf--component-prop-keys-cache)))))
 
 (defun etaf--partition-component-input (spec props &optional prevalidated-p)
   "Partition SPEC input PROPS into business props and Host attrs.
 Return `(BUSINESS ATTRS)'.  `:key' remains framework-owned input metadata.
 When PREVALIDATED-P is non-nil, PROPS is already a duplicate-free keyword plist."
-  (let ((declared (mapcar #'etaf--component-prop-key
-                          (etaf--component-spec-props spec)))
-        (tail (if prevalidated-p props (etaf--validate-property-plist props)))
-        (attr-domains (make-hash-table :test #'eq))
-        business
-        attrs)
-    (while tail
-      (let ((key (pop tail))
-            (value (pop tail)))
-        (cond
-         ((or (eq key :key) (memq key declared))
-          (push key business)
-          (push value business))
-         ((etaf--host-attribute-p key)
-          (let ((domain (etaf--property-domain-key key)))
-            (when (gethash domain attr-domains)
+  (let ((tail (if prevalidated-p props (etaf--validate-property-plist props))))
+    (if (null tail)
+        '(nil nil)
+      (let ((declared (etaf--component-spec-prop-keys spec))
+            (domain-count 0)
+            seen-domains
+            domain-table
+            business
+            attrs)
+        (while tail
+          (let ((key (pop tail))
+                (value (pop tail)))
+            (cond
+             ((or (eq key :key) (memq key declared))
+              (push key business)
+              (push value business))
+             ((etaf--host-attribute-p key)
+              (let ((domain (etaf--property-domain-key key)))
+                (when (if domain-table
+                          (gethash domain domain-table)
+                        (memq domain seen-domains))
+                  (etaf--component-error
+                   "Duplicate Component Host attribute domain: %S" key))
+                (cond
+                 (domain-table
+                  (puthash domain t domain-table))
+                 ((< (setq domain-count (1+ domain-count)) 16)
+                  (push domain seen-domains))
+                 (t
+                  (setq domain-table (make-hash-table :test #'eq :size 32))
+                  (dolist (old (cons domain seen-domains))
+                    (puthash old t domain-table))))
+                (push domain attrs)
+                (push value attrs)))
+             (t
               (etaf--component-error
-               "Duplicate Component Host attribute domain: %S" key))
-            (puthash domain t attr-domains)
-            (push domain attrs)
-            (push value attrs)))
-         (t
-          (etaf--component-error
-           "Unknown prop or Host attribute %S for Component %S"
-           key (etaf--component-spec-name spec))))))
-    (list (nreverse business) (nreverse attrs))))
+               "Unknown prop or Host attribute %S for Component %S"
+               key (etaf--component-spec-name spec))))))
+        (list (nreverse business) (nreverse attrs))))))
 
 (defun etaf--component-business-props (call)
   "Return CALL's declared business props without framework `:key'."

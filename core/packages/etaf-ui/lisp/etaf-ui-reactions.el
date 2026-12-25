@@ -99,7 +99,7 @@ choice closes it and calls ON-TOGGLE with that key."
                      (and (stringp add-label) (not (equal add-label "")))
                      "a nonempty string" 'etaf-ui-reactions)
     (etaf-node
-     'row (list :class "etaf-reactions" :item-gap '(ch 1))
+     'row '(:class "etaf-reactions")
      (append
       (mapcar (lambda (item)
                 (etaf-ui--reaction-chip
@@ -127,11 +127,11 @@ choice closes it and calls ON-TOGGLE with that key."
                   :on-close (lambda () (setf (etaf-value open) nil)))
             (list
              (etaf-node
-              'column (list :item-gap '(lh 1))
+              'column '(:class "etaf-reaction-picker")
               (mapcar
                (lambda (row)
                  (etaf-node
-                  'row (list :item-gap '(ch 0))
+                  'row '(:class "etaf-reaction-picker-row")
                   (mapcar
                    (lambda (choice)
                      (etaf-node 'box
@@ -140,14 +140,18 @@ choice closes it and calls ON-TOGGLE with that key."
                                       :role 'button :tab-index 0
                                       :aria-label (cdr choice) :pointer 'arrow
                                       :width (list 'ch etaf-ui--reaction-cell-width)
-                                      :text-align 'center
                                       :on-press
                                       (lambda ()
                                         (setf (etaf-value open) nil)
                                         (funcall on-toggle (car choice))))
                                 (list (etaf-node 'text nil (list (cdr choice))))))
                    row)))
-               (seq-partition choices etaf-ui--reaction-picker-columns))))))))))))
+               (seq-partition choices etaf-ui--reaction-picker-columns)))))))))))
+  :styles
+  (("&" :item-gap (ch 1))
+   (".etaf-reaction-picker" :item-gap (lh 1))
+   (".etaf-reaction-picker-row" :item-gap (ch 0))
+   (".etaf-reaction-choice" :text-align center)))
 
 (provide 'etaf-ui-reactions)
 ;;; etaf-ui-reactions.el ends here

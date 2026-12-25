@@ -4,6 +4,12 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 
 <!-- index: variable; user option; parameter -->
 
+## Text
+
+| Variable | Purpose |
+| --- | --- |
+| [`ebox-optimal-line-break-function`](text.md#variable-ebox-optimal-line-break-function) | Line-breaking function called for `:wrap-mode optimal` paragraphs, defaulting to Ebox's `ekp-layout-plan` breaker. |
+
 ## Images
 
 | Variable | Purpose |

@@ -6,6 +6,7 @@
     "../../../../emacs-gfx/packages/egfx",
     "../etaf",
     "../ebox",
+    "../ekp",
     "../ecss"
   ],
   "support": []

@@ -59,7 +59,7 @@
                           nil (current-buffer) nil "-Q" "--batch"
                           (append
                            (cl-loop for directory in '("." "../ebox"
-                                                       "../ecss")
+                                                       "../ecss" "../ekp")
                                     append (list "-L" (expand-file-name
                                                        directory
                                                        etaf-docs-test--root)))

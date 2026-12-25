@@ -252,6 +252,8 @@
   (when (and url (not (string-empty-p url)))
     (let ((lc (etaf-youtube-images-list-cache images)))
       (when-let* ((img (car-safe (etaf-list-cache-rows lc url))))
+        (setf (etaf-youtube-images-lru-keys images)
+              (cons url (delete url (etaf-youtube-images-lru-keys images))))
         (etaf-list-cache-touch lc url)
         img))))
 
@@ -265,13 +267,28 @@
       (etaf-youtube--images-pump images)
       t)))
 
+(defun etaf-youtube--images-cap-errors (images)
+  "Bound failed status entries in IMAGES so error storms cannot grow unbounded."
+  (let ((tbl (etaf-youtube-images-cache images))
+        (cap (* 2 etaf-youtube--images-max-memory)))
+    (when (> (hash-table-count tbl) cap)
+      (let (victims)
+        (maphash (lambda (k v)
+                   (when (eq (plist-get v :status) 'error)
+                     (push k victims)))
+                 tbl)
+        (dolist (k victims)
+          (when (> (hash-table-count tbl) etaf-youtube--images-max-memory)
+            (remhash k tbl)))))))
+
 (defun etaf-youtube--images-start-download (images url)
   "Start one asynchronous thumbnail download for URL inside IMAGES."
   (puthash url (list :status 'loading) (etaf-youtube-images-cache images))
   (let* ((directory (etaf-youtube-images-directory images))
          (fetcher (etaf-youtube-images-fetcher images))
-         (target (expand-file-name (concat (secure-hash 'sha1 url) ".part")
-                                   directory)))
+         (target (expand-file-name
+                  (format "%s.part-%d" (secure-hash 'sha1 url) (emacs-pid))
+                  directory)))
     (condition-case err
         (progn
           (unless (file-directory-p directory)
@@ -289,6 +306,7 @@
                           (etaf-youtube--delete-file-quietly target)
                           (puthash url (list :status 'error :message problem)
                                    (etaf-youtube-images-cache images))
+                          (etaf-youtube--images-cap-errors images)
                           (etaf-youtube--images-bump images))
                       (etaf-youtube--images-finish images url target nil))
                     (etaf-youtube--images-pump images)))))
@@ -300,6 +318,7 @@
        (cl-decf (etaf-youtube-images-active images))
        (puthash url (list :status 'error :message (error-message-string err))
                 (etaf-youtube-images-cache images))
+       (etaf-youtube--images-cap-errors images)
        (etaf-youtube--images-bump images)))))
 
 (defun etaf-youtube--images-pump (images)

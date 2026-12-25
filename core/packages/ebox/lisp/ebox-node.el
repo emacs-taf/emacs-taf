@@ -310,6 +310,9 @@ a transient visual override for `:hover-content' without mutating TEXT."
 (defvar ebox--mark-explicit-inherit-fn nil
   "Callback `(MOUNT)' marking explicit CSS `inherit' usage on MOUNT.")
 
+(defvar ebox--mount-paint-target-p-fn nil
+  "Callback `(MOUNT) -> BOOL' reporting external `:paint-target' mounts.")
+
 ;;;; Tree accessors
 
 (defsubst ebox--hidden-p (node)
@@ -730,6 +733,7 @@ Overlays in NODE's subtree hosted outside it vacate their host's lines."
            (ebox-node-own-sig n) nil
            (ebox-node-asig n) nil
            (ebox-node-hover-text n) nil
+           (ebox-node-hover n) nil
            (ebox-node-layout n) nil (ebox-node-avail n) nil
            (ebox-node-dkids n) nil (ebox-node-ops n) nil
            (ebox-node-placed n) nil (ebox-node-host n) nil

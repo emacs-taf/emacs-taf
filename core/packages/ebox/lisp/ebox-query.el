@@ -5,14 +5,16 @@
 ;;; Commentary:
 
 ;; Read-only geometry, box-metrics, row-span, buffer-bound, paint-snapshot,
-;; hit-testing, and ECSS selector queries over mounted Ebox trees.  Caches
-;; pre-sorted overlay occlusion intervals once per flush on `ebox-mount' for
-;; fast visibility checks during focus traversal and bounds lookups.
+;; hit-testing, style inspection, and ECSS selector queries over mounted Ebox
+;; trees.  Caches pre-sorted overlay occlusion intervals once per flush on
+;; `ebox-mount' for fast visibility checks during focus traversal and bounds.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'ecss)
+(require 'ebox-style)
+(require 'ebox-style-scope)
 (require 'ebox-measure)
 (require 'ebox-image)
 (require 'ebox-node)
@@ -411,16 +413,24 @@ With ALL-LINES, END instead ends NODE's last painted line."
           (when (and (>= ci 0) (< ci (ebox-geo-vh geo)) (>= cx 0) (< cx (ebox-geo-cw geo))
                      (memq (ebox-geo-kind geo) '(stack pos)))
             (setq ci (+ ci (ebox-geo-scroll geo)))
-            (let ((candidates
-                   (if (eq (ebox-geo-kind geo) 'stack)
-                       (let ((item (ebox--find-item geo ci))) (and item (list item)))
-                     (append (substring items 0 (ebox-geo-n geo)) nil))))
-              (dolist (item candidates)
-                (when (and (not hit) (ebox-node-p item))
-                  (let ((iy (- ci (ebox--item-y item))) (ix (- cx (ebox-node-x item))))
-                    (when (and (>= iy 0) (< iy (ebox-node-h item))
-                               (>= ix 0) (< ix (ebox-node-w item)))
-                      (setq hit (ebox--hit item iy ix host-overlays))))))))
+            (if (eq (ebox-geo-kind geo) 'stack)
+                (let ((item (ebox--find-item geo ci)))
+                  (when (ebox-node-p item)
+                    (let ((iy (- ci (ebox--item-y item)))
+                          (ix (- cx (ebox-node-x item))))
+                      (when (and (>= iy 0) (< iy (ebox-node-h item))
+                                 (>= ix 0) (< ix (ebox-node-w item)))
+                        (setq hit (ebox--hit item iy ix host-overlays))))))
+              (let ((i 0) (n (ebox-geo-n geo)))
+                (while (and (not hit) (< i n))
+                  (let ((item (aref items i)))
+                    (when (ebox-node-p item)
+                      (let ((iy (- ci (ebox--item-y item)))
+                            (ix (- cx (ebox-node-x item))))
+                        (when (and (>= iy 0) (< iy (ebox-node-h item))
+                                   (>= ix 0) (< ix (ebox-node-w item)))
+                          (setq hit (ebox--hit item iy ix host-overlays))))))
+                  (setq i (1+ i))))))
           hit)
         node)))
 
@@ -583,7 +593,114 @@ With ALL-LINES, END instead ends NODE's last painted line."
               :items (ebox--paint-node-items geo mount)
               :overlays (ebox--paint-node-overlays node))))))
 
-;;;; Selector queries
+;;;; Style inspection and selector queries
+
+(defun ebox--inspect-rule-matches-p (node root selector decls origin)
+  "Return non-nil when SELECTOR with DECLS at ORIGIN matches NODE under ROOT."
+  (let ((sheet (ecss-stylesheet-create)))
+    (ecss-stylesheet-declare-layers sheet nil origin)
+    (ecss-stylesheet-add-rule sheet ebox-style-schemas selector decls :origin origin)
+    (let ((probe (ecss-compute-style
+                  ebox-style-schemas node
+                  :adapter ebox--ecss-adapter
+                  :scopes (list (ecss-scope-create root sheet :subjects t)))))
+      (or (ecss-computed-style-specified-properties probe)
+          (ecss-computed-style-custom-properties probe)))))
+
+(defun ebox--inspect-declarations-list (compiled-decls prov-plist inline-p origin norm-sel)
+  "Return declaration inspection plists for COMPILED-DECLS against PROV-PLIST."
+  (let (out)
+    (cl-loop for (id val) on compiled-decls by #'cddr do
+             (let* ((key (ebox-style--public-property-name id))
+                    (prov (plist-get prov-plist id))
+                    (winner
+                     (and prov
+                          (eq (plist-get prov :source) 'declaration)
+                          (if inline-p
+                              (plist-get prov :inline)
+                            (and (not (plist-get prov :inline))
+                                 (eq (plist-get prov :origin) origin)
+                                 (equal (plist-get prov :selector) norm-sel))))))
+               (push (list :property key
+                           :value (copy-tree val)
+                           :winner (and winner t))
+                     out)))
+    (nreverse out)))
+
+(defun ebox--inspect-matched-rules (node scopes raw-prov)
+  "Collect matched rule plists for NODE across inline decls and SCOPES."
+  (let (matched)
+    (when-let* ((decls (ebox-node-decls node)))
+      (push (list :origin 'inline :inline t :selector nil :specificity nil
+                  :layer nil :scope-root nil
+                  :declarations (ebox--inspect-declarations-list
+                                 decls raw-prov t 'author :inline))
+            matched))
+    (dolist (entry scopes)
+      (let* ((scope (car entry))
+             (root (nth 1 entry))
+             (origin (or (ebox-style-scope-origin scope) 'author)))
+        (dolist (rule (ebox-style-scope-rules scope))
+          (let* ((sel-str (car rule))
+                 (parsed (ecss-selector-parse sel-str))
+                 (norm (ecss-selector-normalize parsed))
+                 (compiled (ebox-style-compile-declarations (cdr rule) t)))
+            (when (and compiled
+                       (ebox--inspect-rule-matches-p node root parsed compiled origin))
+              (push (list :origin origin :inline nil
+                          :selector (copy-sequence sel-str)
+                          :specificity (ecss-selector-specificity parsed)
+                          :layer nil :scope-root root
+                          :declarations (ebox--inspect-declarations-list
+                                         compiled raw-prov nil origin norm))
+                    matched))))))
+    (nreverse matched)))
+
+(defun ebox-node-inspect-style (node)
+  "Return on-demand style cascade and provenance details for styled NODE, or nil.
+Computes ECSS provenance only for NODE without mutating caches or buffers.
+Return nil when NODE has not been styled yet.  Otherwise return a detached
+plist containing `:values', `:specified', `:custom-properties', `:provenance',
+`:matched-rules', `:states' and `:diagnostics'."
+  (unless (ebox-node-p node)
+    (signal 'wrong-type-argument (list 'ebox-node-p node)))
+  (when (ebox-node-cs node)
+    (let* ((mount (ebox-node-mount (ebox-node-root node)))
+           (ebox--ctx (or ebox--ctx
+                          (and mount (ebox--layout-ctx-make :current-mount mount))))
+           (parent (ebox-node-parent node))
+           (parent-cs (and parent (ebox-node-cs parent)))
+           (env (ebox--node-env node))
+           (scopes (and env (ebox--applicable-scopes node env)))
+           (ecss-scopes
+            (mapcar (lambda (entry)
+                      (ebox-style--mounted-ecss-scope
+                       (car entry) (nth 1 entry)))
+                    scopes))
+           (style (ecss-compute-style
+                   ebox-style-schemas node
+                   :declarations (ebox-node-decls node)
+                   :parent-style (and parent-cs
+                                      (or (ebox-cs-raw parent-cs)
+                                          (ebox-cs-vals parent-cs)))
+                   :adapter ebox--ecss-adapter
+                   :provenance t
+                   :scopes ecss-scopes))
+           (raw-prov (ecss-computed-style-provenance style))
+           (spec-ids (ecss-computed-style-specified-properties style))
+           (pub-prov nil))
+      (cl-loop for (id fact) on raw-prov by #'cddr do
+               (unless (eq (plist-get fact :source) 'initial)
+                 (push (cons (ebox-style--public-property-name id)
+                             (copy-tree fact))
+                       pub-prov)))
+      (list :values (ebox-style--public-computed-values style)
+            :specified (mapcar #'ebox-style--public-property-name spec-ids)
+            :custom-properties (ecss-computed-style-custom-properties style)
+            :provenance (nreverse pub-prov)
+            :matched-rules (ebox--inspect-matched-rules node scopes raw-prov)
+            :states (copy-sequence (ebox--node-all-states node))
+            :diagnostics (ecss-computed-style-diagnostics style)))))
 
 (defun ebox-selector-query (root selector)
   "Return ROOT's descendants-or-self matching SELECTOR in document order."

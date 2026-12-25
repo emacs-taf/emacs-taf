@@ -4,6 +4,7 @@
     ".",
     "../ecss",
     "../ebox",
+    "../ekp",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf"
   ],

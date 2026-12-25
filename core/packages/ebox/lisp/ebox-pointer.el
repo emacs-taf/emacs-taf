@@ -37,7 +37,9 @@
   (unless (and (proper-list-p value) (zerop (% (length value) 2)))
     (signal 'ebox-error (list "Ebox :hover-style must be an even plist" value)))
   (let* ((cs (ebox-node-cs node))
-         (face (copy-sequence (ebox--face-plist (and cs (ebox-cs-face cs))))))
+         (face (copy-sequence (ebox--face-plist (and cs (ebox-cs-face cs)))))
+         (deco-color nil)
+         (deco-style nil))
     (cl-loop for (key val) on value by #'cddr do
              (unless (memq key ebox--hover-properties)
                (signal 'ebox-error (list "Ebox :hover-style does not support" key)))
@@ -49,17 +51,31 @@
                                       (ebox--emacs-weight (ebox--css-weight val 400)))))
                (:font-style (setq face (plist-put face :slant val)))
                (:text-decoration-line
-                (pcase val
-                  ('underline (setq face (plist-put face :underline t)))
-                  ('line-through (setq face (plist-put face :strike-through t)))
-                  ('overline (setq face (plist-put face :overline t)))
-                  ('none (setq face (append face '(:underline nil :overline nil
-                                                   :strike-through nil))))))
+                (let ((lines (if (listp val) val (list val))))
+                  (if (equal lines '(none))
+                      (setq face (append face '(:underline nil :overline nil
+                                                :strike-through nil)))
+                    (when (memq 'underline lines)
+                      (setq face (plist-put face :underline t)))
+                    (when (memq 'line-through lines)
+                      (setq face (plist-put face :strike-through t)))
+                    (when (memq 'overline lines)
+                      (setq face (plist-put face :overline t))))))
+               (:text-decoration-style (setq deco-style val))
                (:text-decoration-color
-                (when (eq (plist-get face :underline) t)
-                  (setq face (plist-put face :underline
-                                        (list :color (if (eq val 'currentColor)
-                                                         'foreground-color val))))))))
+                (setq deco-color (if (eq val 'currentColor)
+                                     'foreground-color
+                                   val)))))
+    (when (or deco-color (and deco-style (not (eq deco-style 'solid))))
+      (let ((ul (plist-get face :underline)))
+        (when ul
+          (let ((spec (append (and deco-color (list :color deco-color))
+                              (and (eq deco-style 'wavy) (list :style 'wave)))))
+            (setq face (plist-put face :underline (or spec t))))))
+      (when (and deco-color (eq (plist-get face :overline) t))
+        (setq face (plist-put face :overline deco-color)))
+      (when (and deco-color (eq (plist-get face :strike-through) t))
+        (setq face (plist-put face :strike-through deco-color))))
     (ebox--intern-face face)))
 
 (defvar ebox--empty-keymap (make-sparse-keymap)
@@ -199,7 +215,11 @@
   "Give STRING a `help-echo' probe that reports pointer entry."
   (let ((pos 0) (len (length string)))
     (while (< pos len)
-      (let* ((next (or (next-single-property-change pos 'help-echo string len) len))
+      (let* ((next-help (or (next-single-property-change pos 'help-echo string len) len))
+             (next (if mouse-face-only
+                       (min next-help
+                            (or (next-single-property-change pos 'mouse-face string len) len))
+                     next-help))
              (props (text-properties-at pos string)))
         (when (or (not mouse-face-only) (plist-get props 'mouse-face))
           (unless (plist-member props 'ebox-help-echo)
@@ -217,7 +237,7 @@
          (inter (ebox-node-inter node))
          (props (and (not hidden) (ebox--inter-text-properties node)))
          (copy (if fresh line (copy-sequence line)))
-         (hover-style (and (not hidden) (plist-get inter :hover-style)))
+         (hover-restyle (and (not hidden) (ebox--hover-needs-restyle-p node)))
          (hover-content (and (not hidden) (plist-get inter :hover-content)))
          (hover-cb (and (not hidden) (functionp (plist-get inter :hover))))
          (mount (ebox--ctx-mount)))
@@ -227,9 +247,12 @@
        ((eq (car props) 'mouse-face) (ebox--fill-mouse-face copy (cadr props)))
        (t (ebox--fill-property copy (car props) (cadr props))))
       (setq props (cddr props)))
-    (when (and mount (or hover-style hover-content hover-cb))
+    (when (and mount (or hover-restyle hover-content hover-cb))
       (setf (ebox-mount-hover-p mount) t)
-      (ebox--fill-hover-help copy (not (or hover-content hover-cb))))
+      (ebox--fill-hover-help
+       copy
+       (and (not (or hover-content hover-cb))
+            (not (ebox--node-scopes-use-hover-p node)))))
     copy))
 
 (setq ebox--decorate-function #'ebox--decorate-interactive)
@@ -521,6 +544,9 @@
 
 (setq ebox--focus-hover-fn #'ebox--focus-hover)
 
+(defvar-local ebox--pointer-hover-entries nil
+  "Active `(NODE . MODE)' pairs currently holding restyled pointer hover.")
+
 (defun ebox--cancel-hover-guard ()
   "Cancel the current buffer's hover guard timer if active."
   (when (timerp ebox--hover-guard-timer)
@@ -529,44 +555,96 @@
 
 (defun ebox--pointer-hover-active-p ()
   "Return non-nil when the current buffer has any live pointer feedback."
-  (or ebox--pointer-hover-node
+  (or ebox--pointer-hover-entries
+      ebox--pointer-hover-node
       (and ebox--buffer-mount
            (or (ebox-mount-hover ebox--buffer-mount)
                (ebox-mount-hover-cb ebox--buffer-mount)))))
 
+(defun ebox--restyle-hover-entries (leaf &optional buffer-point)
+  "Return `(NODE . MODE)' restyle-hover entries for LEAF, or nil.
+Pure-face `:hover-style' nodes without `:hover' ECSS selectors return nil so
+native Emacs `mouse-face' handles hover with zero style or buffer churn."
+  (when (and (ebox-node-p leaf) (ebox--node-enabled-p leaf))
+    (let ((style-owner nil)
+          (style-done nil)
+          (cur leaf)
+          entries)
+      (when (or (null buffer-point)
+                (get-text-property buffer-point 'mouse-face))
+        (while (and cur (not style-done))
+          (let ((inter (ebox-node-inter cur)))
+            (when (plist-member inter :hover-style)
+              (setq style-done t
+                    style-owner (and (plist-get inter :hover-style)
+                                     (ebox--hover-needs-restyle-p cur)
+                                     cur))))
+          (setq cur (ebox-node-parent cur))))
+      (setq cur leaf)
+      (while cur
+        (cond
+         ((eq cur style-owner)
+          (push (cons cur t) entries))
+         ((ebox--node-scopes-use-hover-p cur)
+          (push (cons cur 'ecss) entries)))
+        (setq cur (ebox-node-parent cur)))
+      (nreverse entries))))
+
+(defun ebox--apply-pointer-hover-entries (entries)
+  "Transition the current buffer's restyled hover set to ENTRIES."
+  (unless (equal entries ebox--pointer-hover-entries)
+    (let ((old-entries ebox--pointer-hover-entries))
+      (setq ebox--pointer-hover-entries entries
+            ebox--pointer-hover-node (caar entries)
+            ebox--pointer-hover-buffer (and entries (current-buffer)))
+      (ebox--mutation
+        (dolist (pair old-entries)
+          (let ((old (car pair)))
+            (when (and (not (assq old entries))
+                       (ebox-node-p old)
+                       (ebox--node-live-p old ebox--buffer-mount))
+              (setf (ebox-node-hover old) nil)
+              (ebox--mark old ebox--d-style))))
+        (dolist (pair entries)
+          (let ((node (car pair))
+                (mode (cdr pair)))
+            (when (and (not (eq (cdr (assq node old-entries)) mode))
+                       (ebox-node-p node)
+                       (ebox--node-live-p node ebox--buffer-mount))
+              (setf (ebox-node-hover node) mode)
+              (ebox--mark node ebox--d-style))))))))
+
 (defun ebox--clear-pointer-hover ()
   "Remove pointer paint from the current buffer without changing its text."
   (ebox--cancel-hover-guard)
-  (let ((node ebox--pointer-hover-node))
-    (setq ebox--pointer-hover-node nil)
+  (let ((old-entries ebox--pointer-hover-entries)
+        (single ebox--pointer-hover-node))
+    (setq ebox--pointer-hover-entries nil
+          ebox--pointer-hover-node nil)
     (when (eq ebox--pointer-hover-buffer (current-buffer))
       (setq ebox--pointer-hover-buffer nil))
-    (when (and (ebox-node-p node) (ebox--node-live-p node ebox--buffer-mount))
-      (setf (ebox-node-hover node) nil)
-      (ebox--mutation (ebox--mark node ebox--d-style)))))
+    (when (or old-entries single)
+      (ebox--mutation
+        (dolist (pair (or old-entries (and single (list (cons single t)))))
+          (let ((node (car pair)))
+            (when (and (ebox-node-p node)
+                       (ebox--node-live-p node ebox--buffer-mount))
+              (setf (ebox-node-hover node) nil)
+              (ebox--mark node ebox--d-style))))))))
 
 (defun ebox--paint-pointer-hover (node)
-  "Paint NODE's `:hover-style' in the current buffer, or clear it for nil."
-  (unless (eq node ebox--pointer-hover-node)
-    (let ((old ebox--pointer-hover-node))
-      (setq ebox--pointer-hover-node (and (ebox-node-p node) node)
-            ebox--pointer-hover-buffer (and (ebox-node-p node) (current-buffer)))
-      (ebox--mutation
-        (when (and (ebox-node-p old) (ebox--node-live-p old ebox--buffer-mount))
-          (setf (ebox-node-hover old) nil)
-          (ebox--mark old ebox--d-style))
-        (when (and (ebox-node-p node) (ebox--node-live-p node ebox--buffer-mount))
-          (setf (ebox-node-hover node) t)
-          (ebox--mark node ebox--d-style))))))
+  "Paint NODE's restyle-requiring hover in the current buffer, or clear for nil."
+  (ebox--apply-pointer-hover-entries
+   (and (ebox-node-p node)
+        (ebox--hover-needs-restyle-p node)
+        (list (cons node t)))))
 
-(defun ebox--pointer-hover-owner (point)
-  "Return the owner of the hover face painted at POINT, respecting nil blockers."
-  (when (and (integer-or-marker-p point) (< point (point-max))
-             (get-text-property point 'mouse-face))
-    (let ((node (get-text-property point 'ebox-node)))
-      (while (and node (not (plist-member (ebox-node-inter node) :hover-style)))
-        (setq node (ebox-node-parent node)))
-      node)))
+(defun ebox--pointer-hover-entries-at (point)
+  "Return restyle-hover `(NODE . MODE)' entries painted at buffer POINT."
+  (when (and (integer-or-marker-p point) (< point (point-max)))
+    (ebox--restyle-hover-entries
+     (get-text-property point 'ebox-node)
+     point)))
 
 (defun ebox--pointer-buffer-position (window)
   "Return WINDOW's buffer position under the mouse pointer, or nil."
@@ -664,8 +742,8 @@
 (defun ebox--update-pointer-hover (position area)
   "Paint pointer feedback for POSITION in the current buffer."
   (let ((inside (null area)))
-    (ebox--paint-pointer-hover
-     (and inside (ebox--pointer-hover-owner position)))
+    (ebox--apply-pointer-hover-entries
+     (and inside (ebox--pointer-hover-entries-at position)))
     (when ebox--buffer-mount
       (let* ((owner (and inside (integer-or-marker-p position)
                          (ebox--hover-owner position)))
@@ -726,18 +804,6 @@
       (setq cur (ebox-node-parent cur)))
     found))
 
-(defun ebox--node-hover-style-owner (node)
-  "Return innermost enabled ancestor-or-self of NODE with `:hover-style'."
-  (let ((cur node) (found nil) (done nil))
-    (while (and cur (not done))
-      (let ((inter (ebox-node-inter cur)))
-        (cond
-         ((plist-get inter :disabled) (setq done t))
-         ((plist-member inter :hover-style)
-          (setq found (and (plist-get inter :hover-style) cur) done t))))
-      (setq cur (ebox-node-parent cur)))
-    found))
-
 (defun ebox--node-hover-cb-chain (node)
   "Return enabled ancestors-or-self of NODE carrying `:hover', innermost first."
   (let ((cur node) result)
@@ -754,7 +820,8 @@
   (when-let* ((mount (ebox-buffer-mount buffer-or-name)))
     (with-current-buffer (ebox-mount-buffer mount)
       (let ((live (and (ebox-node-p node) (ebox--node-live-p node mount) node)))
-        (ebox--paint-pointer-hover (and live (ebox--node-hover-style-owner live)))
+        (ebox--apply-pointer-hover-entries
+         (and live (ebox--restyle-hover-entries live)))
         (let* ((hc-owner
                 (let ((n live))
                   (while (and n (not (plist-get (ebox-node-inter n) :hover-content)))

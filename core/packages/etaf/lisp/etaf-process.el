@@ -65,7 +65,7 @@
                                  :array-type 'list
                                  :null-object nil
                                  :false-object :false)
-            (error nil))))
+            (json-error nil))))
     text))
 
 (defun etaf-process--deliver (job result)

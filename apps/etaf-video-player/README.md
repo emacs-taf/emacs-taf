@@ -59,7 +59,7 @@ git clone https://github.com/emacs-taf/etaf-video-player.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-media"))
+(dolist (pkg '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-media"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-video-player")
 (require 'etaf-video-player)

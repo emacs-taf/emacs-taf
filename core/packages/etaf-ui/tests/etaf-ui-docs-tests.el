@@ -68,7 +68,7 @@
                           (expand-file-name invocation-name invocation-directory)
                           nil (current-buffer) nil "-Q" "--batch"
                           (append
-                           (cl-loop for directory in '("." "../etaf" "../ebox" "../ecss")
+                           (cl-loop for directory in '("." "../etaf" "../ebox" "../ecss" "../ekp")
                                     append (list "-L" (expand-file-name
                                                        directory
                                                        etaf-ui-docs-test--root)))

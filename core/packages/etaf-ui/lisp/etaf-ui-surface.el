@@ -115,7 +115,7 @@ callback signal `etaf-event-error'."
            modal center compact keys keymap on-direction body footer)
   "Build the in-buffer floating panel `column' node."
   (let* ((theme (etaf-ui--style-tokens
-                 :ui-panel-fg :ui-panel-bg :ui-panel-border :ui-accent))
+                 :ui-panel-bg :ui-panel-border :ui-accent))
          (vp-h (plist-get dims :viewport-height))
          (bounded-w-px (plist-get dims :bounded-width-px))
          (bounded-h-rows (plist-get dims :bounded-height-rows))
@@ -123,49 +123,47 @@ callback signal `etaf-event-error'."
          (visible-top (if (or center unanchored-modal side)
                           (etaf-ui--window-visible-top-line buffer)
                         0))
-         (inherited (and modal (or center (not side))
-                         (etaf-ui--current-theme-plist)))
-         (panel-border
-          (if (and modal (or center (not side)))
-              (etaf-ui--modal-border-color
-               inherited
-               (plist-get theme :ui-panel-bg)
-               (plist-get theme :ui-accent)
-               (plist-get theme :ui-panel-border))
-            (plist-get theme :ui-panel-border)))
+         (elevated-p (and modal (or center (not side))))
+         (inherited (and elevated-p (etaf-ui--current-theme-plist)))
+         (elevated-border
+          (when elevated-p
+            (etaf-ui--modal-border-color
+             inherited
+             (plist-get theme :ui-panel-bg)
+             (plist-get theme :ui-accent)
+             (plist-get theme :ui-panel-border))))
          (max-h (when (and modal (not (memq side '(left right))))
                   (if bounded-h-rows
                       (list 'lh bounded-h-rows)
                     (when vp-h
                       (list 'lh (max 6 (floor (* vp-h
                                                  (if (memq side '(top bottom))
-                                                     0.72 0.88))))))))))
+                                                     0.72 0.88)))))))))
+         (props
+          (list :ref panel :class "etaf-floating-panel"
+                :role (if modal 'dialog 'group) :tab-index -1
+                :aria-label (or title "Dialog") :on-dismiss on-close
+                :keys keys :keymap keymap
+                :on-direction on-direction :focus-scope 'modal
+                :anchor anchor
+                :placement (etaf-ui--resolve-surface-placement
+                            anchor placement side center)
+                :top (cond (anchor '(lh 0))
+                           ((or center unanchored-modal side)
+                            (list 'lh visible-top))
+                           (t '(lh 2)))
+                :height (cond (bounded-h-rows (list 'lh bounded-h-rows))
+                              ((memq side '(left right))
+                               (if vp-h (list 'lh vp-h) '(% 100))))
+                :max-height max-h
+                :width (if bounded-w-px (list 'px bounded-w-px) width)
+                :item-gap '(lh 0)
+                :overflow (when (and (or modal side) vp-h) 'scroll))))
+    (when (and elevated-border
+               (not (equal elevated-border (plist-get theme :ui-panel-border))))
+      (setq props (cons :border-color (cons elevated-border props))))
     (etaf-node
-     'column
-     (list :ref panel :class "etaf-floating-panel"
-           :role (if modal 'dialog 'group) :tab-index -1
-           :aria-label (or title "Dialog") :on-dismiss on-close
-           :keys keys :keymap keymap
-           :on-direction on-direction :focus-scope 'modal
-           :position 'absolute :layer 'root :z-index 1001
-           :anchor anchor
-           :placement (etaf-ui--resolve-surface-placement
-                       anchor placement side center)
-           :left '(px 0)
-           :top (cond (anchor '(lh 0))
-                      ((or center unanchored-modal side)
-                       (list 'lh visible-top))
-                      (t '(lh 2)))
-           :height (cond (bounded-h-rows (list 'lh bounded-h-rows))
-                         ((memq side '(left right))
-                          (if vp-h (list 'lh vp-h) '(% 100))))
-           :max-height max-h
-           :width (if bounded-w-px (list 'px bounded-w-px) width)
-           :item-gap '(lh 0) :padding '((lh 0) (ch 0))
-           :color (plist-get theme :ui-panel-fg)
-           :background-color (plist-get theme :ui-panel-bg)
-           :overflow (when (and (or modal side) vp-h) 'scroll)
-           :border (etaf-ui--style-border panel-border))
+     'column props
      (etaf-ui--surface-card-children
       title (and modal on-close) compact (or modal side) body footer))))
 
@@ -242,7 +240,25 @@ callback signal `etaf-event-error'."
     (cond
      (backdrop-node (etaf-node 'fragment nil (list backdrop-node content)))
      (modal (etaf-node 'fragment nil (list content)))
-     (t content))))
+     (t content)))
+  :styles
+  (("&" :position absolute :layer root :z-index 1001 :left (px 0)
+        :padding ((lh 0) (ch 0))
+        :color (etaf-theme-token :ui-panel-fg "#252A2E")
+        :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8")
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-surface-header"
+    :width stretch :flex-direction row
+    :justify-content space-between :align-items center
+    :padding ((lh 0) (ch 2))
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-surface-footer"
+    :width stretch :flex-direction row
+    :justify-content flex-end :align-items center
+    :gap ((lh 0) (ch 1)) :padding ((lh 0) (ch 2)))
+   (".etaf-surface-footer-air" :height (lh 1))))
 
 (etaf-define-component etaf-ui--open-surface
     (&key anchor (placement 'bottom-start) side (width '(ch 32)) height

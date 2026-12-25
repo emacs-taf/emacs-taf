@@ -542,7 +542,6 @@ Keep native slice/raise modifiers and share each derived display value."
   (when (or (not (stringp owned)) (file-readable-p owned))
     (condition-case _err
         (ebox-image--graphics owned identity columns rows metrics frame inset)
-      (file-error nil)
       (error nil))))
 
 (cl-defun ebox-image-prepare (source columns rows &key (adapter 'auto)

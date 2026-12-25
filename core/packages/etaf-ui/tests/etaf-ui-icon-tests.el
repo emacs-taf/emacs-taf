@@ -293,4 +293,53 @@ of signaling from `font-info'."
         (kill-buffer buffer)
         (etaf-ui-icon-set-remove 'test-toggle)))))
 
+(ert-deftest etaf-ui-toggle-icon-two-line-and-static-boolean-variants ()
+  "Flattened two-row toggle icons and static boolean values switch cleanly."
+  (cl-letf (((symbol-function 'image-type-available-p) (lambda (_type) nil)))
+    (let ((buffer (generate-new-buffer " *etaf-ui-toggle-icon-2l*"))
+          (state (etaf-ref nil)))
+      (unwind-protect
+          (progn
+            (etaf-ui-icon-set-register
+             'test-toggle-2l
+             '(:kind svg :viewbox [0 0 14 14]
+               :paths ((off-m . "<path/>") (on-m . "<path/>"))
+               :fallback ((off-m . "F") (on-m . "N"))))
+            (etaf-mount
+             buffer
+             (etaf-view
+              (row
+               (etaf-ui-toggle-icon :value state :off 'off-m :on 'on-m
+                                    :set 'test-toggle-2l :lines 2 :min-width 4
+                                    :color "#223344" :on-color "#CC1133"
+                                    :ref 'two-line)
+               (etaf-ui-toggle-icon :value t :off 'off-m :on 'on-m
+                                    :set 'test-toggle-2l :lines 1
+                                    :color "#223344" :on-color "#118844"
+                                    :ref 'static-on))))
+            (let* ((runtime (etaf-runtime-for-buffer buffer))
+                   (text (lambda () (with-current-buffer buffer (buffer-string))))
+                   (pos-of (lambda (mark) (string-match mark (funcall text)))))
+              (should (equal '(lh 2)
+                             (plist-get (etaf-runtime-host-props-for runtime 'two-line)
+                                        :height)))
+              (should (string-match-p "F" (funcall text)))
+              (should (string-match-p "N" (funcall text)))
+              (should (member "#118844"
+                              (etaf-ui-icon-test--foregrounds
+                               (funcall text) (funcall pos-of "N"))))
+              (etaf-set-value state t)
+              (should-not (string-match-p "F" (funcall text)))
+              (should (member "#CC1133"
+                              (etaf-ui-icon-test--foregrounds
+                               (funcall text) (funcall pos-of "N"))))
+              (should-error
+               (etaf-render
+                (etaf-view
+                 (etaf-ui-toggle-icon :value nil :off 'off-m :on ""))))))
+        (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
+          (etaf-unmount runtime))
+        (kill-buffer buffer)
+        (etaf-ui-icon-set-remove 'test-toggle-2l)))))
+
 ;;; etaf-ui-icon-tests.el ends here

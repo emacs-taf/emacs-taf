@@ -4,6 +4,7 @@
     ".",
     "tests",
     "../../core/packages/ebox",
+    "../../core/packages/ekp",
     "../../core/packages/ecss",
     "../../core/packages/etaf",
     "../../core/packages/etaf-ui",

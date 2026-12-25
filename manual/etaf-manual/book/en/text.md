@@ -23,7 +23,15 @@ Create a detached text node showing STRING with author PROPS.
 
 A paragraph breaks its inline pieces into lines no wider than the containing box's content width. The unit of breaking is a grapheme cluster together with its classification: a newline, a space, a CJK character, or part of a word. `:wrap-mode` chooses which of those units may start a new line.
 
-The initial `word` mode moves whole words: a word that does not fit starts the next line, and the space before it ends its line and is dropped. A word wider than the whole line cannot be moved anywhere, so it is split cluster by cluster. `char` mode treats every cluster as a break opportunity, so lines are filled to the pixel. `none` mode breaks only at explicit newlines; text wider than the paragraph is not wrapped and the part beyond the available width is not shown, because a paragraph never scrolls horizontally. A paragraph whose pieces fit on one line skips the breaking work entirely.
+The initial `word` mode moves whole words: a word that does not fit starts the next line, and the space before it ends its line and is dropped. A word wider than the whole line cannot be moved anywhere, so it is split cluster by cluster. `char` mode treats every cluster as a break opportunity, so lines are filled to the pixel. `optimal` mode delegates paragraph breaking to `ebox-optimal-line-break-function` (backed by EKP's Knuth-Plass global optimizer by default, falling back to `word` mode when `nil`). `none` mode breaks only at explicit newlines; text wider than the paragraph is not wrapped and the part beyond the available width is not shown, because a paragraph never scrolls horizontally. A paragraph whose pieces fit on one line skips the breaking work entirely.
+
+#### Variable: ebox-optimal-line-break-function
+
+Line-breaking function invoked for `:wrap-mode optimal` paragraphs, called as `(FUNCALL FN PIECES WIDTH ALIGN PADFACE CLIP)` and returning `((LINE . PIXELS) ...)` or `nil` to fall back to greedy `word` breaking.
+
+**Default.** Ebox's built-in Knuth-Plass paragraph breaker backed by `ekp-layout-plan`, preserving inline faces, keymaps, `mouse-face` runs and node ownership across ragged and justified lines.
+
+**See also.** `ebox-text-create`, `ekp-layout-plan`.
 
 `\n` always starts a new line, in every mode, and it is the only break in `none` mode. A run of spaces that does not fit ends its line: the spaces are dropped rather than pushed to the next line. A paragraph made only of spaces renders as an empty line.
 

@@ -5,7 +5,7 @@ EMACS ?= emacs
 # override PROVIDER_ROOT to pin another checkout.
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-ui
-LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss
+LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ecss
 LOAD_PATH += -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-media
 SOURCES = lisp/zettel-theme.el lisp/zettel-parse.el lisp/zettel-store.el
 SOURCES += lisp/zettel-layout.el lisp/zettel-projection.el lisp/zettel-model.el

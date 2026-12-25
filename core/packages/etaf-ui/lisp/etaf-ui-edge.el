@@ -42,34 +42,51 @@ in the accent colour.  The caller's default slot is the body, under the title."
     (etaf-check-prop :accent accent (or (null accent) (stringp accent))
                      "a colour string or nil" 'etaf-ui-edge-panel))
   :render
-  (let* ((colours (etaf-ui--edge-colors))
-         (line (cond (focus (plist-get colours :ui-accent))
-                     (accent accent)
-                     (t (plist-get colours :ui-panel-border))))
-         (surface (unless (eq variant 'flat)
-                    (or background (plist-get colours :ui-panel-bg)))))
-    (etaf-view
-     (box :class (format "etaf-edge-panel %s%s"
-                         (symbol-name variant) (if focus " focus" ""))
-       :width width :ref ref :margin-top margin-top
-       :border (etaf-ui--style-border line)
-       :background-color surface
-       :padding '((lh 0) (ch 1))
-       (expr (when (or title status)
-               (etaf-view
-                (flex :class "etaf-edge-panel-title" :width 'stretch
-                      :align-items 'center
-                  (text :color (or accent (plist-get colours :ui-panel-fg))
-                        :font-weight 'bold
-                    (expr (or title "")))
-                  (box :flex-basis '(ch 0) :flex-grow 1)
-                  (text :class "etaf-edge-panel-status"
-                        :color (plist-get colours :ui-muted-fg)
-                    (expr (or status "")))))))
-       ;; The body never touches the rule: one blank row above and below is
-       ;; what makes a pane read as a page rather than as a boxed paragraph.
-       (box :width 'stretch :padding '((lh 1) (ch 0))
-         (expr (etaf-current-slot 'default)))))))
+  (let ((root-props
+         (append
+          (list :class (format "etaf-edge-panel %s%s"
+                               (symbol-name variant) (if focus " focus" "")))
+          (when ref (list :ref ref))
+          (unless (eq width 'stretch) (list :width width))
+          (when margin-top (list :margin-top margin-top))
+          (when (and accent (not focus)) (list :border-color accent))
+          (when (and background (not (eq variant 'flat)))
+            (list :background-color background)))))
+    (etaf-node
+     'box root-props
+     (append
+      (when (or title status)
+        (list
+         (etaf-node
+          'flex '(:class "etaf-edge-panel-title")
+          (list
+           (etaf-node 'text
+                      (append '(:class "etaf-edge-panel-heading")
+                              (when accent (list :color accent)))
+                      (list (or title "")))
+           (etaf-node 'box '(:class "etaf-edge-panel-spacer") nil)
+           (etaf-node 'text '(:class "etaf-edge-panel-status")
+                      (list (or status "")))))))
+      ;; The body never touches the rule: one blank row above and below is
+      ;; what makes a pane read as a page rather than as a boxed paragraph.
+      (list (etaf-node 'box '(:class "etaf-edge-panel-body")
+                       (etaf-current-slot 'default))))))
+  :styles
+  (("&" :width stretch :padding ((lh 0) (ch 1))
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#687386"))
+   ("&.default"
+    :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8"))
+   ("&.focus, &:focus"
+    :border-color (etaf-theme-token :ui-accent "#2F6FE4"))
+   (".etaf-edge-panel-title" :width stretch :align-items center)
+   (".etaf-edge-panel-heading"
+    :font-weight bold
+    :color (etaf-theme-token :ui-panel-fg "#252A2E"))
+   (".etaf-edge-panel-spacer" :flex-basis (ch 0) :flex-grow 1)
+   (".etaf-edge-panel-status"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-edge-panel-body" :width stretch :padding ((lh 1) (ch 0)))))
 
 (etaf-define-component etaf-ui-edge-tabs
     (&key items active on-change accent (width 'stretch) margin-top ref)
@@ -93,50 +110,63 @@ caller's default slot is the pane under the rule."
   :render
   (let* ((colours (etaf-ui--edge-colors))
          (hover-bg (etaf-theme-token :ui-panel-bg "#F6F7F9"
-                                     #'etaf-ui--state-hover-shift)))
-    (etaf-view
-     (box :class "etaf-edge-tabs" :width width :ref ref :margin-top margin-top
-       :border (etaf-ui--style-border (or accent
-                                          (plist-get colours :ui-panel-border)))
-       :background-color (plist-get colours :ui-panel-bg)
-       (expr
-        (etaf-node
-         'flex
-         (list :class "etaf-edge-tabs-bar" :width 'stretch :role 'tablist
-               :focus-group 'horizontal)
-         (seq-map
-          (lambda (item)
-            (let ((selected (equal active (plist-get item :key))))
-              (etaf-node
-               'box
-               (list :class (if selected
-                                "etaf-edge-tab selected"
-                              "etaf-edge-tab")
-                     :role 'tab :tab-index 0
-                     :aria-selected selected
-                     :aria-label (plist-get item :label)
-                     ;; The chosen tab is a filled block, the way a printed
-                     ;; index tab is: the accent paints the cell and the page
-                     ;; ink sits on it.  Only unselected tabs take pointer hover.
-                     :color (if selected
-                                (etaf-color-legible
-                                 (plist-get colours :ui-panel-bg)
-                                 (or accent (plist-get colours :ui-accent)))
-                              (plist-get colours :ui-muted-fg))
-                     :background-color
-                     (and selected (or accent (plist-get colours :ui-accent)))
-                     :pointer (unless selected 'hand)
-                     :hover-style (unless selected
-                                    (list :background-color hover-bg))
-                     :font-weight (if selected 'bold nil)
-                     :padding-inline '(ch 1)
-                     :on-press (lambda ()
-                                 (funcall on-change (plist-get item :key))))
-               (list (etaf-node 'text nil
-                                (list (or (plist-get item :label) "")))))))
-          items)))
-       (box :width 'stretch :padding '((lh 1) (ch 0))
-         (expr (etaf-current-slot 'default)))))))
+                                     #'etaf-ui--state-hover-shift))
+         (root-props
+          (append
+           '(:class "etaf-edge-tabs")
+           (when ref (list :ref ref))
+           (unless (eq width 'stretch) (list :width width))
+           (when margin-top (list :margin-top margin-top))
+           (when accent (list :border-color accent)))))
+    (etaf-node
+     'box root-props
+     (list
+      (etaf-node
+       'flex
+       '(:class "etaf-edge-tabs-bar" :role tablist :focus-group horizontal)
+       (seq-map
+        (lambda (item)
+          (let ((selected (equal active (plist-get item :key))))
+            (etaf-node
+             'box
+             (append
+              (list :class (if selected
+                               "etaf-edge-tab selected"
+                             "etaf-edge-tab")
+                    :role 'tab :tab-index 0
+                    :aria-selected selected
+                    :aria-label (plist-get item :label)
+                    :pointer (unless selected 'hand)
+                    :hover-style (unless selected
+                                   (list :background-color hover-bg))
+                    :on-press (lambda ()
+                                (funcall on-change (plist-get item :key))))
+              ;; The chosen tab is a filled block, the way a printed index tab
+              ;; is: the accent paints the cell and the page ink sits on it.
+              (when selected
+                (append
+                 (list :color (etaf-color-legible
+                               (plist-get colours :ui-panel-bg)
+                               (or accent (plist-get colours :ui-accent))))
+                 (when accent (list :background-color accent)))))
+             (list (etaf-node 'text nil
+                              (list (or (plist-get item :label) "")))))))
+        items))
+      (etaf-node 'box '(:class "etaf-edge-tabs-body")
+                 (etaf-current-slot 'default)))))
+  :styles
+  (("&" :width stretch
+        :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8")
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-edge-tabs-bar" :width stretch)
+   (".etaf-edge-tab"
+    :padding-inline (ch 1)
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-edge-tab.selected"
+    :font-weight bold
+    :background-color (etaf-theme-token :ui-accent "#2F6FE4"))
+   (".etaf-edge-tabs-body" :width stretch :padding ((lh 1) (ch 0)))))
 
 (etaf-define-component etaf-ui-underline-field
     (&key label value placeholder focus (width 'stretch) ref)
@@ -146,25 +176,38 @@ and PLACEHOLDER shows in the muted ink while VALUE is empty.  FOCUS paints
 the rule in the accent colour, so a form reads as rows of labelled text
 rather than as boxes, and the rule costs no row of its own."
   :render
-  (let* ((colours (etaf-ui--edge-colors))
-         (value (or value ""))
+  (let* ((value (or value ""))
          (empty (string-empty-p value)))
-    (etaf-view
-     (column :class "etaf-underline-field" :width width :cross-align 'stretch
-       (text :class "etaf-underline-field-label"
-             :color (plist-get colours :ui-muted-fg)
-         (expr (or label "")))
-       (box :class "etaf-underline-field-value" :ref ref
-         :width 'stretch
-         :border-bottom
-         (etaf-ui--style-border
-          (if focus (plist-get colours :ui-accent)
-            (plist-get colours :ui-panel-border)))
-         :padding '((lh 0) (ch 1))
-         (text :color (if empty
-                          (plist-get colours :ui-muted-fg)
-                        (plist-get colours :ui-panel-fg))
-           (expr (if empty (or placeholder "") value))))))))
+    (etaf-node
+     'column
+     (append (list :class (if focus
+                              "etaf-underline-field focus"
+                            "etaf-underline-field"))
+             (unless (eq width 'stretch) (list :width width)))
+     (list
+      (etaf-node 'text '(:class "etaf-underline-field-label")
+                 (list (or label "")))
+      (etaf-node
+       'box
+       (append (list :class (if empty
+                                "etaf-underline-field-value empty"
+                              "etaf-underline-field-value"))
+               (when ref (list :ref ref)))
+       (list (etaf-node 'text nil
+                        (list (if empty (or placeholder "") value))))))))
+  :styles
+  (("&" :width stretch :cross-align stretch)
+   (".etaf-underline-field-label"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-underline-field-value"
+    :width stretch :padding ((lh 0) (ch 1))
+    :color (etaf-theme-token :ui-panel-fg "#252A2E")
+    :border-bottom-width (px 1) :border-bottom-style solid
+    :border-bottom-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-underline-field-value.empty"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   ("&.focus .etaf-underline-field-value"
+    :border-bottom-color (etaf-theme-token :ui-accent "#2F6FE4"))))
 
 (provide 'etaf-ui-edge)
 ;;; etaf-ui-edge.el ends here

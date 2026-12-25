@@ -9,7 +9,7 @@ PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$
 
 LOAD_PATH = -L . -L lisp -L tests \
             -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui \
- -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss
+ -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ecss
 
 SOURCES = lisp/etaf-bili-theme.el lisp/etaf-bili-parse.el lisp/etaf-bili-danmaku.el \
           lisp/etaf-bili-service.el lisp/etaf-bili-store.el lisp/etaf-bili-model.el \

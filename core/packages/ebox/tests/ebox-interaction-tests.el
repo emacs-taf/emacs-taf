@@ -518,9 +518,7 @@ line lies under an unrelated overlay; focus reveals it."
                                                   :hover-style nil "Own")))
     (let ((plain (ebox-node-position (car (ebox-selector-query root "#plain"))))
           (own (ebox-node-position (car (ebox-selector-query root "#own")))))
-      (should (equal (funcall (get-text-property plain 'help-echo)
-                              (selected-window) (current-buffer) plain)
-                     "Outer"))
+      (should (equal (get-text-property plain 'help-echo) "Outer"))
       (should (eq (get-text-property plain 'pointer) 'hand))
       (should (get-text-property plain 'mouse-face))
       (should-not (get-text-property own 'help-echo))
@@ -529,10 +527,12 @@ line lies under an unrelated overlay; focus reveals it."
 
 (ert-deftest ebox-hover-tracks-the-pointer-only-inside-its-buffer ()
   "Mounting alone never enables frame-wide mouse tracking.
-The painted help-echo probe paints entry and starts the pointer guard; motion
-resolved in another buffer releases the paint without enabling `track-mouse'."
+For restyle-hover targets, the painted help-echo probe paints entry and starts
+the pointer guard; motion resolved in another buffer releases the paint without
+enabling `track-mouse'."
   (ebox-test-with-mounted (buffer root '(box :id "hover"
-                                             :hover-style (:background-color "#123456")
+                                             :hover-style (:background-color "#123456"
+                                                           :border-color "#123456")
                                              "Hover"))
     (save-window-excursion
       (switch-to-buffer buffer)
@@ -570,7 +570,8 @@ A child frame can be placed relative to its parent while its reported absolute
 edges omit that origin, so a display-absolute pointer would follow the rows
 below the pointer instead of the row under it."
   (ebox-test-with-mounted (buffer root '(column (box :id "target"
-                                                    :hover-style (:background-color "#123456")
+                                                    :hover-style (:background-color "#123456"
+                                                                  :border-color "#123456")
                                                     "target")
                                                (text "after")))
     (save-window-excursion
@@ -626,9 +627,13 @@ An explicit nil or an inner help keeps blocking it."
   (ebox-test-with-mounted
       (buffer root '(box :help-echo "Outer"
                          (box :id "probe"
-                              :hover-style (:background-color "#123456") "Probe")
+                              :hover-style (:background-color "#123456"
+                                            :border-color "#123456")
+                              "Probe")
                          (box :id "own" :help-echo nil
-                              :hover-style (:background-color "#123456") "Own")))
+                              :hover-style (:background-color "#123456"
+                                            :border-color "#123456")
+                              "Own")))
     (cl-flet ((help (id)
                 (let ((position (ebox-node-position
                                  (car (ebox-selector-query root id)))))
@@ -694,7 +699,8 @@ so the resting paint stays intact."
   (ebox-test-with-mounted
       (buffer root '(row :item-gap (ch 2)
                          (box :id "card" :width (ch 7)
-                              :hover-style (:background-color "#123456")
+                              :hover-style (:background-color "#123456"
+                                            :border-color "#123456")
                               (column "A" "B" "C"))
                          (box :id "neighbour" :width (ch 7)
                               (column "X" "Y" "Z"))))
@@ -716,7 +722,8 @@ so the resting paint stays intact."
           (should-not (equal (get-char-property (1- (point)) 'face) '(:background "#123456"))))
         (should (equal before (buffer-substring-no-properties (point-min) (point-max))))
         ;; A publication preserves the pointer region without leaving stale paint.
-        (ebox-node-set-props card '(:hover-style (:background-color "#654321")))
+        (ebox-node-set-props card '(:hover-style (:background-color "#654321"
+                                                  :border-color "#654321")))
         (let ((paint (get-char-property (ebox-node-position card) 'face)))
           (should (equal paint '(:background "#654321"))))
         (funcall command (list 'mouse-movement (list (selected-window) (point-max) '(0 . 0) 0)))
@@ -730,7 +737,8 @@ so the resting paint stays intact."
                             (box :id "pill" :width (ch 10) :border-radius (px 4)
                                  :background-color "#101010"
                                  :padding ((lh 0.5) (ch 2))
-                                 :hover-style (:background-color "#EEEEEE")
+                                 :hover-style (:background-color "#EEEEEE"
+                                               :border-color "#EEEEEE")
                                  "Hi")))
     (save-window-excursion
       (switch-to-buffer buffer)
@@ -763,7 +771,8 @@ so the resting paint stays intact."
   (ebox-test-with-mounted
       (buffer root '(column :width (ch 12)
                             (box :id "outer" :width (ch 10)
-                                 :hover-style (:background-color "#123456")
+                                 :hover-style (:background-color "#123456"
+                                               :border-color "#123456")
                                  (box :id "plain" "A")
                                  (box :id "own" :hover-style nil "B"))))
     (save-window-excursion
@@ -1156,5 +1165,84 @@ so the resting paint stays intact."
       (when (buffer-live-p buf)
         (ebox-unmount-buffer buf)
         (kill-buffer buf)))))
+
+(ert-deftest ebox-pure-mouse-face-hover-skips-probe-timer-and-restyle ()
+  "Pure-face `:hover-style' uses native `mouse-face' with zero restyle or guard timer."
+  (ebox-test-with-mounted
+      (buffer root '(column
+                     (box :id "btn1" :pointer hand
+                          :color "#111111" :background-color "#f0f0f0"
+                          :hover-style (:color "#222222"
+                                        :background-color "#eeeeee"
+                                        :font-weight bold
+                                        :font-style italic
+                                        :text-decoration-line underline
+                                        :text-decoration-color "#334455")
+                          "Pure1")
+                     (box :id "btn2" :help-echo "RawTip"
+                          :hover-style (:background-color "#dddddd")
+                          "Pure2")))
+    (save-window-excursion
+      (switch-to-buffer buffer)
+      (let* ((btn1 (car (ebox-selector-query root "#btn1")))
+             (btn2 (car (ebox-selector-query root "#btn2")))
+             (pos1 (ebox-node-position btn1))
+             (pos2 (ebox-node-position btn2))
+             (flushes0 (ebox-mount-flush-count buffer))
+             (mf1 (get-text-property pos1 'mouse-face))
+             (command (key-binding [mouse-movement])))
+        ;; Native mouse-face is precomputed in C; help-echo is NOT wrapped.
+        (should mf1)
+        (should (equal (plist-get mf1 :foreground) "#222222"))
+        (should (equal (plist-get mf1 :background) "#eeeeee"))
+        (should (eq (plist-get mf1 :weight) 'bold))
+        (should (eq (plist-get mf1 :slant) 'italic))
+        (should (equal (plist-get mf1 :underline) '(:color "#334455")))
+        (should-not (get-text-property pos1 'help-echo))
+        (should (equal (get-text-property pos2 'help-echo) "RawTip"))
+        ;; Pointer movements and `ebox-pointer-set-hover' trigger zero flushes.
+        (funcall command (list 'mouse-movement (list (selected-window) pos1 '(0 . 0) 0)))
+        (funcall command (list 'mouse-movement (list (selected-window) pos2 '(0 . 0) 0)))
+        (should (eq (ebox-pointer-set-hover buffer btn1) 'hand))
+        (should-not (member "hover" (plist-get (ebox-node-inspect-style btn1) :states)))
+        (should (= (ebox-mount-flush-count buffer) flushes0))
+        (should (equal (get-text-property pos1 'face)
+                       '((:foreground "#111111") (:background "#f0f0f0"))))))))
+
+(ert-deftest ebox-ecss-hover-pseudo-class-restyles-and-updates-inspect-style ()
+  "ECSS `:hover' rules install the hover probe, restyle on hover, and restore on leave."
+  (ebox-test-with-mounted
+      (buffer root '(column :ecss (("#card" :background-color "#111111")
+                                   (".lbl" :color "#999999")
+                                   ("#card:hover" :background-color "#123456")
+                                   ("#card:hover .lbl" :color "#abcdef"))
+                            (box :id "card"
+                                 (box :id "hdr" "Header")
+                                 (box :id "lbl" :class "lbl" "Label"))
+                            (box :id "other" "Other")))
+    (save-window-excursion
+      (switch-to-buffer buffer)
+      (let* ((card (car (ebox-selector-query root "#card")))
+             (hdr (car (ebox-selector-query root "#hdr")))
+             (lbl (car (ebox-selector-query root "#lbl")))
+             (hdr-pos (ebox-node-position hdr))
+             (lbl-pos (ebox-node-position lbl))
+             (help (get-text-property hdr-pos 'help-echo))
+             (command (key-binding [mouse-movement])))
+        (should (functionp help))
+        (funcall help (selected-window) (current-buffer) hdr-pos)
+        (should (member "hover" (plist-get (ebox-node-inspect-style card) :states)))
+        (should (equal (plist-get (plist-get (ebox-node-inspect-style card) :values)
+                                  :background-color)
+                       "#123456"))
+        (should (equal (plist-get (plist-get (ebox-node-inspect-style lbl) :values) :color)
+                       "#abcdef"))
+        (should (equal (get-char-property lbl-pos 'face)
+                       '((:foreground "#abcdef") (:background "#123456"))))
+        (funcall command (list 'mouse-movement
+                               (list (selected-window) (point-max) '(0 . 0) 0)))
+        (should-not (member "hover" (plist-get (ebox-node-inspect-style card) :states)))
+        (should (equal (get-char-property lbl-pos 'face)
+                       '((:foreground "#999999") (:background "#111111"))))))))
 
 ;;; ebox-interaction-tests.el ends here

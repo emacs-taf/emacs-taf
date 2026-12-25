@@ -25,10 +25,14 @@
   queued observer (flushes 0) report last-report anchored
   focus active hover hover-saved hover-cb hover-p session display-saved
   focus-anchor (focus-memory (make-hash-table :test #'eq :weakness 'key))
-  (written (make-hash-table)) tick canvas canvas-cookie
+  (written (make-hash-table)) written-old tick canvas canvas-cookie
   fringe-canvas fringe-cookie canvas-dimmed last-line-overlay
   (keyboard-owner 'ebox) paint-target scope-cache occlusion-cache
   explicit-inherit)
+
+(setq ebox--mount-paint-target-p-fn
+      (lambda (mount)
+        (and (ebox-mount-p mount) (ebox-mount-paint-target mount) t)))
 
 (defvar-local ebox--buffer-mount nil
   "The mount painted into the current buffer, or nil.")
@@ -287,8 +291,11 @@ BOL non-nil means the position is at the line start."
           (ebox--rewrite-span-props line bol (- len suffix) len))))
     (goto-char (+ bol len))))
 
-(defconst ebox--written-max 512
+(defconst ebox--written-max 8192
   "Most root lines whose written strings a mount remembers.")
+
+(defconst ebox--written-gen-max (/ ebox--written-max 2)
+  "Capacity of one generation in a mount's two-generation written-line cache.")
 
 (defun ebox--rewrite-parts (old parts)
   "Make the buffer line at point, written from strings OLD, show PARTS."
@@ -330,25 +337,36 @@ BOL non-nil means the position is at the line start."
 (defun ebox--write-line (mount line parts)
   "Make buffer LINE of MOUNT, at point, show the strings PARTS."
   (let* ((written (ebox-mount-written mount))
-         (old (gethash line written)))
+         (prev (ebox-mount-written-old mount))
+         (in-cur (gethash line written))
+         (old (or in-cur
+                  (and prev
+                       (let ((hit (gethash line prev)))
+                         (when hit (remhash line prev))
+                         hit)))))
     (if old
         (ebox--rewrite-parts old parts)
       (ebox--rewrite-span (apply #'concat parts) (line-end-position)))
-    (when (and (not old) (>= (hash-table-count written) ebox--written-max))
-      (let (far-key (far-dist -1))
-        (maphash (lambda (k _v)
-                   (let ((d (abs (- k line))))
-                     (when (> d far-dist)
-                       (setq far-dist d far-key k))))
-                 written)
-        (when far-key (remhash far-key written))))
+    (when (and (not in-cur) (>= (hash-table-count written) ebox--written-gen-max))
+      (if prev
+          (clrhash prev)
+        (setq prev (make-hash-table :size ebox--written-gen-max)))
+      (setf (ebox-mount-written-old mount) written
+            (ebox-mount-written mount) prev
+            written prev))
     (puthash line parts written)))
+
+(defun ebox--forget-written-table (table from)
+  "Remove entries at or after root line FROM from TABLE."
+  (when (and table (> (hash-table-count table) 0))
+    (let (stale)
+      (maphash (lambda (line _) (when (>= line from) (push line stale))) table)
+      (dolist (line stale) (remhash line table)))))
 
 (defun ebox--forget-written (mount from)
   "Forget the strings MOUNT wrote to root lines FROM and later."
-  (let ((written (ebox-mount-written mount)) stale)
-    (maphash (lambda (line _) (when (>= line from) (push line stale))) written)
-    (dolist (line stale) (remhash line written))))
+  (ebox--forget-written-table (ebox-mount-written mount) from)
+  (ebox--forget-written-table (ebox-mount-written-old mount) from))
 
 (defun ebox--insert-lines (lines)
   "Insert LINES, lists of strings, at point separated by newlines."
@@ -499,13 +517,22 @@ BOL non-nil means the position is at the line start."
     (ebox--writing
       (erase-buffer)
       (clrhash (ebox-mount-written mount))
-      (let ((i 0))
+      (when-let* ((prev (ebox-mount-written-old mount)))
+        (clrhash prev))
+      (let ((i 0)
+            (remember (<= height ebox--written-max))
+            (written (ebox-mount-written mount)))
         (while (< i height)
           (when (> i 0) (insert "\n"))
           (let ((parts (ebox--root-parts root i)))
             (apply #'insert parts)
-            (when (<= height ebox--written-max)
-              (puthash i parts (ebox-mount-written mount))))
+            (when remember
+              (if (< i ebox--written-gen-max)
+                  (puthash i parts written)
+                (let ((prev (or (ebox-mount-written-old mount)
+                                (setf (ebox-mount-written-old mount)
+                                      (make-hash-table :size ebox--written-gen-max)))))
+                  (puthash i parts prev)))))
           (setq i (1+ i)))))
     (setf (ebox-mount-lines mount) height)
     (ebox--rebuild-anchors mount)
@@ -520,7 +547,9 @@ BOL non-nil means the position is at the line start."
   (let* ((root (ebox-mount-root mount))
          (tracked (ebox--track-positions mount edits)))
     (unless (eql (ebox-mount-tick mount) (buffer-modified-tick))
-      (clrhash (ebox-mount-written mount)))
+      (clrhash (ebox-mount-written mount))
+      (when-let* ((prev (ebox-mount-written-old mount)))
+        (clrhash prev)))
     (ebox--writing
       (save-excursion
         (dolist (edit edits)

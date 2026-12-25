@@ -29,8 +29,7 @@
 (defvar etaf--drag-cancel-p nil
   "Non-nil while Ebox delivers the terminal cancellation of an active drag.")
 
-(defvar etaf--sticky-refresh-function nil
-  "Function `(RUNTIME)' registered by `etaf-runtime' to refresh sticky Hosts.")
+;;;; Upward layer callbacks
 
 (defvar etaf--dispatch-activation-function nil
   "Function `(RUNTIME HOST-REF)' registered by `etaf-events' for activation.")
@@ -38,11 +37,8 @@
 (defvar etaf--dispatch-event-function nil
   "Function `(RUNTIME HOST-REF KIND &optional PAYLOAD PAYLOAD-P)' for events.")
 
-(defvar etaf--keymap-prop-validate-function nil
-  "Function `(KEYMAP)' registered by `etaf-keys' to validate `:keymap' props.")
-
-(defvar etaf--keys-validate-function nil
-  "Function `(KEYS)' registered by `etaf-keys' to validate `:keys' props.")
+(defvar etaf--boundary-sync-error-function nil
+  "Hook `(SEG ERR)' called when a boundary Component fails synchronously.")
 
 (defvar etaf--keys-install-function nil
   "Function `(RUNTIME)' registered by `etaf-keys' to install keymap hooks.")
@@ -151,8 +147,13 @@ their KIDS."
 
 (etaf--defstruct (etaf--host (:constructor etaf--host-make) (:copier nil))
   "Mounted state of one Host segment."
-  id ref gref reg props eprops rprops theme behaviors keymap legacy-keymap
-  relays payload text presentation key-rel txn)
+  id ref gref reg props eprops rprops theme theme-direct behaviors keymap
+  legacy-keymap relays payload text presentation key-rel txn)
+
+(etaf--defstruct (etaf--theme-watcher (:constructor etaf--theme-watcher-make)
+                                      (:copier nil))
+  "Shared per-Runtime reactive Theme observer for plain-props Hosts."
+  source effect theme (direct (make-hash-table :test #'eq)) txn)
 
 (etaf--defstruct (etaf--pres (:constructor etaf--pres-make) (:copier nil))
   "One keyed presentation entry owned by KEY on a Host segment.
@@ -243,8 +244,7 @@ structural wrappers managed idempotently across all active owners."
                :parent-style-owners (and inst (etaf--instance-pctx inst))
                :component-phase (and inst (cond ((not lifecycle-p) 'render)
                                                 (setup-done 'lifecycle)
-                                                (t 'setup)))
-               :render-phase-p (not lifecycle-p))))
+                                                (t 'setup))))))
         (if lifecycle-p
             (setf (etaf--ictx-lifecycle-frame ctx) frame)
           (setf (etaf--ictx-render-frame ctx) frame))
@@ -259,15 +259,15 @@ structural wrappers managed idempotently across all active owners."
              (null (etaf--frame-context cur))
              (null (etaf--frame-instance cur))
              (null (etaf--frame-props cur))
-             (null (etaf--frame-component-phase cur))
-             (not (etaf--frame-render-phase-p cur)))
+             (null (etaf--frame-component-phase cur)))
         cur
       (etaf--frame-create :runtime runtime))))
 
 (defmacro etaf--with-runtime-frame (runtime &rest body)
   "Evaluate BODY with RUNTIME active in `etaf--current-frame' outside render."
   (declare (indent 1))
-  `(let ((etaf--current-frame (etaf--frame-set-runtime ,runtime)))
+  `(let ((etaf--current-frame (etaf--frame-set-runtime ,runtime))
+         (etaf--render-phase-p nil))
      ,@body))
 
 (defvar etaf--dirty-runtimes nil
@@ -278,12 +278,6 @@ structural wrappers managed idempotently across all active owners."
 
 (defvar etaf--scope-segments (make-hash-table :test #'eq :weakness 'key)
   "Weak map from Component setup Effect Scopes to their owning segments.")
-
-(defvar etaf--boundary-sync-error-function nil
-  "Hook `(SEG ERR)' called when a boundary Component fails synchronously.")
-
-(defvar etaf--boundary-hook-error-function nil
-  "Hook `(INST ERR)' called when a lifecycle hook signals inside a boundary.")
 
 (defvar-local etaf--mount-cursor nil
   "Cursor state a mounted View replaced, as (HAD-LOCAL . CURSOR-TYPE).")
@@ -323,10 +317,15 @@ should pass `:cursor nil' to `etaf-app-open' or set `cursor-type' nil.")
 (defun etaf--cursor-restore ()
   "Restore the native cursor hidden by `etaf--cursor-input-modality'."
   (when etaf--cursor-hidden
-    (setq etaf--cursor-hidden nil)
-    (if (and etaf--mount-cursor (car etaf--mount-cursor))
-        (setq-local cursor-type (cdr etaf--mount-cursor))
-      (kill-local-variable 'cursor-type))))
+    (let ((saved etaf--cursor-hidden))
+      (setq etaf--cursor-hidden nil)
+      (if (consp saved)
+          (if (car saved)
+              (setq-local cursor-type (cdr saved))
+            (kill-local-variable 'cursor-type))
+        (if (and etaf--mount-cursor (car etaf--mount-cursor))
+            (setq-local cursor-type (cdr etaf--mount-cursor))
+          (kill-local-variable 'cursor-type))))))
 
 (defun etaf--cursor-input-modality ()
   "Follow the input modality with the native cursor of a mounted View.
@@ -335,16 +334,18 @@ the native cursor until the next keyboard command, while passive pointer
 motion and wheel events leave cursor visibility unchanged.  When nil (the
 default), the native cursor stays visible across pointer events, restoring any
 cursor previously hidden by modality tracking."
-  (cond
-   ((not etaf-cursor-follows-input-modality)
-    (etaf--cursor-restore))
-   ((etaf--cursor-passive-pointer-p) nil)
-   ((etaf--cursor-pointer-command-p)
-    (unless etaf--cursor-hidden
-      (setq etaf--cursor-hidden t)
-      (setq-local cursor-type nil)))
-   (t
-    (etaf--cursor-restore))))
+  (when (or etaf-cursor-follows-input-modality etaf--cursor-hidden)
+    (cond
+     ((not etaf-cursor-follows-input-modality)
+      (etaf--cursor-restore))
+     ((etaf--cursor-passive-pointer-p) nil)
+     ((etaf--cursor-pointer-command-p)
+      (when (and (not etaf--cursor-hidden) cursor-type)
+        (setq etaf--cursor-hidden
+              (cons (local-variable-p 'cursor-type) cursor-type))
+        (setq-local cursor-type nil)))
+     (t
+      (etaf--cursor-restore)))))
 
 (defvar etaf--runtimes (make-hash-table :test #'eq :weakness 'key)
   "Mounted Runtime of each buffer.")
@@ -480,6 +481,7 @@ STAMP names the slot holding an object's creating transaction, or nil."
 
 (etaf--journal-setters etaf--seg txn)
 (etaf--journal-setters etaf--host txn)
+(etaf--journal-setters etaf--theme-watcher txn theme)
 (etaf--journal-setters etaf--instance txn)
 (etaf--journal-setters etaf-runtime nil
                        new-instances updated-instances retired-instances
@@ -705,8 +707,8 @@ keyword; defaults are included.  A plain prop variable is a snapshot taken
 when setup ran, while this source follows later inputs."
   (let* ((inst (etaf--require-setup "etaf-prop"))
          (key (and (symbolp name) (etaf--component-prop-key name)))
-         (names (etaf--component-spec-props (etaf--instance-spec inst)))
-         (index (cl-position key (mapcar #'etaf--component-prop-key names))))
+         (index (cl-position key (etaf--component-spec-prop-keys
+                                  (etaf--instance-spec inst)))))
     (unless index
       (etaf--component-definition-error
        "Component %S has no declared prop %S"
@@ -759,6 +761,178 @@ Host's `:ref' and to Host query, focus or event APIs."
 (defun etaf-on-unmounted (callback)
   "Run CALLBACK after the current Component leaves the screen."
   (etaf--push-hook callback 'unmounted "etaf-on-unmounted"))
+
+;;;; Key property validation and Behavior lifecycle
+
+(defvar etaf-key-standard-actions
+  '((:refresh . "g")
+    (:theme   . "T")
+    (:search  . "/")
+    (:close   . "q")
+    (:palette . ":")
+    (:actions . "."))
+  "Default key sequences for semantic action slots in `etaf-define-keymap'.")
+
+(defun etaf--keys-event (key)
+  "Return the event vector of KEY, a `kbd' string or a key vector."
+  (vconcat (if (stringp key) (kbd key) key)))
+
+(defun etaf--keys-prefix-p (prefix sequence)
+  "Return non-nil when PREFIX is a proper prefix of SEQUENCE."
+  (and (< (length prefix) (length sequence))
+       (equal prefix (substring sequence 0 (length prefix)))))
+
+(defun etaf--keys-reserved-events ()
+  "Return non-printable interrupt events reserved against extension/input maps."
+  (list [escape] [?\C-g]))
+
+(defun etaf--keys-validate-entry-shape (entry)
+  "Validate shape of one `:keys' ENTRY."
+  (unless (and (proper-list-p entry) (<= 2 (length entry) 4)
+               (or (stringp (car entry))
+                   (vectorp (car entry))
+                   (keywordp (car entry)))
+               (functionp (nth 1 entry))
+               (or (null (nth 2 entry)) (stringp (nth 2 entry)))
+               (or (< (length entry) 4)
+                   (null (nth 3 entry))
+                   (symbolp (nth 3 entry))
+                   (stringp (nth 3 entry))))
+    (signal 'etaf-renderer-error
+            (list (format ":keys entry must be (KEY COMMAND [LABEL [REF]]): %S"
+                          entry)))))
+
+(defun etaf--keys-validate (keys)
+  "Validate legacy Host `:keys' list KEYS."
+  (unless (proper-list-p keys)
+    (signal 'etaf-renderer-error
+            (list ":keys must be a list of (KEY COMMAND [LABEL])")))
+  (let ((reserved (etaf--keys-reserved-events))
+        seen seen-slots)
+    (dolist (entry keys)
+      (etaf--keys-validate-entry-shape entry)
+      (let* ((raw-key (car entry))
+             (eff-key (if (keywordp raw-key)
+                          (progn
+                            (when (memq raw-key seen-slots)
+                              (signal 'etaf-renderer-error
+                                      (list (format ":keys duplicate slot %S"
+                                                    raw-key))))
+                            (push raw-key seen-slots)
+                            (cdr (assq raw-key etaf-key-standard-actions)))
+                        raw-key)))
+        (when (or (not (keywordp raw-key)) eff-key)
+          (let ((events (etaf--keys-event eff-key)))
+            (when (= (length events) 0)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys entry binds no key: %S" entry))))
+            (when (member (vector (aref events 0)) reserved)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys sequence %s binds a reserved key"
+                                    (key-description events)))))
+            (when (member events seen)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys binds duplicate key %s in same scope"
+                                    (key-description events)))))
+            (when (cl-some (lambda (other)
+                             (or (etaf--keys-prefix-p other events)
+                                 (etaf--keys-prefix-p events other)))
+                           seen)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys sequence %s conflicts with a prefix"
+                                    (key-description events)))))
+            (push events seen))))))
+  keys)
+
+(defun etaf--value-same-p (left right)
+  "Return non-nil when LEFT and RIGHT are the same View input.
+Reactive sources and functions compare by identity, conses recursively and
+other values with `equal'."
+  (cond
+   ((or (etaf-ref-p left) (etaf-computed-p left) (functionp left)
+        (etaf--expr-p left))
+    (eq left right))
+   ((consp left)
+    (and (consp right)
+         (etaf--value-same-p (car left) (car right))
+         (etaf--value-same-p (cdr left) (cdr right))))
+   (t (equal left right))))
+
+(defun etaf--behavior-same-p (left right)
+  "Return non-nil when Behavior specs LEFT and RIGHT install the same thing."
+  (and (eq (etaf-behavior-spec-name left) (etaf-behavior-spec-name right))
+       (eq (etaf-behavior-spec-install left) (etaf-behavior-spec-install right))
+       (etaf--value-same-p (etaf-behavior-spec-attributes left)
+                           (etaf-behavior-spec-attributes right))))
+
+(defun etaf--behavior-cleanup (runtime states)
+  "Run the cleanups of Behavior STATES, recording failures on RUNTIME.
+States installed by the current transaction are cleaned now; committed
+states are cleaned when the transaction commits."
+  (when etaf--txn
+    (let ((fresh (etaf--txn-installs etaf--txn)) now later)
+      (dolist (state states)
+        (if (memq state fresh)
+            (progn (setq fresh (delq state fresh)) (push state now))
+          (push state later)))
+      (setf (etaf--txn-installs etaf--txn) fresh)
+      (when later
+        (setq later (nreverse later))
+        (etaf--txn-defer (lambda () (etaf--behavior-cleanup runtime later))))
+      (setq states (nreverse now))))
+  (dolist (state states)
+    (when-let* ((cleanup (cddr state)))
+      (condition-case err
+          (etaf--with-runtime-frame runtime
+            (etaf-untracked (funcall cleanup)))
+        ((error quit) (push err (etaf-runtime-errors runtime)))))))
+
+(defun etaf--behavior-install (runtime spec props ref)
+  "Install Behavior SPEC for Host PROPS with REF; return its cleanup."
+  (when-let* ((install (etaf-behavior-spec-install spec)))
+    (etaf--with-runtime-frame runtime
+      (let* ((etaf--current-behavior-context
+              (etaf--behavior-context-create
+               :runtime runtime :host-props (etaf--plist-set props :ref ref)))
+             (cleanup (etaf-untracked (funcall install))))
+        (unless (or (null cleanup) (functionp cleanup))
+          (signal 'etaf-behavior-error
+                  (list (format "Behavior %S installer must return cleanup"
+                                (etaf-behavior-spec-name spec)))))
+        cleanup))))
+
+(defconst etaf--key-relevant-props
+  '(:keymap :keys :pane :region :focus-scope :focus-group :disabled
+    :on-dismiss :on-direction :role :aria-label :help)
+  "Host properties that can change composed navigation keymap scopes.")
+
+(defun etaf--key-relevant-props-p (props)
+  "Return non-nil when PROPS carry any property affecting keymaps or cues."
+  (cl-loop for (key value) on props by #'cddr
+           thereis (and value (memq key etaf--key-relevant-props))))
+
+(defun etaf--host-sync-index (table ref seg present-p)
+  "Keep REF mapped to SEG in TABLE iff PRESENT-P is non-nil."
+  (if present-p
+      (unless (eq (gethash ref table) seg) (etaf--jputhash ref seg table))
+    (when (and (> (hash-table-count table) 0) (eq (gethash ref table) seg))
+      (etaf--jremhash ref table))))
+
+(defun etaf--host-unregister (runtime host)
+  "Remove HOST's registered reference from RUNTIME."
+  (when-let* ((ref (etaf--host-reg host)))
+    (let* ((hosts (etaf-runtime-hosts runtime))
+           (seg (gethash ref hosts)))
+      (when (and seg (eq (etaf--seg-data seg) host))
+        (etaf--jremhash ref hosts)
+        (dolist (key '(pane-hosts key-hosts))
+          (when-let* ((table (etaf-runtime-ext-get runtime key)))
+            (when (and (> (hash-table-count table) 0) (gethash ref table))
+              (etaf--jremhash ref table))))))
+    (when (etaf--host-key-rel host)
+      (setf (etaf--host-key-rel host) nil)
+      (cl-incf (etaf-runtime-key-ext-rev runtime)))
+    (setf (etaf--host-reg host) nil)))
 
 (provide 'etaf-txn)
 ;;; etaf-txn.el ends here

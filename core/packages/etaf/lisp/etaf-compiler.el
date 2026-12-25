@@ -18,6 +18,13 @@
 
 (defconst etaf-compiler-blueprint-abi "etaf-view-blueprint/3")
 
+(defconst etaf-compiler--missing (make-symbol "etaf-compiled-missing")
+  "Unique sentinel distinguishing an absent compiled cache entry.")
+
+(defvar etaf-compiler--block-memo
+  (make-hash-table :test #'eq :weakness 'key)
+  "Weak `eq' memo table mapping each compiled BLOCK to `[EPOCH VALUE TOKEN]'.")
+
 (defvar etaf-compiler--static-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--site-token-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--registry-epoch 0)
@@ -35,19 +42,23 @@
 
 (setq etaf--on-registry-change #'etaf-compiler-note-registry-change)
 
-(defun etaf-compiler--site-token (blueprint block)
+(defun etaf-compiler--site-token (blueprint block &optional memo)
   "Return the stable opaque token for compiled BLOCK in BLUEPRINT."
-  (let* ((key (list (plist-get blueprint :id)
-                    (plist-get block :path)))
-         (missing (make-symbol "etaf-compiled-site-token-missing"))
-         (token (gethash key etaf-compiler--site-token-cache missing)))
-    (if (not (eq token missing))
-        token
-      (setq token (list 'etaf-compiled-site
-                        (plist-get blueprint :id)
-                        (plist-get block :path)))
-      (puthash key token etaf-compiler--site-token-cache)
-      token)))
+  (let* ((memo (or memo (gethash block etaf-compiler--block-memo)
+                   (puthash block (vector -1 nil nil)
+                            etaf-compiler--block-memo)))
+         (fast (aref memo 2)))
+    (or fast
+        (let* ((id (plist-get blueprint :id))
+               (path (plist-get block :path))
+               (key (list id path))
+               (token (gethash key etaf-compiler--site-token-cache
+                               etaf-compiler--missing)))
+          (when (eq token etaf-compiler--missing)
+            (setq token (list 'etaf-compiled-site id path))
+            (puthash key token etaf-compiler--site-token-cache))
+          (aset memo 2 token)
+          token))))
 
 (defun etaf-compiler--add-hole (program-form)
   "Register PROGRAM-FORM as the next dynamic hole and return its index."
@@ -107,10 +118,10 @@ All keyword attributes must precede the first non-keyword child."
     name))
 
 (defun etaf-compiler--ordinary-expression-head-p (head)
-  "Return non-nil when HEAD denotes ordinary Elisp computation."
-  (or (memq head etaf--ordinary-elisp-heads)
-      (special-form-p head)
-      (and (symbolp head) (fboundp head))))
+  "Return non-nil when symbol HEAD is a reserved Elisp expression operator."
+  (and (symbolp head)
+       (or (memq head etaf--ordinary-elisp-heads)
+           (special-form-p head))))
 
 (defun etaf-compiler--validate-let-bindings (head bindings)
   "Validate lexical BINDINGS for declarative `let' or `let*' HEAD."
@@ -679,7 +690,7 @@ Return `(BLOCK . REMAINING)'."
               props)))
     (nreverse props)))
 
-(defun etaf-compiler--materialize-block (blueprint block programs)
+(defun etaf-compiler--materialize-block (blueprint block programs &optional memo)
   "Construct the runtime View value for BLOCK in BLUEPRINT using PROGRAMS."
   (pcase (plist-get block :kind)
     ('literal
@@ -689,11 +700,11 @@ Return `(BLOCK . REMAINING)'."
          literal)))
     ('expr
      (etaf--expr-create
-      :token (etaf-compiler--site-token blueprint block)
+      :token (etaf-compiler--site-token blueprint block memo)
       :thunk (aref programs (plist-get block :hole))))
     ((or 'branch 'keyed-list)
      (let ((program (funcall (aref programs (plist-get block :hole))
-                             (etaf-compiler--site-token blueprint block))))
+                             (etaf-compiler--site-token blueprint block memo))))
        (unless (and (etaf--expr-p program)
                     (eq (etaf--expr-kind program) (plist-get block :kind)))
          (error "Invalid ETAF structural program for %S"
@@ -707,7 +718,7 @@ Return `(BLOCK . REMAINING)'."
        (if (eq (plist-get block :slot-mode) :projection)
            (etaf--slot-projection-create
             :name (plist-get block :name)
-            :token (etaf-compiler--site-token blueprint block)
+            :token (etaf-compiler--site-token blueprint block memo)
             :fallback children)
          (etaf--slot-input-create
           :name (plist-get block :name)
@@ -719,26 +730,34 @@ Return `(BLOCK . REMAINING)'."
       (mapcar (lambda (child)
                 (etaf-compiler--materialize blueprint child programs))
               (plist-get block :children))
-      (etaf-compiler--site-token blueprint block)
+      (etaf-compiler--site-token blueprint block memo)
       t))
     (_ (error "Unknown ETAF compiled block: %S" block))))
 
 (defun etaf-compiler--materialize (blueprint block programs)
   "Materialize BLOCK from BLUEPRINT using PROGRAMS, caching static blocks."
-  (let* ((static-p (plist-get block :static-p))
-         (cache-key (and static-p
-                         (list (plist-get blueprint :id)
-                               (plist-get block :path)
-                               etaf-compiler--registry-epoch)))
-         (missing (make-symbol "etaf-compiled-missing"))
-         (cached (and cache-key
-                      (gethash cache-key etaf-compiler--static-cache missing))))
-    (if (and cache-key (not (eq cached missing)))
-        cached
-      (let ((value (etaf-compiler--materialize-block blueprint block programs)))
-        (when cache-key
-          (puthash cache-key value etaf-compiler--static-cache))
-        value))))
+  (let ((memo (gethash block etaf-compiler--block-memo)))
+    (if (and memo (eql (aref memo 0) etaf-compiler--registry-epoch))
+        (aref memo 1)
+      (unless memo
+        (setq memo (puthash block (vector -1 nil nil)
+                            etaf-compiler--block-memo)))
+      (if (not (plist-get block :static-p))
+          (etaf-compiler--materialize-block blueprint block programs memo)
+        (let* ((cache-key (list (plist-get blueprint :id)
+                                (plist-get block :path)
+                                etaf-compiler--registry-epoch))
+               (cached (gethash cache-key etaf-compiler--static-cache
+                                etaf-compiler--missing))
+               (value (if (not (eq cached etaf-compiler--missing))
+                          cached
+                        (puthash cache-key
+                                 (etaf-compiler--materialize-block
+                                  blueprint block programs memo)
+                                 etaf-compiler--static-cache))))
+          (aset memo 0 etaf-compiler--registry-epoch)
+          (aset memo 1 value)
+          value)))))
 
 ;;;###autoload
 (defun etaf-compiler-instantiate (blueprint programs)

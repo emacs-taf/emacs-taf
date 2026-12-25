@@ -63,7 +63,10 @@ Installed by `etaf-shell' when loaded.")
                         (etaf--inspect-preview (etaf-computed-value value) 48)
                       "unevaluated")))
            ((cl-some (lambda (fn)
-                       (and (functionp fn) (ignore-errors (funcall fn value))))
+                       (and (functionp fn)
+                            (condition-case err
+                                (funcall fn value)
+                              (error (etaf--warn-error 'inspect-preview err)))))
                      etaf-inspect-value-preview-functions))
            ((hash-table-p value)
             (format "#<hash-table %d>" (hash-table-count value)))
@@ -480,7 +483,10 @@ row spans without modifying the buffer or caches."
             :subs (etaf--inspect-source-subs val)
             :editable-p nil)))
    ((cl-some (lambda (fn)
-               (and (functionp fn) (ignore-errors (funcall fn name val))))
+               (and (functionp fn)
+                    (condition-case err
+                        (funcall fn name val)
+                      (error (etaf--warn-error 'inspect-format err)))))
              etaf-inspect-binding-format-functions))
    (t
     (list :name name

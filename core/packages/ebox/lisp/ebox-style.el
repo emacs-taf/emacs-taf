@@ -327,7 +327,7 @@ ALLOW-REPEAT permits a top-level repeat expression."
 
 (defun ebox-style--wrap-mode-p (value)
   "Return non-nil when VALUE is a public Box wrapping mode."
-  (memq value '(word char none)))
+  (memq value '(word char none optimal)))
 
 (defun ebox-style--opacity-p (value)
   "Return non-nil when VALUE is nil or an opacity number in [0, 1]."

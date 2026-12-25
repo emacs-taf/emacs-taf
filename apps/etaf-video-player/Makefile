@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-LOAD_PATH = -L . -L lisp -L tests $(foreach package,etaf etaf-media etaf-ui ebox ecss,-L $(PROVIDER_ROOT)/$(package))
+LOAD_PATH = -L . -L lisp -L tests $(foreach package,etaf etaf-media etaf-ui ebox ekp ecss,-L $(PROVIDER_ROOT)/$(package))
 SOURCES = lisp/etaf-video-player-theme.el lisp/etaf-video-player-subtitle.el lisp/etaf-video-player-media.el lisp/etaf-video-player-history.el lisp/etaf-video-player-views.el lisp/etaf-video-player-views-media.el lisp/etaf-video-player-views-studio.el lisp/etaf-video-player-model.el lisp/etaf-video-player-layout.el lisp/etaf-video-player-controls.el lisp/etaf-video-player-commands.el lisp/etaf-video-player-pip.el lisp/etaf-video-player-app.el
 SOURCES += etaf-video-player.el
 SOURCES += $(wildcard examples/*.el)

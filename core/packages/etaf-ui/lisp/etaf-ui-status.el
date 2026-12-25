@@ -168,16 +168,23 @@
                                  :interval 0.18 :name 'etaf-ui-skeleton)))
   :render
   (let ((alpha (etaf-value pulse)))
-    (etaf-view
-     (box :class "etaf-skeleton is-animated" :width width :height height
-          :background-color
-          (etaf-theme-token
-           :ui-progress-track "#E2E8F0"
-           (lambda (base)
-             (let ((peak (etaf-ui--state-hover-shift base)))
-               (if (and (stringp base) (stringp peak))
-                   (etaf-color-mix base peak alpha)
-                 base))))))))
+    (etaf-node
+     'box
+     (append
+      (list :class "etaf-skeleton is-animated" :width width :height height)
+      (when (> alpha 0.0)
+        (list :background-color
+              (etaf-theme-token
+               :ui-progress-track "#E2E8F0"
+               (lambda (base)
+                 (let ((peak (etaf-ui--state-hover-shift base)))
+                   (if (and (stringp base) (stringp peak))
+                       (etaf-color-mix base peak alpha)
+                     base)))))))
+     nil))
+  :styles
+  (("&.etaf-skeleton"
+    :background-color (etaf-theme-token :ui-progress-track "#E2E8F0"))))
 
 (etaf-define-component etaf-ui-skeleton (&key (width 'stretch) (height '(lh 1)) animated)
   "Render a loading placeholder with WIDTH and HEIGHT."

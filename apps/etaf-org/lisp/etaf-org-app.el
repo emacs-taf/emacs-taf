@@ -340,7 +340,7 @@ existing preview buffer visiting the same canonical file and returns it."
                            (etaf-org--canonical-file buffer-file-name))))
     (cond
      ;; Existing session passed directly.
-     ((and (listp source) (etaf-ref-p (plist-get source :document)))
+     ((etaf-org--session-p source)
       (let ((existing (plist-get source :buffer)))
         (if (buffer-live-p existing)
             (progn (switch-to-buffer existing) existing)

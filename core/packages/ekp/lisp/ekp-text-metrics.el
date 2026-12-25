@@ -21,9 +21,9 @@
 
 ;;; Commentary:
 
-;; Self-contained text measurement, CJK/kinsoku punctuation predicates,
+;; Shared Ring-0 text measurement, CJK/kinsoku punctuation predicates,
 ;; Unicode grapheme clustering, usable window width calculation, and
-;; debounced display-change watching for EKP.
+;; debounced display-change watching exported through `ekp'.
 
 ;;; Code:
 
@@ -31,7 +31,7 @@
 
 ;;;; CJK, Kinsoku, and Grapheme Clustering
 
-(defsubst ekp--tm-cjk-char-p (char)
+(defun ekp-text-metrics-cjk-char-p (char)
   "Return non-nil when CHAR is in canonical CJK or fullwidth ranges.
 Covers Hangul Jamo, CJK radicals/symbols/kana/bopomofo/compatibility,
 CJK unified ideographs (BMP and SIP/TIP extensions), Hangul syllables,
@@ -51,7 +51,12 @@ and halfwidth/fullwidth forms."
            (and (>= char #xFF00) (<= char #xFFEF))
            (and (>= char #x20000) (<= char #x3FFFF)))))
 
-(defun ekp--tm-cjk-fullwidth-punct-p (char)
+(defsubst ekp--tm-cjk-char-p (char)
+  "Internal inline alias for `ekp-text-metrics-cjk-char-p' on CHAR."
+  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (ekp-text-metrics-cjk-char-p char))
+
+(defun ekp-text-metrics-cjk-fullwidth-punct-p (char)
   "Return non-nil when CHAR is a full-width CJK punctuation character.
 Requires a Unicode punctuation general category (or U+FF5E fullwidth
 tilde), excluding U+3007 ideographic number zero, Suzhou numerals,
@@ -65,6 +70,8 @@ full-width alphanumerics, and U+3000 ideographic space."
        (or (memq (get-char-code-property char 'general-category)
                  '(Pc Pd Ps Pe Pi Pf Po))
            (eq char #xFF5E))))
+
+(defalias 'ekp--tm-cjk-fullwidth-punct-p #'ekp-text-metrics-cjk-fullwidth-punct-p)
 
 (defconst ekp--tm-kinsoku-no-start-chars
   (concat "!%),.:;?]}¢°’”‰′″℃"
@@ -84,7 +91,7 @@ full-width alphanumerics, and U+3000 ideographic space."
       (let ((ch (car range))
             (limit (cdr range)))
         (while (<= ch limit)
-          (when (and (ekp--tm-cjk-fullwidth-punct-p ch)
+          (when (and (ekp-text-metrics-cjk-fullwidth-punct-p ch)
                      (memq (get-char-code-property ch 'general-category)
                            '(Pe Pf Po Pd)))
             (aset table ch t))
@@ -96,13 +103,15 @@ full-width alphanumerics, and U+3000 ideographic space."
   '(?$ ?£ ?¥ #xFF04 #xFFE1 #xFFE5)
   "Currency prefix symbols prohibited at line end.")
 
-(defun ekp--tm-kinsoku-no-start-p (char)
+(defun ekp-text-metrics-kinsoku-no-start-p (char)
   "Return non-nil when CHAR must not begin a wrapped line."
   (declare (important-return-value t))
   (and (characterp char)
        (aref ekp--tm-kinsoku-no-start-table char)))
 
-(defun ekp--tm-kinsoku-no-end-p (char)
+(defalias 'ekp--tm-kinsoku-no-start-p #'ekp-text-metrics-kinsoku-no-start-p)
+
+(defun ekp-text-metrics-kinsoku-no-end-p (char)
   "Return non-nil when CHAR must not end a wrapped line.
 Matches Unicode opening/initial punctuation (`Ps'/`Pi') plus currency
 prefixes such as `$', `£', and `¥'."
@@ -111,7 +120,9 @@ prefixes such as `$', `£', and `¥'."
        (or (memq (get-char-code-property char 'general-category) '(Ps Pi))
            (memq char ekp--tm-kinsoku-no-end-extra))))
 
-(defsubst ekp--tm-extension-char-p (char)
+(defalias 'ekp--tm-kinsoku-no-end-p #'ekp-text-metrics-kinsoku-no-end-p)
+
+(defun ekp-text-metrics-extension-char-p (char)
   "Return non-nil when CHAR extends the preceding grapheme cluster."
   (declare (pure t) (side-effect-free t) (important-return-value t))
   (and (integerp char)
@@ -126,14 +137,24 @@ prefixes such as `$', `£', and `¥'."
            (and (>= char #xE0100) (<= char #xE01EF))
            (eq char #x200D))))
 
-(defsubst ekp--tm-regional-indicator-p (char)
+(defsubst ekp--tm-extension-char-p (char)
+  "Internal inline alias for `ekp-text-metrics-extension-char-p' on CHAR."
+  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (ekp-text-metrics-extension-char-p char))
+
+(defun ekp-text-metrics-regional-indicator-p (char)
   "Return non-nil when CHAR is a Unicode regional indicator symbol."
   (declare (pure t) (side-effect-free t) (important-return-value t))
   (and (integerp char)
        (>= char #x1F1E6)
        (<= char #x1F1FF)))
 
-(defun ekp--tm-cluster-end (string start end)
+(defsubst ekp--tm-regional-indicator-p (char)
+  "Internal inline alias for `ekp-text-metrics-regional-indicator-p' on CHAR."
+  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (ekp-text-metrics-regional-indicator-p char))
+
+(defun ekp-text-metrics-cluster-end (string start end)
   "Return the exclusive end index of the grapheme cluster at START.
 Scans STRING from START up to END."
   (declare (pure t) (side-effect-free t) (important-return-value t))
@@ -144,16 +165,18 @@ Scans STRING from START up to END."
                (or (>= next end) (< (aref string next) 128)))
           next
         (when (and (< next end)
-                   (ekp--tm-regional-indicator-p (aref string start))
-                   (ekp--tm-regional-indicator-p (aref string next)))
+                   (ekp-text-metrics-regional-indicator-p (aref string start))
+                   (ekp-text-metrics-regional-indicator-p (aref string next)))
           (setq next (1+ next)))
         (while (and (< next end)
-                    (or (ekp--tm-extension-char-p (aref string next))
+                    (or (ekp-text-metrics-extension-char-p (aref string next))
                         (eq (aref string (1- next)) #x200D)))
           (setq next (1+ next)))
         next))))
 
-(defun ekp--tm-zero-width-attaching-p (char)
+(defalias 'ekp--tm-cluster-end #'ekp-text-metrics-cluster-end)
+
+(defun ekp-text-metrics-zero-width-attaching-p (char)
   "Return non-nil when zero-width CHAR attaches to the preceding glyph.
 Combining marks (`Mn'/`Mc'/`Me'), ZWJ/ZWNJ, CGJ, word joiner, BOM, and
 variation selectors return non-nil; zero-width space (U+200B) returns nil."
@@ -164,6 +187,8 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
            (and (>= char #xFE00) (<= char #xFE0F))
            (and (>= char #xE0100) (<= char #xE01EF)))))
 
+(defalias 'ekp--tm-zero-width-attaching-p #'ekp-text-metrics-zero-width-attaching-p)
+
 ;;;; Pixel Measurement and Usable Window Width
 
 (defconst ekp--tm-work-buffer-name " *ekp-text-metrics*"
@@ -171,7 +196,7 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
 
 (defvar ekp--tm-work-buffer
   (get-buffer-create ekp--tm-work-buffer-name t)
-  "Single reusable hidden buffer used for fallback pixel measurement.")
+  "Single reusable hidden buffer used for fallback and size measurement.")
 
 (defun ekp--tm-ensure-work-buffer ()
   "Return the live reusable hidden measurement buffer."
@@ -192,6 +217,11 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
     char-property-alias-alist
     bidi-paragraph-direction)
   "Canonical buffer-local variables that affect measured text size.")
+
+(defun ekp-text-metrics-buffer-locals ()
+  "Return a fresh list of canonical display-metric buffer-local variables."
+  (declare (important-return-value t))
+  (copy-sequence ekp--tm-buffer-locals-list))
 
 (defconst ekp--tm-native-buffer-pixel-width
   (let ((max (cdr (func-arity 'string-pixel-width))))
@@ -261,7 +291,7 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
            (equal face-remapping-alist
                   (default-value 'face-remapping-alist)))))
 
-(defun ekp--tm-string-pixel-width (string &optional buffer)
+(defun ekp-text-metrics-string-pixel-width (string &optional buffer)
   "Return the pixel width of STRING as rendered in BUFFER.
 BUFFER defaults to the current buffer.  Uses Emacs 31's two-argument
 `string-pixel-width' when supported, else synchronizes canonical
@@ -279,7 +309,19 @@ display-metric locals into a single reusable hidden work buffer."
      (t
       (car (ekp--tm-measure-in-buffer string source))))))
 
-(defun ekp--tm-window-usable-width (&optional window)
+(defalias 'ekp--tm-string-pixel-width #'ekp-text-metrics-string-pixel-width)
+
+(defun ekp-text-metrics-string-pixel-size (string &optional buffer)
+  "Return (WIDTH . HEIGHT) in pixels of STRING as rendered in BUFFER.
+BUFFER defaults to the current buffer.  Measures in the shared hidden
+work buffer carrying BUFFER's display-metric local variables."
+  (declare (important-return-value t))
+  (unless (stringp string)
+    (signal 'wrong-type-argument (list 'stringp string)))
+  (let ((source (ekp--tm-resolve-buffer buffer)))
+    (ekp--tm-measure-in-buffer string source)))
+
+(defun ekp-text-metrics-window-usable-width (&optional window)
   "Return the usable inner pixel width of WINDOW, or nil if not live.
 WINDOW defaults to the selected window.  Accounts for fringes, margins,
 scroll bars, and the truncation/continuation glyph column reserved when
@@ -308,6 +350,8 @@ no right fringe is present."
             (max 0 (- width char-width
                       (if (display-graphic-p frame) 1 0)))
           width)))))
+
+(defalias 'ekp--tm-window-usable-width #'ekp-text-metrics-window-usable-width)
 
 ;;;; Debounced Display-Change Watcher
 
@@ -417,7 +461,7 @@ no right fringe is present."
     (ekp--tm-uninstall-theme-hooks)
     (setq ekp--tm-hooks-installed nil)))
 
-(defun ekp--tm-watch-display (key callback &optional debounce)
+(defun ekp-text-metrics-watch-display (key callback &optional debounce)
   "Register KEY to invoke CALLBACK after display-change events settle.
 CALLBACK is called as (CALLBACK REASONS), where REASONS is a non-empty
 list of trigger symbols from `(window-size text-scale theme font)'.
@@ -441,7 +485,9 @@ an existing KEY cancels its pending timer and replaces its settings."
     (ekp--tm-install-hooks)
     key))
 
-(defun ekp--tm-unwatch-display (key)
+(defalias 'ekp--tm-watch-display #'ekp-text-metrics-watch-display)
+
+(defun ekp-text-metrics-unwatch-display (key)
   "Unregister display watcher KEY, cancelling any pending timer.
 Removes all global hooks and fallback advices when no watchers remain.
 Returns non-nil if KEY was registered, nil otherwise."
@@ -453,6 +499,8 @@ Returns non-nil if KEY was registered, nil otherwise."
     (when (zerop (hash-table-count ekp--tm-watchers))
       (ekp--tm-uninstall-hooks))
     t))
+
+(defalias 'ekp--tm-unwatch-display #'ekp-text-metrics-unwatch-display)
 
 (provide 'ekp-text-metrics)
 ;;; ekp-text-metrics.el ends here

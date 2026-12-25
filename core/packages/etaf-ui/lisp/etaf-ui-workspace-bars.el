@@ -21,14 +21,14 @@
                          :ui-muted-fg :ui-accent :ui-success-fg
                          :ui-warning-fg :ui-danger-fg))
 
-(defun etaf-ui--log-level-colour (level colours)
-  "Return the ink of LEVEL from COLOURS."
+(defun etaf-ui--log-level-class (level)
+  "Return semantic class suffix for log LEVEL."
   (pcase (and level (downcase (format "%s" level)))
-    ("error" (plist-get colours :ui-danger-fg))
-    ("warn" (plist-get colours :ui-warning-fg))
-    ((or "info" "notice") (plist-get colours :ui-accent))
-    ("success" (plist-get colours :ui-success-fg))
-    (_ (plist-get colours :ui-muted-fg))))
+    ("error" "error")
+    ("warn" "warn")
+    ((or "info" "notice") "info")
+    ("success" "success")
+    (_ "muted")))
 
 (etaf-define-component etaf-ui-log
     (&key rows (level-width 5) (time-width 8) (width 'stretch) ref)
@@ -41,36 +41,51 @@ already draws the frame."
   (etaf-check-prop :rows rows (proper-list-p rows)
                    "a list of entries" 'etaf-ui-log)
   :render
-  (let* ((colours (etaf-ui--pane-colours))
-         (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace"))
-         (ink (plist-get colours :ui-panel-fg))
-         (muted (plist-get colours :ui-muted-fg)))
+  (let ((mono (or (face-attribute 'fixed-pitch :family nil t) "monospace")))
     (etaf-node
      'column
-     (list :class "etaf-log" :ref ref :width width :item-gap '(lh 0))
+     (append '(:class "etaf-log")
+             (when ref (list :ref ref))
+             (unless (eq width 'stretch) (list :width width)))
      (mapcar
       (lambda (row)
         (let ((time (or (plist-get row :time) ""))
               (level (or (plist-get row :level) ""))
               (message (or (plist-get row :message) "")))
           (etaf-node
-           'flex
-           (list :width 'stretch :column-gap '(ch 1))
+           'flex '(:class "etaf-log-row")
            (list
             (etaf-node 'text
-                       (list :font-family mono :color muted)
+                       (list :class "etaf-log-time" :font-family mono)
                        (list (format (format "%%%ds" time-width) time)))
             (etaf-node 'text
-                       (list :font-family mono
-                             :color (etaf-ui--log-level-colour level colours)
-                             :font-weight 'bold)
+                       (list :class (concat "etaf-log-level "
+                                            (etaf-ui--log-level-class level))
+                             :font-family mono)
                        (list (format (format "%%-%ds" level-width) level)))
-            (etaf-node 'box
-                       (list :flex-basis '(ch 0) :flex-grow 1 :wrap-mode 'char)
+            (etaf-node 'box '(:class "etaf-log-body")
                        (list (etaf-node 'text
-                                        (list :font-family mono :color ink)
+                                        (list :class "etaf-log-message"
+                                              :font-family mono)
                                         (list message))))))))
-      rows))))
+      rows)))
+  :styles
+  (("&" :width stretch :item-gap (lh 0))
+   (".etaf-log-row" :width stretch :column-gap (ch 1))
+   (".etaf-log-time, .etaf-log-level.muted"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-log-level" :font-weight bold)
+   (".etaf-log-level.error"
+    :color (etaf-theme-token :ui-danger-fg "#FF6B6B"))
+   (".etaf-log-level.warn"
+    :color (etaf-theme-token :ui-warning-fg "#8A4B08"))
+   (".etaf-log-level.info"
+    :color (etaf-theme-token :ui-accent "#2F6FE4"))
+   (".etaf-log-level.success"
+    :color (etaf-theme-token :ui-success-fg "#2F6B43"))
+   (".etaf-log-body" :flex-basis (ch 0) :flex-grow 1 :wrap-mode char)
+   (".etaf-log-message"
+    :color (etaf-theme-token :ui-panel-fg "#252A2E"))))
 
 (etaf-define-component etaf-ui-status-bar
     (&key mode (keys nil) (note nil) (width 'stretch) ref)
@@ -88,35 +103,48 @@ The bar owns no frame: it reads as the bottom edge of the window."
   (let* ((colours (etaf-ui--pane-colours))
          (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace"))
          (surface (plist-get colours :ui-panel-bg))
-         (muted (plist-get colours :ui-muted-fg))
          (accent (plist-get colours :ui-accent)))
     (etaf-node
      'flex
-     (list :class "etaf-status-bar" :ref ref :width width :align-items 'center
-           :background-color surface
-           :border-top (etaf-ui--style-border (plist-get colours :ui-panel-border))
-           :padding '((lh 0) (ch 1)))
+     (append '(:class "etaf-status-bar")
+             (when ref (list :ref ref))
+             (unless (eq width 'stretch) (list :width width)))
      (append
       (when mode
         (list (etaf-node
                'box
-               (list :background-color accent
-                     :color (etaf-color-legible surface accent)
-                     :padding-inline '(ch 1))
+               (list :class "etaf-status-bar-mode"
+                     :color (etaf-color-legible surface accent))
                (list (etaf-node 'text
-                                (list :font-family mono :font-weight 'bold)
+                                (list :class "etaf-status-bar-mode-text"
+                                      :font-family mono)
                                 (list (upcase mode)))))))
       (cl-loop for (key . label) in keys
                append
                (list (etaf-node 'text
-                                (list :font-family mono :color muted)
+                                (list :class "etaf-status-bar-muted"
+                                      :font-family mono)
                                 (list (format " %s " key)))
                      (etaf-node 'text
-                                (list :color muted)
+                                '(:class "etaf-status-bar-muted")
                                 (list (format "%s  " label)))))
-      (list (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil))
+      (list (etaf-node 'box '(:class "etaf-status-bar-spacer") nil))
       (when note
-        (list (etaf-node 'text (list :color muted) (list note))))))))
+        (list (etaf-node 'text '(:class "etaf-status-bar-muted")
+                         (list note)))))))
+  :styles
+  (("&" :width stretch :align-items center :padding ((lh 0) (ch 1))
+        :background-color (etaf-theme-token :ui-panel-bg "#FFFDF8")
+        :border-top-width (px 1) :border-top-style solid
+        :border-top-color (etaf-theme-token :ui-panel-border "#687386"))
+   (".etaf-status-bar-mode"
+    :padding-inline (ch 1)
+    :background-color (etaf-theme-token :ui-accent "#2F6FE4"))
+   (".etaf-status-bar-mode-text" :font-weight bold)
+   (".etaf-status-bar-muted"
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-status-bar-spacer"
+    :flex-basis (ch 0) :flex-grow 1)))
 
 (provide 'etaf-ui-workspace-bars)
 ;;; etaf-ui-workspace-bars.el ends here

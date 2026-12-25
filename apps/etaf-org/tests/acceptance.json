@@ -8,6 +8,7 @@
     "../etaf-ui",
     "../etaf-doc",
     "../ebox",
+    "../ekp",
     "../ecss"
   ],
   "support": []

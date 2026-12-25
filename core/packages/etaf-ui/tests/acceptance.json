@@ -5,6 +5,7 @@
     "tests",
     "../ebox",
     "../ecss",
+    "../ekp",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf"
   ],

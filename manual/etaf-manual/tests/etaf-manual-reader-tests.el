@@ -392,10 +392,11 @@ a renderer bug."
              (position nil))
         (while (and (not position)
                     (setq start (string-match "etaf-watch" text start)))
-          ;; Ebox paints its hover handler as `help-echo' and keeps the run's
-          ;; own text in `ebox-help-echo', which is what a link carries.
+          ;; Pure native `mouse-face' links carry their label directly in
+          ;; `help-echo'; nodes with hover probes stash it in `ebox-help-echo'.
           (when (equal "查看定义：etaf-watch"
-                       (get-text-property (1+ start) 'ebox-help-echo))
+                       (or (get-text-property (1+ start) 'ebox-help-echo)
+                           (get-text-property (1+ start) 'help-echo)))
             (setq position start))
           (setq start (1+ start)))
         (should position)

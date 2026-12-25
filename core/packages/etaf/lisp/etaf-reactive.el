@@ -91,37 +91,15 @@
 (defvar etaf--active-scope nil
   "The Scope that owns newly created effects and cleanups.")
 
-(cl-defstruct (etaf--frame (:constructor etaf--frame-create)
-                           (:copier etaf--frame-copy))
-  "Active execution frame for Runtime and Component evaluation."
-  ictx runtime context instance props slots slots-ref state
-  setup-defined-p setup-complete-p parent-style-owners
-  component-phase render-phase-p)
-
-(defvar etaf--current-frame nil
-  "Active `etaf--frame' for the current Runtime or Component evaluation.")
-
-(defsubst etaf--frame-render-p ()
-  "Return non-nil when the active execution frame is in render phase."
-  (and etaf--current-frame (etaf--frame-render-phase-p etaf--current-frame)))
-
-(defun etaf--frame-set-render-phase (phase-p)
-  "Return an `etaf--frame' matching the current frame with render PHASE-P."
-  (let ((cur etaf--current-frame))
-    (cond
-     ((and cur (eq (not (null (etaf--frame-render-phase-p cur)))
-                   (not (null phase-p))))
-      cur)
-     ((and (null cur) (not phase-p)) nil)
-     (t
-      (let ((copy (if cur (etaf--frame-copy cur) (etaf--frame-create))))
-        (setf (etaf--frame-render-phase-p copy) (and phase-p t))
-        copy)))))
+(defvar etaf--render-phase-p nil
+  "Non-nil while an ETAF View render pass is active.")
 
 (defmacro etaf--with-render-phase (phase-p &rest body)
-  "Evaluate BODY with the current frame's render phase set to PHASE-P."
+  "Evaluate BODY with `etaf--render-phase-p' bound to boolean PHASE-P."
   (declare (indent 1))
-  `(let ((etaf--current-frame (etaf--frame-set-render-phase ,phase-p)))
+  `(let ((etaf--render-phase-p ,(if (booleanp phase-p)
+                                    phase-p
+                                  `(and ,phase-p t))))
      ,@body))
 
 (defvar etaf--batch-depth 0
@@ -136,6 +114,18 @@
 (defvar etaf--ticks nil
   "Functions queued by `etaf-next-tick', most recent first.")
 
+(defvar etaf--drain-errors nil
+  "Conditions collected by the current drain.")
+
+(defvar etaf--drain-failed nil
+  "Non-nil when a pre or render effect failed since the last drain commit.
+The commit function reads and clears it to discard that work.")
+
+(defvar etaf--run-log nil
+  "When non-nil, a cons whose car collects every effect that runs.")
+
+;;;; Upward Runtime callbacks
+
 (defvar etaf--drain-commit-function nil
   "Function called when the pre and render queues are empty.
 It returns non-nil when it did work, which restarts the drain loop.")
@@ -148,25 +138,23 @@ The Runtime wraps a drain in one Ebox batch so it flushes once.")
   "Function called with an effect and condition that escaped the effect.
 It returns non-nil when it took ownership of the condition.")
 
-(defvar etaf--drain-errors nil
-  "Conditions collected by the current drain.")
-
-(defvar etaf--drain-failed nil
-  "Non-nil when a pre or render effect failed since the last drain commit.
-The commit function reads and clears it to discard that work.")
-
-(defvar etaf--run-log nil
-  "When non-nil, a cons whose car collects every effect that runs.")
+(defvar etaf--effect-environment-function nil
+  "Function wrapping a reactive callback in its creation environment.
+The Runtime layer installs it.  `etaf-watch', `etaf-watch-effect' and
+`etaf-computed' created during a Component setup or a Runtime operation call
+it so later reactive runs keep that operation's Context, Runtime and
+lifecycle phase.  It must name a function of its own: pointing at
+`etaf--effect-environment' itself would make that wrapper call itself.")
 
 (defun etaf--assert-not-rendering (operation)
   "Reject detectable side-effect OPERATION during pure render."
-  (when (etaf--frame-render-p)
+  (when etaf--render-phase-p
     (signal 'etaf-render-side-effect-error (list operation))))
 
 ;;;###autoload
 (defun etaf-render-phase-p ()
   "Return non-nil while an ETAF View render pass is active."
-  (and (etaf--frame-render-p) t))
+  (and etaf--render-phase-p t))
 
 ;;;###autoload
 (defun etaf-reactive-tracking-p ()
@@ -399,7 +387,7 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
   "Run queued EFFECT if a dependency really changed."
   (when (and (etaf-effect-active effect) (= (etaf-effect-state effect) 1))
     (let ((deps (etaf-effect-deps effect)))
-      (etaf--with-render-phase (or (= (etaf-effect-phase effect) 1) (etaf--frame-render-p))
+      (etaf--with-render-phase (or (= (etaf-effect-phase effect) 1) etaf--render-phase-p)
         (while (and deps (= (etaf-effect-state effect) 1))
           (when (etaf-computed-p (car deps)) (etaf--computed-refresh (car deps)))
           (setq deps (cdr deps)))))
@@ -601,7 +589,7 @@ Functions queued while these run join the same pass."
 
 (defun etaf--check-value-write (source)
   "Require writable SOURCE outside View rendering."
-  (when (etaf--frame-render-p)
+  (when etaf--render-phase-p
     (signal 'etaf-render-side-effect-error
             (list 'write (and (etaf-ref-p source) (etaf-ref-name source)))))
   (when (or (not (etaf-ref-p source)) (etaf-ref-readonly source))
@@ -661,14 +649,6 @@ An error from FUNCTION leaves SOURCE unchanged."
     ((or 'pre 'sync 'nil) 0)
     ('post 2)
     (_ (signal 'etaf-reactive-error (list "Invalid watcher flush" flush)))))
-
-(defvar etaf--effect-environment-function nil
-  "Function wrapping a reactive callback in its creation environment.
-The Runtime layer installs it.  `etaf-watch', `etaf-watch-effect' and
-`etaf-computed' created during a Component setup or a Runtime operation call
-it so later reactive runs keep that operation's Context, Runtime and
-lifecycle phase.  It must name a function of its own: pointing at
-`etaf--effect-environment' itself would make that wrapper call itself.")
 
 (defun etaf--effect-environment (function)
   "Return FUNCTION wrapped in the environment current at its creation."

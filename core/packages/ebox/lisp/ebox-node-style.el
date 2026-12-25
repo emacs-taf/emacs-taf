@@ -5,7 +5,7 @@
 ;;; Commentary:
 
 ;; Hash-consed `ebox-cs' computed style construction, ECSS cascade invocation,
-;; on-demand provenance inspection, face interning, and CSS length/padding
+;; face interning, author DSL builder (`ebox-build'), and CSS length/padding
 ;; resolution reading viewport dimensions from `ebox--ctx'.
 
 ;;; Code:
@@ -272,6 +272,55 @@ when post-cascade logical-edge arbitration altered VALS."
     :opacity :box-shadow :transform :background-gradient :border-color)
   "Paint properties accepted by :hover-style.")
 
+(defconst ebox--hover-restyle-properties
+  '(:opacity :box-shadow :transform :background-gradient :border-color)
+  "`:hover-style' properties that native Emacs `mouse-face' cannot express.")
+
+(defun ebox--hover-style-needs-restyle-p (hover-style)
+  "Return non-nil when HOVER-STYLE contains non-face paint properties."
+  (let ((tail hover-style) (need nil))
+    (while (and tail (not need))
+      (when (memq (car tail) ebox--hover-restyle-properties)
+        (setq need t))
+      (setq tail (cddr tail)))
+    need))
+
+(defun ebox--node-scopes-use-hover-p (node)
+  "Return non-nil when any applicable ECSS style scope on NODE uses `:hover'."
+  (let* ((env (or (ebox-node-env node) (ebox--node-env node)))
+         (members (ebox-node-scopes node))
+         (found nil))
+    (while (and env (not found))
+      (let* ((entry (car env))
+             (scope (car entry))
+             (mode (nth 2 entry)))
+        (when (and (ebox-style--scope-uses-hover-p scope)
+                   (pcase mode
+                     ('self (eq (nth 1 entry) node))
+                     ('t t)
+                     (_ (memq (ebox-style-scope-identity scope) members))))
+          (setq found t)))
+      (setq env (cdr env)))
+    found))
+
+(defun ebox--hover-needs-restyle-p (node)
+  "Return non-nil when hovering NODE requires an Ebox style recomputation.
+Pure-face `:hover-style' values without `:hover' ECSS selectors are handled
+in C by native `mouse-face' without restyling."
+  (when (and (ebox-node-p node)
+             (not (plist-get (ebox-node-inter node) :disabled)))
+    (let* ((inter (ebox-node-inter node))
+           (hover-style (plist-get inter :hover-style)))
+      (or (and hover-style
+               (or (ebox--hover-style-needs-restyle-p hover-style)
+                   (and ebox--mount-paint-target-p-fn
+                        (let ((mount (or (ebox--ctx-mount)
+                                         (ebox-node-mount
+                                          (ebox-node-root node)))))
+                          (and mount
+                               (funcall ebox--mount-paint-target-p-fn mount))))))
+          (ebox--node-scopes-use-hover-p node)))))
+
 (defun ebox--hover-declarations (value)
   "Return :hover-style VALUE as canonical Ebox paint declarations.
 VALUE is an even plist of `ebox--hover-properties'; an odd plist or an
@@ -311,7 +360,10 @@ merges its :hover-style declarations into the computed paint."
          (_ (when (ebox--env-has-descendant-rules-p env)
               (ebox--node-asig node)))
          (scopes (and env (ebox--applicable-scopes node env)))
-         (hover (ebox-node-hover node))
+         (raw-hover (ebox-node-hover node))
+         (hover (if (and raw-hover (not (ebox--hover-needs-restyle-p node)))
+                    (progn (setf (ebox-node-hover node) nil) nil)
+                  raw-hover))
          (key (ebox--style-key node scopes))
          (uses-inherit (ebox--node-uses-explicit-inherit-p node scopes))
          (pkey (and parent-cs
@@ -327,121 +379,12 @@ merges its :hover-style declarations into the computed paint."
       (funcall ebox--mark-explicit-inherit-fn mount))
     (or (and (not hover) key (gethash key table))
         (pcase-let* ((`(,vals . ,raw) (ebox--compute-values node parent-cs scopes))
-                     (vals (if hover (ebox--hover-values node vals) vals))
+                     (vals (if (eq hover t) (ebox--hover-values node vals) vals))
                      (cs (ebox--make-cs vals parent-cs (and (not hover) raw))))
           (when (and key (not hover))
             (when (> (hash-table-count table) 2048) (clrhash table))
             (puthash key cs table))
           cs))))
-
-;;;; Style inspection
-
-(defun ebox--inspect-rule-matches-p (node root selector decls origin)
-  "Return non-nil when SELECTOR with DECLS at ORIGIN matches NODE under ROOT."
-  (let ((sheet (ecss-stylesheet-create)))
-    (ecss-stylesheet-declare-layers sheet nil origin)
-    (ecss-stylesheet-add-rule sheet ebox-style-schemas selector decls :origin origin)
-    (let ((probe (ecss-compute-style
-                  ebox-style-schemas node
-                  :adapter ebox--ecss-adapter
-                  :scopes (list (ecss-scope-create root sheet :subjects t)))))
-      (or (ecss-computed-style-specified-properties probe)
-          (ecss-computed-style-custom-properties probe)))))
-
-(defun ebox--inspect-declarations-list (compiled-decls prov-plist inline-p origin norm-sel)
-  "Return declaration inspection plists for COMPILED-DECLS against PROV-PLIST."
-  (let (out)
-    (cl-loop for (id val) on compiled-decls by #'cddr do
-             (let* ((key (ebox-style--public-property-name id))
-                    (prov (plist-get prov-plist id))
-                    (winner
-                     (and prov
-                          (eq (plist-get prov :source) 'declaration)
-                          (if inline-p
-                              (plist-get prov :inline)
-                            (and (not (plist-get prov :inline))
-                                 (eq (plist-get prov :origin) origin)
-                                 (equal (plist-get prov :selector) norm-sel))))))
-               (push (list :property key
-                           :value (copy-tree val)
-                           :winner (and winner t))
-                     out)))
-    (nreverse out)))
-
-(defun ebox--inspect-matched-rules (node scopes raw-prov)
-  "Collect matched rule plists for NODE across inline decls and SCOPES."
-  (let (matched)
-    (when-let* ((decls (ebox-node-decls node)))
-      (push (list :origin 'inline :inline t :selector nil :specificity nil
-                  :layer nil :scope-root nil
-                  :declarations (ebox--inspect-declarations-list
-                                 decls raw-prov t 'author :inline))
-            matched))
-    (dolist (entry scopes)
-      (let* ((scope (car entry))
-             (root (nth 1 entry))
-             (origin (or (ebox-style-scope-origin scope) 'author)))
-        (dolist (rule (ebox-style-scope-rules scope))
-          (let* ((sel-str (car rule))
-                 (parsed (ecss-selector-parse sel-str))
-                 (norm (ecss-selector-normalize parsed))
-                 (compiled (ebox-style-compile-declarations (cdr rule) t)))
-            (when (and compiled
-                       (ebox--inspect-rule-matches-p node root parsed compiled origin))
-              (push (list :origin origin :inline nil
-                          :selector (copy-sequence sel-str)
-                          :specificity (ecss-selector-specificity parsed)
-                          :layer nil :scope-root root
-                          :declarations (ebox--inspect-declarations-list
-                                         compiled raw-prov nil origin norm))
-                    matched))))))
-    (nreverse matched)))
-
-(defun ebox-node-inspect-style (node)
-  "Return on-demand style cascade and provenance details for styled NODE, or nil.
-Computes ECSS provenance only for NODE without mutating caches or buffers.
-Return nil when NODE has not been styled yet.  Otherwise return a detached
-plist containing `:values', `:specified', `:custom-properties', `:provenance',
-`:matched-rules', `:states' and `:diagnostics'."
-  (unless (ebox-node-p node)
-    (signal 'wrong-type-argument (list 'ebox-node-p node)))
-  (when (ebox-node-cs node)
-    (let* ((mount (ebox-node-mount (ebox-node-root node)))
-           (ebox--ctx (or ebox--ctx
-                          (and mount (ebox--layout-ctx-make :current-mount mount))))
-           (parent (ebox-node-parent node))
-           (parent-cs (and parent (ebox-node-cs parent)))
-           (env (ebox--node-env node))
-           (scopes (and env (ebox--applicable-scopes node env)))
-           (ecss-scopes
-            (mapcar (lambda (entry)
-                      (ebox-style--mounted-ecss-scope
-                       (car entry) (nth 1 entry)))
-                    scopes))
-           (style (ecss-compute-style
-                   ebox-style-schemas node
-                   :declarations (ebox-node-decls node)
-                   :parent-style (and parent-cs
-                                      (or (ebox-cs-raw parent-cs)
-                                          (ebox-cs-vals parent-cs)))
-                   :adapter ebox--ecss-adapter
-                   :provenance t
-                   :scopes ecss-scopes))
-           (raw-prov (ecss-computed-style-provenance style))
-           (spec-ids (ecss-computed-style-specified-properties style))
-           (pub-prov nil))
-      (cl-loop for (id fact) on raw-prov by #'cddr do
-               (unless (eq (plist-get fact :source) 'initial)
-                 (push (cons (ebox-style--public-property-name id)
-                             (copy-tree fact))
-                       pub-prov)))
-      (list :values (ebox-style--public-computed-values style)
-            :specified (mapcar #'ebox-style--public-property-name spec-ids)
-            :custom-properties (ecss-computed-style-custom-properties style)
-            :provenance (nreverse pub-prov)
-            :matched-rules (ebox--inspect-matched-rules node scopes raw-prov)
-            :states (copy-sequence (ebox--node-all-states node))
-            :diagnostics (ecss-computed-style-diagnostics style)))))
 
 ;;;; Faces and lengths
 

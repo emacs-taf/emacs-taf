@@ -290,5 +290,54 @@
         (etaf-unmount rt))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
+(ert-deftest etaf-ui-virtual-list-fresh-list-with-eq-elements-skips-rebuild ()
+  "Freshly consed derived lists with `eq' elements skip vector/key-table rebuild."
+  (let* ((buf (generate-new-buffer " *etaf-vl-eq-fast*"))
+         (master (cl-loop for i below 30
+                          collect (list :key i :title (format "Song-%02d" i))))
+         (tick (etaf-ref 0))
+         (replace-first (etaf-ref nil))
+         (key-calls 0)
+         (key-fn (lambda (it)
+                   (cl-incf key-calls)
+                   (plist-get it :key))))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (lambda ()
+             (let* ((_ (etaf-value tick))
+                    (rep (etaf-value replace-first))
+                    ;; Freshly consed list on every parent render (`copy-sequence').
+                    (slice (copy-sequence master)))
+               (when rep
+                 (setcar slice rep))
+               (etaf-view
+                (etaf-ui-virtual-list
+                 :ref 'vl-eq
+                 :items slice
+                 :item-key key-fn
+                 :item-height 1
+                 :height 6
+                 :overscan 1
+                 :render-item
+                 (lambda (it _idx _sel)
+                   (etaf-node 'box '(:height (lh 1) :width stretch)
+                              (list (plist-get it :title)))))))))
+          (should (= key-calls 30))
+          (should (string-match-p "Song-00" (etaf-vl-tests--text buf)))
+          ;; Re-render with a fresh list whose elements are all `eq' to master:
+          ;; zero `:item-key' calls and zero index rebuild!
+          (setq key-calls 0)
+          (etaf-set-value tick 1)
+          (should (= key-calls 0))
+          ;; Replacing element 0 triggers full sync and paints the new row.
+          (etaf-set-value replace-first '(:key 0 :title "Song-00-Remastered"))
+          (should (= key-calls 30))
+          (should (string-match-p "Song-00-Remastered" (etaf-vl-tests--text buf))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf)))
+        (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
 (provide 'etaf-ui-virtual-list-tests)
 ;;; etaf-ui-virtual-list-tests.el ends here

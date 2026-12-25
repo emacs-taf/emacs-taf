@@ -48,10 +48,12 @@ steps leave visible bands in a large window.")
 (defvar etaf-ncm-hero--accents (make-hash-table :test #'equal))
 (defvar etaf-ncm-hero--accent-lc (etaf-list-cache-create :interval 300))
 (defvar etaf-ncm-hero--accent-keys nil)
+(defvar etaf-ncm-hero--accent-puts 0)
 (defvar etaf-ncm-hero--accent-pending (make-hash-table :test #'equal))
 (defvar etaf-ncm-hero--files (make-hash-table :test #'equal))
 (defvar etaf-ncm-hero--file-lc (etaf-list-cache-create :interval 300))
 (defvar etaf-ncm-hero--file-keys nil)
+(defvar etaf-ncm-hero--file-puts 0)
 (defvar etaf-ncm-hero--pending (make-hash-table :test #'equal))
 
 (defun etaf-ncm-hero--delete-temp (tmp)
@@ -59,19 +61,24 @@ steps leave visible bands in a large window.")
   (when (and (stringp tmp) (file-exists-p tmp))
     (condition-case nil (delete-file tmp) (file-error nil))))
 
-(defun etaf-ncm-hero--lru-get (table lc keys-sym key)
-  "Lookup KEY in bounded TABLE/LC and promote it in KEYS-SYM."
-  (when-let* ((val (or (gethash key table) (car-safe (etaf-list-cache-rows lc key)))))
-    (set keys-sym (cons key (delete key (symbol-value keys-sym))))
-    (etaf-list-cache-touch lc key)
-    val))
+(defun etaf-ncm-hero--lru-get (table lc-sym keys-sym key)
+  "Lookup KEY in bounded TABLE and LC-SYM, promoting it in KEYS-SYM."
+  (let ((lc (symbol-value lc-sym)))
+    (when-let* ((val (or (gethash key table)
+                         (car-safe (etaf-list-cache-rows lc key)))))
+      (set keys-sym (cons key (delete key (symbol-value keys-sym))))
+      (etaf-list-cache-touch lc key)
+      val)))
 
-(defun etaf-ncm-hero--lru-put (table lc keys-sym key value &optional delete-disk)
-  "Insert VALUE under KEY in bounded TABLE/LC, evicting oldest beyond 64."
-  (let ((keys (cons key (delete key (symbol-value keys-sym)))))
+(defun etaf-ncm-hero--lru-put (table lc-sym keys-sym puts-sym key value &optional delete-disk)
+  "Insert VALUE under KEY in bounded TABLE/LC-SYM, evicting oldest beyond cap."
+  (let ((lc (symbol-value lc-sym))
+        (keys (cons key (delete key (symbol-value keys-sym))))
+        (puts (1+ (symbol-value puts-sym)))
+        (cap etaf-ncm-hero--max-cache-entries))
     (puthash key value table)
     (etaf-list-cache-put lc key (list value) 1)
-    (while (> (length keys) etaf-ncm-hero--max-cache-entries)
+    (while (> (length keys) cap)
       (let* ((victim (car (last keys))) (old-val (gethash victim table)))
         (setq keys (butlast keys))
         (remhash victim table)
@@ -79,6 +86,14 @@ steps leave visible bands in a large window.")
         (when (and delete-disk (stringp old-val))
           (etaf-ncm-hero--delete-temp old-val))))
     (set keys-sym keys)
+    (if (<= puts (* 2 cap))
+        (set puts-sym puts)
+      (let ((fresh (etaf-list-cache-create :interval 300)))
+        (dolist (k (reverse keys))
+          (when-let* ((v (gethash k table)))
+            (etaf-list-cache-put fresh k (list v) 1)))
+        (set lc-sym fresh)
+        (set puts-sym (length keys))))
     value))
 
 (defun etaf-ncm-hero--directory ()
@@ -100,8 +115,8 @@ Part of every cache key, so changing the recipe never serves an old backdrop.")
   "Record sampled HEX (or nil) for KEY and notify queued callbacks."
   (when hex
     (etaf-ncm-hero--lru-put
-     etaf-ncm-hero--accents etaf-ncm-hero--accent-lc
-     'etaf-ncm-hero--accent-keys key hex))
+     etaf-ncm-hero--accents 'etaf-ncm-hero--accent-lc
+     'etaf-ncm-hero--accent-keys 'etaf-ncm-hero--accent-puts key hex))
   (let ((callbacks (nreverse (gethash key etaf-ncm-hero--accent-pending))))
     (remhash key etaf-ncm-hero--accent-pending)
     (dolist (cb callbacks)
@@ -148,7 +163,7 @@ nil on failure), and returns nil immediately without blocking the UI thread."
     (let* ((expanded (expand-file-name file))
            (key (cons expanded (etaf-ncm-hero--identity expanded)))
            (cached (etaf-ncm-hero--lru-get
-                    etaf-ncm-hero--accents etaf-ncm-hero--accent-lc
+                    etaf-ncm-hero--accents 'etaf-ncm-hero--accent-lc
                     'etaf-ncm-hero--accent-keys key)))
       (if cached
           (progn
@@ -294,8 +309,8 @@ text begins."
   "Cache RESULT (rendered file path or nil) for KEY and notify callbacks."
   (when (and result (file-readable-p result))
     (etaf-ncm-hero--lru-put
-     etaf-ncm-hero--files etaf-ncm-hero--file-lc
-     'etaf-ncm-hero--file-keys key result t))
+     etaf-ncm-hero--files 'etaf-ncm-hero--file-lc
+     'etaf-ncm-hero--file-keys 'etaf-ncm-hero--file-puts key result t))
   (let ((callbacks (nreverse (gethash key etaf-ncm-hero--pending))))
     (remhash key etaf-ncm-hero--pending)
     (dolist (cb callbacks)
@@ -357,7 +372,7 @@ unreadable, PANEL is not a hex colour, or ffmpeg is unavailable."
                                          (mapcar (lambda (v) (/ v scale)) scaled-area))
                                     scale))
            (cached (etaf-ncm-hero--lru-get
-                    etaf-ncm-hero--files etaf-ncm-hero--file-lc
+                    etaf-ncm-hero--files 'etaf-ncm-hero--file-lc
                     'etaf-ncm-hero--file-keys key))
            (file (expand-file-name (concat key ".jpg") directory)))
       (cond
@@ -367,8 +382,8 @@ unreadable, PANEL is not a hex colour, or ffmpeg is unavailable."
        ((file-readable-p file)
         (condition-case nil (set-file-times file) (file-error nil))
         (etaf-ncm-hero--lru-put
-         etaf-ncm-hero--files etaf-ncm-hero--file-lc
-         'etaf-ncm-hero--file-keys key file t)
+         etaf-ncm-hero--files 'etaf-ncm-hero--file-lc
+         'etaf-ncm-hero--file-keys 'etaf-ncm-hero--file-puts key file t)
         (when callback (funcall callback file))
         file)
        (t

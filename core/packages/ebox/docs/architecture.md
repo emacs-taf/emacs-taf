@@ -14,7 +14,7 @@ Implementation modules are organized by responsibility:
 
 | Module | Responsibility |
 | --- | --- |
-| `ebox-text-metrics.el` | Pixel measurement, CJK/kinsoku predicates, Unicode grapheme clustering, window usable width, and debounced display watching. |
+| `ebox-text-metrics.el` | Thin adapter delegating pixel measurement, CJK/kinsoku predicates, Unicode grapheme clustering, window usable width, and debounced display watching to `ekp-text-metrics-*`. |
 | `ebox-size.el` | Pure validation and resolution of `(unit number)` lengths and size functions. |
 | `ebox-style-schema.el` | Property definitions, aliases, shorthand splitters/expanders, and normalizer tables. |
 | `ebox-style.el` | Value validators, ECSS package registration, and style compilation. |
@@ -24,8 +24,9 @@ Implementation modules are organized by responsibility:
 | `ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids, and live TTY frame streaming. |
 | `ebox-image.el` | Image preparation, converter protocol, immutable raster cache, and brightness compositing. |
 | `ebox-node.el` | Retained node records, chunked child sequences, O(1) ECSS structural/sibling adapter, dirty invalidation, batching, and public DOM mutations. |
-| `ebox-node-style.el` | Hash-consed computed-style cascade, face interning, author DSL builder (`ebox-build`), and style inspection. |
-| `ebox-inline.el` | `ebox-geo`/`ebox-para` records, inline piece construction, `ebox-text-metrics` kinsoku line breaking, and pixel-exact text slicing. |
+| `ebox-node-style.el` | Hash-consed computed-style cascade, hover-restyle predicate, face interning, and author DSL builder (`ebox-build`). |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` records, inline piece construction, kinsoku line breaking, and pixel-exact text slicing. |
+| `ebox-inline-optimal.el` | `:wrap-mode optimal` Knuth-Plass paragraph breaking and justification backed by `ekp-layout-plan`. |
 | `ebox-damage.el` | Overlay host registration, anchoring/placement, line cache invalidation, and root-line edit planning. |
 | `ebox-layout.el` | Intrinsic sizing, layout caching, block/flow/column/row/image layout, and container dispatch hooks. |
 | `ebox-relayout.el` | Partial relayout, incremental stacked insert/remove ops, and stationary overlay damage preservation. |
@@ -35,7 +36,7 @@ Implementation modules are organized by responsibility:
 | `ebox-paint.el` | Line composition, image background compositing, z-ordered overlay splicing, and leading row struts. |
 | `ebox-writer.el` | `ebox-mount` records, sparse line anchors, position tracking, and part-level incremental buffer diff writing. |
 | `ebox-buffer.el` | Mount lifecycle, display-local ownership, canvas/fringe background sync, `ebox--layout-ctx` flush orchestration, viewport sizing, and refit. |
-| `ebox-query.el` | Geometry, box-metrics, row-span, bounds, paint-snapshot, pre-sorted overlay occlusion cache, hit-testing, and ECSS selector queries. |
+| `ebox-query.el` | Geometry, box-metrics, row-span, bounds, paint-snapshot, pre-sorted overlay occlusion cache, zero-allocation hit-testing, style inspection, and ECSS selector queries. |
 | `ebox-viewport.el` | `ebox--tm-watch-display` bridge for window-size, text-scale, theme, and font refits tied to live mounts. |
 | `ebox-scroll.el` | Derived interaction selector states, node liveness, container scrolling, wheel dispatch, and two-finger swipes. |
 | `ebox-focus.el` | Focus groups, native `:focus-scope` (`local` and `modal`), tab order, directional focus, and `ebox-call-with-input`. |
@@ -143,7 +144,7 @@ Hover feedback must know where the pointer is, but a buffer that keeps `track-mo
 
 Every state face follows that rule: the state style declares only the properties it changes, and the native face restates the node's own ink, weight, slant and decoration.  The resting face is shared and interned, so a state face copies it before applying overrides; a restyle therefore clears the decoration cache and rebuilds the face instead of keeping the previous colour. Replacing authored properties immediately clears that cache, including for hidden nodes that will not compose another line. No global cache owns callback-bearing interaction plists after their node or authored capabilities are retired.
 
-Native mouse-face runs stop at intervening content. Pointer motion therefore also paints transient face overlays on all matching spans within the hovered node's bounds, so side-by-side multirow elements highlight as whole regions without coloring their neighbours. Motion within the same target does no work; a publication refreshes that target's spans without rebuilding layout or text. Leaving the buffer, disabling buffer mode or killing it releases the paint.
+Pure-face `:hover-style` declarations without `:hover` ECSS selectors rely entirely on Emacs's C-level `mouse-face`: Ebox installs no `help-echo` probe, starts no guard timer, and performs no style recomputation or buffer rewrite on pointer motion.  Only targets with `:hover-content`, `:hover` callbacks, non-face `:hover-style` properties (`:border-color`, `:opacity`, `:box-shadow`, `:transform`, `:background-gradient`), external `:paint-target` mounts, or applicable `:hover` ECSS rules install the `help-echo` probe and short pointer guard, leaving resting paint untouched on leave.
 
 Overlays splice into the lines they cover without concatenating them. `ebox--split-parts` cuts the underlying parts at the overlay's pixel columns; a string that straddles a cut becomes sized substrings plus edge spaces that keep the cut unit's properties other than `display` (so interaction survives), and composed strings record their pixel widths in `ebox--part-widths` so later splices need no remeasurement.  An overlay line without a border stays a part list, so moving an overlay costs its covered lines times their part count.
 

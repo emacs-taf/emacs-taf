@@ -57,7 +57,10 @@
   "Return a concise human-readable label from COMMAND's docstring or name."
   (cond
    ((symbolp command)
-    (let* ((doc (ignore-errors (documentation command t)))
+    (let* ((doc (and (fboundp command)
+                     (condition-case err
+                         (documentation command t)
+                       (error (etaf--warn-error 'keys-doc err)))))
            (first-line (and (stringp doc)
                             (string-trim (car (split-string doc "\n"))))))
       (if (and first-line (not (string-empty-p first-line)))
@@ -67,13 +70,15 @@
 
 (defun etaf--keys-canonical-event (ev)
   "Normalize ESC-prefixed Meta key vector EV to match `(etaf--palette-event DESC)'."
-  (let* ((desc (and (vectorp ev) (> (length ev) 0)
-                    (ignore-errors (key-description ev))))
-         (canon (and desc (ignore-errors (etaf--palette-event desc)))))
-    (if (and (vectorp canon)
-             (equal (ignore-errors (key-description canon)) desc))
-        canon
-      ev)))
+  (if (not (and (vectorp ev) (> (length ev) 0)))
+      ev
+    (condition-case err
+        (let* ((desc (key-description ev))
+               (canon (and (stringp desc) (etaf--palette-event desc))))
+          (if (and (vectorp canon) (equal (key-description canon) desc))
+              canon
+            ev))
+      (error (etaf--warn-error 'keys-canonical-event err) ev))))
 
 (defun etaf--keys-walk-keymap (map)
   "Return flat list of `(EVENTS . COMMAND)' bound directly in sparse MAP."
@@ -396,7 +401,9 @@ key layers and base navigation commands."
     (unless boundary-p
       (dolist (provider etaf-palette-providers)
         (when (functionp provider)
-          (dolist (extra (condition-case nil (funcall provider runtime) (error nil)))
+          (dolist (extra (condition-case err
+                             (funcall provider runtime)
+                           (error (etaf--warn-error 'palette-provider err))))
             (when (and (proper-list-p extra) (= (length extra) 3))
               (push extra candidates))))))
     (nreverse candidates)))
@@ -573,7 +580,8 @@ runs COMMAND and closes the bar; `Escape' and `C-g' cancel cleanly."
            runtime 'action-menu-state
            (list :target target-ref :items items :exit-fn exit-fn
                  :focus saved-focus :point saved-point))
-          (cl-incf (etaf-runtime-key-ext-rev runtime)))
+          (cl-incf (etaf-runtime-key-ext-rev runtime))
+          (etaf-keys-sync runtime t))
         items))))
 
 ;;;; Thin compatibility aliases for un-migrated `:item-actions' callers

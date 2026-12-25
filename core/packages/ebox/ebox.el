@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ebox contributors
 ;; Version: 3.1.20
-;; Package-Requires: ((emacs "29.1") (ecss "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (ecss "0.1.5") (ekp "1.0.11"))
 ;; Keywords: ui, graphics, convenience
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -115,6 +115,12 @@
 ;; Function: ebox-string-pixel-width (string)
 ;;;###autoload (autoload 'ebox-string-pixel-width "ebox" nil nil)
 ;; Return the display pixel width of STRING's first line.
+;;
+;; Variable: ebox-optimal-line-break-function
+;; Line-breaking function called for `:wrap-mode optimal' paragraphs with
+;; `(PIECES WIDTH ALIGN PADFACE CLIP)', returning `((LINE . PIXELS) ...)' or
+;; nil to fall back to greedy word wrapping.  Defaults to Ebox's Knuth-Plass
+;; paragraph breaker backed by `ekp-layout-plan'.
 ;;
 ;;;; Mounting and rendering
 ;;
@@ -844,8 +850,25 @@
                                 (file-exists-p (expand-file-name "ebox.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (let ((tail load-path) (found nil))
+        (while (and tail (not found))
+          (let ((p (car tail)))
+            (when (and (stringp p)
+                       (or (file-exists-p (expand-file-name "ekp.elc" p))
+                           (file-exists-p (expand-file-name "ekp.el" p))))
+              (setq found t)))
+          (setq tail (cdr tail)))
+        (unless found
+          (let* ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+                 (ekp-dir (and pkg-dir (expand-file-name "../ekp" pkg-dir))))
+            (when (and ekp-dir
+                       (file-directory-p ekp-dir)
+                       (or (file-exists-p (expand-file-name "ekp.elc" ekp-dir))
+                           (file-exists-p (expand-file-name "ekp.el" ekp-dir))))
+              (add-to-list 'load-path ekp-dir))))))))
 
+(require 'ekp)
 (require 'ebox-text-metrics)
 (require 'ebox-size)
 (require 'ebox-style-schema)
@@ -858,6 +881,7 @@
 (require 'ebox-node)
 (require 'ebox-node-style)
 (require 'ebox-inline)
+(require 'ebox-inline-optimal)
 (require 'ebox-damage)
 (require 'ebox-layout)
 (require 'ebox-relayout)

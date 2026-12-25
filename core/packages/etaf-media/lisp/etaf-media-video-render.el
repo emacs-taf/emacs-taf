@@ -493,10 +493,14 @@ and HEIGHT in logical pixels."
 (defun etaf-video--flush-image-entry (entry)
   "Flush one `(IMAGE . FRAME)' ENTRY from Emacs's image cache."
   (when (consp entry)
-    (let ((spec (car entry))
-          (frame (cdr entry)))
-      (when (and spec (fboundp 'image-flush))
-        (image-flush spec (if (and frame (frame-live-p frame)) frame t))))))
+    (let* ((spec (car entry))
+           (frame (cdr entry))
+           (target (if (and frame (frame-live-p frame)) frame t)))
+      (when (and spec (fboundp 'image-flush)
+                 (if (eq target t)
+                     (cl-some #'window-system (frame-list))
+                   (window-system target)))
+        (image-flush spec target)))))
 
 (defun etaf-video--instance-flush-all-images (instance)
   "Flush every cached video frame spec owned by INSTANCE."

@@ -269,7 +269,8 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
               (signal 'etaf-org-error
                       (list (format "Unknown org theme: %S" requested)))))
          (auto (memq requested '(auto native)))
-         (session (list :file file
+         (session (list :session-kind 'etaf-org
+                        :file file
                         :text (unless file contents)
                         :live-text contents
                         :dir (if file (file-name-directory file) default-directory)

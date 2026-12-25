@@ -244,22 +244,6 @@ For a Host SEG, place its kids' nodes from the start of its node."
         (etaf--runtime-changed runtime)))))
 
 
-;;;; Value identity
-
-(defun etaf--value-same-p (left right)
-  "Return non-nil when LEFT and RIGHT are the same View input.
-Reactive sources and functions compare by identity, conses recursively and
-other values with `equal'."
-  (cond
-   ((or (etaf-ref-p left) (etaf-computed-p left) (functionp left)
-        (etaf--expr-p left))
-    (eq left right))
-   ((consp left)
-    (and (consp right)
-         (etaf--value-same-p (car left) (car right))
-         (etaf--value-same-p (cdr left) (cdr right))))
-   (t (equal left right))))
-
 ;;;; Building and patching segments
 
 (defun etaf--item-kind (item)
@@ -444,13 +428,102 @@ disposed.  When SEG is live its nodes are moved into place."
                 (list 'etaf-host (and runtime (etaf-runtime-mount-id runtime))
                       (etaf--host-id host)))))))
 
-(defun etaf--host-dynamic-p (props ctx)
-  "Return non-nil when Host PROPS in CTX need a retained binding."
-  (or (cl-loop for (_key value) on props by #'cddr
-               thereis (etaf--expr-p value))
-      (plist-get props :use)
-      (let ((theme (etaf--ctx-theme ctx)))
-        (or (etaf-ref-p theme) (etaf-computed-p theme)))))
+(defun etaf--sync-themed-host (seg)
+  "Re-synchronize live plain-props Host SEG after its Theme changed."
+  (when (and (etaf--seg-live seg) (null (etaf--seg-effect seg)))
+    (let ((ctx (etaf--seg-ctx seg)))
+      (condition-case err
+          (progn
+            (etaf--note-update ctx)
+            (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg)))
+        (error
+         (unless (and etaf--effect-error-function
+                      (funcall etaf--effect-error-function
+                               (etaf--effect-create :owner seg) err))
+           (signal (car err) (cdr err))))))))
+
+(defun etaf--walk-plain-hosts-for-theme (runtime source fn)
+  "Call FN on every live plain-props Host in RUNTIME inheriting Theme SOURCE."
+  (let ((stack (append (delq nil (list (etaf-runtime-root runtime)))
+                       (mapcar #'cdr (etaf-runtime-overlay-entries runtime)))))
+    (while stack
+      (let ((seg (pop stack)))
+        (when (and seg (etaf--seg-live seg))
+          (when (and (eq (etaf--seg-kind seg) 'host)
+                     (null (etaf--seg-effect seg))
+                     (eq (etaf--ctx-theme (etaf--seg-ctx seg)) source))
+            (funcall fn seg))
+          (when-let* ((host (and (eq (etaf--seg-kind seg) 'host)
+                                 (etaf--seg-data seg)))
+                      (bucket (etaf--host-presentation host)))
+            (when-let* ((ov (etaf--pb-active-override bucket))
+                        (pseg (etaf--pres-seg ov)))
+              (push pseg stack))
+            (dolist (entry (etaf--pb-companions bucket))
+              (when-let* ((pseg (etaf--pres-seg entry)))
+                (push pseg stack))))
+          (when-let* ((kids (etaf--seg-kids seg)))
+            (setq stack (append kids stack))))))))
+
+(defun etaf--theme-watcher-step (runtime source watcher first-cell)
+  "Track Theme SOURCE and re-sync plain-props Hosts in RUNTIME on change."
+  (let ((new-theme (etaf--theme-source-value source nil t)))
+    (if (car first-cell)
+        (progn
+          (setcar first-cell nil)
+          (setf (etaf--theme-watcher-theme watcher) new-theme))
+      (let ((old-theme (etaf--theme-watcher-theme watcher)))
+        (unless (eq old-theme new-theme)
+          (setf (etaf--theme-watcher-theme watcher) new-theme)
+          (if (or (etaf--theme-has-raw-defaults-p old-theme)
+                  (etaf--theme-has-raw-defaults-p new-theme))
+              (etaf--walk-plain-hosts-for-theme
+               runtime source #'etaf--sync-themed-host)
+            (let ((direct (etaf--theme-watcher-direct watcher)))
+              (when (> (hash-table-count direct) 0)
+                (let (segs)
+                  (maphash (lambda (s _) (push s segs)) direct)
+                  (dolist (s segs) (etaf--sync-themed-host s)))))))))))
+
+(defun etaf--ensure-theme-watcher (runtime source)
+  "Return RUNTIME's shared reactive Theme watcher for SOURCE."
+  (let* ((table (etaf--runtime-ext-table runtime 'theme-watchers #'eq))
+         (existing (gethash source table)))
+    (if (and existing (etaf-effect-active (etaf--theme-watcher-effect existing)))
+        existing
+      (let* ((first-cell (list t))
+             (watcher (etaf--theme-watcher-make :source source :txn etaf--txn))
+             (effect
+              (etaf-reactive-effect-create
+               (lambda ()
+                 (etaf--theme-watcher-step runtime source watcher first-cell))
+               :phase 1 :owner runtime :scope nil :data etaf--txn)))
+        (setf (etaf--theme-watcher-effect watcher) effect)
+        (when etaf--txn (push effect (etaf--txn-created etaf--txn)))
+        (condition-case err
+            (etaf-reactive-effect-run effect)
+          ((error quit)
+           (etaf-reactive-effect-stop effect t)
+           (signal (car err) (cdr err))))
+        (etaf--jputhash source watcher table)
+        watcher))))
+
+(defun etaf--host-watch-theme (seg props ctx)
+  "Subscribe plain-props Host SEG to CTX's shared Runtime Theme watcher."
+  (let ((runtime (etaf--ictx-runtime ctx))
+        (source (etaf--ctx-theme ctx)))
+    (if (not (and runtime (or (etaf-ref-p source) (etaf-computed-p source))))
+        (etaf--host-unwatch-theme seg)
+      (let ((watcher (etaf--ensure-theme-watcher runtime source)))
+        (if (not (etaf--host-theme-direct-p props ctx))
+            (etaf--host-unwatch-theme seg)
+          (let ((host (etaf--seg-data seg))
+                (tbl (etaf--theme-watcher-direct watcher)))
+            (unless (eq (etaf--host-theme-direct host) tbl)
+              (when-let* ((old-tbl (etaf--host-theme-direct host)))
+                (etaf--jremhash seg old-tbl))
+              (etaf--jputhash seg t tbl)
+              (setf (etaf--host-theme-direct host) tbl))))))))
 
 (defun etaf--host-sync (seg)
   "Resolve Host SEG's properties and apply them to its node."
@@ -531,12 +604,16 @@ property computation: keys, metadata, Behaviors or the Theme changed."
           t)))))
 
 (defun etaf--host-bind-props (seg)
-  "Bind Host SEG's properties, retaining an effect when they are dynamic."
-  (let ((ctx (etaf--seg-ctx seg)))
-    (if (etaf--host-dynamic-p (etaf--view-node-props (etaf--seg-src seg)) ctx)
-        (setf (etaf--seg-effect seg)
-              (etaf--effect ctx seg (lambda () (etaf--host-sync seg))))
-      (etaf--ctx-call-1 ctx #'etaf--host-sync seg))))
+  "Bind Host SEG's properties, retaining a per-Host effect only when dynamic."
+  (let* ((ctx (etaf--seg-ctx seg))
+         (props (etaf--view-node-props (etaf--seg-src seg))))
+    (if (etaf--host-props-dynamic-p props)
+        (progn
+          (etaf--host-unwatch-theme seg)
+          (setf (etaf--seg-effect seg)
+                (etaf--effect ctx seg (lambda () (etaf--host-sync seg)))))
+      (etaf--host-watch-theme seg props ctx)
+      (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg)))))
 
 (defun etaf--text-value (value)
   "Return Text payload VALUE as one string."
@@ -625,12 +702,6 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                               (etaf--kids-nodes seg)))))
     (etaf--host-commit seg)))
 
-(defun etaf--props-plain-p (props)
-  "Return non-nil when PROPS has no `etaf--expr' values and no `:use' behavior."
-  (and (not (plist-get props :use))
-       (not (cl-loop for (_key value) on props by #'cddr
-                     thereis (etaf--expr-p value)))))
-
 (defun etaf--host-patch (seg item)
   "Make live Host SEG render ITEM."
   (let* ((old (etaf--seg-src seg))
@@ -640,21 +711,10 @@ property computation: keys, metadata, Behaviors or the Theme changed."
          (eff (etaf--seg-effect seg))
          (ctx (etaf--seg-ctx seg)))
     (setf (etaf--seg-src seg) item)
-    (cond
-     ;; Identical static/plain props: existing effect (if any) already tracks theme.
-     ((and (eq old-props new-props)
-           (or (null eff) (etaf--props-plain-p new-props))))
-     ;; Theme-only reactive Host patching from one plain plist to another:
-     ;; reuse the existing theme-tracking effect instead of tearing down and recreating it.
-     ((and eff (etaf-effect-active eff)
-           (etaf--props-plain-p old-props)
-           (etaf--props-plain-p new-props)
-           (etaf--host-dynamic-p new-props ctx))
-      (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg)))
-     (t
+    (unless (and (null eff) (eq old-props new-props))
       (etaf--stop eff)
       (setf (etaf--seg-effect seg) nil)
-      (etaf--host-bind-props seg)))
+      (etaf--host-bind-props seg))
     (if (eq (etaf--view-node-name item) 'text)
         (unless (equal-including-properties (etaf--view-node-children old)
                                             (etaf--view-node-children item))
@@ -663,42 +723,6 @@ property computation: keys, metadata, Behaviors or the Theme changed."
           (etaf--text-bind seg))
       (etaf--patch-kids seg (etaf--flatten (etaf--view-node-children item))
                         (etaf--ctx-inner ctx)))))
-
-(defconst etaf--key-relevant-props
-  '(:keymap :keys :pane :region :focus-scope :focus-group :disabled
-    :on-dismiss :on-direction :role :aria-label :help)
-  "Host properties that can change composed navigation keymap scopes.")
-
-(defun etaf--key-relevant-props-p (props)
-  "Return non-nil when PROPS carry any property affecting keymaps or cues."
-  (cl-loop for (key value) on props by #'cddr
-           thereis (and value (memq key etaf--key-relevant-props))))
-
-(defun etaf--host-sync-index (table ref seg present-p)
-  "Keep REF mapped to SEG in TABLE iff PRESENT-P is non-nil."
-  (if present-p
-      (unless (eq (gethash ref table) seg)
-        (etaf--jputhash ref seg table))
-    (when (and (> (hash-table-count table) 0)
-               (eq (gethash ref table) seg))
-      (etaf--jremhash ref table))))
-
-(defun etaf--host-unregister (runtime host)
-  "Remove HOST's registered reference from RUNTIME."
-  (when-let* ((ref (etaf--host-reg host)))
-    (let* ((hosts (etaf-runtime-hosts runtime))
-           (seg (gethash ref hosts)))
-      (when (and seg (eq (etaf--seg-data seg) host))
-        (etaf--jremhash ref hosts)
-        (dolist (key '(pane-hosts key-hosts))
-          (when-let* ((table (etaf-runtime-ext-get runtime key)))
-            (when (and (> (hash-table-count table) 0) (gethash ref table))
-              (etaf--jremhash ref table))))))
-    (when (etaf--host-key-rel host)
-      (setf (etaf--host-key-rel host) nil)
-      (etaf-runtime-ext-put runtime 'key-ext-rev
-                            (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0))))
-    (setf (etaf--host-reg host) nil)))
 
 (defun etaf--host-commit (seg)
   "Register Host SEG's reference and synchronize its Behaviors."
@@ -744,49 +768,6 @@ property computation: keys, metadata, Behaviors or the Theme changed."
       (etaf--host-sync-behaviors seg))))
 
 ;;;; Behaviors
-
-(defun etaf--behavior-same-p (left right)
-  "Return non-nil when Behavior specs LEFT and RIGHT install the same thing."
-  (and (eq (etaf-behavior-spec-name left) (etaf-behavior-spec-name right))
-       (eq (etaf-behavior-spec-install left) (etaf-behavior-spec-install right))
-       (etaf--value-same-p (etaf-behavior-spec-attributes left)
-                           (etaf-behavior-spec-attributes right))))
-
-(defun etaf--behavior-cleanup (runtime states)
-  "Run the cleanups of Behavior STATES, recording failures on RUNTIME.
-States installed by the current transaction are cleaned now; committed
-states are cleaned when the transaction commits."
-  (when etaf--txn
-    (let ((fresh (etaf--txn-installs etaf--txn)) now later)
-      (dolist (state states)
-        (if (memq state fresh)
-            (progn (setq fresh (delq state fresh)) (push state now))
-          (push state later)))
-      (setf (etaf--txn-installs etaf--txn) fresh)
-      (when later
-        (setq later (nreverse later))
-        (etaf--txn-defer (lambda () (etaf--behavior-cleanup runtime later))))
-      (setq states (nreverse now))))
-  (dolist (state states)
-    (when-let* ((cleanup (cddr state)))
-      (condition-case err
-          (etaf--with-runtime-frame runtime
-            (etaf-untracked (funcall cleanup)))
-        ((error quit) (push err (etaf-runtime-errors runtime)))))))
-
-(defun etaf--behavior-install (runtime spec props ref)
-  "Install Behavior SPEC for Host PROPS with REF; return its cleanup."
-  (when-let* ((install (etaf-behavior-spec-install spec)))
-    (etaf--with-runtime-frame runtime
-      (let* ((etaf--current-behavior-context
-              (etaf--behavior-context-create
-               :runtime runtime :host-props (etaf--plist-set props :ref ref)))
-             (cleanup (etaf-untracked (funcall install))))
-        (unless (or (null cleanup) (functionp cleanup))
-          (signal 'etaf-behavior-error
-                  (list (format "Behavior %S installer must return cleanup"
-                                (etaf-behavior-spec-name spec)))))
-        cleanup))))
 
 (defun etaf--host-sync-behaviors (seg)
   "Install, keep or clean up Host SEG's Behaviors."
@@ -1123,8 +1104,8 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
          (props (car resolved))
          (cells (etaf--instance-cells inst)))
     (setf (etaf--instance-defaults inst) (cdr resolved))
-    (cl-loop for name in (etaf--component-spec-props spec) for index from 1
-             do (let ((value (plist-get props (etaf--component-prop-key name)))
+    (cl-loop for key in (etaf--component-spec-prop-keys spec) for index from 1
+             do (let ((value (plist-get props key))
                       (cell (aref cells index)))
                   (unless (etaf--reactive-same-p (etaf-ref-value cell) value)
                     (etaf--cell-install cell value))))))
@@ -1230,11 +1211,15 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
          (id (etaf--next-id runtime))
          (setup (etaf--component-spec-setup spec))
          (names (etaf--component-spec-props spec))
+         (cells (let* ((vec (make-vector (1+ (length names)) nil))
+                       (i 0))
+                  (aset vec 0 names)
+                  (dolist (p names vec)
+                    (setq i (1+ i))
+                    (aset vec i (etaf--ref-create :readonly t :name p)))))
          (inst (etaf--instance-make
                 :id id :runtime runtime :spec spec :seg seg :pctx pctx :call call
-                :txn etaf--txn
-                :cells (vconcat (list names)
-                                (mapcar (lambda (p) (etaf--ref-create :readonly t :name p)) names))
+                :txn etaf--txn :cells cells
                 :slots-ref (and runtime (etaf--ref-create
                                          :value (etaf--component-call-slots call))))))
     (setf (etaf--seg-data seg) inst
@@ -1316,6 +1301,7 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
            (runtime (etaf--seg-runtime seg))
            (outer (and (etaf--seg-data seg) (etaf--seg-outer-node seg))))
        (etaf--stop (etaf--seg-effect seg))
+       (etaf--host-unwatch-theme seg)
        (when host
          (etaf--stop (etaf--host-payload host))
          (when-let* ((bucket (etaf--host-presentation host)))

@@ -235,7 +235,125 @@ Return GAP's target width in pixels chosen by the layout.
 
 **Errors.** error→ `wrong-type-argument` `(ekp-layout-gap GAP)` for another value.
 
-**See also.** `ekp-layout-gap-natural-pixel`.
+**See also.** `ekp-layout-gap-natural-pixel`, `ekp-layout-gap-source-start`.
+
+#### Function: ekp-layout-gap-source-start (gap)
+
+Return the source offset where GAP's replaced text span starts.
+
+**Semantics.** Indexes into `ekp-layout-plan-string`; together with `ekp-layout-gap-source-end`, identifies the exact inter-word or inter-ideograph span replaced by GAP's stretched space.
+
+**Returns.** A zero-based character index.
+
+**Errors.** error→ `wrong-type-argument` `(ekp-layout-gap GAP)` for another value.
+
+**See also.** `ekp-layout-gap-source-end`, `ekp-layout-gap-target-pixel`.
+
+#### Function: ekp-layout-gap-source-end (gap)
+
+Return the source offset just past GAP's replaced text span.
+
+**Semantics.** Equal to `ekp-layout-gap-source-start` for synthetic inter-CJK glue that inserts space between adjacent characters without replacing a source character.
+
+**Returns.** A zero-based exclusive character index.
+
+**Errors.** error→ `wrong-type-argument` `(ekp-layout-gap GAP)` for another value.
+
+**See also.** `ekp-layout-gap-source-start`, `ekp-layout-gap-target-pixel`.
+
+## Shared text metrics and Unicode classification
+
+EKP provides the single Ring-0 implementation of CJK/kinsoku character predicates, Unicode grapheme clustering, shared off-screen pixel width measurement, and debounced display-change watching consumed by both EKP and Ebox.
+
+#### Function: ekp-text-metrics-cjk-char-p (char)
+
+Return non-nil when CHAR falls in canonical CJK or fullwidth Unicode blocks.
+
+**Returns.** Non-nil for CJK ideographs, kana, Hangul, radicals, compatibility forms and fullwidth forms; `nil` otherwise.
+
+**See also.** `ekp-text-metrics-cjk-fullwidth-punct-p`.
+
+#### Function: ekp-text-metrics-cjk-fullwidth-punct-p (char)
+
+Return non-nil when CHAR is a full-width CJK punctuation character.
+
+**Semantics.** Matches Unicode punctuation categories inside CJK symbol and fullwidth ranges (plus `U+FF5E`), excluding ideographic digits and alphanumerics.
+
+**See also.** `ekp-text-metrics-kinsoku-no-start-p`, `ekp-text-metrics-kinsoku-no-end-p`.
+
+#### Function: ekp-text-metrics-kinsoku-no-start-p (char)
+
+Return non-nil when CHAR is prohibited from beginning a wrapped line under CJK kinsoku rules.
+
+**See also.** `ekp-text-metrics-kinsoku-no-end-p`.
+
+#### Function: ekp-text-metrics-kinsoku-no-end-p (char)
+
+Return non-nil when CHAR is prohibited from ending a wrapped line (opening brackets, initial quotes and currency prefixes).
+
+**See also.** `ekp-text-metrics-kinsoku-no-start-p`.
+
+#### Function: ekp-text-metrics-extension-char-p (char)
+
+Return non-nil when CHAR extends the preceding grapheme cluster (combining marks, variation selectors, skin-tone modifiers and `ZWJ`).
+
+**See also.** `ekp-text-metrics-cluster-end`.
+
+#### Function: ekp-text-metrics-regional-indicator-p (char)
+
+Return non-nil when CHAR is a Unicode regional indicator symbol (`U+1F1E6`..`U+1F1FF`).
+
+**See also.** `ekp-text-metrics-cluster-end`.
+
+#### Function: ekp-text-metrics-zero-width-attaching-p (char)
+
+Return non-nil when zero-width CHAR attaches to the preceding glyph without introducing a break opportunity.
+
+**See also.** `ekp-text-metrics-extension-char-p`, `ekp-text-metrics-cluster-end`.
+
+#### Function: ekp-text-metrics-cluster-end (string start end)
+
+Return the exclusive end index of the Unicode grapheme cluster starting at START in STRING, bounded by END.
+
+**Semantics.** Keeps combining sequences, `ZWJ` emoji chains and paired regional-indicator flags together as indivisible measurement and line-breaking units.
+
+**See also.** `ekp-text-metrics-extension-char-p`, `ekp-text-metrics-regional-indicator-p`.
+
+#### Function: ekp-text-metrics-buffer-locals ()
+
+Return a fresh list of buffer-local variables that affect display glyph metrics (such as `face-remapping-alist` and `text-scale-mode-amount`).
+
+**See also.** `ekp-text-metrics-string-pixel-width`.
+
+#### Function: ekp-text-metrics-string-pixel-width (string &optional buffer)
+
+Return the rendered pixel width of STRING using BUFFER's font and face-remapping context through the shared `" *ekp-text-metrics*"` work buffer.
+
+**See also.** `ekp-text-metrics-string-pixel-size`, `ebox-string-pixel-width`.
+
+#### Function: ekp-text-metrics-string-pixel-size (string &optional buffer)
+
+Return `(WIDTH . HEIGHT)` in pixels of STRING as rendered in BUFFER's display context.
+
+**See also.** `ekp-text-metrics-string-pixel-width`.
+
+#### Function: ekp-text-metrics-window-usable-width (&optional window)
+
+Return the usable inner text-area pixel width of live WINDOW (defaulting to the selected window), or `nil` when WINDOW is not live.
+
+**See also.** `ekp-buffer-measure`.
+
+#### Function: ekp-text-metrics-watch-display (key callback &optional debounce)
+
+Register KEY to invoke `(FUNCALL CALLBACK REASONS)` after display/font/theme changes settle for DEBOUNCE seconds.
+
+**See also.** `ekp-text-metrics-unwatch-display`.
+
+#### Function: ekp-text-metrics-unwatch-display (key)
+
+Unregister display-change watcher KEY and return non-nil when KEY was previously active.
+
+**See also.** `ekp-text-metrics-watch-display`.
 
 ## Caches
 

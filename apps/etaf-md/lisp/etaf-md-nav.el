@@ -171,7 +171,7 @@
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (let ((state (etaf-app-state)))
-        (when (and (listp state) (etaf-ref-p (plist-get state :document)))
+        (when (etaf-md--session-p state)
           (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
             (etaf-runtime-flush runtime))
           (etaf-md--locate-anchor state anchor))))))

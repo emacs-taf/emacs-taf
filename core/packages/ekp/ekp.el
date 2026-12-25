@@ -296,6 +296,14 @@
 ;;;###autoload (autoload 'ekp-layout-gap-natural-pixel "ekp" nil nil)
 ;; Return GAP's unstretched natural width in pixels.
 ;;
+;; Function: ekp-layout-gap-source-end (gap)
+;;;###autoload (autoload 'ekp-layout-gap-source-end "ekp" nil nil)
+;; Return the source offset just past GAP's replaced text span.
+;;
+;; Function: ekp-layout-gap-source-start (gap)
+;;;###autoload (autoload 'ekp-layout-gap-source-start "ekp" nil nil)
+;; Return the source offset where GAP's replaced text span starts.
+;;
 ;; Function: ekp-layout-gap-target-pixel (gap)
 ;;;###autoload (autoload 'ekp-layout-gap-target-pixel "ekp" nil nil)
 ;; Return GAP's target width in pixels chosen by the layout.
@@ -389,6 +397,63 @@
 ;; Function: ekp-refill-paragraph ()
 ;;;###autoload (autoload 'ekp-refill-paragraph "ekp" nil t)
 ;; Apply a complete KP layout to the hard paragraph at point.
+;;
+;; Function: ekp-text-metrics-buffer-locals ()
+;;;###autoload (autoload 'ekp-text-metrics-buffer-locals "ekp" nil nil)
+;; Return a fresh list of canonical display-metric buffer-local variables.
+;;
+;; Function: ekp-text-metrics-cjk-char-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-cjk-char-p "ekp" nil nil)
+;; Return non-nil when CHAR is in canonical CJK or fullwidth ranges.
+;;
+;; Function: ekp-text-metrics-cjk-fullwidth-punct-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-cjk-fullwidth-punct-p "ekp" nil nil)
+;; Return non-nil when CHAR is a full-width CJK punctuation character.
+;;
+;; Function: ekp-text-metrics-cluster-end (string start end)
+;;;###autoload (autoload 'ekp-text-metrics-cluster-end "ekp" nil nil)
+;; Return the exclusive end index of the grapheme cluster at START in STRING
+;; up to END.
+;;
+;; Function: ekp-text-metrics-extension-char-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-extension-char-p "ekp" nil nil)
+;; Return non-nil when CHAR extends the preceding grapheme cluster.
+;;
+;; Function: ekp-text-metrics-kinsoku-no-end-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-kinsoku-no-end-p "ekp" nil nil)
+;; Return non-nil when CHAR must not end a wrapped line.
+;;
+;; Function: ekp-text-metrics-kinsoku-no-start-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-kinsoku-no-start-p "ekp" nil nil)
+;; Return non-nil when CHAR must not begin a wrapped line.
+;;
+;; Function: ekp-text-metrics-regional-indicator-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-regional-indicator-p "ekp" nil nil)
+;; Return non-nil when CHAR is a Unicode regional indicator symbol.
+;;
+;; Function: ekp-text-metrics-string-pixel-size (string &optional buffer)
+;;;###autoload (autoload 'ekp-text-metrics-string-pixel-size "ekp" nil nil)
+;; Return (WIDTH . HEIGHT) in pixels of STRING as rendered in BUFFER.
+;;
+;; Function: ekp-text-metrics-string-pixel-width (string &optional buffer)
+;;;###autoload (autoload 'ekp-text-metrics-string-pixel-width "ekp" nil nil)
+;; Return the pixel width of STRING as rendered in BUFFER.
+;;
+;; Function: ekp-text-metrics-unwatch-display (key)
+;;;###autoload (autoload 'ekp-text-metrics-unwatch-display "ekp" nil nil)
+;; Unregister display-change watcher KEY and return non-nil if it was active.
+;;
+;; Function: ekp-text-metrics-watch-display (key callback &optional debounce)
+;;;###autoload (autoload 'ekp-text-metrics-watch-display "ekp" nil nil)
+;; Register KEY to call CALLBACK with display-change reasons after DEBOUNCE.
+;;
+;; Function: ekp-text-metrics-window-usable-width (&optional window)
+;;;###autoload (autoload 'ekp-text-metrics-window-usable-width "ekp" nil nil)
+;; Return the usable inner pixel width of WINDOW, or nil if not live.
+;;
+;; Function: ekp-text-metrics-zero-width-attaching-p (char)
+;;;###autoload (autoload 'ekp-text-metrics-zero-width-attaching-p "ekp" nil nil)
+;; Return non-nil when zero-width CHAR attaches to the preceding glyph.
 ;;
 ;; Variable: ekp-token-break-policies
 ;; Break policies for bounded automatic token classifiers.

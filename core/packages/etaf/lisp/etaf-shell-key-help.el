@@ -172,7 +172,8 @@
   "Compute centered modal geometry plist for RUNTIME."
   (let* ((viewport (etaf-viewport))
          (window (etaf-runtime-window-viewport runtime))
-         (metrics (ignore-errors (etaf-display-metrics runtime)))
+         (metrics (and runtime (etaf-runtime-mounted-p runtime)
+                       (etaf-display-metrics runtime)))
          (cell (max 1 (or (plist-get metrics :char-width)
                           (frame-char-width))))
          (pixels (or (car window) (car viewport) (* 80 cell)))

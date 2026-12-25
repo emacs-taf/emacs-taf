@@ -87,6 +87,7 @@
         (cl-find-if
          (lambda (buf)
            (when-let* ((state (and (buffer-live-p buf) (etaf-app-state buf)))
+                       ((etaf-md--session-p state))
                        (sfile (plist-get state :file)))
              (equal (etaf-md--canonical-file sfile) canonical)))
          (buffer-list)))))
@@ -97,8 +98,7 @@
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (let ((session (etaf-app-state)))
-          (when (and (listp session)
-                     (etaf-ref-p (plist-get session :document))
+          (when (and (etaf-md--session-p session)
                      (eq (etaf-md--read session :theme-mode) 'auto))
             (etaf-md--republish session)))))))
 
@@ -692,7 +692,7 @@ bounds proportional line estimation when POS sits on unspanned chrome."
        (when (and buffer-file-name
                   (string-match-p etaf-md--markdown-file-regexp buffer-file-name))
          (file-relative-name buffer-file-name default-directory))))
-     ((and (etaf-app-state) (etaf-ref-p (plist-get (etaf-app-state) :document)))
+     ((etaf-md--session-p (etaf-app-state))
       (etaf-app-state))
      ((and buffer-file-name
            (string-match-p etaf-md--markdown-file-regexp buffer-file-name))
@@ -702,7 +702,7 @@ bounds proportional line estimation when POS sits on unspanned chrome."
          (origin-pos (point))
          (origin-file (and buffer-file-name
                            (etaf-md--canonical-file buffer-file-name))))
-    (if (and (listp source) (etaf-ref-p (plist-get source :document)))
+    (if (etaf-md--session-p source)
         (let ((existing (plist-get source :buffer)))
           (if (buffer-live-p existing)
               (progn (switch-to-buffer existing) existing)

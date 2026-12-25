@@ -21,7 +21,6 @@
 (require 'etaf-txn)
 
 ;; The native predicate is absent from Emacs builds without image support.
-(declare-function imagep "image.c" (spec))
 
 ;;;; Evaluation contexts
 
@@ -50,7 +49,11 @@
 (defmacro etaf--with-ctx (ctx phase &rest body)
   "Evaluate BODY with CTX's Component environment bound for PHASE."
   (declare (indent 2))
-  `(let ((etaf--current-frame (etaf--ctx-frame ,ctx ,phase))) ,@body))
+  (let ((ph (make-symbol "phase")))
+    `(let* ((,ph ,phase)
+            (etaf--current-frame (etaf--ctx-frame ,ctx ,ph))
+            (etaf--render-phase-p (not (eq ,ph 'lifecycle))))
+       ,@body)))
 
 (defun etaf--ctx-call (ctx function &optional phase)
   "Call FUNCTION with CTX's Component environment for PHASE."
@@ -74,7 +77,7 @@
                      (and owner (etaf--instance-scope owner))
                      etaf--active-scope)))
             (etaf--ctx-call ctx (lambda () (apply function arguments))
-                            (if (etaf--frame-render-p) 'render 'lifecycle))))))))
+                            (if etaf--render-phase-p 'render 'lifecycle))))))))
 
 ;; Name the hook with a function of its own.  `etaf-reactive' owns
 ;; `etaf--effect-environment' and delegates through this hook, so pointing the
@@ -142,6 +145,25 @@ QUIET, each later run records an update of CTX's Component instance."
     :key :direct :number-mode :neighbors :auto-edit)
   "Allowed properties of a Host `:pane' (or legacy `:region') plist.")
 
+(defun etaf--keymap-single-p (value)
+  "Return non-nil when VALUE is a keymap or a symbol naming one."
+  (or (keymapp value)
+      (and (symbolp value) value
+           (or (not (boundp value))
+               (null (symbol-value value))
+               (keymapp (symbol-value value))))))
+
+(defun etaf--keymap-prop-validate (value)
+  "Validate Host `:keymap' property VALUE."
+  (unless (or (null value)
+              (etaf--keymap-single-p value)
+              (and (proper-list-p value)
+                   (not (keymapp value))
+                   (cl-every #'etaf--keymap-single-p value)))
+    (signal 'etaf-renderer-error
+            (list ":keymap must be a keymap, keymap symbol, list, or nil")))
+  value)
+
 (defun etaf--pane-prop-validate (pane)
   "Validate Host `:pane' (or legacy `:region') plist PANE and return PANE."
   (when pane
@@ -165,11 +187,7 @@ QUIET, each later run records an update of CTX's Component instance."
                (signal 'etaf-renderer-error
                        (list ":pane :label must be a string or nil"))))
             (:keymap
-             (unless (or (null val) (keymapp val)
-                         (and (symbolp val)
-                              (or (not (boundp val))
-                                  (null (symbol-value val))
-                                  (keymapp (symbol-value val)))))
+             (unless (or (null val) (etaf--keymap-single-p val))
                (signal 'etaf-renderer-error
                        (list ":pane :keymap must be a keymap, keymap symbol or nil"))))
             (:enter
@@ -234,11 +252,9 @@ QUIET, each later run records an update of CTX's Component instance."
                (signal 'etaf-renderer-error
                        (list ":focus-scope must be `local', `modal' or nil"))))
             ((eq property :keymap)
-             (when etaf--keymap-prop-validate-function
-               (funcall etaf--keymap-prop-validate-function value)))
+             (etaf--keymap-prop-validate value))
             ((eq property :keys)
-             (when etaf--keys-validate-function
-               (funcall etaf--keys-validate-function value)))
+             (etaf--keys-validate value))
             ((eq property :help)
              (unless (or (null value) (stringp value)
                          (and (proper-list-p value) (cl-every #'stringp value)))
@@ -413,13 +429,29 @@ across renders so a re-rendered callback does not invalidate layout."
   (make-hash-table :test #'eq :weakness 'key)
   "Theme value to (Host name to resolved accepted defaults).")
 
-(defun etaf--theme-host-defaults (theme name)
-  "Return THEME's resolved defaults accepted by Host NAME."
-  (if (null theme)
-      nil
+(defun etaf--theme-has-raw-defaults-p (theme)
+  "Return non-nil when THEME supplies any raw Ebox style schema property."
+  (when theme
     (let* ((by-name (or (gethash theme etaf--theme-host-default-cache)
                         (puthash theme (make-hash-table :test #'eq)
                                  etaf--theme-host-default-cache)))
+           (cached (gethash t by-name 'none)))
+      (if (not (eq cached 'none))
+          cached
+        (let ((tail theme) found)
+          (while (and tail (not found))
+            (let ((key (pop tail)) (value (pop tail)))
+              (when (and (keywordp key)
+                         (ebox-style-schema-id key)
+                         (etaf--theme-token-resolve-from-theme
+                          (etaf-theme-token key value) theme))
+                (setq found t))))
+          (puthash t found by-name))))))
+
+(defun etaf--theme-host-defaults (theme name)
+  "Return THEME's resolved defaults accepted by Host NAME."
+  (when (etaf--theme-has-raw-defaults-p theme)
+    (let* ((by-name (gethash theme etaf--theme-host-default-cache))
            (cached (gethash name by-name 'none)))
       (if (not (eq cached 'none))
           cached
@@ -824,77 +856,45 @@ references, nearest first.  Unknown references are absent."
       (when-let* ((seg (etaf--runtime-host-seg runtime ref)))
         (puthash ref (cons ref (etaf--seg-ancestor-refs seg)) table)))))
 
-;;;; Retained Host updates
+(defun etaf--host-props-dynamic-p (props)
+  "Return non-nil when Host PROPS carry reactive expressions or `:use'."
+  (or (not (null (plist-get props :use)))
+      (let ((tail props) found)
+        (while (and tail (not found))
+          (pop tail)
+          (when (etaf--expr-p (pop tail)) (setq found t)))
+        found)))
 
-(defun etaf--require-host-node (runtime ref)
-  "Return RUNTIME's node for Host REF or signal `etaf-runtime-error'."
-  (or (etaf-runtime-host-node runtime ref)
-      (signal 'etaf-runtime-error (list "Unknown committed Host" ref))))
+(defun etaf--props-has-theme-token-p (props)
+  "Return non-nil when plain Host PROPS carries any deferred Theme token."
+  (let ((tail props) found)
+    (while (and tail (not found))
+      (let ((key (pop tail)) (val (pop tail)))
+        (when (or (etaf-theme-token-p val)
+                  (and (eq key :hover-style) (etaf--theme-hover-token-p val)))
+          (setq found t))))
+    found))
 
-;;;###autoload
-(defun etaf-runtime-update-host-contents (runtime updates)
-  "Replace Host contents in mounted RUNTIME from UPDATES, ((REF . CONTENT) ...).
-CONTENT is a string or an image from `create-image'.  Builds without native
-image support accept strings only.  Every target validates before the first
-change; invalid content signals `etaf-runtime-error'.  Return t."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (unless (and (proper-list-p updates)
-               (cl-every (lambda (entry)
-                           (and (consp entry)
-                                (or (stringp (cdr entry))
-                                    (and (fboundp 'imagep) (imagep (cdr entry))))))
-                         updates))
-    (signal 'etaf-runtime-error (list "Invalid Host content updates" updates)))
-  (let ((nodes (mapcar (lambda (entry)
-                         (let ((node (etaf--require-host-node runtime (car entry))))
-                           (unless (ebox-node-text-p node)
-                             (signal 'etaf-runtime-error
-                                     (list "Host cannot hold content" (car entry))))
-                           node))
-                       updates)))
-    (ebox-with-batch
-      (cl-loop for node in nodes for entry in updates
-               do (ebox-node-set-text
-                   node (if (stringp (cdr entry)) (cdr entry)
-                          (propertize " " 'display (cdr entry))))))
-    (cl-incf (etaf-runtime-rev runtime))
-    (when (and etaf--sticky-refresh-function (etaf-runtime-ext-get runtime 'sticky))
-      (funcall etaf--sticky-refresh-function runtime))
-    t))
+(defun etaf--host-theme-direct-p (props ctx)
+  "Return non-nil when plain Host PROPS in CTX directly consumes Theme."
+  (or (etaf--props-has-theme-token-p props)
+      (and (etaf--ictx-root-p ctx)
+           (when-let* ((owner (etaf--ictx-owner ctx)))
+             (and (etaf--component-spec-styles (etaf--instance-spec owner)) t)))))
 
-;;;###autoload
-(defun etaf-runtime-update-host-content (runtime host-ref content)
-  "Replace HOST-REF's content in mounted RUNTIME with string or image CONTENT."
-  (etaf-runtime-update-host-contents runtime (list (cons host-ref content))))
+(defun etaf--host-unwatch-theme (seg)
+  "Remove Host SEG from its direct Theme watcher index, if any."
+  (when-let* ((host (etaf--seg-data seg))
+              (tbl (etaf--host-theme-direct host)))
+    (etaf--jremhash seg tbl)
+    (setf (etaf--host-theme-direct host) nil)))
 
-;;;###autoload
-(defun etaf-runtime-update-host-geometries (runtime updates)
-  "Set Host geometry in mounted RUNTIME from UPDATES, ((REF . PLIST) ...).
-Each PLIST holds Ebox position, size or layer properties.  Return t."
-  (setq runtime (etaf-runtime-require-mounted runtime))
-  (unless (and (proper-list-p updates)
-               (cl-every (lambda (entry) (and (consp entry) (proper-list-p (cdr entry))))
-                         updates))
-    (signal 'etaf-runtime-error (list "Invalid Host geometry updates" updates)))
-  (let ((nodes (mapcar (lambda (entry) (etaf--require-host-node runtime (car entry)))
-                       updates)))
-    (condition-case err
-        (ebox-with-batch
-          (cl-loop for node in nodes for entry in updates
-                   do (cl-loop for (key value) on (cdr entry) by #'cddr
-                               do (ebox-node-put node key value))))
-      (error (signal 'etaf-runtime-error
-                     (list "Host geometry update rejected" (mapcar #'car updates) err))))
-    (etaf-runtime-ext-rem runtime 'modal-cache)
-    (cl-incf (etaf-runtime-rev runtime))
-    (when (and etaf--sticky-refresh-function (etaf-runtime-ext-get runtime 'sticky))
-      (funcall etaf--sticky-refresh-function runtime))
-    t))
-
-;;;###autoload
-(defun etaf-runtime-update-host-geometry (runtime host-ref &rest geometry)
-  "Set HOST-REF's GEOMETRY properties in mounted RUNTIME and return t."
-  (etaf-runtime-update-host-geometries runtime (list (cons host-ref geometry))))
+(defun etaf--stop-theme-watchers (runtime)
+  "Stop all shared reactive Theme watcher effects on RUNTIME."
+  (when-let* ((tws (etaf-runtime-ext-get runtime 'theme-watchers)))
+    (maphash (lambda (_ tw)
+               (etaf-reactive-effect-stop (etaf--theme-watcher-effect tw) t))
+             tws)))
 
 (provide 'etaf-host-bridge)
 ;;; etaf-host-bridge.el ends here

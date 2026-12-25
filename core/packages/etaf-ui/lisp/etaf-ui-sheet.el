@@ -334,12 +334,11 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
                            (make-string (max 0 (- width pad (length name))) ?\s)
                            " ")))
         (push (etaf-node 'box (list :ref (etaf-ui--sheet-column-ref state col)
+                                    :class "etaf-sheet-header-cell"
                                     :on-drag (lambda (gesture)
                                                (etaf-ui--sheet-resize-column
                                                 state gesture col))
-                                    :width (list 'ch (+ 2 width))
-                                    :padding '((lh 0) (ch 0))
-                                    :height '(lh 1) :wrap-mode 'none)
+                                    :width (list 'ch (+ 2 width)))
                          (list (etaf-node 'text nil
                                           (list (propertize text 'face face)))))
               children)
@@ -356,9 +355,8 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
   (let* ((widths (etaf-ui--sheet-prop-value (plist-get state :widths)))
          (text-fn (or (plist-get state :cell-edit-text) (plist-get state :cell-text))))
     (etaf-node 'box
-               (list :width (list 'ch (+ 2 (aref widths col)))
-                     :padding '((lh 0) (ch 0))
-                     :height '(lh 1) :wrap-mode 'none :overflow 'hidden)
+               (list :class "etaf-sheet-editor"
+                     :width (list 'ch (+ 2 (aref widths col))))
                (list (etaf-node 'etaf-text-input
                                 (list :ref (plist-get state :editor)
                                       :value (or (funcall text-fn row col) "")
@@ -393,6 +391,7 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
          (end (cdr span)))
     (etaf-view
      (column :ref (plist-get state :self)
+             :class "etaf-sheet"
              :role 'img :aria-label (plist-get state :label)
              :keys (plist-get state :keys)
              :on-direction (plist-get state :direction)
@@ -400,22 +399,23 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
              :on-scroll (plist-get state :scroll)
              :on-cell-at (plist-get state :cell-at)
        (row :ref (plist-get state :header-host)
+            :class "etaf-sheet-header"
             :height (list 'lh (if header 1 0))
-            :wrap-mode 'none :overflow 'hidden
          (expr (etaf-ui--sheet-header-children state)))
        (column :ref (plist-get state :body)
-               :height (list 'lh height) :overflow 'scroll
+               :class "etaf-sheet-body"
+               :height (list 'lh height)
                :on-scroll (plist-get state :follow)
                :on-drag (plist-get state :drag)
          (box :key 'above
               :height (list 'lh (progn (etaf-value version)
                                        (etaf-ui--sheet-offset heights first))))
          (row :for (r (number-sequence first (1- end))) :key r
+              :class "etaf-sheet-row"
               :ref (etaf-ui--sheet-row-ref state r)
               :on-drag (plist-get state :drag)
               :height (list 'lh (progn (etaf-value version)
                                        (etaf-ui--sheet-height heights r)))
-              :wrap-mode 'none :overflow 'hidden
            (expr (etaf-ui--sheet-row-children state r)))
          (box :key 'below
               :height (list 'lh (progn (etaf-value version)
@@ -713,6 +713,48 @@ gesture finds the column under it."
                      (lambda (text) (etaf-ui--sheet-cancel-edit state text))))
     (etaf-ui--sheet-view state)))
 
+(defun etaf-ui--sheet-validate
+    (rows columns widths height cell-text cell-align cell-face heights
+          cursor region editing on-commit header row-head keys colors label)
+  "Validate `etaf-ui-sheet' props."
+  (etaf-check-prop :rows rows (and (integerp rows) (> rows 0))
+                   "a positive integer" 'etaf-ui-sheet)
+  (etaf-check-prop :columns columns (and (integerp columns) (> columns 0))
+                   "a positive integer" 'etaf-ui-sheet)
+  (etaf-check-prop :widths widths
+                   (or (vectorp widths) (etaf-ref-p widths) (etaf-computed-p widths))
+                   "a vector of widths or a reactive source" 'etaf-ui-sheet)
+  (etaf-check-prop :height height (and (integerp height) (> height 0))
+                   "a positive integer" 'etaf-ui-sheet)
+  (etaf-check-prop :cell-text cell-text (functionp cell-text)
+                   "a function of row and column" 'etaf-ui-sheet)
+  (etaf-check-prop :cell-align cell-align (or (null cell-align) (functionp cell-align))
+                   "a function or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :cell-face cell-face (or (null cell-face) (functionp cell-face))
+                   "a function or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :heights heights (or (null heights) (hash-table-p heights))
+                   "a hash table or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :cursor cursor (etaf-ref-p cursor)
+                   "a writable ref" 'etaf-ui-sheet)
+  (etaf-check-prop :region region (or (null region) (etaf-ref-p region))
+                   "a writable ref or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :editing editing (or (null editing) (etaf-ref-p editing))
+                   "a writable ref or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :on-commit on-commit (functionp on-commit)
+                   "a function of row, column and text" 'etaf-ui-sheet)
+  (etaf-check-prop :header header
+                   (or (null header) (eq header t) (functionp header))
+                   "t, a function or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :row-head row-head
+                   (or (null row-head) (eq row-head t) (functionp row-head))
+                   "t, a function or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :keys keys (or (null keys) (listp keys))
+                   "a key list or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :colors colors (or (null colors) (listp colors))
+                   "a colour plist or nil" 'etaf-ui-sheet)
+  (etaf-check-prop :label label (or (null label) (stringp label))
+                   "a string or nil" 'etaf-ui-sheet))
+
 (etaf-define-component etaf-ui-sheet
     (&key rows columns widths heights version cell-text cell-face cell-align
           header row-head cursor region height editing cell-edit-text colors
@@ -758,44 +800,9 @@ back through the caller's callbacks."
   :setup
   (etaf-on-unmounted (lambda () (remhash self etaf-ui--sheet-caches)))
   :validate
-  (progn
-    (etaf-check-prop :rows rows (and (integerp rows) (> rows 0))
-                     "a positive integer" 'etaf-ui-sheet)
-    (etaf-check-prop :columns columns (and (integerp columns) (> columns 0))
-                     "a positive integer" 'etaf-ui-sheet)
-    (etaf-check-prop :widths widths
-                     (or (vectorp widths) (etaf-ref-p widths) (etaf-computed-p widths))
-                     "a vector of widths or a reactive source" 'etaf-ui-sheet)
-    (etaf-check-prop :height height (and (integerp height) (> height 0))
-                     "a positive integer" 'etaf-ui-sheet)
-    (etaf-check-prop :cell-text cell-text (functionp cell-text)
-                     "a function of row and column" 'etaf-ui-sheet)
-    (etaf-check-prop :cell-align cell-align (or (null cell-align) (functionp cell-align))
-                     "a function or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :cell-face cell-face (or (null cell-face) (functionp cell-face))
-                     "a function or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :heights heights (or (null heights) (hash-table-p heights))
-                     "a hash table or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :cursor cursor (etaf-ref-p cursor)
-                     "a writable ref" 'etaf-ui-sheet)
-    (etaf-check-prop :region region (or (null region) (etaf-ref-p region))
-                     "a writable ref or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :editing editing (or (null editing) (etaf-ref-p editing))
-                     "a writable ref or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :on-commit on-commit (functionp on-commit)
-                     "a function of row, column and text" 'etaf-ui-sheet)
-    (etaf-check-prop :header header
-                     (or (null header) (eq header t) (functionp header))
-                     "t, a function or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :row-head row-head
-                     (or (null row-head) (eq row-head t) (functionp row-head))
-                     "t, a function or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :keys keys (or (null keys) (listp keys))
-                     "a key list or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :colors colors (or (null colors) (listp colors))
-                     "a colour plist or nil" 'etaf-ui-sheet)
-    (etaf-check-prop :label label (or (null label) (stringp label))
-                     "a string or nil" 'etaf-ui-sheet))
+  (etaf-ui--sheet-validate
+   rows columns widths height cell-text cell-align cell-face heights
+   cursor region editing on-commit header row-head keys colors label)
   :render
   (etaf-ui--sheet-build
    (list :self self :rows rows :columns columns
@@ -809,7 +816,15 @@ back through the caller's callbacks."
          :colors colors :label (or label "Sheet")
          :keys keys :on-commit on-commit :on-edit-cancel on-edit-cancel
          :resize-row on-resize-row :resize-column on-resize-column
-         :on-commit on-commit)))
+         :on-commit on-commit))
+  :styles
+  ((".etaf-sheet-header, .etaf-sheet-row"
+    :wrap-mode none :overflow hidden)
+   (".etaf-sheet-header-cell"
+    :padding ((lh 0) (ch 0)) :height (lh 1) :wrap-mode none)
+   (".etaf-sheet-editor"
+    :padding ((lh 0) (ch 0)) :height (lh 1) :wrap-mode none :overflow hidden)
+   (".etaf-sheet-body" :overflow scroll)))
 
 (defun etaf-ui-sheet-cell-at (runtime ref x y)
   "Return the cell `(ROW . COL)' of the sheet REF in RUNTIME at X and Y.

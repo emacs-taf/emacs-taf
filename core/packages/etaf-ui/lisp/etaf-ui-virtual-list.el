@@ -25,7 +25,8 @@
 (cl-defstruct (etaf-ui--vlist-state (:constructor etaf-ui--vlist-state-make)
                                     (:copier nil))
   "Mutable retained state for one `etaf-ui-virtual-list' instance."
-  raw-items
+  (raw-items 'etaf-ui--vlist-unset)
+  (item-key 'etaf-ui--vlist-unset)
   (vec [])
   (keys-vec [])
   (key-to-idx (make-hash-table :test #'equal))
@@ -83,38 +84,74 @@
       (dolist (k stale)
         (remhash k table)))))
 
+(defun etaf-ui--vlist-same-elements-p (raw-items prev-vec)
+  "Return non-nil when RAW-ITEMS is proper and element-wise `eq' to PREV-VEC."
+  (when (vectorp prev-vec)
+    (let ((prev-len (length prev-vec)))
+      (cond
+       ((null raw-items) (= prev-len 0))
+       ((consp raw-items)
+        (let ((cursor raw-items)
+              (i 0)
+              (same t))
+          (while (and same (consp cursor) (< i prev-len))
+            (unless (eq (car cursor) (aref prev-vec i))
+              (setq same nil))
+            (setq cursor (cdr cursor)
+                  i (1+ i)))
+          (and same (= i prev-len) (null cursor))))
+       ((vectorp raw-items)
+        (and (= (length raw-items) prev-len)
+             (let ((i 0) (same t))
+               (while (and same (< i prev-len))
+                 (unless (eq (aref raw-items i) (aref prev-vec i))
+                   (setq same nil))
+                 (setq i (1+ i)))
+               same)))))))
+
 (defun etaf-ui--vlist-sync-items (state raw-items item-key)
   "Update STATE's cached vectors and key index when RAW-ITEMS changed."
-  (unless (and (eq raw-items (etaf-ui--vlist-state-raw-items state))
-               (vectorp (etaf-ui--vlist-state-vec state)))
-    (let* ((vec (cond
-                 ((null raw-items) [])
-                 ((vectorp raw-items) raw-items)
-                 ((listp raw-items) (vconcat raw-items))
-                 (t (etaf-check-prop :items raw-items nil
-                                     "a list, vector, or reactive source"
-                                     'etaf-ui-virtual-list))))
-           (n (length vec))
-           (prev-keys (etaf-ui--vlist-state-keys-vec state))
-           (keys (make-vector n nil)))
-      (dotimes (i n)
-        (aset keys i (etaf-ui--vlist-item-key (aref vec i) i item-key)))
-      (setf (etaf-ui--vlist-state-raw-items state) raw-items
-            (etaf-ui--vlist-state-vec state) vec)
-      (unless (and (equal keys prev-keys)
-                   (= (hash-table-count (etaf-ui--vlist-state-key-to-idx state)) n))
-        (let ((index-map (make-hash-table :test #'equal :size (max 16 n))))
-          (dotimes (i n)
-            (puthash (aref keys i) i index-map))
-          (setf (etaf-ui--vlist-state-keys-vec state) keys
-                (etaf-ui--vlist-state-key-to-idx state) index-map
-                (etaf-ui--vlist-state-offsets-rev state) -1)))
-      (let ((limit (max 64 (* 2 n)))
-            (live (etaf-ui--vlist-state-key-to-idx state)))
-        (etaf-ui--vlist-prune-table
-         (etaf-ui--vlist-state-heights state) live limit)
-        (etaf-ui--vlist-prune-table
-         (etaf-ui--vlist-state-row-ref-syms state) live limit))))
+  (let ((prev-vec (etaf-ui--vlist-state-vec state))
+        (same-key-fn (eq item-key (etaf-ui--vlist-state-item-key state))))
+    (cond
+     ((and same-key-fn
+           (eq raw-items (etaf-ui--vlist-state-raw-items state))
+           (vectorp prev-vec))
+      nil)
+     ((and same-key-fn
+           (not (eq (etaf-ui--vlist-state-raw-items state) 'etaf-ui--vlist-unset))
+           (etaf-ui--vlist-same-elements-p raw-items prev-vec))
+      (setf (etaf-ui--vlist-state-raw-items state) raw-items))
+     (t
+      (let* ((vec (cond
+                   ((null raw-items) [])
+                   ((vectorp raw-items) raw-items)
+                   ((proper-list-p raw-items) (vconcat raw-items))
+                   (t (etaf-check-prop :items raw-items nil
+                                       "a list, vector, or reactive source"
+                                       'etaf-ui-virtual-list))))
+             (n (length vec))
+             (prev-keys (etaf-ui--vlist-state-keys-vec state))
+             (keys (make-vector n nil)))
+        (dotimes (i n)
+          (aset keys i (etaf-ui--vlist-item-key (aref vec i) i item-key)))
+        (setf (etaf-ui--vlist-state-raw-items state) raw-items
+              (etaf-ui--vlist-state-item-key state) item-key
+              (etaf-ui--vlist-state-vec state) vec)
+        (unless (and (equal keys prev-keys)
+                     (= (hash-table-count (etaf-ui--vlist-state-key-to-idx state)) n))
+          (let ((index-map (make-hash-table :test #'equal :size (max 16 n))))
+            (dotimes (i n)
+              (puthash (aref keys i) i index-map))
+            (setf (etaf-ui--vlist-state-keys-vec state) keys
+                  (etaf-ui--vlist-state-key-to-idx state) index-map
+                  (etaf-ui--vlist-state-offsets-rev state) -1)))
+        (let ((limit (max 64 (* 2 n)))
+              (live (etaf-ui--vlist-state-key-to-idx state)))
+          (etaf-ui--vlist-prune-table
+           (etaf-ui--vlist-state-heights state) live limit)
+          (etaf-ui--vlist-prune-table
+           (etaf-ui--vlist-state-row-ref-syms state) live limit))))))
   state)
 
 (defun etaf-ui--vlist-ensure-offsets (state estimate-height rev)
@@ -356,6 +393,48 @@ Arrow keys are routed through `:on-direction' per ETAF's key contract."
              (list (list "RET" activate-fn "Activate item"))))))
     (append extra-keys nav-keys)))
 
+(defun etaf-ui--vlist-validate
+    (items item-key render-item item-height estimate-height overscan
+           scroll-anchor on-select on-activate on-scroll label)
+  "Validate `etaf-ui-virtual-list' props."
+  (etaf-check-prop :items items
+                   (or (null items) (listp items) (vectorp items)
+                       (etaf-ref-p items) (etaf-computed-p items))
+                   "a list, vector, or reactive source" 'etaf-ui-virtual-list)
+  (etaf-check-prop :item-key item-key
+                   (or (null item-key) (functionp item-key))
+                   "a function or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :render-item render-item
+                   (functionp render-item)
+                   "a render function" 'etaf-ui-virtual-list)
+  (etaf-check-prop :item-height item-height
+                   (or (null item-height)
+                       (and (integerp item-height) (> item-height 0)))
+                   "a positive integer or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :estimate-height estimate-height
+                   (or (null estimate-height)
+                       (and (integerp estimate-height) (> estimate-height 0)))
+                   "a positive integer or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :overscan overscan
+                   (or (null overscan)
+                       (and (integerp overscan) (>= overscan 0)))
+                   "a non-negative integer or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :scroll-anchor scroll-anchor
+                   (memq scroll-anchor '(nil top bottom))
+                   "`top', `bottom', or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :on-select on-select
+                   (or (null on-select) (functionp on-select))
+                   "a function or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :on-activate on-activate
+                   (or (null on-activate) (functionp on-activate))
+                   "a function or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :on-scroll on-scroll
+                   (or (null on-scroll) (functionp on-scroll))
+                   "a function or nil" 'etaf-ui-virtual-list)
+  (etaf-check-prop :label label
+                   (or (null label) (stringp label))
+                   "a string or nil" 'etaf-ui-virtual-list))
+
 (etaf-define-component etaf-ui-virtual-list
     (&key items item-key render-item item-height estimate-height overscan
           height width selected-key on-select on-activate on-scroll
@@ -393,44 +472,9 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                 (etaf-on-updated run-measure)
                 t)))
   :validate
-  (progn
-    (etaf-check-prop :items items
-                     (or (null items) (listp items) (vectorp items)
-                         (etaf-ref-p items) (etaf-computed-p items))
-                     "a list, vector, or reactive source" 'etaf-ui-virtual-list)
-    (etaf-check-prop :item-key item-key
-                     (or (null item-key) (functionp item-key))
-                     "a function or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :render-item render-item
-                     (functionp render-item)
-                     "a render function" 'etaf-ui-virtual-list)
-    (etaf-check-prop :item-height item-height
-                     (or (null item-height)
-                         (and (integerp item-height) (> item-height 0)))
-                     "a positive integer or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :estimate-height estimate-height
-                     (or (null estimate-height)
-                         (and (integerp estimate-height) (> estimate-height 0)))
-                     "a positive integer or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :overscan overscan
-                     (or (null overscan)
-                         (and (integerp overscan) (>= overscan 0)))
-                     "a non-negative integer or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :scroll-anchor scroll-anchor
-                     (memq scroll-anchor '(nil top bottom))
-                     "`top', `bottom', or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :on-select on-select
-                     (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :on-activate on-activate
-                     (or (null on-activate) (functionp on-activate))
-                     "a function or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :on-scroll on-scroll
-                     (or (null on-scroll) (functionp on-scroll))
-                     "a function or nil" 'etaf-ui-virtual-list)
-    (etaf-check-prop :label label
-                     (or (null label) (stringp label))
-                     "a string or nil" 'etaf-ui-virtual-list))
+  (etaf-ui--vlist-validate
+   items item-key render-item item-height estimate-height overscan
+   scroll-anchor on-select on-activate on-scroll label)
   :render
   (let* ((_ hooks)
          (estimate-height (or estimate-height 1))
@@ -516,11 +560,8 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                    :ref container-ref
                    :width width
                    :height (etaf-ui--vlist-height-css height)
-                   :min-height '(lh 0)
                    :flex-grow (when (eq height 'stretch) 1)
                    :flex-basis (when (eq height 'stretch) '(lh 0))
-                   :overflow 'scroll
-                   :item-gap '(lh 0)
                    :role 'listbox
                    :aria-label label
                    :tab-index 0
@@ -540,14 +581,17 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                    (sel-p (and cur-selected (equal k cur-selected)))
                    (rendered (funcall render-item item i sel-p)))
               (if item-height
-                  (push (etaf-node 'box (list :key k :width 'stretch)
+                  (push (etaf-node 'box
+                                   (list :key k :class "etaf-virtual-list-row")
                                    (list rendered))
                         visible-rows)
                 (let ((rref (or (gethash k sym-table)
                                 (puthash k (make-symbol (format "etaf-vlist-row-%s" k))
                                          sym-table))))
                   (push (cons k rref) row-refs)
-                  (push (etaf-node 'box (list :key k :ref rref :width 'stretch)
+                  (push (etaf-node 'box
+                                   (list :key k :ref rref
+                                         :class "etaf-virtual-list-row")
                                    (list rendered))
                         visible-rows))))
             (setq i (1- i)))))
@@ -558,11 +602,11 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
            (cond
             (empty-view (list empty-view))
             (empty-label
-             (list (etaf-node 'box (list :width 'stretch :padding '((lh 1) (ch 2)))
-                              (list (etaf-node
-                                     'text
-                                     (list :color (etaf-theme-token :ui-muted-fg "#6b7280"))
-                                     (list empty-label))))))
+             (list (etaf-node
+                    'box '(:class "etaf-virtual-list-empty")
+                    (list (etaf-node
+                           'text '(:class "etaf-virtual-list-empty-text")
+                           (list empty-label))))))
             (t nil)))
         (etaf-node
          'column container-props
@@ -570,15 +614,23 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                (append
                 (when (> above 0)
                   (list (etaf-node 'box (list :key 'etaf-vlist-above
-                                              :width 'stretch
+                                              :class "etaf-virtual-list-spacer"
                                               :height (list 'lh above))
                                    nil)))
                 visible-rows
                 (when (> below 0)
                   (list (etaf-node 'box (list :key 'etaf-vlist-below
-                                              :width 'stretch
+                                              :class "etaf-virtual-list-spacer"
                                               :height (list 'lh below))
-                                   nil))))))))))
+                                   nil)))))))))
+  :styles
+  (("&" :min-height (lh 0) :overflow scroll :item-gap (lh 0))
+   (".etaf-virtual-list-row, .etaf-virtual-list-spacer"
+    :width stretch)
+   (".etaf-virtual-list-empty"
+    :width stretch :padding ((lh 1) (ch 2)))
+   (".etaf-virtual-list-empty-text"
+    :color (etaf-theme-token :ui-muted-fg "#6b7280"))))
 
 (provide 'etaf-ui-virtual-list)
 ;;; etaf-ui-virtual-list.el ends here

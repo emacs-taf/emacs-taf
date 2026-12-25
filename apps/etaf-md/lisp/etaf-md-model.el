@@ -107,7 +107,8 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
          (requested (or theme etaf-md-theme))
          (auto (memq requested '(auto native)))
          (palette (if auto (etaf-md-auto-theme) requested))
-         (session (list :file file
+         (session (list :session-kind 'etaf-md
+                        :file file
                         :text (unless file contents)
                         :flavor decided
                         :features nil

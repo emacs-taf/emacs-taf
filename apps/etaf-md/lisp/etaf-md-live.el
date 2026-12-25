@@ -273,9 +273,7 @@
 (defun etaf-md--follow-scroll-session ()
   "Return the preview session the current buffer scrolls for, or nil."
   (or (let ((state (etaf-app-state)))
-        (and (listp state)
-             (etaf-ref-p (plist-get state :document))
-             state))
+        (and (etaf-md--session-p state) state))
       (and buffer-file-name
            (gethash (etaf-md--canonical-file buffer-file-name)
                     etaf-md--follow-sessions))))

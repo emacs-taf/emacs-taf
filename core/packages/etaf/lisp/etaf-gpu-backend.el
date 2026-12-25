@@ -264,8 +264,8 @@ changes their Emacs Latin/CJK font or rescale settings."
                     (insert "A中")
                     (save-window-excursion
                       (set-window-buffer win probe)
-                      (let* ((af (ignore-errors (font-at 1 win)))
-                             (cf (ignore-errors (font-at 2 win)))
+                      (let* ((af (and (fboundp 'font-at) (font-at 1 win)))
+                             (cf (and (fboundp 'font-at) (font-at 2 win)))
                              (afi (and af (fboundp 'font-info) (font-info af frame)))
                              (cfi (and cf (fboundp 'font-info) (font-info cf frame)))
                              (afam (and af (font-get af :family)))
@@ -508,7 +508,7 @@ changes their Emacs Latin/CJK font or rescale settings."
                (when (equal (gethash key etaf--gpu-data-image-cache) path)
                  (remhash key etaf--gpu-data-image-cache)))
              (when (file-exists-p path)
-               (ignore-errors (delete-file path))))))
+               (condition-case nil (delete-file path) (file-error nil))))))
        owned)
       (clrhash owned))))
 
@@ -529,7 +529,7 @@ changes their Emacs Latin/CJK font or rescale settings."
             (write-region tinted nil svg-path nil 'silent))
           (let ((status (call-process (etaf--gpu-rsvg-program) nil nil nil
                                       "-z" "2" "-f" "png" "-o" png-path svg-path)))
-            (ignore-errors (delete-file svg-path))
+            (condition-case nil (delete-file svg-path) (file-error nil))
             (when (and (eql status 0) (file-readable-p png-path))
               (puthash key png-path etaf--gpu-data-image-cache)
               (etaf--gpu-track-temp-file state key png-path))))))))

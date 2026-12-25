@@ -26,6 +26,7 @@
 (require 'etaf-host-bridge)
 (require 'etaf-reconcile)
 (require 'etaf-presentation)
+(require 'etaf-error-boundary)
 
 ;;;; Renderer registration port
 
@@ -176,8 +177,7 @@
                 (etaf--with-ctx ctx 'lifecycle (funcall hook)))
             (etaf--with-runtime-frame runtime (funcall hook)))
         ((error quit)
-         (unless (and inst etaf--boundary-hook-error-function
-                      (funcall etaf--boundary-hook-error-function inst err))
+         (unless (and inst (etaf--boundary-handle-hook-error inst err))
            (push err etaf--drain-errors)))))))
 
 (defun etaf--runtime-commit-initial (runtime)
@@ -452,6 +452,7 @@ See `etaf-runtime-mount'."
         (when-let* ((mscope (etaf-runtime-ext-get runtime 'meta-scope)))
           (etaf-runtime-ext-rem runtime 'meta-scope)
           (etaf-scope-stop mscope))
+        (etaf--stop-theme-watchers runtime)
         (etaf-runtime-ext-rem runtime 'meta-snapshot)
         (etaf-runtime-ext-rem runtime 'key-layers)
         (when root (etaf--dispose root nil))
@@ -542,13 +543,12 @@ Stateless Components are supported; stateful Components need `etaf-mount'."
 (defun etaf-runtime-flush (&optional runtime)
   "Settle mounted RUNTIME's pending work and return its revision."
   (let ((runtime (etaf-runtime-require-mounted runtime)))
-    (unless (or etaf--draining (> etaf--batch-depth 0) (etaf--frame-render-p))
+    (unless (or etaf--draining (> etaf--batch-depth 0) etaf--render-phase-p)
       (let ((etaf--retry-parked t))
         (etaf--drain)))
     (when-let* ((drv (etaf-runtime-ext-get runtime 'active-renderer))
                 (flush-fn (plist-get drv :flush)))
-      (when (functionp flush-fn)
-        (funcall flush-fn runtime)))
+      (when (functionp flush-fn) (funcall flush-fn runtime)))
     (etaf-runtime-rev runtime)))
 
 ;;;###autoload
@@ -558,7 +558,7 @@ The plist is the engine's flush report for the last commit: its strategy,
 the edited range count, the line count, the ranges and the flush counter.
 RUNTIME defaults to the Runtime of the current buffer; a non-mounted
 Runtime signals `etaf-runtime-error'."
-  (let* ((runtime (etaf-runtime-require-mounted runtime)))
+  (let ((runtime (etaf-runtime-require-mounted runtime)))
     (ebox-buffer-update-report (etaf-runtime-buffer runtime))))
 
 ;;;; Priority Header-Line Arbiter
@@ -1139,8 +1139,6 @@ the window."
               (minibuffer (and (frame-live-p frame) (minibuffer-window frame))))
          (and (window-live-p minibuffer)
               (> (window-body-height minibuffer) 1)))))
-
-(setq etaf--sticky-refresh-function #'etaf--sticky-refresh)
 
 (provide 'etaf-runtime)
 ;;; etaf-runtime.el ends here

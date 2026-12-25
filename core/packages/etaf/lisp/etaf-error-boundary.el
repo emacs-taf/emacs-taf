@@ -15,10 +15,13 @@
 (unless (or (featurep 'etaf) (bound-and-true-p etaf--loading)) (require 'etaf nil t))
 
 (require 'cl-lib)
+(require 'etaf-reactive)
+(require 'etaf-context)
 (require 'etaf-view)
 (require 'etaf-component)
-(require 'etaf-reactive)
-(require 'etaf-runtime)
+(require 'etaf-txn)
+(require 'etaf-host-bridge)
+(require 'etaf-reconcile)
 
 (cl-defstruct (etaf--boundary (:constructor etaf--boundary-make) (:copier nil))
   "Mounted state of one `etaf-error-boundary' Component instance."
@@ -196,8 +199,7 @@ subtrees, invokes `:on-error', and mounts the fallback immediately."
     boundary))
 
 (setq etaf--effect-error-function #'etaf--boundary-handle-effect-error
-      etaf--boundary-sync-error-function #'etaf--boundary-handle-sync-error
-      etaf--boundary-hook-error-function #'etaf--boundary-handle-hook-error)
+      etaf--boundary-sync-error-function #'etaf--boundary-handle-sync-error)
 
 (etaf-define-component etaf-error-boundary (&key fallback on-error name)
   "Isolate render, reactive update, lifecycle, and event errors in children.

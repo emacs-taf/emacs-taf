@@ -1098,7 +1098,7 @@
 ;; read-only. Later geometry publication does not replace fields in this copy.
 ;;
 ;; Function: etaf-runtime-update-host-content (runtime host-ref content)
-;;;###autoload (autoload 'etaf-runtime-update-host-content "lisp/etaf-host-bridge" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-content "lisp/etaf-events" nil nil)
 ;; Replace HOST-REF's published content with CONTENT in mounted RUNTIME.
 ;;
 ;; This is the content half of the retained Host display boundary, next to
@@ -1120,7 +1120,7 @@
 ;; signal the same public error without changing the published content.
 ;;
 ;; Function: etaf-runtime-update-host-contents (runtime updates)
-;;;###autoload (autoload 'etaf-runtime-update-host-contents "lisp/etaf-host-bridge" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-contents "lisp/etaf-events" nil nil)
 ;; Replace several HOST-REF contents in one retained Ebox publication.
 ;;
 ;; UPDATES is an alist of committed Host references to replacement strings or
@@ -1132,7 +1132,7 @@
 ;; partial update.
 ;;
 ;; Function: etaf-runtime-update-host-geometry (runtime host-ref &rest geometry)
-;;;###autoload (autoload 'etaf-runtime-update-host-geometry "lisp/etaf-host-bridge" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-geometry "lisp/etaf-events" nil nil)
 ;; Set HOST-REF's position, size or layer properties in mounted RUNTIME.
 ;; GEOMETRY is a plist of style properties such as :left, :top, :width,
 ;; :height and :z-index.  Only the Host's relayout boundary is laid out and
@@ -1145,7 +1145,7 @@
 ;; `etaf-runtime-error' without a partial update.
 ;;
 ;; Function: etaf-runtime-update-host-geometries (runtime updates)
-;;;###autoload (autoload 'etaf-runtime-update-host-geometries "lisp/etaf-host-bridge" nil nil)
+;;;###autoload (autoload 'etaf-runtime-update-host-geometries "lisp/etaf-events" nil nil)
 ;; Apply several HOST-REF/GEOMETRY pairs in one retained Ebox publication.
 ;; UPDATES is an alist whose keys are committed Host references and whose values
 ;; are geometry plists.  All targets validate before the batch starts and the
@@ -1979,7 +1979,7 @@
 ;; Abnormal hook returning extra reserved event vectors blocked from extension layers.
 ;;
 ;; Function: etaf-keys-rebuild-base-maps ()
-;;;###autoload (autoload 'etaf-keys-rebuild-base-maps "lisp/etaf-keys-workspace" nil nil)
+;;;###autoload (autoload 'etaf-keys-rebuild-base-maps "lisp/etaf-keys" nil nil)
 ;; Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes.
 ;;
 ;; Function: etaf-keys-sync (runtime &optional force)
@@ -1991,19 +1991,19 @@
 ;; Bind KEY in MAP to COMMAND only when no lower buffer map claims KEY.
 ;;
 ;; Function: etaf-keys-chain (runtime &optional from)
-;;;###autoload (autoload 'etaf-keys-chain "lisp/etaf-keys-core" nil nil)
+;;;###autoload (autoload 'etaf-keys-chain "lisp/etaf-events" nil nil)
 ;; Return RUNTIME's active Host ref chain from FROM (or focus/point) outward.
 ;;
 ;; Function: etaf-keys-boundary-p (runtime ref)
-;;;###autoload (autoload 'etaf-keys-boundary-p "lisp/etaf-keys-core" nil nil)
+;;;###autoload (autoload 'etaf-keys-boundary-p "lisp/etaf-events" nil nil)
 ;; Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME.
 ;;
 ;; Function: etaf-keys-scope-root (runtime &optional from)
-;;;###autoload (autoload 'etaf-keys-scope-root "lisp/etaf-keys-core" nil nil)
+;;;###autoload (autoload 'etaf-keys-scope-root "lisp/etaf-events" nil nil)
 ;; Return the Ebox root node of RUNTIME's active keyboard scope from FROM.
 ;;
 ;; Function: etaf-keys-scope-stops (runtime)
-;;;###autoload (autoload 'etaf-keys-scope-stops "lisp/etaf-keys-core" nil nil)
+;;;###autoload (autoload 'etaf-keys-scope-stops "lisp/etaf-events" nil nil)
 ;; Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope.
 ;;
 ;; Function: etaf-keys-dismiss-ref (runtime chain)
@@ -4035,11 +4035,11 @@
 ;;;; Tier 1: Reactive Kernel, View DSL, Compiler, Components, Context & Behaviors
 
 (let ((etaf--loading t))
+  (require 'etaf-reactive)
+  (require 'etaf-context)
   (require 'etaf-view)
   (require 'etaf-compiler)
-  (require 'etaf-component)
-  (require 'etaf-reactive)
-  (require 'etaf-context))
+  (require 'etaf-component))
 
 ;;;; Tier 2: Cohesive Retained Runtime, Keymap Stack, Panes & Viewport (On Demand)
 
@@ -4058,8 +4058,8 @@
       (require 'etaf-host-bridge)
       (require 'etaf-reconcile)
       (require 'etaf-presentation)
-      (require 'etaf-runtime)
       (require 'etaf-error-boundary)
+      (require 'etaf-runtime)
       (require 'etaf-events)
       (require 'etaf-keys-core)
       (require 'etaf-keys-workspace)
@@ -4218,10 +4218,10 @@
 (autoload 'etaf-runtime-host-ancestries "etaf-host-bridge" nil nil)
 (autoload 'etaf-runtime-host-props-entries "etaf-host-bridge" nil nil)
 (autoload 'etaf-runtime-host-props-for "etaf-host-bridge" nil nil)
-(autoload 'etaf-runtime-update-host-content "etaf-host-bridge" nil nil)
-(autoload 'etaf-runtime-update-host-contents "etaf-host-bridge" nil nil)
-(autoload 'etaf-runtime-update-host-geometry "etaf-host-bridge" nil nil)
-(autoload 'etaf-runtime-update-host-geometries "etaf-host-bridge" nil nil)
+(autoload 'etaf-runtime-update-host-content "etaf-events" nil nil)
+(autoload 'etaf-runtime-update-host-contents "etaf-events" nil nil)
+(autoload 'etaf-runtime-update-host-geometry "etaf-events" nil nil)
+(autoload 'etaf-runtime-update-host-geometries "etaf-events" nil nil)
 (autoload 'etaf-runtime-meta "etaf-presentation" nil nil)
 (autoload 'etaf-runtime-set-meta "etaf-presentation" nil nil)
 (autoload 'etaf-runtime-host-tree "etaf-presentation" nil nil)
@@ -4291,13 +4291,13 @@
 (autoload 'etaf-runtime-handler-for "etaf-host-bridge" nil nil)
 (autoload 'etaf-runtime-host-ancestor-refs "etaf-host-bridge" nil nil)
 (autoload 'etaf-runtime-sorted-host-refs "etaf-host-bridge" nil nil)
-(autoload 'etaf-keys-rebuild-base-maps "etaf-keys-workspace" nil nil)
+(autoload 'etaf-keys-rebuild-base-maps "etaf-keys" nil nil)
 (autoload 'etaf-keys-sync "etaf-keys" nil nil)
 (autoload 'etaf-keys-bind-fallback "etaf-keys-workspace" nil nil)
-(autoload 'etaf-keys-chain "etaf-keys-core" nil nil)
-(autoload 'etaf-keys-boundary-p "etaf-keys-core" nil nil)
-(autoload 'etaf-keys-scope-root "etaf-keys-core" nil nil)
-(autoload 'etaf-keys-scope-stops "etaf-keys-core" nil nil)
+(autoload 'etaf-keys-chain "etaf-events" nil nil)
+(autoload 'etaf-keys-boundary-p "etaf-events" nil nil)
+(autoload 'etaf-keys-scope-root "etaf-events" nil nil)
+(autoload 'etaf-keys-scope-stops "etaf-events" nil nil)
 (autoload 'etaf-keys-dismiss-ref "etaf-keys-core" nil nil)
 (autoload 'etaf-keys-run "etaf-keys-core" nil nil)
 (autoload 'etaf-keys-scope-info "etaf-keys" nil nil)

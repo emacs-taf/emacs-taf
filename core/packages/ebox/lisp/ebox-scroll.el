@@ -31,6 +31,9 @@
   "Return NODE's interaction-derived selector states."
   (let ((mount (ebox--ctx-mount)) states)
     (when (plist-get (ebox-node-inter node) :disabled) (push "disabled" states))
+    (when (and (ebox-node-hover node)
+               (not (member "hover" (ebox-node-states node))))
+      (push "hover" states))
     (when mount
       (when (eq node (ebox-mount-active mount)) (push "active" states))
       (when (eq node (ebox-mount-focus mount)) (push "focus" states)))

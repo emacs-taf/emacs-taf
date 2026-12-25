@@ -331,15 +331,35 @@ failure the reader still has to act on survives them."
 ;;; Cover artwork dimension cache (outside views)
 ;;; ---------------------------------------------------------------------------
 
+(defconst etaf-ncm--cover-size-cache-limit 256
+  "Maximum entries retained in `etaf-ncm--cover-size-cache'.")
+
 (defvar etaf-ncm--cover-size-cache (make-hash-table :test #'equal)
   "Cached pixel `(WIDTH . HEIGHT)' or `:unreadable' keyed by cover file path.")
+
+(defvar etaf-ncm--cover-size-cache-keys nil
+  "Most-recently-used file keys in `etaf-ncm--cover-size-cache'.")
+
+(defun etaf-ncm--cover-size-cache-put (file value)
+  "Store VALUE for FILE in bounded `etaf-ncm--cover-size-cache'."
+  (let ((keys (cons file (delete file etaf-ncm--cover-size-cache-keys))))
+    (puthash file value etaf-ncm--cover-size-cache)
+    (while (> (length keys) etaf-ncm--cover-size-cache-limit)
+      (let ((victim (car (last keys))))
+        (setq keys (butlast keys))
+        (remhash victim etaf-ncm--cover-size-cache)))
+    (setq etaf-ncm--cover-size-cache-keys keys)
+    value))
 
 (defun etaf-ncm--probe-cover-size (file)
   "Probe and cache FILE's `(WIDTH . HEIGHT)' pixels outside view render."
   (when (and (stringp file) (not (string-empty-p file)))
     (let ((cached (gethash file etaf-ncm--cover-size-cache)))
       (cond
-       ((consp cached) cached)
+       ((consp cached)
+        (setq etaf-ncm--cover-size-cache-keys
+              (cons file (delete file etaf-ncm--cover-size-cache-keys)))
+        cached)
        ((eq cached :unreadable) nil)
        ((file-readable-p file)
         (let* ((head (condition-case nil
@@ -356,10 +376,10 @@ failure the reader still has to act on survives them."
                            (let ((image (create-image file type nil)))
                              (and image (image-size image t)))
                          ((file-error error) nil)))))
-          (puthash file (or size :unreadable) etaf-ncm--cover-size-cache)
+          (etaf-ncm--cover-size-cache-put file (or size :unreadable))
           size))
        (t
-        (puthash file :unreadable etaf-ncm--cover-size-cache)
+        (etaf-ncm--cover-size-cache-put file :unreadable)
         nil)))))
 
 (defun etaf-ncm--cached-cover-size (file)
@@ -374,6 +394,8 @@ Performs no filesystem I/O or image creation so view rendering stays pure."
   (if (and (stringp file) (not (string-empty-p file)))
       (progn
         (remhash file etaf-ncm--cover-size-cache)
+        (setq etaf-ncm--cover-size-cache-keys
+              (delete file etaf-ncm--cover-size-cache-keys))
         (etaf-ncm--probe-cover-size file)
         (etaf-ncm--write app :cover-file file))
     (etaf-ncm--write app :cover-file nil)))
@@ -473,6 +495,10 @@ and a standalone player lay out by the same rule."
       (etaf-ncm--write app :window-rows height)
       (etaf-ncm--write app :layout layout)
       (etaf-ncm--write app :page-size size)
+      (etaf-ncm--ensure-row-slots app (etaf-ncm--slot-pool-size app))
+      (etaf-ncm--write app :window-start
+                       (etaf-ncm--clamp-window-start
+                        app (etaf-ncm--read app :window-start)))
       (etaf-ncm--refresh-slots app)
       (etaf-ncm--write app :queue-rows
                        (if widget size
@@ -498,10 +524,41 @@ and a standalone player lay out by the same rule."
   (or (not (etaf-ncm--compact-layout-p app))
       (eq (etaf-ncm--read app :pane) 'aside)))
 
+(defconst etaf-ncm--slot-overscan 4
+  "Extra row slots retained above and below the visible list viewport.")
+
+(defconst etaf-ncm--min-slot-pool 24
+  "Minimum fixed row-slot pool size retained across library switches.")
+
 (defun etaf-ncm--render-rows (app)
   "Return how many of APP's loaded rows its scrolling canvas holds."
   (min (length (etaf-ncm--read app :rows))
        (max 1 etaf-ncm-render-limit)))
+
+(defun etaf-ncm--slot-pool-size (app)
+  "Return APP's fixed row-slot pool size for the current viewport height.
+Depends only on `:page-size' (never on loaded row count) so switching between
+short and 1,000-row libraries mounts and unmounts zero row components."
+  (let ((page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size))))
+    (max etaf-ncm--min-slot-pool (+ page (* 2 etaf-ncm--slot-overscan)))))
+
+(defun etaf-ncm--clamp-window-start (app start)
+  "Clamp 0-based scroll offset START inside APP's rendered rows."
+  (let ((render-total (etaf-ncm--render-rows app))
+        (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size))))
+    (max 0 (min (or start 0) (max 0 (- render-total page))))))
+
+(defun etaf-ncm--slot-start-for (app window-start)
+  "Return clamped 0-based `:slot-start' centered around WINDOW-START."
+  (let ((render-total (etaf-ncm--render-rows app))
+        (pool (etaf-ncm--slot-pool-size app)))
+    (max 0 (min (max 0 (- render-total pool))
+                (- (or window-start 0) etaf-ncm--slot-overscan)))))
+
+(defun etaf-ncm--request-list-scroll (app offset)
+  "Schedule a scroll sync of APP's list scroller to 0-based line OFFSET."
+  (let ((seq (1+ (or (car-safe (etaf-ncm--read app :scroll-request)) 0))))
+    (etaf-ncm--write app :scroll-request (cons seq (max 0 offset)))))
 
 (defun etaf-ncm--page-rows (app)
   "Return the rendered rows of APP as (ROWS 0 TOTAL)."
@@ -544,29 +601,40 @@ change must reach it even when no list reply follows."
       (etaf-set-value (plist-get app :playing-id) song-id))))
 
 (defun etaf-ncm--refresh-slots (app)
-  "Publish APP's rendered rows through its retained slot sources.
-The canvas scrolls natively, so every slot holds the row at its own index and
-a cleared slot keeps its identity, which lets a reply update prepared text
-without rebuilding the list."
-  (pcase-let* ((`(,rows ,start ,_loaded) (etaf-ncm--page-rows app))
-               (size (max 1 (length rows))))
-    (etaf-ncm--ensure-row-slots app size)
-    (let ((slots (plist-get app :row-slots)))
-      (dotimes (index (length slots))
-        (let ((value (etaf-ncm--decorate-row
-                      app (and (< index (length rows)) (nth index rows)))))
-          (when value (setq value (plist-put value :display-index (1+ (+ start index)))))
-          (unless (equal (etaf-value (aref slots index)) value)
-            (etaf-set-value (aref slots index) value)))))
+  "Publish APP's active viewport window through its fixed retained slot pool.
+Only active visible/overscan slots (`O(viewport)') are updated from
+`:slot-start'; trailing slots beyond `:canvas-rows' are clipped by the
+`:overflow hidden' canvas container and stay mounted untouched, so switching
+between short and 1,000-row libraries mounts and unmounts zero components."
+  (let* ((rows (etaf-ncm--read app :rows))
+         (loaded (length rows))
+         (render-total (min loaded (max 1 etaf-ncm-render-limit)))
+         (pool-size (etaf-ncm--slot-pool-size app))
+         (max-slot-start (max 0 (- render-total pool-size)))
+         (raw-slot-start (or (etaf-ncm--read app :slot-start) 0))
+         (slot-start (max 0 (min max-slot-start raw-slot-start)))
+         (active-count (max 0 (min pool-size (- render-total slot-start)))))
+    (etaf-ncm--ensure-row-slots app pool-size)
+    (etaf-ncm--write app :canvas-rows (max 1 render-total))
+    (etaf-ncm--write app :slot-start slot-start)
+    (let ((slots (plist-get app :row-slots))
+          (cursor (and (> active-count 0) (nthcdr slot-start rows))))
+      (dotimes (offset active-count)
+        (let* ((song-index (+ slot-start offset))
+               (raw-row (prog1 (car cursor) (setq cursor (cdr cursor))))
+               (value (etaf-ncm--decorate-row app raw-row)))
+          (when value
+            (setq value (plist-put value :display-index (1+ song-index))))
+          (unless (equal (etaf-value (aref slots offset)) value)
+            (etaf-set-value (aref slots offset) value)))))
     (etaf-ncm--sync-playing app)
-    (let* ((loaded (length (etaf-ncm--read app :rows)))
-           (total (etaf-ncm--read app :list-total))
+    (let* ((total (etaf-ncm--read app :list-total))
            (page-label (format "共 %s 首" total))
            (loaded-label (format "已加载 %s / 共 %s 首" loaded total))
            (empty-note (if (etaf-ncm--read app :loading)
                            "正在加载…"
                          "这里还没有内容：g 刷新，s 搜索"))
-           (visible-count (length rows))
+           (visible-count render-total)
            (footer-visible (and (or rows (> total 0)) t))
            (more-visible (< loaded total))
            (selected-album (or (plist-get (etaf-ncm--selected-row app) :meta) "")))
@@ -581,6 +649,48 @@ without rebuilding the list."
         (let ((ref (plist-get app (car pair))))
           (unless (equal (etaf-value ref) (cdr pair))
             (etaf-set-value ref (cdr pair))))))))
+
+(defun etaf-ncm--on-list-scroll (app new-offset)
+  "Update APP's `:window-start' on native scroll and slide slots past overscan."
+  (let* ((offset (max 0 (or new-offset 0)))
+         (render-total (etaf-ncm--render-rows app))
+         (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size)))
+         (pool (etaf-ncm--slot-pool-size app))
+         (max-start (max 0 (- render-total pool)))
+         (slot-start (or (etaf-ncm--read app :slot-start) 0))
+         (view-end (min render-total (+ offset page)))
+         (top-breach (and (> slot-start 0) (< offset (+ slot-start 2))))
+         (bot-breach (and (< slot-start max-start)
+                          (> view-end (- (+ slot-start pool) 2)))))
+    (etaf-batch
+      (etaf-ncm--write app :window-start offset)
+      (when (or top-breach bot-breach)
+        (etaf-ncm--write app :slot-start (etaf-ncm--slot-start-for app offset))
+        (etaf-ncm--refresh-slots app)))))
+
+(defun etaf-ncm--ensure-selection-in-window (app selection)
+  "Keep 0-based SELECTION inside APP's `:window-start' and active slot pool."
+  (let* ((render-total (etaf-ncm--render-rows app))
+         (clamped (min (max 0 (1- (max 1 render-total))) (max 0 selection)))
+         (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size)))
+         (pool (etaf-ncm--slot-pool-size app))
+         (win-start (etaf-ncm--clamp-window-start
+                     app (etaf-ncm--read app :window-start)))
+         (next-win (cond ((< clamped win-start) clamped)
+                         ((>= clamped (+ win-start page))
+                          (max 0 (- (1+ clamped) page)))
+                         (t win-start)))
+         (slot-start (or (etaf-ncm--read app :slot-start) 0))
+         (view-end (min render-total (+ next-win page))))
+    (etaf-ncm--write app :window-start next-win)
+    (etaf-ncm--write app :selected-album
+                     (or (plist-get (etaf-ncm--selected-row app) :meta) ""))
+    (when (or (< next-win slot-start)
+              (> view-end (+ slot-start pool))
+              (< clamped slot-start)
+              (>= clamped (+ slot-start pool)))
+      (etaf-ncm--write app :slot-start (etaf-ncm--slot-start-for app next-win))
+      (etaf-ncm--refresh-slots app))))
 
 (defun etaf-ncm--queue-window-start (app)
   "Return the clamped start of APP's loaded queue window, counting from zero.
@@ -605,9 +715,11 @@ A nil scroll position centres the window on the playing entry."
   (let* ((rows (etaf-ncm--read app :rows))
          (total (length rows)))
     (when (> total 0)
-      (etaf-ncm--write app :selection
-                       (max 0 (min (1- total)
-                                   (+ (etaf-ncm--read app :selection) delta)))))))
+      (let ((next (max 0 (min (1- total)
+                              (+ (etaf-ncm--read app :selection) delta)))))
+        (etaf-batch
+          (etaf-ncm--write app :selection next)
+          (etaf-ncm--ensure-selection-in-window app next))))))
 
 (defun etaf-ncm--selected-row (app)
   "Return the row APP's selection points at, or nil."

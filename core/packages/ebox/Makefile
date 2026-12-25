@@ -3,12 +3,13 @@
 EMACS ?= emacs
 PYTHON ?= python3
 ECSS_DIR ?= ../ecss
+EKP_DIR ?= ../ekp
 LOAD_EXTRA ?=
 RELEASE_DIR ?= /tmp/ebox-release
 RELEASE_DEPS_DIR ?= /tmp/ebox-release-deps
 RELEASE_OPTIONS ?=
 
-EMACS_BATCH = $(EMACS) -Q --batch -L . -L lisp -L benchmarks -L $(ECSS_DIR) $(LOAD_EXTRA) --eval '(setq load-prefer-newer t)'
+EMACS_BATCH = $(EMACS) -Q --batch -L . -L lisp -L benchmarks -L $(ECSS_DIR) -L $(EKP_DIR) $(LOAD_EXTRA) --eval '(setq load-prefer-newer t)'
 EMACS_TEST = $(EMACS_BATCH) -L tests
 
 .PHONY: all check ci load compile native checkdoc diff-check clean package-lint package-lint-install
@@ -83,7 +84,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../etaf -L ../etaf-ui
+API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../etaf -L ../etaf-ui
 
 .PHONY: test
 test: acceptance

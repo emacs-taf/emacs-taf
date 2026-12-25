@@ -103,15 +103,19 @@ Clamped between 18 and 52 columns."
       (etaf-set-value ref value)))
   value)
 
+(defun etaf-org--session-p (state)
+  "Return non-nil when STATE is an `etaf-org' preview session plist."
+  (and (listp state)
+       (eq (plist-get state :session-kind) 'etaf-org)
+       (etaf-ref-p (plist-get state :document))
+       t))
+
 (defun etaf-org--preview-buffer-p (&optional buffer)
   "Return non-nil when BUFFER (defaulting to current) is an active preview."
   (let ((buf (or buffer (current-buffer))))
     (when (buffer-live-p buf)
       (with-current-buffer buf
-        (let ((state (etaf-app-state)))
-          (and (listp state)
-               (etaf-ref-p (plist-get state :document))
-               t))))))
+        (etaf-org--session-p (etaf-app-state))))))
 
 (defun etaf-org--preview-command-p (_symbol buffer)
   "Completion predicate limiting preview commands to active preview buffers."

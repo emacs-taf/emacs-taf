@@ -340,5 +340,184 @@
         (should (plist-member ps1 :low-power-mode))
         (should (plist-member ps2 :source))))))
 
+;;;; Round-3 Kernel: Shared Theme watcher, Compiler determinism & Event-driven keys
+
+(etaf-define-component etaf-kreg-styled-badge ()
+  "Component with `:styles' consuming a Theme token."
+  :view (column (box :ref 'kreg-badge :class "badge" (text "badge")))
+  :styles ((".badge" :color (etaf-theme-token :accent "#000000"))))
+
+(etaf-define-component etaf-kreg-theme-surface (&key theme fail)
+  "Provide reactive THEME over static Hosts, tokens, styles, and boundary."
+  :setup (etaf-theme-provide theme)
+  :render
+  (etaf-node
+   'column nil
+   (append
+    (cl-loop for i from 1 to 80
+             collect (etaf-view
+                      (box :height '(lh 1) :width 'stretch
+                        (text "plain-static"))))
+    (list
+     (etaf-view
+      (box :ref 'kreg-tok
+           :color (etaf-theme-token :accent "#111111")
+           :hover-style (list :background-color
+                              (etaf-theme-token :tint "#222222"))
+        (text "tok")))
+     (etaf-view (etaf-kreg-styled-badge))
+     (etaf-view
+      (etaf-error-boundary
+       :name 'theme-eb
+       :fallback "theme-eb-fallback"
+       (box :ref 'kreg-eb-tok
+            :color (etaf-theme-token
+                    :guard "#333333"
+                    (lambda (v)
+                      (when (eq v 'explode)
+                        (error "Token transform boom"))
+                      v))
+         (text "eb-ok"))))
+     (etaf-view
+      (text (expr (if (and fail (etaf-value fail))
+                      (error "Batch sibling failure")
+                    "tail-ok"))))))))
+
+(ert-deftest etaf-kernel-reactive-theme-raw-defaults-token-and-rollback ()
+  "Shared reactive Theme watcher matches fresh mounts, rolls back, and isolates boundaries."
+  (let* ((p1 '(:accent "#FF1122" :tint "#102030" :guard "#334455"))
+         ;; p2 introduces a raw Ebox schema default (`:color') affecting plain static Hosts.
+         (p2 '(:accent "#00AA44" :tint "#405060" :guard "#334455" :color "#ABCDEF"))
+         ;; p3 drops the raw Ebox default back to semantic-only tokens.
+         (p3 '(:accent "#2266FF" :tint "#708090" :guard "#334455"))
+         ;; p4 triggers the error-boundary token transform without crashing siblings.
+         (p4 '(:accent "#9933CC" :tint "#708090" :guard explode))
+         (theme-ref (etaf-ref p1))
+         (fail-ref (etaf-ref nil))
+         (inc-buf (generate-new-buffer " *kreg-theme-inc*"))
+         (ref-buf (generate-new-buffer " *kreg-theme-ref*")))
+    (unwind-protect
+        (progn
+          (etaf-mount inc-buf
+                      (etaf-view (etaf-kreg-theme-surface :theme theme-ref
+                                                          :fail fail-ref))
+                      '(:viewport-width 400 :viewport-height 24))
+          (dolist (pal (list p2 p3))
+            (etaf-set-value theme-ref pal)
+            (let ((fresh-theme (etaf-ref pal)))
+              (etaf-mount ref-buf
+                          (etaf-view (etaf-kreg-theme-surface :theme fresh-theme))
+                          '(:viewport-width 400 :viewport-height 24))
+              (should (equal (with-current-buffer inc-buf (buffer-string))
+                             (with-current-buffer ref-buf (buffer-string))))
+              (etaf-unmount (etaf-runtime-for-buffer ref-buf))))
+          ;; Failed batch rolls back theme update cleanly; clearing failure retries it.
+          (let ((rt (etaf-runtime-for-buffer inc-buf))
+                (snap (with-current-buffer inc-buf (buffer-string))))
+            (should-error
+             (etaf-batch
+               (etaf-set-value theme-ref p1)
+               (etaf-set-value fail-ref t)))
+            (should (equal (with-current-buffer inc-buf (buffer-string)) snap))
+            (should (equal (plist-get (etaf-runtime-host-props-for rt 'kreg-tok)
+                                      :color)
+                           "#2266FF"))
+            (etaf-set-value fail-ref nil)
+            (should (equal (plist-get (etaf-runtime-host-props-for rt 'kreg-tok)
+                                      :color)
+                           "#FF1122"))
+            ;; Error-boundary isolates per-Host token transform error while siblings update.
+            (etaf-set-value theme-ref p4)
+            (should (equal (plist-get (etaf-runtime-host-props-for rt 'kreg-tok)
+                                      :color)
+                           "#9933CC"))
+            (with-current-buffer inc-buf
+              (should (string-match-p "theme-eb-fallback"
+                                      (buffer-substring-no-properties
+                                       (point-min) (point-max)))))))
+      (when-let* ((rt (etaf-runtime-for-buffer ref-buf))) (etaf-unmount rt))
+      (when-let* ((rt (etaf-runtime-for-buffer inc-buf))) (etaf-unmount rt))
+      (when (buffer-live-p ref-buf) (kill-buffer ref-buf))
+      (when (buffer-live-p inc-buf) (kill-buffer inc-buf)))))
+
+(ert-deftest etaf-kernel-compiler-fboundp-independence-and-expr-head-determinism ()
+  "Compiler rejects bare Elisp operators deterministically and ignores `fboundp' load order."
+  ;; Bare reserved Elisp expression heads outside `(expr ...)' reject at compile time.
+  (dolist (bad '((etaf-view (column (format "hi")))
+                 (etaf-view (column (+ 1 2)))
+                 (etaf-view (column (if t (text "a") (text "b"))))
+                 (etaf-view (column (progn (text "a"))))))
+    (should-error (macroexpand-all bad) :type 'etaf-view-syntax-error))
+  ;; A symbol that happens to be `fboundp' BEFORE its Component is defined still
+  ;; compiles as a Component node (zero load-order fragility) and renders once registered.
+  (let ((comp-sym 'etaf-kreg-late-fbound-widget))
+    (fset comp-sym (lambda () 'ordinary-fn))
+    (unwind-protect
+        (let ((compiled-fn
+               (eval `(lambda ()
+                        (etaf-view
+                         (column
+                           (,comp-sym :title "hello-late"))))
+                     t)))
+          ;; Instantiating before registration signals `etaf-component-call-error'.
+          (should-error (funcall compiled-fn) :type 'etaf-component-call-error)
+          ;; Registering the Component later resolves cleanly, and redefinition invalidates cache.
+          (eval `(etaf-define-component ,comp-sym (&key title)
+                   :view (text (expr (format "v1:%s" title))))
+                t)
+          (etaf-test-with-mount (_rt (funcall compiled-fn))
+            (should (equal (etaf-test-lines) '("v1:hello-late"))))
+          (etaf-component-redefine-run
+           (lambda ()
+             (eval `(etaf-define-component ,comp-sym (&key title)
+                      :view (text (expr (format "v2:%s" title))))
+                   t)))
+          (etaf-test-with-mount (_rt (funcall compiled-fn))
+            (should (equal (etaf-test-lines) '("v2:hello-late")))))
+      (fmakunbound comp-sym))))
+
+(defvar etaf-kreg--key-hits nil)
+
+(etaf-define-keymap etaf-kreg-submap-a
+  ("x" (lambda () (interactive) (push 'a etaf-kreg--key-hits)) "Sub A"))
+
+(etaf-define-keymap etaf-kreg-submap-b
+  ("x" (lambda () (interactive) (push 'b etaf-kreg--key-hits)) "Sub B"))
+
+(ert-deftest etaf-kernel-keys-point-drift-and-subhost-post-command-sync ()
+  "Sub-host keymaps sync on mount/focus/point drift with stationary `post-command-hook' fast path."
+  (setq etaf-kreg--key-hits nil)
+  (let ((orig-scheme etaf-direction-scheme))
+    (unwind-protect
+        (etaf-test-with-mount
+            (rt (etaf-view
+                 (column
+                   (box :ref 'sub-a :tab-index 0 :keymap etaf-kreg-submap-a
+                     (text "ZoneA"))
+                   (box :ref 'sub-b :tab-index 0 :keymap etaf-kreg-submap-b
+                     (text "ZoneB")))))
+          (etaf-focus rt 'sub-a)
+          (let ((map-before (etaf-runtime-active-keymap rt)))
+            (should (keymapp map-before))
+            ;; Stationary `post-command-hook' keeps the exact cached keymap object.
+            (run-hooks 'post-command-hook)
+            (should (eq map-before (etaf-runtime-active-keymap rt)))
+            (call-interactively (key-binding (kbd "x")))
+            (should (equal etaf-kreg--key-hits '(a))))
+          ;; Moving `(point)' directly into `sub-b' without `etaf-focus' syncs on `post-command-hook'.
+          (goto-char (etaf-host-ref-position rt 'sub-b))
+          (run-hooks 'post-command-hook)
+          ;; Direct `etaf-focus' syncs immediately without waiting for `post-command-hook'.
+          (etaf-focus rt 'sub-b)
+          (call-interactively (key-binding (kbd "x")))
+          (should (equal etaf-kreg--key-hits '(b a)))
+          ;; Option mutation detected by `post-command-hook' scalar guard refreshes base bindings.
+          (let ((etaf-direction-scheme 'vim))
+            (etaf-keys-rebuild-base-maps)
+            (run-hooks 'post-command-hook)
+            (should (commandp (key-binding (kbd "j"))))))
+      (setq etaf-direction-scheme orig-scheme)
+      (etaf-keys-rebuild-base-maps))))
+
 (provide 'etaf-kernel-regression-tests)
 ;;; etaf-kernel-regression-tests.el ends here

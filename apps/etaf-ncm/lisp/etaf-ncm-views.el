@@ -132,90 +132,100 @@ spacer line so a height-constrained sidebar shows every entry."
   "Return the invariant-width leading index or play indicator string."
   (if active play-glyph (format "%2s" number)))
 
+(defun etaf-ncm--row-field-computed (row key)
+  "Return an `etaf-computed' projecting string KEY from slot source ROW."
+  (etaf-computed (lambda () (or (plist-get (etaf-ncm--reactive-text row) key) ""))
+                 :test #'equal))
+
+(defun etaf-ncm--row-title-computed (row variant)
+  "Return an `etaf-computed' formatting title (and folded artist) for ROW."
+  (etaf-computed
+   (lambda ()
+     (let* ((data (etaf-ncm--reactive-text row))
+            (title (or (and data (plist-get data :name)) ""))
+            (artist (or (and data (plist-get data :subtitle)) "")))
+       (if (and (memq variant '(compact tiny)) (not (string-empty-p artist)))
+           (concat title (propertize (format " · %s" artist)
+                                     'face (list :foreground (etaf-ncm-color :dim))))
+         title)))
+   :test #'equal))
+
+(defun etaf-ncm--row-actions (row index on-action)
+  "Return the Layer 3 item action menu list for slot ROW at INDEX."
+  (list
+   (list "播放" (lambda ()
+                  (when (etaf-ncm--reactive-text row)
+                    (funcall on-action (etaf-ncm--active-value index) 'play))))
+   (list "加入队列" (lambda ()
+                      (when (etaf-ncm--reactive-text row)
+                        (funcall on-action (etaf-ncm--active-value index) 'queue))))
+   (list "下载" (lambda ()
+                  (when (etaf-ncm--reactive-text row)
+                    (funcall on-action (etaf-ncm--active-value index) 'download))))))
+
 (etaf-define-component etaf-ncm--view-row
     (&key offset row playing selection variant press on-action row-ref)
-  "Render library ROW number INDEX with content-driven text only.
+  "Render one fixed row slot in the virtualized library viewport pool.
 The selection and playing highlight live on the list's overlay bars, so this
-row has no paint bindings to repaint a whole plane.  ROW and PLAYING may be
-retained reactive sources; the row reads them inside its Host text bindings,
-so a list reply updates prepared values instead of rebuilding the row.
-VARIANT selects the columns the layout can afford (see
-`etaf-ncm-layout-row-variant'): the name never leaves, `compact' folds the
-artist into the name cell, `tiny' drops the badge as well.  PRESS is called
-with INDEX when the row is clicked, and ON-ACTION with INDEX plus the action
-key (`download' or `queue') of the inline action the reader pressed."
+row has no paint bindings to repaint a whole plane.  ROW and PLAYING are
+retained reactive slot sources; per-field computeds gate Host text writes so
+unchanged columns (index, artist, badge, duration) skip buffer updates."
   :bindings ((play-glyph (car (etaf-ui-icon-lines 'play :set 'svg :size 1.0
                                                   :color (etaf-ncm-color :accent))))
              (downloaded (etaf-computed
                           (lambda () (plist-get (etaf-ncm--reactive-text row) :downloaded))))
              (index (etaf-computed
-                     (lambda () (or (plist-get (etaf-ncm--reactive-text row) :display-index) 0)))))
+                     (lambda () (or (plist-get (etaf-ncm--reactive-text row) :display-index) 0))))
+             (cue (etaf-computed
+                   (lambda ()
+                     (let ((idx (etaf-value index)))
+                       (if (> idx 0)
+                           (etaf-ncm--row-cue-label
+                            (etaf-ncm--active-value playing) play-glyph idx)
+                         "")))
+                   :test #'equal))
+             (title-cell (etaf-ncm--row-title-computed row variant))
+             (subtitle-cell (etaf-ncm--row-field-computed row :subtitle))
+             (meta-cell (etaf-ncm--row-field-computed row :meta))
+             (badge-cell (etaf-ncm--row-field-computed row :badge))
+             (right-cell (etaf-ncm--row-field-computed row :right))
+             (actions (etaf-ncm--row-actions row index on-action)))
   :view
-  ;; The list container is the keyboard stop; a row stays a click target and
-  ;; participates in viewport-relative 1-9 number reuse with Layer 3 actions.
   (grid :z-index 0
         :ref row-ref
-        :width 'stretch :height '(lh 1) :role 'option
-        :disabled (null (etaf-ncm--reactive-text row))
-        :item-actions (when (etaf-ncm--reactive-text row)
-                        (list
-                         (list "播放" (lambda ()
-                                        (when (etaf-ncm--reactive-text row)
-                                          (funcall on-action (etaf-ncm--active-value index) 'play))))
-                         (list "加入队列" (lambda ()
-                                            (when (etaf-ncm--reactive-text row)
-                                              (funcall on-action (etaf-ncm--active-value index) 'queue))))
-                         (list "下载" (lambda ()
-                                        (when (etaf-ncm--reactive-text row)
-                                          (funcall on-action (etaf-ncm--active-value index) 'download))))))
-        :visibility (if (etaf-ncm--reactive-text row) 'visible 'hidden)
+        :width 'stretch :height '(lh 1) :role 'option :tab-index -1
+        :item-actions actions
         :grid-template-columns (etaf-ncm-layout-row-columns variant)
         :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
-        ;; The selection and playing highlight are painted by the list's two
-        ;; overlay bars.  The row keeps only content-driven changes, so a
-        ;; marker move does not repaint the whole list plane.
         :color (etaf-ncm-color :ink)
-        ;; The playing bar behind the row is its own surface, so hover must not
-        ;; repaint it; the read stays inside this host binding.
         :hover-style (unless (etaf-ncm--active-value playing)
                        (etaf-ncm--hover-surface))
         :help-echo "播放这一行"
-        :on-press (lambda () (when (etaf-ncm--reactive-text row)
+        :on-press (lambda () (when (> (etaf-ncm--active-value index) 0)
                                (funcall press (etaf-ncm--active-value index))))
     (box :width (if (eq variant 'tiny) '(ch 2) '(ch 3)) :height '(lh 1)
          :justify-self 'end
          :color (etaf-ncm-color :dim)
-      ;; Both states belong to the same retained text Host. A hidden absolute
-      ;; overlay has no initial composition target and poisons the fast cohort.
-      (text (expr (etaf-ncm--row-cue-label
-                   (etaf-ncm--active-value playing)
-                   play-glyph
-                   (etaf-ncm--active-value index)))))
-    (box :height '(lh 1) :overflow 'hidden
-      ;; A compact row folds the artist into the name cell instead of
-      ;; squeezing the name away: the library row must stay identifiable.
-      (text (expr (let* ((data (etaf-ncm--reactive-text row))
-                         (title (or (and data (plist-get data :name)) ""))
-                         (artist (or (and data (plist-get data :subtitle)) "")))
-                    (if (and (memq variant '(compact tiny))
-                             (not (string-empty-p artist)))
-                        (concat title
-                                (propertize (format " · %s" artist)
-                                            'face (list :foreground (etaf-ncm-color :dim))))
-                      title)))))
-    (box :if (memq variant '(full regular)) :height '(lh 1) :overflow 'hidden
-         :font-weight 'normal
+      (text (expr (etaf-value cue))))
+    (box :min-width '(ch 0) :width 'stretch :height '(lh 1) :overflow 'hidden
+      (text (expr (etaf-value title-cell))))
+    (box :if (memq variant '(full regular))
+         :width (if (eq variant 'full) '(ch 20) '(ch 14))
+         :height '(lh 1) :overflow 'hidden :font-weight 'normal
          :color (etaf-ncm-color :muted)
-      (text (expr (or (plist-get (etaf-ncm--reactive-text row) :subtitle) ""))))
-    (box :if (eq variant 'full) :height '(lh 1) :overflow 'hidden :font-weight 'normal
+      (text (expr (etaf-value subtitle-cell))))
+    (box :if (eq variant 'full) :width '(ch 16) :height '(lh 1)
+         :overflow 'hidden :font-weight 'normal
          :color (etaf-ncm-color :dim)
-      (text (expr (or (plist-get (etaf-ncm--reactive-text row) :meta) ""))))
-    (box :if (not (eq variant 'tiny)) :height '(lh 1) :justify-self 'end :font-weight 'normal
+      (text (expr (etaf-value meta-cell))))
+    (box :if (not (eq variant 'tiny)) :width '(ch 5) :height '(lh 1)
+         :text-align 'right :justify-self 'end :font-weight 'normal
          :color (etaf-ncm-color :gold)
-      (text (expr (or (plist-get (etaf-ncm--reactive-text row) :badge) ""))))
-    (box :height '(lh 1) :justify-self 'end :font-weight 'normal
+      (text (expr (etaf-value badge-cell))))
+    (box :width (if (eq variant 'tiny) '(ch 5) '(ch 6)) :height '(lh 1)
+         :text-align 'right :justify-self 'end :font-weight 'normal
          :color (etaf-ncm-color :dim)
-      (text (expr (or (plist-get (etaf-ncm--reactive-text row) :right) ""))))
+      (text (expr (etaf-value right-cell))))
     (box :height '(lh 1) :justify-self 'center :min-width '(ch 2)
       ;; The download button doubles as the local-library marker: a registered
       ;; song shows a check and stays clickable to refresh the file.  The SVG
@@ -417,7 +427,10 @@ button can never be clipped into a shorter word.  The component reads the
 session sources itself, so a title or loading change repaints the header
 instead of the whole application.  The reload action reads `换一批` only on
 private FM, where the backend answers with a new batch, and `刷新` elsewhere."
-  :bindings ((playable (etaf-ncm--ref model :playable)))
+  :bindings ((playable (etaf-ncm--ref model :playable))
+             (fm-p (etaf-computed
+                    (lambda ()
+                      (eq (etaf-value (etaf-ncm--ref model :section)) :fm)))))
   :render
   (let* ((compact (not (eq layout 'wide)))
          (title (etaf-ncm--ref model :title))
@@ -427,7 +440,7 @@ private FM, where the backend answers with a new batch, and `刷新` elsewhere."
          ;; there does the action promise one; every other library reloads
          ;; itself, because the backend returns the same rows for the same
          ;; request and the daily recommendation is one batch per day.
-         (refresh-label (if (eq (etaf-ncm--read model :section) :fm) "换一批" "刷新"))
+         (refresh-label (if (etaf-value fm-p) "换一批" "刷新"))
          (title-min (list 'ch etaf-ncm-layout-title-min-columns))
          (search-min (list 'ch etaf-ncm-layout-search-min-columns))
          (search-width (list 'ch etaf-ncm-layout-search-columns))
@@ -541,32 +554,44 @@ rebuilding the view."
                           (lyrics-p "i 歌词/队列")
                           (t "l 切换面板"))))))))
 
+(etaf-define-component etaf-ncm--view-list-footer
+    (&key model footer-rows hint short)
+  "Render the library count, shortcut hint, and partial-load status rows."
+  :bindings ((page-label (etaf-ncm--ref model :page-label))
+             (loaded-label (etaf-ncm--ref model :loaded-label))
+             (footer-visible (etaf-ncm--ref model :footer-visible))
+             (more-visible (etaf-ncm--ref model :more-visible)))
+  :view
+  (flex :position 'relative :z-index 0 :left '(ch 0)
+        :flex-direction 'column
+        :width 'stretch :height (list 'lh footer-rows)
+        :flex-shrink 0 :gap '((lh 0) (px 0))
+        :color (etaf-ncm-color :dim)
+    (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
+      (box :height '(lh 1) :flex-shrink 0
+        (text (expr (if (etaf-value footer-visible)
+                        (or (etaf-ncm--reactive-text page-label) "")
+                      ""))))
+      (box :if hint :height '(lh 1) :overflow 'hidden
+           :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
+        (text (expr (or hint "")))))
+    (box :if (not short) :height '(lh 1)
+      (text (expr (if (and (etaf-value footer-visible)
+                           (etaf-value more-visible))
+                      (or (etaf-ncm--reactive-text loaded-label) "")
+                    ""))))))
+
 (etaf-define-component etaf-ncm--view-list
     (&key model compact selection keys direction on-focus on-press on-action)
-  "Render MODEL's visible rows through retained row slots and a page footer.
-Each visible row keeps its slot identity across library switches, so a reply
-updates prepared row text instead of rebuilding the list.  The selection and
-playing highlight are two absolute overlay bars whose `:top' is the only
-thing that moves; rows stay transparent and content-driven, so moving the
-highlight never repaints the whole plane.  The page fills every row the
-window budget leaves after the header, the tabs and the player bar, and the
-wheel scrolls the window through the loaded rows, so a long library is fully
-reachable.  In the card family the list fills the card's content area
-instead: no footer, no header, and the page is that content area.
-SELECTION is the player's reactive selection source; ON-PRESS is
-called with a row's page index when that row is clicked, and ON-ACTION with
-that index plus an inline action key.  The list is one keyboard stop: KEYS
-are its `:keys', and ON-FOCUS runs when focus enters it."
+  "Render MODEL's rows through a fixed O(viewport) slot pool and page footer."
   :render
   (let* ((slots (plist-get model :row-slots))
          (playing (plist-get model :row-playing))
          (visible (etaf-ncm--ref model :visible-count))
-         (count (max 1 (min (etaf-ncm--render-rows model) (length slots))))
-         (offsets (number-sequence 0 (1- count)))
-         (page-label (etaf-ncm--ref model :page-label))
-         (loaded-label (etaf-ncm--ref model :loaded-label))
-         (footer-visible (etaf-ncm--ref model :footer-visible))
-         (more-visible (etaf-ncm--ref model :more-visible))
+         (canvas-rows (etaf-ncm--ref model :canvas-rows))
+         (slot-start (etaf-ncm--ref model :slot-start))
+         (pool-size (max 1 (min (etaf-ncm--slot-pool-size model) (length slots))))
+         (offsets (number-sequence 0 (1- pool-size)))
          (empty-note (etaf-ncm--ref model :empty-note))
          (layout (etaf-ncm--read model :layout))
          (widget (etaf-ncm-layout-widget-p layout))
@@ -574,9 +599,6 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
          (window-rows (etaf-ncm--read model :window-rows))
          (variant (etaf-ncm-layout-row-variant layout columns))
          (short (etaf-ncm-layout-short-p window-rows))
-         ;; The view lives in the list panel, whose content box starts one
-         ;; row below the window top; the layout budget counts from the
-         ;; window, hence the conversion.  A card already owns that inset.
          (top (if widget 0 (1- (etaf-ncm-layout-list-top layout))))
          (footer-rows (if widget 0 (etaf-ncm-layout-footer-rows-for window-rows)))
          (hint (cond (widget nil)
@@ -584,18 +606,14 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
                      ((and (<= 44 columns) (not short)) "↑↓ 选择 · Tab 切换 · ? 命令")
                      (t nil)))
          (height (cond
-                  ;; A card gives the list a flexible region, not a row count:
-                  ;; the canvas must fill it and scroll inside it.
                   (widget '(% 100))
                   ((and window-rows (> window-rows 0))
-                   ;; The panel inset converts the window-level budget into
-                   ;; this view's coordinate: page rows plus the footer
-                   ;; reach exactly the bar, so the footer cannot slide
-                   ;; under it.
                    (max 1 (- window-rows (1+ top)
                              (etaf-ncm-layout-tabs-rows layout)
                              etaf-ncm-layout-bar-rows)))
-                  (t (+ count footer-rows)))))
+                  (t (+ (max 1 (or (etaf-ncm--read model :page-size)
+                                   etaf-ncm-page-size))
+                        footer-rows)))))
     (etaf-view
      (flex :position 'absolute :z-index 0
            :left (list 'ch (cond (widget 0) ((eq layout 'wide) 2) (t 1)))
@@ -611,17 +629,14 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
             :width 'stretch :height '(lh 6)
             :visibility (if (zerop (etaf-value visible)) 'visible 'hidden)
          (etaf-ncm--view-note :text empty-note))
-       ;; The rows live in one scrolling canvas, so Ebox scrolls them
-       ;; natively: a wheel or trackpad gesture runs continuously and keeps its
-       ;; momentum instead of being translated into a page move here.
        (box :ref 'ncm-list-scroll :id "ncm-list-scroll"
             :width 'stretch
             :height (if widget '(% 100) (list 'lh (max 1 (- height footer-rows))))
             :min-height '(lh 0) :flex-shrink 0 :overflow 'scroll
-         (box :position 'relative :width 'stretch :height (list 'lh count)
-           ;; Two static bars behind the rows: selection first, playing on top.
-           ;; The app moves them through retained host geometry (`:top' is
-           ;; their only change), so a highlight move never repaints the plane.
+            :on-scroll (lambda (new-offset)
+                         (etaf-ncm--on-list-scroll model new-offset))
+         (box :position 'relative :overflow 'hidden :width 'stretch
+              :height (list 'lh (max 1 (etaf-value canvas-rows)))
            (box :position 'absolute :z-index 0 :left '(ch 0) :top '(lh -1)
                 :width 'stretch :height '(lh 1)
                 :ref 'ncm-list-selection :id "ncm-list-selection"
@@ -632,6 +647,8 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
                 :background-color (etaf-ncm-color :accent-soft))
            (column :position 'relative :z-index 1 :left '(ch 0) :top '(lh 0)
                    :width 'stretch :item-gap '(lh 0)
+                   :visibility (if (zerop (etaf-value visible)) 'hidden 'visible)
+             (box :width 'stretch :height (list 'lh (etaf-value slot-start)))
              (etaf-ncm--view-row :for (offset offsets) :key offset
                :row-ref (intern (format "ncm-row-%d" offset))
                :offset offset
@@ -641,29 +658,9 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
                :variant variant
                :press on-press
                :on-action on-action))))
-       (flex :if (not widget) :position 'relative :z-index 0 :left '(ch 0)
-             :flex-direction 'column
-             :width 'stretch :height (list 'lh footer-rows)
-             :flex-shrink 0 :gap '((lh 0) (px 0))
-             :color (etaf-ncm-color :dim)
-         (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
-           (box :height '(lh 1) :flex-shrink 0
-             ;; The row stays painted and each label reads its own sources
-             ;; inside its Host binding: gating the whole row on a
-             ;; component-level read left it invisible until some unrelated
-             ;; write happened to re-render the list.
-             (text (expr (if (etaf-value footer-visible)
-                             (or (etaf-ncm--reactive-text page-label) "")
-                           ""))))
-           (box :if hint :height '(lh 1) :overflow 'hidden
-                :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
-             (text (expr (or hint "")))))
-         (box :if (not short)
-              :height '(lh 1)
-           (text (expr (if (and (etaf-value footer-visible)
-                                (etaf-value more-visible))
-                           (or (etaf-ncm--reactive-text loaded-label) "")
-                         "")))))))))
+       (etaf-ncm--view-list-footer
+        :if (not widget)
+        :model model :footer-rows footer-rows :hint hint :short short)))))
 
 (defun etaf-ncm--notice-lines (text layout columns)
   "Return how many wrapped lines TEXT needs in the library panel.

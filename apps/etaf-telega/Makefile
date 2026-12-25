@@ -8,7 +8,7 @@ EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui \
-            -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss
+            -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ecss
 
 SOURCES = lisp/etaf-telega-theme.el lisp/etaf-telega-account.el lisp/etaf-telega-model.el \
           lisp/etaf-telega-backend-proto.el lisp/etaf-telega-backend-extract.el \

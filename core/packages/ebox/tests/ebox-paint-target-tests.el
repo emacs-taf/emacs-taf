@@ -115,7 +115,7 @@
             (ebox-flush)
             (should (= calls after-first))))
       (when (buffer-live-p buf)
-        (ignore-errors (ebox-unmount-buffer buf))
+        (ebox-unmount-buffer buf)
         (kill-buffer buf)))))
 
 (ert-deftest ebox-dynamic-rgb-faces-and-defcustom-options ()
@@ -143,7 +143,8 @@
                  ebox-scroll-step
                  ebox-swipe-distance
                  ebox-swipe-quiet
-                 ebox-image-converters))
+                 ebox-image-converters
+                 ebox-optimal-line-break-function))
     (should (custom-variable-p opt))
     (should-not (string-suffix-p "-mode" (symbol-name opt)))))
 

@@ -9,6 +9,7 @@
     "../etaf-ui",
     "../etaf-doc",
     "../ebox",
+    "../ekp",
     "../ecss",
     "../etaf-ext",
     "../etaf-translate"

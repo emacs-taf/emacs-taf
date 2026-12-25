@@ -109,6 +109,7 @@
                "-L" etaf-wave2-test--root
                "-L" (expand-file-name "../ebox" etaf-wave2-test--root)
                "-L" (expand-file-name "../ecss" etaf-wave2-test--root)
+               "-L" (expand-file-name "../ekp" etaf-wave2-test--root)
                "--eval" "(setq load-prefer-newer t)"
                "--eval" (prin1-to-string expr))))
         (unless (eql status 0)

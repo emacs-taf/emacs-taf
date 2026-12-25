@@ -22,6 +22,7 @@ Use Ebox directly when a package needs low-level layout and buffer rendering. Us
 | --- | --- |
 | Emacs 29.1 or newer | All Ebox use. |
 | ECSS 0.1.5 or newer | Style schema, selectors, cascade and scopes. |
+| EKP 1.0.11 or newer | Shared text measurement, kinsoku/grapheme primitives and `:wrap-mode optimal' paragraph breaking. |
 | Optional `chafa` or `ffmpeg` executables | Text-mode image conversion before falling back to placeholders. |
 
 Ebox has no native module.  Image preparation may also use Emacs graphical image support when it is available.
@@ -32,6 +33,7 @@ Clone [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf), add the `ecss` and 
 
 ```elisp
 (add-to-list 'load-path "/path/to/etaf/core/packages/ecss")
+(add-to-list 'load-path "/path/to/etaf/core/packages/ekp")
 (add-to-list 'load-path "/path/to/etaf/core/packages/ebox")
 (require 'ebox)
 ```

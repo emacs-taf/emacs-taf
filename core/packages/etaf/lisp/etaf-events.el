@@ -14,26 +14,13 @@
 (require 'cl-lib)
 (require 'ebox)
 (require 'etaf-reactive)
+(require 'etaf-txn)
+(require 'etaf-host-bridge)
 (require 'etaf-runtime)
 (require 'etaf-error-boundary)
 
 (defvar etaf--observer-context)
-
-(declare-function etaf-runtime-require-mounted "etaf-txn" (&optional runtime))
-(declare-function etaf-runtime-mounted-p "etaf-txn" (runtime))
-(declare-function etaf-runtime-buffer "etaf-txn" (runtime))
-(declare-function etaf-runtime-handler-for "etaf-host-bridge" (runtime host-ref))
-(declare-function etaf-runtime-host-props-for "etaf-host-bridge" (runtime host-ref))
-(declare-function etaf-runtime-host-ancestor-refs "etaf-host-bridge" (runtime host-ref))
-(declare-function etaf-runtime-event-begin "etaf-runtime" (runtime))
-(declare-function etaf-runtime-event-end "etaf-runtime" (runtime))
-(declare-function etaf-runtime-observer "etaf-txn" (runtime))
-(declare-function etaf-runtime-call-operation "etaf-runtime" (runtime kind label function))
-(declare-function etaf-runtime-host-node "etaf-host-bridge" (runtime ref))
-(declare-function etaf-runtime-node-host-ref "etaf-host-bridge" (runtime node))
-
-(defvar etaf--keys-scope-root-function nil
-  "Function `(RUNTIME &optional FROM)' registered by `etaf-keys'.")
+(declare-function imagep "image.c" (spec))
 
 (defvar etaf--keys-set-state-function nil
   "Function `(RUNTIME STATE &optional SESSION-MAP)' registered by `etaf-keys'.")
@@ -156,6 +143,7 @@ otherwise call the local callback with no arguments."
                        (list (format "No %S handler for Host reference %S"
                                      event-kind host-ref))))
              (let ((etaf--current-frame (etaf--frame-set-runtime runtime))
+                   (etaf--render-phase-p nil)
                    (etaf--current-event
                     (list :runtime runtime :host-ref host-ref
                           :kind event-kind :payload payload)))
@@ -520,14 +508,104 @@ navigation; a negative or absent index permits explicit focus."
   (when-let* ((node (ebox-focused-node (etaf-runtime-buffer runtime))))
     (etaf-runtime-node-host-ref runtime node)))
 
+;;;; Host scope chain queries
+
+(defun etaf--keys-props (runtime ref)
+  "Return RUNTIME's committed semantic props of Host REF without copying."
+  (let ((seg (etaf--runtime-host-seg runtime ref)))
+    (and seg (etaf--host-props (etaf--seg-data seg)))))
+
+(defun etaf--keys-boundary-p (runtime ref)
+  "Return non-nil when REF bounds keyboard operation in RUNTIME."
+  (let ((props (etaf--keys-props runtime ref)))
+    (memq (plist-get props :focus-scope) '(local modal))))
+
+;;;###autoload
+(defun etaf-keys-boundary-p (runtime ref)
+  "Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-boundary-p runtime ref))
+
+(defun etaf--keys-chain (runtime &optional from)
+  "Return RUNTIME's active Host chain from FROM or focus/point outward."
+  (let* ((buffer (etaf-runtime-buffer runtime))
+         (mount (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
+         (scope (and mount (ebox-focus-scope buffer)))
+         (focus (and mount (ebox-focused-node buffer)))
+         (focus-ref (and focus (etaf-runtime-node-host-ref runtime focus)))
+         (local (and focus-ref
+                     (cl-some (lambda (ref)
+                                (eq (plist-get (etaf--keys-props runtime ref)
+                                               :focus-scope)
+                                    'local))
+                              (cons focus-ref
+                                    (etaf-runtime-host-ancestor-refs
+                                     runtime focus-ref)))))
+         (here (and mount (null from) (not local)
+                    (with-current-buffer buffer (ebox-node-at (point) buffer))))
+         (node (or (and from (etaf-runtime-host-node runtime from))
+                   (if (and focus (or local (null here) (eq here focus)
+                                      (ebox-node-ancestor-p focus here)))
+                       focus
+                     (or here focus))
+                   scope))
+         (node (if (and node scope
+                        (or (eq node scope) (ebox-node-ancestor-p scope node)))
+                   node
+                 scope))
+         (ref (and node (etaf-runtime-node-host-ref runtime node)))
+         chain)
+    (when ref
+      (catch 'done
+        (dolist (each (cons ref (etaf-runtime-host-ancestor-refs runtime ref)))
+          (push each chain)
+          (when (etaf--keys-boundary-p runtime each)
+            (throw 'done nil)))))
+    (nreverse chain)))
+
+;;;###autoload
+(defun etaf-keys-chain (runtime &optional from)
+  "Return RUNTIME's active Host ref chain from FROM (or focus/point) outward."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-chain runtime from))
+
+(defun etaf--keys-scope-root (runtime &optional from)
+  "Return the keyboard navigation root node of RUNTIME."
+  (let ((buffer (etaf-runtime-buffer runtime)))
+    (when (and (buffer-live-p buffer) (ebox-buffer-mount buffer))
+      (with-current-buffer buffer
+        (let ((ref (car (last (etaf--keys-chain runtime from)))))
+          (if (etaf--keys-boundary-p runtime ref)
+              (etaf-runtime-host-node runtime ref)
+            (ebox-focus-scope (current-buffer))))))))
+
+;;;###autoload
+(defun etaf-keys-scope-root (runtime &optional from)
+  "Return the Ebox root node of RUNTIME's active keyboard scope from FROM."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-scope-root runtime from))
+
+(defun etaf--keys-scope-stops (runtime)
+  "Return RUNTIME's engine-ordered focus stops within its keyboard scope."
+  (let ((root (etaf--keys-scope-root runtime)))
+    (when root
+      (cl-remove-if-not
+       (lambda (node) (or (eq root node) (ebox-node-ancestor-p root node)))
+       (ebox-focus-stops (etaf-runtime-buffer runtime))))))
+
+;;;###autoload
+(defun etaf-keys-scope-stops (runtime)
+  "Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-scope-stops runtime))
+
 ;;;###autoload
 (defun etaf-focus-next (&optional runtime)
   "Focus the next visible Host in mounted RUNTIME's keyboard scope."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (let* ((buffer (etaf-runtime-buffer runtime))
-         (root (and etaf--keys-scope-root-function
-                    (funcall etaf--keys-scope-root-function runtime))))
+         (root (etaf--keys-scope-root runtime)))
     (if (eq root (ebox-focus-scope buffer))
         (ebox-focus-next 1 t buffer)
       (ebox-focus-within root 1 t buffer))))
@@ -538,8 +616,7 @@ navigation; a negative or absent index permits explicit focus."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (let* ((buffer (etaf-runtime-buffer runtime))
-         (root (and etaf--keys-scope-root-function
-                    (funcall etaf--keys-scope-root-function runtime))))
+         (root (etaf--keys-scope-root runtime)))
     (if (eq root (ebox-focus-scope buffer))
         (ebox-focus-previous 1 t buffer)
       (ebox-focus-within root -1 t buffer))))
@@ -554,6 +631,81 @@ This creates no persistent focus restriction or additional input bindings."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (ebox-focus-within (etaf--event-host-node runtime host-ref) count t
                      (etaf-runtime-buffer runtime)))
+
+;;;; Retained Host updates
+
+(defun etaf--require-host-node (runtime ref)
+  "Return RUNTIME's node for Host REF or signal `etaf-runtime-error'."
+  (or (etaf-runtime-host-node runtime ref)
+      (signal 'etaf-runtime-error (list "Unknown committed Host" ref))))
+
+;;;###autoload
+(defun etaf-runtime-update-host-contents (runtime updates)
+  "Replace Host contents in mounted RUNTIME from UPDATES, ((REF . CONTENT) ...).
+CONTENT is a string or an image from `create-image'.  Builds without native
+image support accept strings only.  Every target validates before the first
+change; invalid content signals `etaf-runtime-error'.  Return t."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (unless (and (proper-list-p updates)
+               (cl-every (lambda (entry)
+                           (and (consp entry)
+                                (or (stringp (cdr entry))
+                                    (and (fboundp 'imagep) (imagep (cdr entry))))))
+                         updates))
+    (signal 'etaf-runtime-error (list "Invalid Host content updates" updates)))
+  (let ((nodes (mapcar (lambda (entry)
+                         (let ((node (etaf--require-host-node runtime (car entry))))
+                           (unless (ebox-node-text-p node)
+                             (signal 'etaf-runtime-error
+                                     (list "Host cannot hold content" (car entry))))
+                           node))
+                       updates)))
+    (ebox-with-batch
+      (cl-loop for node in nodes for entry in updates
+               do (ebox-node-set-text
+                   node (if (stringp (cdr entry)) (cdr entry)
+                          (propertize " " 'display (cdr entry))))))
+    (cl-incf (etaf-runtime-rev runtime))
+    (when (etaf-runtime-ext-get runtime 'sticky)
+      (etaf--sticky-refresh runtime))
+    t))
+
+;;;###autoload
+(defun etaf-runtime-update-host-content (runtime host-ref content)
+  "Replace HOST-REF's content in mounted RUNTIME with string or image CONTENT."
+  (etaf-runtime-update-host-contents runtime (list (cons host-ref content))))
+
+;;;###autoload
+(defun etaf-runtime-update-host-geometries (runtime updates)
+  "Set Host geometry in mounted RUNTIME from UPDATES, ((REF . PLIST) ...).
+Each PLIST holds Ebox position, size or layer properties.  Return t."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (unless (and (proper-list-p updates)
+               (cl-every (lambda (entry)
+                           (and (consp entry) (proper-list-p (cdr entry))))
+                         updates))
+    (signal 'etaf-runtime-error (list "Invalid Host geometry updates" updates)))
+  (let ((nodes (mapcar (lambda (entry)
+                         (etaf--require-host-node runtime (car entry)))
+                       updates)))
+    (condition-case err
+        (ebox-with-batch
+          (cl-loop for node in nodes for entry in updates
+                   do (cl-loop for (key value) on (cdr entry) by #'cddr
+                               do (ebox-node-put node key value))))
+      (error (signal 'etaf-runtime-error
+                     (list "Host geometry update rejected"
+                           (mapcar #'car updates) err))))
+    (etaf-runtime-ext-rem runtime 'modal-cache)
+    (cl-incf (etaf-runtime-rev runtime))
+    (when (etaf-runtime-ext-get runtime 'sticky)
+      (etaf--sticky-refresh runtime))
+    t))
+
+;;;###autoload
+(defun etaf-runtime-update-host-geometry (runtime host-ref &rest geometry)
+  "Set HOST-REF's GEOMETRY properties in mounted RUNTIME and return t."
+  (etaf-runtime-update-host-geometries runtime (list (cons host-ref geometry))))
 
 (setq etaf--dispatch-activation-function #'etaf--dispatch-activation
       etaf--dispatch-event-function #'etaf-dispatch-event)
