@@ -722,16 +722,21 @@ library list, else the queue at its playing entry, else the lyric tabs."
     (etaf-app-close etaf-ncm-buffer-name)))
 
 (defun etaf-ncm-quit ()
-  "Stop the backend player and close the client.
+  "Quit the backend player and close the client.
 Unlike `etaf-ncm-close', which only closes the window and lets the backend
-keep playing, quitting ends the playback too: the stop runs before the
-buffer is killed, so a later `etaf-ncm-open' starts from a stopped player.
+keep playing, quitting ends playback and exits the backend `mpv' process
+before the buffer is killed, so a later `etaf-ncm-open' starts cleanly.
+Works even after `etaf-ncm-close' when this Emacs owns the player.
 The backend keeps its queue files, so `back' can still bring the queue
 back."
   (interactive)
-  (setq etaf-ncm--player-owner nil)
-  (when-let* ((model (or etaf-ncm--model (etaf-app-state etaf-ncm-buffer-name))))
-    (etaf-ncm--stop-synchronously (etaf-ncm--client model)))
+  (let* ((model (or etaf-ncm--model (etaf-app-state etaf-ncm-buffer-name)))
+         (client (or (and model (etaf-ncm--client model))
+                     etaf-ncm--player-owner)))
+    (setq etaf-ncm--player-owner nil)
+    (when client
+      (etaf-ncm-cancel client)
+      (etaf-ncm--stop-synchronously client)))
   (etaf-ncm-close))
 
 ;; The backend player is an external mpv process: exiting Emacs must not
