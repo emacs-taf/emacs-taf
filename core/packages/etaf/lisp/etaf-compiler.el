@@ -779,7 +779,11 @@ Return `(BLOCK . REMAINING)'."
 (defun etaf-compiler-expand-view (form &optional slot-mode)
   "Return compiler expansion for View FORM.
 SLOT-MODE distinguishes Component projections from call-site slot inputs."
-  (let* ((compiled (etaf-compiler--compile
+  ;; Clear `macroexpand-all-environment' while running the blueprint compiler
+  ;; itself so Emacs 29 does not expand interpreted compiler macros (such as
+  ;; `cl-incf' on `index') using a caller Component's prop symbol-macros.
+  (let* ((macroexpand-all-environment nil)
+         (compiled (etaf-compiler--compile
                     form (or slot-mode :projection)))
          (blueprint (car compiled)))
     `(etaf-compiler-instantiate

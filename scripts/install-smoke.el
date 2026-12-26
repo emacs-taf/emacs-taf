@@ -220,7 +220,7 @@ matching `etaf-install-doctor')."
               ;; Use the wide category controls for this copy-and-run workflow;
               ;; the entry above still opens at the actual batch frame size.
               (etaf-runtime-refit runtime (* 160 (frame-char-width)) 80)
-              (dolist (label '("基础与操作" "查看用法：etaf-button" "复制示例：etaf-button"))
+              (dolist (label '("基础与操作" "查看用法：etaf-ui-button" "复制示例：etaf-ui-button"))
                 (let* ((entry (cl-find-if
                                (lambda (entry)
                                  (equal label (plist-get (cdr entry) :aria-label)))

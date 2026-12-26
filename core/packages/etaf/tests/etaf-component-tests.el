@@ -845,6 +845,34 @@ builds its per-block repaint on this boundary."
       (etaf-runtime-flush)
       (should (= renders 3)))))
 
+(etaf-define-component etaf-component-test-compiler-shadow-render
+    (&key index count arm form props)
+  :render
+  (let ((label (format "%s:%s:%s:%s" count arm form props)))
+    (etaf-view
+     (row
+       (box :if (= index 0) (text (expr (concat "first:" label))))
+       (box :else t (text (expr (concat "rest:" label))))))))
+
+(ert-deftest etaf-component-render-props-do-not-shadow-view-compiler-locals ()
+  "Prop names matching blueprint compiler locals expand and render cleanly."
+  (let ((idx (etaf-ref 0)))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+          (etaf-component-test-compiler-shadow-render
+           :index (expr (etaf-value idx))
+           :count 3 :arm "a" :form "f" :props "p")))
+      (ignore runtime)
+      (should (string-match-p
+               "first:3:a:f:p"
+               (buffer-substring-no-properties (point-min) (point-max))))
+      (setf (etaf-value idx) 1)
+      (etaf-runtime-flush)
+      (should (string-match-p
+               "rest:3:a:f:p"
+               (buffer-substring-no-properties (point-min) (point-max)))))))
+
 (provide 'etaf-component-tests)
 
 ;;; etaf-component-tests.el ends here
