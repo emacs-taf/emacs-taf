@@ -95,7 +95,17 @@
 ;; Return mountable ETAF root View for headless SESSION.
 ;;
 ;; Function: tabella-state (session)
-;; Return public read-only state snapshot plist of SESSION.
+;; Return public read-only state snapshot plist of SESSION (`:workspace',
+;; `:target', `:peek', `:pages', `:bases', `:records', `:base-list',
+;; `:page-list', `:theme-mode').
+;;
+;; Function: tabella-bases (session)
+;; Return detached list of active Base summary plists (`:id', `:title',
+;; `:slug', `:description') in SESSION.
+;;
+;; Function: tabella-pages (session)
+;; Return detached list of active Page summary plists (`:id', `:title',
+;; `:parent-id', `:relpath') in SESSION.
 ;;
 ;; Function: tabella-destroy (session)
 ;; Release store resources held by headless SESSION.
@@ -106,11 +116,15 @@
 ;; Function: tabella-create-base (session title &optional description)
 ;; Create a Base titled TITLE in SESSION and return its ID.
 ;;
+;; Function: tabella-add-property (session base-id name &optional type)
+;; Add property column NAME of TYPE (default `"text"') to BASE-ID and return key.
+;;
 ;; Function: tabella-create-record (session base-id title &optional values)
 ;; Create a lightweight record in BASE-ID of SESSION and return its ID.
+;; VALUES may be an alist or plist keyed by property key/name (symbol or string).
 ;;
 ;; Function: tabella-update-record (session record-id key value)
-;; Update property KEY of RECORD-ID in SESSION to VALUE.
+;; Update property KEY (key or column name, string or symbol) of RECORD-ID to VALUE.
 ;;
 ;; Function: tabella-materialize-record (session record-id &optional initial-body)
 ;; Atomically materialize light RECORD-ID to Markdown file in SESSION.

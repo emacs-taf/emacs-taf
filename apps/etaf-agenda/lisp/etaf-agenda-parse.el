@@ -315,6 +315,12 @@ Return (TARGET . REST) where TARGET is 1..7 or nil."
                        (string-match-p "\\`[ \t]+" (substring trimmed (length word))))
               (setq found (cdr pair)
                     rest (concat " " (substring trimmed (length word)))))))
+        (unless found
+          (dolist (pair etaf-agenda--habit-words)
+            (when (not found)
+              (let ((tk (etaf-agenda--take-bounded (regexp-quote (car pair)) text)))
+                (when (car tk)
+                  (setq found (cdr pair) rest (cdr tk)))))))
         (cons found rest))))))
 
 (defun etaf-agenda--clean (text)
@@ -350,14 +356,22 @@ Result plist keys: `:title', `:kind', `:date', `:at', `:end', `:deadline',
       (push (match-string 1 rest) tags)
       (setq rest (concat (substring rest 0 (match-beginning 0)) " "
                          (substring rest (match-end 0)))))
-    ;; @area
-    (let ((pair (etaf-agenda--take-bounded "@[^ \t]+" rest)))
-      (setq container (and (car pair) (substring (car pair) 1))
-            rest (cdr pair)))
-    ;; +project
-    (let ((pair (etaf-agenda--take-bounded "\\+[^ \t]+" rest)))
-      (setq project (and (car pair) (substring (car pair) 1))
-            rest (cdr pair)))
+    ;; @area (supports @"Multi Word" or @word)
+    (if (string-match "\\(?:^\\|[ \t]\\)@\"\\([^\"]+\\)\"\\(?:[ \t]\\|$\\)" rest)
+        (setq container (match-string 1 rest)
+              rest (concat (substring rest 0 (match-beginning 0)) " "
+                           (substring rest (match-end 0))))
+      (let ((pair (etaf-agenda--take-bounded "@[^ \t]+" rest)))
+        (setq container (and (car pair) (substring (car pair) 1))
+              rest (cdr pair))))
+    ;; +project (supports +"Multi Word" or +word)
+    (if (string-match "\\(?:^\\|[ \t]\\)\\+\"\\([^\"]+\\)\"\\(?:[ \t]\\|$\\)" rest)
+        (setq project (match-string 1 rest)
+              rest (concat (substring rest 0 (match-beginning 0)) " "
+                           (substring rest (match-end 0))))
+      (let ((pair (etaf-agenda--take-bounded "\\+[^ \t]+" rest)))
+        (setq project (and (car pair) (substring (car pair) 1))
+              rest (cdr pair))))
     ;; !1..!3 or P1..P3 / p1..p3 priority
     (let ((pair (etaf-agenda--take-bounded "[!Pp][123]" rest)))
       (setq priority (and (car pair) (string-to-number (substring (car pair) 1)))

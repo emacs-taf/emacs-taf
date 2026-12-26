@@ -29,11 +29,15 @@
   remaining total running style timer)
 
 (defun etaf-pomodoro--session-check (session)
-  "Return SESSION, or signal when a caller passed something else."
-  (unless (etaf-pomodoro--session-p session)
-    (signal 'etaf-pomodoro-error
-            (list (format "Not a Pomodoro session: %S" session))))
-  session)
+  "Return SESSION (or the open `*ETAF Pomodoro*' session), signaling if invalid."
+  (let ((resolved (or (and (null session)
+                           (when-let* ((b (etaf-app-buffer "*ETAF Pomodoro*")))
+                             (etaf-app-state b)))
+                      session)))
+    (unless (etaf-pomodoro--session-p resolved)
+      (signal 'etaf-pomodoro-error
+              (list (format "Not a Pomodoro session: %S" session))))
+    resolved))
 
 (cl-defun etaf-pomodoro-create (&key minutes style)
   "Return a new Pomodoro session.
@@ -57,15 +61,15 @@ and closing it stops the tick."
        :running (etaf-ref nil)
        :style (etaf-ref style)))))
 
-(defun etaf-pomodoro-state (session)
-  "Return SESSION's public state as a plist.
+(defun etaf-pomodoro-state (&optional session)
+  "Return SESSION's (default open `*ETAF Pomodoro*') public state as a plist.
 The keys are `:remaining' (seconds left), `:total' (seconds the session
 started with), `:running' (non-nil while counting) and `:style'."
-  (etaf-pomodoro--session-check session)
-  (list :remaining (etaf-value (etaf-pomodoro--session-remaining session))
-        :total (etaf-value (etaf-pomodoro--session-total session))
-        :running (etaf-value (etaf-pomodoro--session-running session))
-        :style (etaf-value (etaf-pomodoro--session-style session))))
+  (let ((s (etaf-pomodoro--session-check session)))
+    (list :remaining (etaf-value (etaf-pomodoro--session-remaining s))
+          :total (etaf-value (etaf-pomodoro--session-total s))
+          :running (etaf-value (etaf-pomodoro--session-running s))
+          :style (etaf-value (etaf-pomodoro--session-style s)))))
 
 (defun etaf-pomodoro--sync-activity (session)
   "Publish SESSION's current countdown to ETAF's live activity protocol."
@@ -106,12 +110,12 @@ started with), `:running' (non-nil while counting) and `:style'."
                               (list :id 'reset :label "重置"
                                     :fn (lambda () (etaf-pomodoro-reset session))))))))))
 
-(defun etaf-pomodoro-toggle (session)
-  "Start or pause SESSION's countdown and return its new running state."
-  (etaf-pomodoro--session-check session)
-  (let ((running (etaf-pomodoro--session-running session)))
+(defun etaf-pomodoro-toggle (&optional session)
+  "Start or pause SESSION's (default open `*ETAF Pomodoro*') countdown."
+  (let* ((s (etaf-pomodoro--session-check session))
+         (running (etaf-pomodoro--session-running s)))
     (etaf-batch (setf (etaf-value running) (not (etaf-value running))))
-    (etaf-pomodoro--sync-activity session)
+    (etaf-pomodoro--sync-activity s)
     (etaf-value running)))
 
 (defun etaf-pomodoro-reset (session)

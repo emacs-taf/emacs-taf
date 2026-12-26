@@ -91,24 +91,27 @@
 ;; LINK-HOVER and HEADING-UNDERLINE default to t.
 ;;
 ;; Function: etaf-org-query-tasks (session &optional filter)
-;; Return structured task/section row plists from SESSION matching optional
-;; FILTER (`:scope', `:todo', `:tags', `:priority', `:where', `:sort', `:limit').
+;; Return structured task/section row plists from SESSION (a session, preview
+;; buffer, or nil for the current preview) matching optional FILTER (`:scope',
+;; `:todo', `:tags', `:priority', `:where', `:sort', `:limit').
 ;;
-;; Function: etaf-org-state (session)
-;; Return SESSION's state as a detached plist snapshot.
+;; Function: etaf-org-state (&optional session)
+;; Return SESSION's state (or the current preview buffer's state) as a detached
+;; plist snapshot.
 ;; Keys include `:file', `:title', `:author', `:date', `:keywords', `:filetags',
 ;; `:flavor', `:theme', `:theme-mode', `:background', `:width', `:buffer',
 ;; `:outline', `:sections', `:blocks', `:footnotes', `:citations', `:filter',
 ;; `:spoilers-revealed', `:degraded', `:counts' (`:todo', `:done', `:deadline',
 ;; `:overdue', `:clock-minutes') and `:error'.
 ;;
-;; Function: etaf-org-refresh (session)
-;; Re-read and re-parse SESSION's document and return SESSION.
+;; Function: etaf-org-refresh (&optional session)
+;; Re-read and re-parse SESSION's (or the current preview's) document and return SESSION.
 ;; A read failure signals `etaf-org-error' and leaves the published document
 ;; untouched.
 ;;
 ;; Function: etaf-org-set-theme (session theme)
-;; Show SESSION with palette THEME (`auto', `dark', `light' or `sepia').
+;; Show SESSION (a session, preview buffer, or nil for current preview) with
+;; palette THEME (`auto', `dark', `light' or `sepia').
 ;; Signals `etaf-org-error' on unknown theme names.
 ;;
 ;; Function: etaf-org-cycle-theme (&optional session)

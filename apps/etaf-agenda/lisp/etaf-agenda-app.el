@@ -180,16 +180,61 @@ history.  MOUNT-OPTIONS overrides automatic window fitting when provided."
                           ((etaf-db-error sqlite-error file-error) nil))))))
 
 ;;;###autoload
+(defun etaf-agenda-state (&optional file)
+  "Return a plain read-only snapshot plist of the agenda database.
+Reads the open `*Agenda*' buffer when FILE is nil (or matches its database),
+and otherwise inspects FILE (default `etaf-agenda-database-file') directly.
+Keys are `:file', `:open', `:view', `:query', `:areas', `:projects',
+`:entries' and `:habits'."
+  (let* ((buf (etaf-app-buffer etaf-agenda-buffer-name))
+         (live (or (etaf-agenda--maybe-current)
+                   (and (buffer-live-p buf) (etaf-agenda--maybe-current buf))))
+         (live-file (and live (plist-get (plist-get live :store) :file)))
+         (target (expand-file-name (or file live-file etaf-agenda-database-file)))
+         (use-live (and live live-file (equal (expand-file-name live-file) target)))
+         (plan (and use-live (etaf-agenda-plan live))))
+    (cl-flet ((read-store (store)
+                (let* ((db (etaf-agenda--store-db store))
+                       (containers (etaf-db-select
+                                    db 'containers
+                                    :where '(or (is-null :deleted) (= :deleted 0))
+                                    :order-by '((:sort . asc) (:id . asc))))
+                       (rows (etaf-db-select
+                              db 'entries
+                              :where '(or (is-null :deleted) (= :deleted 0))
+                              :order-by '((:scheduled . asc) (:at . asc) (:id . asc))
+                              :limit 200)))
+                  (list :areas (seq-filter (lambda (c) (equal (plist-get c :kind) "area")) containers)
+                        :projects (seq-filter (lambda (c) (equal (plist-get c :kind) "project")) containers)
+                        :entries (seq-filter (lambda (e) (null (plist-get e :habit_target))) rows)
+                        :habits (seq-filter (lambda (e) (not (null (plist-get e :habit_target)))) rows)))))
+      (let ((data (cond (use-live (read-store (plist-get live :store)))
+                        ((file-exists-p target)
+                         (let ((st (etaf-agenda--store-open target)))
+                           (unwind-protect (read-store st) (etaf-agenda--store-close st))))
+                        (t '(:areas nil :projects nil :entries nil :habits nil)))))
+        (append (list :file target
+                      :open (and use-live t)
+                      :view (and plan (plist-get plan :view))
+                      :query (and plan (plist-get plan :query)))
+                data)))))
+
+;;;###autoload
 (defun etaf-agenda-capture (text)
   "Add one entry from natural-language TEXT and return its title.
 Works both inside an agenda buffer and globally from any Emacs buffer."
   (interactive (list (read-string (etaf-agenda-tr "Capture: "))))
   (let ((trimmed (string-trim (or text ""))))
     (unless (string-empty-p trimmed)
-      (let* ((live-model
-              (or (etaf-agenda--maybe-current)
-                  (when-let* ((buf (etaf-app-buffer etaf-agenda-buffer-name)))
-                    (etaf-agenda--maybe-current buf))))
+      (let* ((local-model (etaf-agenda--maybe-current))
+             (open-model (when-let* ((buf (etaf-app-buffer etaf-agenda-buffer-name)))
+                           (etaf-agenda--maybe-current buf)))
+             (open-file (and open-model (plist-get (plist-get open-model :store) :file)))
+             (live-model (or local-model
+                             (and open-model open-file
+                                  (equal (expand-file-name open-file)
+                                         (expand-file-name etaf-agenda-database-file))
+                                  open-model)))
              (title (if live-model
                         (etaf-agenda--capture live-model trimmed "task")
                       (etaf-agenda--capture-standalone trimmed))))
@@ -210,25 +255,78 @@ Works both inside an agenda buffer and globally from any Emacs buffer."
   (interactive)
   (etaf-agenda-undo (etaf-agenda--current)))
 
+(defun etaf-agenda--ensure-live-model ()
+  "Return open `*Agenda*' model (mounting `*Agenda*' in background if needed)."
+  (or (etaf-agenda--maybe-current)
+      (when-let* ((buf (etaf-app-buffer etaf-agenda-buffer-name))
+                  (m (etaf-agenda--maybe-current buf))
+                  (f (plist-get (plist-get m :store) :file))
+                  ((equal (expand-file-name f)
+                          (expand-file-name etaf-agenda-database-file))))
+        m)
+      (let ((buf (save-window-excursion (etaf-agenda-open))))
+        (etaf-agenda--maybe-current buf))))
+
+(defun etaf-agenda--find-entry-id (model id-or-title)
+  "Resolve active non-habit entry ID matching ID-OR-TITLE in MODEL."
+  (let* ((needle (string-trim (format "%s" (or id-or-title ""))))
+         (entries (plist-get (etaf-agenda--read model) :entries))
+         exact partial)
+    (when (string-empty-p needle)
+      (user-error "Entry ID or title cannot be empty"))
+    (if (gethash needle entries)
+        needle
+      (maphash
+       (lambda (id row)
+         (when (and (or (null (plist-get row :deleted))
+                        (eql (plist-get row :deleted) 0))
+                    (null (plist-get row :habit_target)))
+           (let ((title (or (plist-get row :title) "")))
+             (cond ((equal title needle) (push id exact))
+                   ((string-search needle title) (push id partial))))))
+       entries)
+      (or (car (nreverse exact))
+          (car (nreverse partial))
+          (user-error "No active agenda entry matching %S" needle)))))
+
+;;;###autoload
+(defun etaf-agenda-complete (id-or-title &optional reopen)
+  "Mark active entry matching ID-OR-TITLE `\"done\"' (or `\"open\"' with REOPEN)."
+  (interactive (list (read-string (etaf-agenda-tr "Complete entry (ID or title): "))))
+  (let* ((model (etaf-agenda--ensure-live-model))
+         (id (etaf-agenda--find-entry-id model id-or-title))
+         (status (if reopen "open" "done")))
+    (etaf-agenda-set-status model id status)
+    id))
+
+;;;###autoload
+(defun etaf-agenda-delete (id-or-title)
+  "Soft-delete active entry matching ID-OR-TITLE and return its entry ID."
+  (interactive (list (read-string (etaf-agenda-tr "Delete entry (ID or title): "))))
+  (let* ((model (etaf-agenda--ensure-live-model))
+         (id (etaf-agenda--find-entry-id model id-or-title)))
+    (etaf-agenda-delete-entry model id)
+    id))
+
 ;;;###autoload
 (defun etaf-agenda-add-area (name)
-  "Create a new area named NAME in the current agenda buffer."
+  "Create a new area named NAME in the agenda."
   (interactive (list (read-string (etaf-agenda-tr "New area name: "))))
-  (etaf-agenda-create-area (etaf-agenda--current) name))
+  (etaf-agenda-create-area (etaf-agenda--ensure-live-model) name))
 
 ;;;###autoload
 (defun etaf-agenda-add-project (name &optional goal)
-  "Create a new project named NAME (with optional GOAL) in current agenda."
+  "Create a new project named NAME (with optional GOAL) in the agenda."
   (interactive (list (read-string (etaf-agenda-tr "New project name: "))
                      (read-string (etaf-agenda-tr "Project goal (optional): "))))
-  (etaf-agenda-create-project (etaf-agenda--current) name nil
+  (etaf-agenda-create-project (etaf-agenda--ensure-live-model) name nil
                               (unless (string-empty-p (string-trim (or goal ""))) goal)))
 
 ;;;###autoload
 (defun etaf-agenda-add-stage (name)
   "Create a new stage named NAME in the current project."
   (interactive (list (read-string (etaf-agenda-tr "New stage name: "))))
-  (let* ((model (etaf-agenda--current))
+  (let* ((model (etaf-agenda--ensure-live-model))
          (pid (plist-get (etaf-agenda-plan model) :project)))
     (etaf-agenda-create-stage model pid name)))
 
@@ -236,19 +334,19 @@ Works both inside an agenda buffer and globally from any Emacs buffer."
 (defun etaf-agenda-view-today ()
   "Show the Today page."
   (interactive)
-  (etaf-agenda-set-view (etaf-agenda--current) 'today))
+  (etaf-agenda-set-view (etaf-agenda--ensure-live-model) 'today))
 
 ;;;###autoload
 (defun etaf-agenda-view-calendar ()
   "Show the Calendar page."
   (interactive)
-  (etaf-agenda-set-view (etaf-agenda--current) 'calendar))
+  (etaf-agenda-set-view (etaf-agenda--ensure-live-model) 'calendar))
 
 ;;;###autoload
 (defun etaf-agenda-view-list ()
   "Show the List page."
   (interactive)
-  (let ((model (etaf-agenda--current)))
+  (let ((model (etaf-agenda--ensure-live-model)))
     (etaf-agenda-set-view model 'list)
     (when-let* ((sel (etaf-value (plist-get model :selected))))
       (etaf-agenda--reveal-row sel))))
@@ -257,19 +355,19 @@ Works both inside an agenda buffer and globally from any Emacs buffer."
 (defun etaf-agenda-view-project ()
   "Show the Projects page."
   (interactive)
-  (etaf-agenda-set-view (etaf-agenda--current) 'project))
+  (etaf-agenda-set-view (etaf-agenda--ensure-live-model) 'project))
 
 ;;;###autoload
 (defun etaf-agenda-view-habits ()
   "Show the Habits page."
   (interactive)
-  (etaf-agenda-set-view (etaf-agenda--current) 'habits))
+  (etaf-agenda-set-view (etaf-agenda--ensure-live-model) 'habits))
 
 ;;;###autoload
 (defun etaf-agenda-view-review ()
   "Show the Review page."
   (interactive)
-  (etaf-agenda-set-view (etaf-agenda--current) 'review))
+  (etaf-agenda-set-view (etaf-agenda--ensure-live-model) 'review))
 
 (add-hook 'etaf-agenda--language-change-hook
           (lambda ()

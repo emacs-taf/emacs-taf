@@ -312,21 +312,45 @@ to `etaf-app-open' for tests and scripts pinning viewport dimensions."
          (keys (tabella-build-keys (tabella--build-handlers session actions))))
     (tabella-view-root session keys tabella-help-notes actions)))
 
+(defun tabella-bases (session)
+  "Return detached list of active Base summary plists in SESSION."
+  (let ((snap (etaf-value (plist-get session :snapshot))))
+    (mapcar (lambda (b)
+              (list :id (alist-get 'id b)
+                    :title (alist-get 'title b)
+                    :slug (alist-get 'slug b)
+                    :description (alist-get 'description b)))
+            (seq-remove (lambda (b) (eq (alist-get 'archived b) t))
+                        (plist-get snap :bases)))))
+
+(defun tabella-pages (session)
+  "Return detached list of active Page summary plists in SESSION."
+  (let ((snap (etaf-value (plist-get session :snapshot))))
+    (mapcar (lambda (p)
+              (list :id (plist-get p :id)
+                    :title (plist-get p :title)
+                    :parent-id (plist-get p :parent-id)
+                    :relpath (plist-get p :relpath)))
+            (seq-remove (lambda (p) (plist-get p :archived))
+                        (plist-get snap :pages)))))
+
 (defun tabella-state (session)
   "Return public read-only state snapshot plist of SESSION."
-  (let ((snap (etaf-value (plist-get session :snapshot))))
+  (let ((snap (etaf-value (plist-get session :snapshot)))
+        (bases (tabella-bases session))
+        (pages (tabella-pages session)))
     (list :workspace (alist-get 'name (plist-get snap :workspace))
           :target (etaf-value (plist-get session :target))
           :peek (when-let* ((pk (etaf-value (plist-get session :peek))))
                   (list :record-id (plist-get pk :record-id)
                         :base-id (plist-get pk :base-id)
                         :style (plist-get pk :style)))
-          :pages (length (seq-remove (lambda (p) (plist-get p :archived))
-                                     (plist-get snap :pages)))
-          :bases (length (seq-remove (lambda (b) (eq (alist-get 'archived b) t))
-                                     (plist-get snap :bases)))
+          :pages (length pages)
+          :bases (length bases)
           :records (length (seq-remove (lambda (r) (plist-get r :archived))
                                        (plist-get snap :records)))
+          :base-list bases
+          :page-list pages
           :theme-mode (etaf-value (plist-get session :theme-mode)))))
 
 (defun tabella-destroy (session)
@@ -340,6 +364,10 @@ to `etaf-app-open' for tests and scripts pinning viewport dimensions."
 (defun tabella-create-base (session title &optional description)
   "Create a Base titled TITLE in SESSION and return its ID."
   (tabella-model-create-base session title description))
+
+(defun tabella-add-property (session base-id name &optional type)
+  "Add property column NAME of TYPE (default `\"text\"') to BASE-ID and return key."
+  (tabella-model-add-property session base-id name (or type "text")))
 
 (defun tabella-create-record (session base-id title &optional values)
   "Create a lightweight record in BASE-ID of SESSION and return its ID."

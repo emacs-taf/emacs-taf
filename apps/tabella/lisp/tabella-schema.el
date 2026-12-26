@@ -58,9 +58,16 @@
   (or (alist-get 'properties base) nil))
 
 (defun tabella-schema-find-property (base key)
-  "Find property definition alist with KEY in BASE."
-  (seq-find (lambda (prop) (equal (alist-get 'key prop) key))
-            (tabella-schema-properties base)))
+  "Find property alist matching KEY (key or name) in BASE."
+  (let ((kstr (cond ((stringp key) key)
+                    ((symbolp key) (string-remove-prefix ":" (symbol-name key)))
+                    (t (format "%s" key)))))
+    (or (seq-find (lambda (prop) (equal (alist-get 'key prop) kstr))
+                  (tabella-schema-properties base))
+        (seq-find (lambda (prop)
+                    (and (stringp (alist-get 'name prop))
+                         (string-equal-ignore-case (alist-get 'name prop) kstr)))
+                  (tabella-schema-properties base)))))
 
 (defun tabella-schema-find-option (prop name)
   "Find option alist matching NAME in PROP's options."

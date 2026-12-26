@@ -440,6 +440,32 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
     (tabella-model-navigate model (list :kind 'base :id id))
     id))
 
+(defun tabella-model--lookup-input-value (values prop)
+  "Look up PROP (`key' or `name') in VALUES (alist or plist)."
+  (let* ((k (alist-get 'key prop))
+         (nm (alist-get 'name prop))
+         (candidates (delq nil (list k nm))))
+    (cond
+     ((null values) nil)
+     ((and (consp values) (consp (car values)))
+      (cl-some (lambda ( pair)
+                 (let* ((pk (car pair))
+                        (pstr (cond ((stringp pk) pk)
+                                    ((symbolp pk) (string-remove-prefix ":" (symbol-name pk)))
+                                    (t nil))))
+                   (when (and pstr (cl-some (lambda (c) (string-equal-ignore-case pstr c))
+                                            candidates))
+                     (cons t (cdr pair)))))
+               values))
+     ((listp values)
+      (cl-loop for (pk pv) on values by #'cddr
+               for pstr = (cond ((stringp pk) pk)
+                                ((symbolp pk) (string-remove-prefix ":" (symbol-name pk)))
+                                (t nil))
+               when (and pstr (cl-some (lambda (c) (string-equal-ignore-case pstr c))
+                                       candidates))
+               return (cons t pv))))))
+
 (defun tabella-model-create-record (model base-id title &optional values)
   "Create a record in BASE-ID with normalized VALUES; return its ID."
   (let* ((store (plist-get model :store))
@@ -450,7 +476,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
       (let ((k (alist-get 'key prop)))
         (unless (equal k "title")
           (let* ((sym (intern k))
-                 (provided (assq sym values))
+                 (provided (tabella-model--lookup-input-value values prop))
                  (val (if provided
                           (tabella-schema-normalize-value prop (cdr provided))
                         (tabella-schema-default-value prop))))
@@ -467,18 +493,22 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
          (snap (etaf-value (plist-get model :snapshot)))
          (rec (tabella-model--find-record snap record-id))
          (base (and rec (tabella-model--find-base snap (plist-get rec :base-id))))
-         (prop (and base (tabella-schema-find-property base key))))
+         (kraw (cond ((stringp key) key)
+                     ((symbolp key) (string-remove-prefix ":" (symbol-name key)))
+                     (t (format "%s" key))))
+         (prop (and base (tabella-schema-find-property base kraw)))
+         (kstr (or (and prop (alist-get 'key prop)) kraw)))
     (when rec
-      (let* ((prev-val (if (equal key "title")
+      (let* ((prev-val (if (equal kstr "title")
                            (plist-get rec :title)
-                         (alist-get (intern key) (plist-get rec :values))))
+                         (alist-get (intern kstr) (plist-get rec :values))))
              (norm (if prop (tabella-schema-normalize-value prop value) value)))
         (tabella-model-push-undo
-         model (list :kind 'record-field :id record-id :key key :value prev-val))
-        (if (equal key "title")
+         model (list :kind 'record-field :id record-id :key kstr :value prev-val))
+        (if (equal kstr "title")
             (tabella-store-update-record store record-id :title norm)
           (tabella-store-update-record
-           store record-id :values (list (cons (intern key) norm))))
+           store record-id :values (list (cons (intern kstr) norm))))
         (tabella-model-refresh model)))))
 
 (defun tabella-model-toggle-record-checkbox (model record-id key)

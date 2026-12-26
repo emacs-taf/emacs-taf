@@ -532,11 +532,19 @@ Returns `(VALUE . NEXT-POS)' or nil."
           (puthash true (list mtime today rows) etaf-org-assets--workspace-doc-cache)
           rows)))))
 
+(defun etaf-org-assets--filter-str (val)
+  "Normalize query filter VAL (string, symbol, or list) into a filter string."
+  (cond ((null val) nil)
+        ((stringp val) val)
+        ((symbolp val) (string-remove-prefix ":" (symbol-name val)))
+        ((listp val) (mapconcat #'etaf-org-assets--filter-str val ","))
+        (t (format "%s" val))))
+
 (defun etaf-org-assets--match-query-row (row attrs)
   "Return non-nil when query ROW satisfies filter ATTRS."
-  (let ((todo-want (plist-get attrs :todo))
-        (tags-want (plist-get attrs :tags))
-        (pri-want (plist-get attrs :priority))
+  (let ((todo-want (etaf-org-assets--filter-str (plist-get attrs :todo)))
+        (tags-want (etaf-org-assets--filter-str (plist-get attrs :tags)))
+        (pri-want (etaf-org-assets--filter-str (plist-get attrs :priority)))
         (where-want (plist-get attrs :where))
         (ok t))
     (when (and ok todo-want (not (string-blank-p todo-want)))

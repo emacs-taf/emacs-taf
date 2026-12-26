@@ -30,15 +30,19 @@
   (plist-get (etaf-pomodoro--tokens (etaf-appearance)) :ui-panel-fg))
 
 ;;;###autoload
-(defun etaf-pomodoro-open (&optional minutes)
+(defun etaf-pomodoro-open (&optional minutes start)
   "Open a Pomodoro timer in its own buffer and return the buffer.
 MINUTES is the focus length, `etaf-pomodoro-default-minutes' by default.  The
-timer starts paused; `p' starts or pauses it, `r' resets it, `+' adds five
-minutes, `t' switches the style and `q' closes the window.  An open timer is
-selected instead of creating a second one."
+timer starts paused unless START is non-nil; `p' starts or pauses it, `r'
+resets it, `+' adds five minutes, `t' switches the style and `q' closes the
+window.  An open timer is selected instead of creating a second one."
   (interactive)
   (if-let* ((buffer (etaf-app-buffer etaf-pomodoro--buffer-name)))
-      (progn (pop-to-buffer buffer) buffer)
+      (progn
+        (when (and start (not (plist-get (etaf-pomodoro-state (etaf-app-state buffer)) :running)))
+          (etaf-pomodoro-toggle (etaf-app-state buffer)))
+        (pop-to-buffer buffer)
+        buffer)
     (let* ((session (etaf-pomodoro-create :minutes minutes))
            (view (etaf-pomodoro-view session t))
            (buffer (etaf-app-open etaf-pomodoro--buffer-name view
@@ -49,6 +53,7 @@ selected instead of creating a second one."
                                   :foreground #'etaf-pomodoro--surface-foreground
                                   :on-close (lambda ()
                                               (etaf-pomodoro-stop-session session)))))
+      (when start (etaf-pomodoro-toggle session))
       buffer)))
 
 ;;;###autoload

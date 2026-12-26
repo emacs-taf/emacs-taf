@@ -43,9 +43,11 @@
     (and (listp state) (plist-get state :store) state)))
 
 (defun etaf-agenda--current (&optional model)
-  "Return MODEL or buffer-local agenda model, signaling if not in an agenda."
+  "Return MODEL, buffer-local agenda model, or open `*Agenda*' model."
   (or model
       (etaf-agenda--maybe-current)
+      (when-let* ((buf (etaf-app-buffer etaf-agenda-buffer-name)))
+        (etaf-agenda--maybe-current buf))
       (user-error "%s" (etaf-agenda-tr "Current buffer is not an agenda"))))
 
 (defun etaf-agenda--runtime ()

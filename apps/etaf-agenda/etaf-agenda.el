@@ -60,7 +60,8 @@
 ;; Understands dates anywhere as bounded words (`today', `tomorrow', `fri',
 ;; `next mon', `Dec 20', `今天', `明天', `周五', `下周一', `2026-11-25',
 ;; `12-20', `12月20日'), times (`15:00', `15:00-16:00'), priority (`!1'..`!3',
-;; `P1'..`P3'), tags (`#tag'), area (`@area'), project (`+project'), estimate
+;; `P1'..`P3'), tags (`#tag'), area (`@area' or `@"Area Name"'), project
+;; (`+project' or `+"Project Name"'), estimate
 ;; (`~30m', `~1.5h'), deadline (`due:fri', `截止:周五'), recurrence
 ;; (`repeat:weekly', `every:day', `重复:每周'), habits (`daily', `weekdays',
 ;; `weekly', `3x/week', `每天', `工作日', `每周3次') and leading `- ' (note) or
@@ -90,10 +91,27 @@
 ;;;###autoload (autoload 'etaf-agenda-add-stage "etaf-agenda" nil t)
 ;; Create a new stage named NAME in the current project and return its id.
 ;;
+;; Function: etaf-agenda-complete (id-or-title &optional reopen)
+;;;###autoload (autoload 'etaf-agenda-complete "etaf-agenda" nil t)
+;; Mark active entry matching ID-OR-TITLE `"done"' (or `"open"' when REOPEN is
+;; non-nil) in the live `*Agenda*' buffer or `etaf-agenda-database-file'.
+;;
+;; Function: etaf-agenda-delete (id-or-title)
+;;;###autoload (autoload 'etaf-agenda-delete "etaf-agenda" nil t)
+;; Soft-delete active entry matching ID-OR-TITLE (undoable via
+;; `etaf-agenda-undo-last' when `*Agenda*' is open) and return its entry ID.
+;;
 ;; Function: etaf-agenda-doctor ()
 ;;;###autoload (autoload 'etaf-agenda-doctor "etaf-agenda" nil t)
 ;; Return capability facts about the agenda database as a plist with keys
 ;; `:required', `:optional', `:file', `:directory', `:writable' and `:entries'.
+;;
+;; Function: etaf-agenda-state (&optional file)
+;;;###autoload (autoload 'etaf-agenda-state "etaf-agenda" nil nil)
+;; Return a plain read-only snapshot plist of the agenda database (`:file',
+;; `:open', `:view', `:query', `:areas', `:projects', `:entries', `:habits').
+;; Reads the open `*Agenda*' buffer when FILE is nil (or matches its database),
+;; and otherwise inspects FILE (default `etaf-agenda-database-file') directly.
 ;;
 ;; Function: etaf-agenda-view-today ()
 ;;;###autoload (autoload 'etaf-agenda-view-today "etaf-agenda" nil t)

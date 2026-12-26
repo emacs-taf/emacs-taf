@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 36 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (10 core framework, extension-engine and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `devtools/` (1 incubating developer tool), `manual/` (1 standalone reference-manual package), `apps/` (17 applications plus 4 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 37 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (10 core framework, extension-engine and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `devtools/` (1 incubating developer tool), `manual/` (1 standalone reference-manual package), `apps/` (17 applications plus 5 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -102,8 +102,9 @@ Every package below lives under `core/packages/`, `devtools/`, `manual/`, `apps/
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
 | [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-ui |
 | [tabella](apps/tabella) | Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating) | etaf, etaf-ui, etaf-doc |
+| [etaf-agent](apps/etaf-agent) | Asynchronous multi-task natural-language agent orchestrating ETAF applications via public Elisp APIs (incubating) | etaf, etaf-ui |
 
-> **Archive status:** `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term`, `etaf-web` and `tabella` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `etaf-agent`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term`, `etaf-web` and `tabella` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 
@@ -115,7 +116,7 @@ Games build on [etaf-gamekit](core/packages/etaf-gamekit) or pure ETAF UI and ke
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | Chu He: xiangqi (Chinese chess) against the computer or hot-seat | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | Balatro-inspired text deck-building and scoring roguelike (incubating) | Pure Elisp |
 
-> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-devtools`, `etaf-island`, `etaf-term`, `etaf-web`, `tabella`.
+> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-agent`, `etaf-balatro`, `etaf-devtools`, `etaf-island`, `etaf-term`, `etaf-web`, `tabella`.
 <!-- END:GENERATED:root-packages-en -->
 
 For gamekit development tests, install the required engine backend or run `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11` before `make -C core/packages/etaf-gamekit check`.
@@ -138,7 +139,7 @@ emacs-taf/
 ├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<10 core/installer pkgs>
 ├── devtools/                 # 1 developer tooling package(s) (excluded from core projection)
 ├── manual/                   # 1 standalone reference manual & site package (→ emacs-taf/etaf-manual)
-├── apps/                     # 21 end-user applications (published apps project individually → emacs-taf/<app>)
+├── apps/                     # 22 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools
 ├── tests/tools/              # Unit and regression tests for shared monorepo tooling and installer flows

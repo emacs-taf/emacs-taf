@@ -44,12 +44,13 @@
 ;; Focus length of a session created without :minutes.  Default 25; a positive
 ;; whole number of minutes.
 ;;
-;; Function: etaf-pomodoro-open (&optional minutes)
+;; Function: etaf-pomodoro-open (&optional minutes start)
 ;;;###autoload (autoload 'etaf-pomodoro-open "etaf-pomodoro" nil t)
 ;; Open a timer in its own buffer and return the buffer.
-;; The timer starts paused; `p' starts or pauses it, `r' resets it, `+' adds
-;; five minutes, `t' switches the style and `q' closes the window.  An open
-;; timer is selected instead of creating a second one.  Closing the buffer
+;; The timer starts paused unless START is non-nil; `p' starts or pauses it,
+;; `r' resets it, `+' adds five
+;; minutes, `t' switches the style and `q' closes the window.  An open timer is
+;; selected instead of creating a second one.  Closing the buffer
 ;; stops the tick and drops the session, so the next start begins fresh.
 ;;
 ;; Function: etaf-pomodoro-stop ()
@@ -76,16 +77,18 @@
 ;; host closes its own surface with its own key (a floating panel does), because
 ;; a surface key would consume `q' before the host could act on it.
 ;;
-;; Function: etaf-pomodoro-state (session)
+;; Function: etaf-pomodoro-state (&optional session)
 ;;;###autoload (autoload 'etaf-pomodoro-state "etaf-pomodoro" nil nil)
-;; Return SESSION's public state as a plist.
+;; Return SESSION's (default the open `*ETAF Pomodoro*' session) public state
+;; as a plist.
 ;; The keys are `:remaining' (seconds left), `:total' (seconds the session
 ;; started with), `:running' (non-nil while counting) and `:style'.  Reading
 ;; the state does not change the session.
 ;;
-;; Function: etaf-pomodoro-toggle (session)
+;; Function: etaf-pomodoro-toggle (&optional session)
 ;;;###autoload (autoload 'etaf-pomodoro-toggle "etaf-pomodoro" nil nil)
-;; Start or pause SESSION's countdown and return the new running state.
+;; Start or pause SESSION's (default the open `*ETAF Pomodoro*' session)
+;; countdown and return the new running state.
 ;;
 ;; Function: etaf-pomodoro-reset (session)
 ;;;###autoload (autoload 'etaf-pomodoro-reset "etaf-pomodoro" nil nil)

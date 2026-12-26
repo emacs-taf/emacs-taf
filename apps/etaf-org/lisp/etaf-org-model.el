@@ -321,9 +321,25 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
     (etaf-org--install session contents title)
     session))
 
-(defun etaf-org-state (session)
-  "Return SESSION's state as a detached plist snapshot."
-  (let* ((document (etaf-org--read session :document))
+(defun etaf-org--resolve-session (&optional session)
+  "Resolve SESSION from a session plist, preview buffer/name, or current."
+  (cond
+   ((etaf-org--session-p session) session)
+   ((or (null session) (bufferp session) (stringp session))
+    (let* ((buf (cond ((null session) (current-buffer))
+                      ((bufferp session) session)
+                      (t (get-buffer session))))
+           (st (and (buffer-live-p buf) (etaf-app-state buf))))
+      (if (etaf-org--session-p st)
+          st
+        (signal 'etaf-org-error
+                (list (format "Not an ETAF org session or preview buffer: %S" session))))))
+   (t (signal 'etaf-org-error (list (format "Invalid ETAF org session: %S" session))))))
+
+(defun etaf-org-state (&optional session)
+  "Return SESSION's (or current preview buffer's) state as a detached plist."
+  (let* ((session (etaf-org--resolve-session session))
+         (document (etaf-org--read session :document))
          (counts (copy-sequence (or (plist-get document :counts)
                                     (list :todo 0 :done 0 :deadline 0
                                           :overdue 0 :clock-minutes 0)))))
@@ -374,36 +390,41 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
     (etaf-org--install session (etaf-org--current-text session)))
   session)
 
-(defun etaf-org-refresh (session)
+(defun etaf-org-refresh (&optional session)
   "Re-read and re-parse SESSION's document and return SESSION.
 Clears cached async L1 snapshots and typeset failures so explicit reloads
 always pick up fresh VCS/backlinks/diagram output.  A read failure signals
 `etaf-org-error' and leaves the published document untouched."
-  (etaf-org-assets-clear-session session)
-  (etaf-org-typeset-clear-failed)
-  (etaf-org--install session (etaf-org--current-text session))
-  session)
+  (let ((session (etaf-org--resolve-session session)))
+    (etaf-org-assets-clear-session session)
+    (etaf-org-typeset-clear-failed)
+    (etaf-org--install session (etaf-org--current-text session))
+    session))
 
 (defun etaf-org-set-theme (session theme)
-  "Show SESSION with palette THEME (`auto', `dark', `light', `sepia' or family)."
-  (unless (etaf-doc-theme-valid-p theme)
-    (signal 'etaf-org-error
-            (list (format "Unknown org theme: %S" theme))))
-  (let ((face-p (memq theme '(auto native))))
-    (etaf-batch
-      (etaf-org--write session :theme-mode theme)
-      (etaf-org--write session :theme
-                       (if (eq theme 'auto) (etaf-appearance) theme))
-      (etaf-org--write session :theme-source
-                       (if face-p 'frame 'palette))))
-  (etaf-org--republish-theme session)
-  session)
+  "Show SESSION (or preview buffer) with palette THEME (`auto', `dark', etc.)."
+  (let ((session (etaf-org--resolve-session session)))
+    (unless (etaf-doc-theme-valid-p theme)
+      (signal 'etaf-org-error
+              (list (format "Unknown org theme: %S" theme))))
+    (let ((face-p (memq theme '(auto native))))
+      (etaf-batch
+        (etaf-org--write session :theme-mode theme)
+        (etaf-org--write session :theme
+                         (if (eq theme 'auto) (etaf-appearance) theme))
+        (etaf-org--write session :theme-source
+                         (if face-p 'frame 'palette))))
+    (etaf-org--republish-theme session)
+    (when (buffer-live-p (plist-get session :buffer))
+      (etaf-org--flush session))
+    session))
 
 (defun etaf-org-query-tasks (session &optional filter)
   "Return structured task/section rows from SESSION matching optional FILTER plist.
 FILTER supports `:scope' (`file' or `workspace'), `:todo', `:tags', `:priority',
 `:where', `:sort' (`deadline', `scheduled', `priority', `title') and `:limit'."
-  (let* ((doc (etaf-org--read session :document))
+  (let* ((session (etaf-org--resolve-session session))
+         (doc (etaf-org--read session :document))
          (res (etaf-org-assets--compute-org-query session doc (or filter nil))))
     (if (plist-get res :ok)
         (copy-tree (plist-get res :rows))

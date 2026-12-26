@@ -44,6 +44,13 @@
       "repo": "emacs-taf/etaf-agenda",
       "url": "https://github.com/emacs-taf/etaf-agenda.git"
     },
+    "etaf-agent": {
+      "path": "apps/etaf-agent",
+      "role": "application",
+      "status": "incubating",
+      "branch": "main",
+      "url": "https://github.com/emacs-taf/emacs-taf.git"
+    },
     "etaf-balatro": {
       "path": "games/etaf-balatro",
       "role": "game",

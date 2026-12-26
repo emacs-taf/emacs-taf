@@ -177,6 +177,10 @@
     "tabella": {
       "en": "Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating)",
       "zh": "本地优先文档页与结构化数据库工作台（SQLite FTS5 索引，孵化中）"
+    },
+    "etaf-agent": {
+      "en": "Asynchronous multi-task natural-language agent orchestrating ETAF applications via public Elisp APIs (incubating)",
+      "zh": "异步多任务自然语言 Agent，基于公开 Elisp 接口后台并发编排全生态应用（孵化中）"
     }
   },
   "core_order": [
@@ -215,7 +219,8 @@
     "etaf-translate",
     "etaf-island",
     "etaf-term",
-    "tabella"
+    "tabella",
+    "etaf-agent"
   ],
   "game_order": [
     "etaf-tanks",

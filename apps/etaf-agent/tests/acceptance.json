@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "load_path": [
+    ".",
+    "lisp",
+    "tests",
+    "../etaf",
+    "../etaf-ui",
+    "../ebox",
+    "../ekp",
+    "../ecss"
+  ],
+  "support": []
+}
