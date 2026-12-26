@@ -666,7 +666,7 @@ def main():
             for name, entry in registry.items():
                 if not workspace_layout.package_path(workspace, name).is_dir():
                     clone_provider(entry['url'], workspace / name)
-        # Discover ALL packages across core/packages/, incubating/, apps/, games/
+        # Discover ALL packages across core/packages/, devtools/, manual/, apps/, games/
         # (no longer restricted to the legacy subset in api-workspace.json).
         discovered = workspace_layout.package_dirs(workspace)
         if not discovered:

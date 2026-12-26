@@ -124,20 +124,23 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 | 包 | 职责 |
 | --- | --- |
 | [`ecss`](https://github.com/emacs-taf/etaf/tree/main/packages/ecss) | CSS 级联样式引擎：选择器、优先级、自定义属性与计算样式。 |
+| [`ekp`](https://github.com/emacs-taf/etaf/tree/main/packages/ekp) | Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块。 |
 | [`ebox`](https://github.com/emacs-taf/etaf/tree/main/packages/ebox) | Box / Flex / Grid 布局、渲染与增量 buffer 发布引擎。 |
-| [`etaf-ui`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ui) | 官方 Component 目录：Button、Checkbox、Label、Panel 和 DataGrid。 |
-| [`etaf-db`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-db) | 数据库后端包，目前提供 SQLite；Data Controller 仍属于 ETAF core。 |
-| [`etaf-posframe`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-posframe) | 任意 ETAF View 的浮动子 frame 面板宿主。 |
-| [`etaf-ext`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ext) | 通用扩展引擎、权限门禁与扩展管理中心。 |
+| [`etaf-ui`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ui) | 官方 UI 组件库（`etaf-ui-*`）：按钮、表单、面板、表格、导航与窗口壳。 |
+| [`etaf-media`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-media) | 原生视频播放、GPU 硬件层、音频伴随与媒体卡片组件。 |
+| [`etaf-doc`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-doc) | 共享 Markdown、QuickJS Mermaid/MathJax、工作区资产与书刊组件。 |
+| [`etaf-ext`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ext) | 通用扩展引擎、内置划线批注与矢量导出、扩展管理中心。 |
+| [`etaf-gamekit`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-gamekit) | 游戏定义、多实例与 Godot / OpenSpiel 桥接。 |
+| [`etaf-install`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-install) | 官方 `package.el` 安装器、能力诊断与原生模块管理。 |
 
-没有单独需要安装的 `etaf-data`：Data 是 ETAF 核心能力。也没有笼统的 `etaf-adapters` 包：其他数据库、服务、文件或 ORM 应使用明确名称的具体 Data Source 包实现同一契约。
+数据控制器、SQLite 持久化（`etaf-db-*`）、动画与浮动子 frame 面板宿主（`etaf-posframe-*`）均已内置于 `etaf` 并按需懒加载，无需单独安装 `etaf-data`、`etaf-db` 或 `etaf-posframe`。
 
 ## 源码开发
 
 源码开发时克隆 [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)，把 `packages/` 下的 `ecss`、`ebox` 与 `etaf` 加入 `load-path`。ETAF 直接声明 ECSS 依赖，以便主题解析保留延迟层叠值。ETAF 使用 Ebox 作为保留节点、布局、焦点、输入和 buffer 引擎；应用只使用 ETAF 公共 API。
 
 ```elisp
-(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf"))
+(dolist (pkg '("ecss" "ebox" "etaf"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf)
 ```
@@ -150,7 +153,7 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 make check EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
 ```
 
-核心门禁会编译实现、运行 core 与 Data 测试，并检查文档和 API 边界。还应在同级 `etaf-ui` 与 `etaf-db` 包目录分别运行 `make check`；它们都不会被 core facade 自动加载。
+核心门禁会编译实现、运行 core 与 Data 测试，并检查文档和 API 边界。还可在同级 `etaf-ui` 等包目录分别运行 `make check`；它们都不会被 core facade 自动加载。
 
 
 

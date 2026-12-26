@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 36 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（10 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 36 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（10 个核心框架、扩展引擎与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`devtools/`（1 个孵化开发工具）、`manual/`（1 个独立参考手册与官网包）、`apps/`（17 个应用及 4 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -47,7 +47,7 @@
 
 ## 本 Monorepo 包含的包
 
-下列全部包都位于本仓库 `core/packages/`、`libs/`、`apps/` 或 `games/` 目录并登记在 [workspace.json](workspace.json) 中。
+下列全部包都位于本仓库 `core/packages/`、`devtools/`、`manual/`、`apps/` 或 `games/` 目录并登记在 [workspace.json](workspace.json) 中。
 
 <!-- BEGIN:GENERATED:root-packages-zh -->
 ### 框架核心（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）
@@ -65,24 +65,17 @@
 | [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
 
-### 通用扩展（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）
-
-构建在 [etaf-ext](core/packages/etaf-ext) 之上，为任意 ETAF 视图与应用提供通用增强能力：
-
-| 扩展 | 职责 | 框架依赖 |
-| --- | --- | --- |
-
 ### 参考手册与官网（`manual/`）
 
 | 包名 | 职责 | 框架依赖 |
 | --- | --- | --- |
 | [etaf-manual](https://github.com/emacs-taf/etaf-manual) | 核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top> | etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media |
 
-### 孵化包（`incubating/`，仅保留在 Monorepo）
+### 开发工具（`devtools/`）
 
 | 包名 | 职责 | 框架依赖 |
 | --- | --- | --- |
-| [etaf-devtools](incubating/etaf-devtools) | ETAF buffer 实时盒树检查器、悬浮拾取器与诊断浮层（孵化中） | etaf、etaf-ui |
+| [etaf-devtools](devtools/etaf-devtools) | ETAF buffer 实时盒树检查器、悬浮拾取器与诊断浮层（孵化中） | etaf、etaf-ui |
 
 ### 应用（`apps/`）
 
@@ -122,7 +115,7 @@
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | 楚河：中国象棋人机对战或同机双人对弈 | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | 受 Balatro 启发的纯文本牌组构筑计分 Roguelike（孵化中） | Pure Elisp |
 
-> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`etaf-balatro`、`etaf-devtools`、`etaf-island`、`etaf-term`、`tabella`。
+> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`etaf-balatro`、`etaf-devtools`、`etaf-island`、`etaf-term`、`etaf-web`、`tabella`。
 <!-- END:GENERATED:root-packages-zh -->
 
 开发时运行完整 `make -C core/packages/etaf-gamekit check` 前，先安装所选引擎后端或执行 `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11`。
@@ -146,8 +139,8 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<10 个框架/扩展/安装器包>
-├── incubating/               # 1 个仅保留在 Monorepo 的孵化包（不进入核心投影）
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<10 个核心框架/扩展引擎/安装器包>
+├── devtools/                 # 1 个开发调试工具包（独立于核心投影）
 ├── manual/                   # 1 个独立中英双语参考手册与官网包（→ emacs-taf/etaf-manual）
 ├── apps/                     # 21 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
@@ -162,8 +155,8 @@ emacs-taf/
 
 - **统一开发与 PR 入口**：横跨框架底包与上层应用的改动只需在 `emacs-taf/emacs-taf` 提交单个原子 PR。
 - **分层自动只读投影**：
-  - `core/` 自动投影到 **[emacs-taf/etaf](https://github.com/emacs-taf/etaf)**，对外提供一个包含全部核心框架、扩展、安装器与参考手册包的纯净核心仓库。
-  - `libs/`、`apps/` 与 `games/` 下已对外发布的产品各自自动投影到独立仓库（`https://github.com/emacs-taf/<包名>`），投影仓统一关闭 PR 以防止历史分叉。
+  - `core/` 自动投影到 **[emacs-taf/etaf](https://github.com/emacs-taf/etaf)**，对外提供一个包含全部核心框架、通用扩展引擎与安装器包的纯净核心仓库。
+  - `manual/`、`apps/` 与 `games/` 下已对外发布的产品各自自动投影到独立仓库（`https://github.com/emacs-taf/<包名>`），投影仓统一关闭 PR 以防止历史分叉。
 - **源码包管理器安装（`straight.el` / `elpaca`）**：优先使用官方 ELPA 源（`https://etaf.top/packages/`），也可直接从本 Monorepo 按 `:files ("core/packages/<pkg>/*")` 或 `:files ("apps/<app>/*")` 切片安装。
 
 ## 开发与贡献

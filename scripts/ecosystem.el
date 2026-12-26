@@ -35,7 +35,7 @@
   "Workspace packages in dependency order; unlisted packages load last.")
 
 (defconst etaf-ecosystem--containers
-  '("core/packages" "incubating" "manual" "apps" "games" "packages")
+  '("core/packages" "devtools" "manual" "apps" "games" "packages")
   "Monorepo package container directories searched as a fallback.")
 
 (defun etaf-ecosystem--package-paths ()

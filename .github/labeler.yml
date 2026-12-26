@@ -8,10 +8,10 @@
       - any-glob-to-any-file:
           - "manual/**"
 
-"layer:incubating":
+"layer:devtools":
   - changed-files:
       - any-glob-to-any-file:
-          - "incubating/**"
+          - "devtools/**"
 
 "layer:apps":
   - changed-files:
@@ -62,7 +62,7 @@
       - any-glob-to-any-file: ["core/packages/etaf-ext/**"]
 "pkg:etaf-devtools":
   - changed-files:
-      - any-glob-to-any-file: ["incubating/etaf-devtools/**"]
+      - any-glob-to-any-file: ["devtools/etaf-devtools/**"]
 "pkg:etaf-doc":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-doc/**"]

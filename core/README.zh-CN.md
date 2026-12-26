@@ -3,7 +3,7 @@
 [English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/) · [赞助支持](https://etaf.top/zh-cn/sponsor/)
 
 <!-- BEGIN:GENERATED:core-overview-zh -->
-> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 10 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
+> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 10 个已发布的核心框架包、通用扩展引擎与官方安装器。
 >
 > 提交代码与 Pull Request 请统一前往 **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**。
 <!-- END:GENERATED:core-overview-zh -->
@@ -47,11 +47,6 @@
 | [`etaf-ext`](packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 |
 | [`etaf-gamekit`](packages/etaf-gamekit) | 游戏定义、多实例与 Godot / OpenSpiel 桥接 |
 | [`etaf-install`](packages/etaf-install) | 官方 `package.el` 安装器、环境体检、预编译原生模块与包管理 |
-
-### 通用扩展
-
-| 扩展名 | 说明 |
-| --- | --- |
 <!-- END:GENERATED:core-packages-zh -->
 
 ## 参与贡献

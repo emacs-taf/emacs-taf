@@ -124,20 +124,23 @@ All core framework packages live together under `packages/` in [`emacs-taf/etaf`
 | Package | Role |
 | --- | --- |
 | [`ecss`](https://github.com/emacs-taf/etaf/tree/main/packages/ecss) | CSS cascade engine: selectors, specificity, custom properties and computed styles. |
+| [`ekp`](https://github.com/emacs-taf/etaf/tree/main/packages/ekp) | Knuth–Plass paragraph line breaking, with optional prebuilt C module. |
 | [`ebox`](https://github.com/emacs-taf/etaf/tree/main/packages/ebox) | Box, Flex and Grid layout, rendering and incremental buffer publication. |
-| [`etaf-ui`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ui) | Official Component catalog: Button, Checkbox, Label, Panel, and DataGrid. |
-| [`etaf-db`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-db) | Database backend package, currently providing SQLite; the Data Controller remains in ETAF core. |
-| [`etaf-posframe`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-posframe) | Floating child-frame panels for any ETAF View. |
-| [`etaf-ext`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ext) | Universal extension engine, permission gating and Extension Manager. |
+| [`etaf-ui`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ui) | Official UI Component catalog (`etaf-ui-*`): buttons, forms, panels, tables, navigation and window shells. |
+| [`etaf-media`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-media) | Native video playback, GPU overlay, audio sidecar and media cards. |
+| [`etaf-doc`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-doc) | Shared Markdown, QuickJS Mermaid/MathJax, asset caches and editorial widgets. |
+| [`etaf-ext`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-ext) | Universal extension engine, built-in highlighter/exporter and Extension Manager. |
+| [`etaf-gamekit`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-gamekit) | Game definitions, independent instances and Godot / OpenSpiel bridges. |
+| [`etaf-install`](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-install) | Official `package.el` installer, capability doctor and native module manager. |
 
-There is no separate `etaf-data` install: Data is a core ETAF capability. There is no generic `etaf-adapters` package: other databases, services, files, or ORMs should provide concrete Data Source packages with explicit names.
+Data controllers, SQLite persistence (`etaf-db-*`), animations and floating child-frame panels (`etaf-posframe-*`) are built directly into `etaf` and autoloaded on demand; there are no separate `etaf-data`, `etaf-db` or `etaf-posframe` installs.
 
 ## Source development
 
 For checkout-based development, clone [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) and add `ecss`, `ebox` and `etaf` from `packages/` to `load-path`. ETAF declares ECSS directly to preserve deferred cascade values when resolving Theme tokens. ETAF uses Ebox as its retained node, layout, focus, input and buffer engine; applications stay on ETAF public APIs.
 
 ```elisp
-(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf"))
+(dolist (pkg '("ecss" "ebox" "etaf"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf)
 ```
@@ -150,7 +153,7 @@ Run the complete local gate:
 make check EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
 ```
 
-The core gate byte-compiles the implementation, runs the core and Data tests, and checks documentation/API boundaries. Run `make check` in the sibling `etaf-ui` and `etaf-db` package directories for their independent gates; none is loaded by the core facade.
+The core gate byte-compiles the implementation, runs the core and Data tests, and checks documentation/API boundaries. Run `make check` in sibling package directories such as `etaf-ui` for their independent gates; none is loaded by the core facade.
 
 
 

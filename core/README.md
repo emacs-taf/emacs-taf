@@ -3,7 +3,7 @@
 [中文说明](README.zh-CN.md) · [Documentation](https://etaf.top) · [Monorepo](https://github.com/emacs-taf/emacs-taf) · [Package Archive](https://etaf.top/packages/) · [Sponsor](https://etaf.top/sponsor/)
 
 <!-- BEGIN:GENERATED:core-overview-en -->
-> **Read-only core projection.** This repository aggregates all 10 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
+> **Read-only core projection.** This repository aggregates all 10 published ETAF core framework packages, the universal extension engine and the official installer from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
 >
 > Please submit all pull requests to **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**.
 <!-- END:GENERATED:core-overview-en -->
@@ -47,11 +47,6 @@ Or add the subdirectories under `packages/` of this checkout directly to `load-p
 | [`etaf-ext`](packages/etaf-ext) | Universal extension engine, lifecycle manager and host hooks |
 | [`etaf-gamekit`](packages/etaf-gamekit) | Game definitions, independent instances and Godot / OpenSpiel bridges |
 | [`etaf-install`](packages/etaf-install) | Official `package.el` installer, capability doctor, native module manager and package manager |
-
-### Universal Extensions
-
-| Extension | Description |
-| --- | --- |
 <!-- END:GENERATED:core-packages-en -->
 
 ## Contributing

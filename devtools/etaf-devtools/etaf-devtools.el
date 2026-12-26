@@ -19,7 +19,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-devtools) after adding this repository
-;; and its providers (`etaf', `etaf-ui', `etaf-posframe', `ebox', `ecss') to
+;; and its providers (`etaf', `etaf-ui', `ebox', `ecss') to
 ;; `load-path'.  Only the interfaces listed below are supported for consumers.
 ;; All unlisted symbols and files under `lisp/' are internal.  This Commentary
 ;; is the authoritative export list; docs/manual.md contains workflows.

@@ -240,7 +240,6 @@ against the installed backend. From a source checkout beside `etaf`:
 cd etaf-ncm
 emacs -Q -L ../etaf/packages/ecss -L ../etaf/packages/ebox \
   -L ../etaf/packages/etaf -L ../etaf/packages/etaf-ui \
-  -L ../etaf/packages/etaf-db \
   -L . -l examples/etaf-ncm-demo.el -f etaf-ncm-demo-open
 ```
 

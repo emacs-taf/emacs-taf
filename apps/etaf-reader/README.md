@@ -2,7 +2,7 @@
 
 ETAF Reader is a local ebook reader for Emacs. It scans a library directory for
 EPUB, TXT, Markdown, HTML, FB2 and PDF files, imports them into one SQLite
-library through [ETAF DB](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-db), and reads
+library through [ETAF](https://github.com/emacs-taf/etaf)'s built-in `etaf-db` SQLite layer, and reads
 them with an adaptive paged or scrolling layout built from
 [ETAF](https://github.com/emacs-taf/etaf) and
 [Ebox](https://github.com/emacs-taf/etaf/tree/main/packages/ebox): select text with the mouse or the

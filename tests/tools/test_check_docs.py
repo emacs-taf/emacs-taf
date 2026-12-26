@@ -45,12 +45,18 @@ class CheckDocsTests(unittest.TestCase):
                 "```elisp\n(etaf-open\n```\n",
                 encoding="utf-8",
             )
+            (root / "doc-coupling.json").write_text(
+                '{"schema": 1, "rules": [{"id": "stale-manual", "watch": ["missing/*.el"], "docs": ["gone/doc.md"]}]}',
+                encoding="utf-8",
+            )
             errors = "\n".join(DOCS.check_docs(root))
             self.assertIn("missing .github/workflows/missing.yml", errors)
             self.assertIn("broken same-file heading anchor #no-such-heading", errors)
             self.assertIn("retired per-core-package git clone URL", errors)
             self.assertIn("internal symbol `etaf--secret`", errors)
             self.assertIn("unclosed '('", errors)
+            self.assertIn("rule `stale-manual` `watch` glob `missing/*.el` matches no files", errors)
+            self.assertIn("rule `stale-manual` `docs` path `gone/doc.md` does not exist", errors)
 
 
 if __name__ == "__main__":

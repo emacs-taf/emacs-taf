@@ -38,7 +38,7 @@ The session holds four reactive refs (seconds left, full length, running, style)
 The View is mountable in any host:
 
 ```elisp
-(require 'etaf-posframe)
+(require 'etaf)
 (etaf-posframe-register-app
  'pomodoro :title "≡ 番茄钟"
  :create #'etaf-pomodoro-create :view #'etaf-pomodoro-view

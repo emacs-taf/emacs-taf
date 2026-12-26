@@ -2,8 +2,9 @@
 """Unified monorepo layout and projection discovery for Emacs TAF.
 
 Supports both the layered monorepo layout:
-  - core/packages/<pkg>  (core framework, extensions, installer, manual)
-  - incubating/<pkg>     (monorepo-only incubating framework/tooling packages)
+  - core/packages/<pkg>  (core framework, extensions, installer)
+  - devtools/<pkg>       (developer tools and runtime inspectors)
+  - manual/<pkg>         (reference manual and documentation site)
   - apps/<pkg>           (end-user applications)
   - games/<pkg>          (games)
 
@@ -18,7 +19,7 @@ import re
 ERT_DEFTEST_RE = re.compile(r'^\(ert-deftest\s+([^\s()]+)', re.M)
 ERT_NAME_RE = re.compile(r'[a-zA-Z][a-zA-Z0-9-]+')
 
-LAYERED_CONTAINERS = ("core/packages", "incubating", "manual", "apps", "games")
+LAYERED_CONTAINERS = ("core/packages", "devtools", "manual", "apps", "games")
 LEGACY_CONTAINER = "packages"
 
 
@@ -100,13 +101,14 @@ def container_root(pkg_root: Path) -> Path | None:
 
     Matches:
       - <monorepo>/core/packages/<pkg>
-      - <monorepo>/incubating/<pkg>
+      - <monorepo>/devtools/<pkg>
+      - <monorepo>/manual/<pkg>
       - <monorepo>/apps/<pkg>
       - <monorepo>/games/<pkg>
       - <monorepo>/packages/<pkg>
     """
     pkg = Path(pkg_root).resolve()
-    if (pkg.parent.name in ("incubating", "manual", "apps", "games", LEGACY_CONTAINER)
+    if (pkg.parent.name in ("devtools", "manual", "apps", "games", LEGACY_CONTAINER)
             and (pkg.parent.parent / "workspace.json").is_file()):
         return pkg.parent.parent
     if (pkg.parent.name == "packages"

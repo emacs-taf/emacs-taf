@@ -639,7 +639,7 @@ def _ring_metadata(root, units):
             rel = unit.root.resolve().relative_to(root).as_posix()
             if rel.startswith(('apps/', 'games/', 'manual/')):
                 rings[name] = 4
-            elif rel.startswith('incubating/'):
+            elif rel.startswith('devtools/'):
                 rings[name] = 3
             else:
                 rings[name] = 4

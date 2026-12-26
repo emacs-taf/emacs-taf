@@ -41,5 +41,5 @@
 ## 验证
 
 ```sh
-make -C incubating/etaf-devtools check
+make -C devtools/etaf-devtools check
 ```

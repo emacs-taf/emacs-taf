@@ -200,7 +200,7 @@ backend. From a source checkout beside `etaf`:
 cd etaf-weread
 emacs -Q -L ../etaf/packages/ecss -L ../etaf/packages/ebox \
   -L ../etaf/packages/etaf -L ../etaf/packages/etaf-ui \
-  -L ../etaf/packages/etaf-db -L . -l examples/etaf-weread-demo.el -f etaf-weread-demo-open
+  -L . -l examples/etaf-weread-demo.el -f etaf-weread-demo-open
 ```
 
 ## Documentation

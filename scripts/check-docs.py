@@ -12,6 +12,7 @@ Checks:
      flags in apps/games).
   5. Layer-2 Markdown `elisp` code block balanced syntax and public-symbol
      liveness against `scripts/check-api.py`'s public API index.
+  6. `doc-coupling.json` watch/docs paths and globs match existing files.
 """
 from __future__ import annotations
 
@@ -254,9 +255,37 @@ def _local_block_definitions(code: str) -> set[str]:
     return local
 
 
+def check_doc_coupling(root: Path) -> list[str]:
+    """Verify every watch/docs pattern in doc-coupling.json matches existing files."""
+    cfg_path = root / "doc-coupling.json"
+    if not cfg_path.is_file():
+        return []
+    import json
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"doc-coupling.json:1: invalid JSON: {exc}"]
+    errs: list[str] = []
+    for rule in data.get("rules") or []:
+        if not isinstance(rule, dict):
+            continue
+        rid = rule.get("id") or "<unnamed>"
+        for field in ("watch", "docs"):
+            for pat in rule.get(field) or []:
+                if not isinstance(pat, str) or not pat.strip():
+                    errs.append(f"doc-coupling.json: rule `{rid}` has empty `{field}` pattern")
+                    continue
+                if any(ch in pat for ch in "*?["):
+                    if not any(root.glob(pat)):
+                        errs.append(f"doc-coupling.json: rule `{rid}` `{field}` glob `{pat}` matches no files")
+                elif not (root / pat).exists():
+                    errs.append(f"doc-coupling.json: rule `{rid}` `{field}` path `{pat}` does not exist")
+    return errs
+
+
 def check_docs(root: Path) -> list[str]:
     root = Path(root).resolve()
-    errors: list[str] = []
+    errors: list[str] = check_doc_coupling(root)
     workflows_dir = root / ".github" / "workflows"
     anchor_cache: dict[Path, set[str]] = {}
     manuscript = root / "manual" / "etaf-manual"

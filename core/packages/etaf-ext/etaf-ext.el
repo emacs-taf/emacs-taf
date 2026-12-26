@@ -19,7 +19,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-ext) after adding this repository,
-;; ETAF, ETAF UI, ETAF Posframe, Ebox and ECSS roots to `load-path'.
+;; ETAF, ETAF UI, Ebox and ECSS roots to `load-path'.
 ;; Only the interfaces listed below are supported for use by other packages.
 ;; All unlisted symbols and implementation features are internal, including
 ;; names without a double hyphen.  Do not require files below lisp/ from

@@ -16,7 +16,7 @@ ETAF Web compiles HTML web pages into the text-level intermediate language accep
 ## Installation
 
 <!-- BEGIN:GENERATED:pkg-install-en:etaf-web -->
-> `etaf-web` is maintained in the monorepo (not yet published to the ELPA archive). Install from a source checkout of [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf) (or [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) + this package):
+> `etaf-web` is currently incubating in the monorepo. Install from a source checkout of [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf) (or [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) + this package):
 
 ```elisp
 (dolist (pkg '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-media" "etaf-doc"))

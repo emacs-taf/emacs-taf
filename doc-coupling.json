@@ -9,8 +9,8 @@
         "scripts/dev-autoloads.py"
       ],
       "docs": [
-        "core/packages/etaf-manual/book/en/applications.md",
-        "core/packages/etaf-manual/book/zh-CN/applications.md"
+        "manual/etaf-manual/book/en/applications.md",
+        "manual/etaf-manual/book/zh-CN/applications.md"
       ]
     },
     {
@@ -34,12 +34,14 @@
       "description": "Theme token definitions, host theme derivation engine, and reactive theme context",
       "watch": [
         "core/packages/etaf-ui/lisp/etaf-ui-style.el",
-        "core/packages/etaf-ui/lisp/etaf-ui-host-theme.el",
+        "core/packages/etaf/lisp/etaf-color.el",
+        "core/packages/etaf/lisp/etaf-host-theme.el",
+        "core/packages/etaf/lisp/etaf-dual-theme.el",
         "core/packages/etaf/lisp/etaf-context.el"
       ],
       "docs": [
-        "core/packages/etaf-manual/book/en/component-styles-and-themes.md",
-        "core/packages/etaf-manual/book/zh-CN/component-styles-and-themes.md"
+        "manual/etaf-manual/book/en/component-styles-and-themes.md",
+        "manual/etaf-manual/book/zh-CN/component-styles-and-themes.md"
       ]
     },
     {
@@ -47,15 +49,15 @@
       "description": "Core package root entries (versions and Commentary APIs) and reference manual manifest",
       "watch": [
         "core/packages/*/*.el",
-        "core/packages/etaf-manual/book/book.json"
+        "manual/etaf-manual/book/book.json"
       ],
       "docs": [
-        "core/packages/etaf-manual/book/en/introduction.md",
-        "core/packages/etaf-manual/book/zh-CN/introduction.md",
-        "core/packages/etaf-manual/book/en/versions-and-migration.md",
-        "core/packages/etaf-manual/book/zh-CN/versions-and-migration.md",
-        "core/packages/etaf-manual/book/en/module-map.md",
-        "core/packages/etaf-manual/book/zh-CN/module-map.md"
+        "manual/etaf-manual/book/en/introduction.md",
+        "manual/etaf-manual/book/zh-CN/introduction.md",
+        "manual/etaf-manual/book/en/versions-and-migration.md",
+        "manual/etaf-manual/book/zh-CN/versions-and-migration.md",
+        "manual/etaf-manual/book/en/module-map.md",
+        "manual/etaf-manual/book/zh-CN/module-map.md"
       ]
     }
   ]

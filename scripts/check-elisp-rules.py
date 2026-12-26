@@ -363,7 +363,7 @@ def _collect_pkg_cycles(root: pathlib.Path,
 def _collect_backend_leaks(root: pathlib.Path) -> dict[str, int]:
     """Return {rel_path: leak_count} for personal paths/proxy leaks in backends/."""
     out: dict[str, int] = {}
-    for layer in ("core/packages", "apps", "games", "incubating", "manual"):
+    for layer in ("core/packages", "apps", "games", "devtools", "manual"):
         base = root / layer
         if not base.is_dir():
             continue
@@ -992,7 +992,7 @@ def check_runtime_ast(
     pkg_name = None
     if len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages":
         pkg_name = parts[2]
-    elif len(parts) >= 3 and parts[0] in ("apps", "games", "incubating", "manual", "libs"):
+    elif len(parts) >= 3 and parts[0] in ("apps", "games", "devtools", "manual", "libs"):
         pkg_name = parts[1]
     if pkg_name:
         prefix = pkg_name + "-"
@@ -1088,7 +1088,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
         parts = pathlib.PurePosixPath(rel).parts
         is_runtime = (
             (len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages" and (len(parts) == 4 or parts[3] == "lisp"))
-            or (len(parts) >= 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
+            or (len(parts) >= 3 and parts[0] in ("devtools", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
         )
         if is_runtime:
             is_app_or_game = parts[0] in ("apps", "games")
@@ -1105,7 +1105,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
             )
             is_pkg_entry = (
                 (len(parts) == 4 and parts[0] == "core" and parts[1] == "packages")
-                or (len(parts) == 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games"))
+                or (len(parts) == 3 and parts[0] in ("devtools", "manual", "libs", "apps", "games"))
             )
             if is_pkg_entry:
                 violations.extend(check_autoload_interactive(root, p))
@@ -1174,7 +1174,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
             parts = pathlib.PurePosixPath(rel).parts
             is_rt = (
                 (len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages" and (len(parts) == 4 or parts[3] == "lisp"))
-                or (len(parts) >= 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
+                or (len(parts) >= 3 and parts[0] in ("devtools", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
             )
             if is_rt:
                 runtime_parsed.append((rel, parse(tokenize(text))))

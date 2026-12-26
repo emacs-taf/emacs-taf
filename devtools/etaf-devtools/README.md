@@ -17,7 +17,7 @@ Interactive runtime inspector and developer tools for any mounted [ETAF](https:/
 ## Prerequisites
 
 - Emacs 29.1 or newer
-- `etaf` (>= 0.3.6), `etaf-ui` (>= 0.3.4) and `etaf-posframe` (>= 0.3.0)
+- `etaf` (>= 0.3.27) and `etaf-ui` (>= 0.3.22)
 
 ## Minimal Example
 
@@ -46,5 +46,5 @@ Interactive runtime inspector and developer tools for any mounted [ETAF](https:/
 ## Validation
 
 ```sh
-make -C incubating/etaf-devtools check
+make -C devtools/etaf-devtools check
 ```

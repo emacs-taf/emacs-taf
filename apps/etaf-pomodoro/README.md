@@ -64,7 +64,7 @@ git clone https://github.com/emacs-taf/etaf-pomodoro.git
 Register the same timer as a floating panel:
 
 ```elisp
-(require 'etaf-posframe)
+(require 'etaf)
 (etaf-posframe-register-app
  'pomodoro :title "≡ 番茄钟"
  :create #'etaf-pomodoro-create :view #'etaf-pomodoro-view
