@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.4.10
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
+;; Version: 0.4.11
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.28") (etaf-ui "0.3.23"))
 ;; Keywords: mail
 ;; URL: https://github.com/emacs-taf/maillist
 

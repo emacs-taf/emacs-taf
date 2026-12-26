@@ -2,9 +2,9 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.3.22
+;; Version: 0.3.23
 ;; Keywords: ui, convenience
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.28"))
 ;; URL: https://github.com/emacs-taf/etaf
 
 ;;; Commentary:

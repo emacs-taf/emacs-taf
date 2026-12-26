@@ -2,8 +2,8 @@
 ;;; etaf-gamekit.el --- Framework for games with native ETAF presentation
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
+;; Version: 0.2.8
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.28"))
 ;; Keywords: games
 
 ;;; Commentary:

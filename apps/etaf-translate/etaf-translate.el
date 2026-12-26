@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.3.4
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-ext "0.1.5"))
+;; Version: 0.3.5
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.28") (etaf-ui "0.3.23") (etaf-ext "0.1.6"))
 ;; Keywords: convenience, i18n, ui
 ;; URL: https://github.com/emacs-taf/etaf-translate
 
