@@ -55,7 +55,7 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | Provider functions supplying extra command candidates to `etaf-palette`. |
 | [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | Key sequence triggering built-in scoped quick-jump hints (`"M-f"` by default, or nil). |
 | [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | Home-row character alphabet used to generate prefix-free quick-jump labels. |
-| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"` by default, or nil). |
+| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | Key sequence toggling read-only Emacs text cursor (`caret`) state (`"C-c v"` by default, or nil). |
 | [`etaf-key-palette-open`](keyboard.md#variable-etaf-key-palette-open) | Key sequence opening the unified `etaf-palette` command palette (`":"` by default, or nil). |
 | [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | Whether moving keyboard focus echoes `:help-echo` in the echo area without logging to `*Messages*` (default `t`). |
 | [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | Whether returning to navigation automatically deactivates active input methods so single-key shortcuts stay responsive (default `t`). |
@@ -73,6 +73,8 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`ebox-input-edit-commands`](text-input.md#variable-ebox-input-edit-commands) | Commands that edit the session value when a session `:keymap` binds them. |
 | [`etaf-cursor-follows-input-modality`](text-input.md#variable-etaf-cursor-follows-input-modality) | Whether a mounted canvas hides its cursor after a pointer click; nil by default. |
 | [`ebox-allow-text-selection`](text-input.md#variable-ebox-allow-text-selection) | Whether a mounted canvas allows native Emacs mark and pointer text selection. |
+| [`ebox-cursor-locked-pane`](text-input.md#variable-ebox-cursor-locked-pane) | Buffer-local column or scroll pane node confining cursor motion and region selection. |
+| [`ebox-pointer-text-action-function`](text-input.md#variable-ebox-pointer-text-action-function) | Optional buffer-local callback `(EVENT KIND POS PANE)` run on primary canvas pointer presses. |
 
 ## Animation
 

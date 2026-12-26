@@ -181,9 +181,12 @@
   "Create and register the `egfx-canvas' instance for mounted STATE."
   (let* ((rt (or (etaf-current-runtime)
                  (etaf-runtime-for-buffer (current-buffer))))
-         (bg (or (plist-get state :bg)
-                 (etaf-color-hex (etaf-canvas--reactive-value background))
-                 (etaf-canvas--theme-color :ui-panel-bg "#0d1117"))))
+         (bg (if transparent
+                 (or (etaf-color-hex (etaf-canvas--reactive-value background))
+                     "#00000000")
+               (or (plist-get state :bg)
+                   (etaf-color-hex (etaf-canvas--reactive-value background))
+                   (etaf-canvas--theme-color :ui-panel-bg "#0d1117")))))
     (plist-put state :runtime rt)
     (when (etaf-canvas--available-p eff-backend)
       (let* ((gpu-active (and rt (featurep 'etaf-gpu-backend)
@@ -231,6 +234,42 @@
               (funcall on-ready cv)
             (error (etaf--warn-error 'canvas-on-ready err))))))))
 
+(defun etaf-canvas--validate-props
+    (columns rows opacity corner-radius z-index key-mode fps
+             on-ready on-click on-hover on-drag on-wheel on-key)
+  "Validate `etaf-canvas' component props."
+  (etaf-check-prop :columns columns
+                   (or (null columns) (and (integerp columns) (> columns 0)))
+                   "nil or a positive integer" 'etaf-canvas)
+  (etaf-check-prop :rows rows
+                   (or (null rows) (and (integerp rows) (> rows 0)))
+                   "nil or a positive integer" 'etaf-canvas)
+  (etaf-check-prop :opacity opacity
+                   (or (null opacity) (and (numberp opacity) (<= 0.0 opacity 1.0)))
+                   "nil or a number between 0.0 and 1.0" 'etaf-canvas)
+  (etaf-check-prop :corner-radius corner-radius
+                   (or (null corner-radius)
+                       (and (numberp corner-radius) (>= corner-radius 0)))
+                   "nil or a non-negative number" 'etaf-canvas)
+  (etaf-check-prop :z-index z-index
+                   (or (null z-index) (integerp z-index))
+                   "nil or an integer" 'etaf-canvas)
+  (etaf-check-prop :key-mode key-mode
+                   (or (null key-mode) (memq key-mode '(emacs raw)))
+                   "nil or one of emacs or raw" 'etaf-canvas)
+  (etaf-check-prop :fps fps
+                   (or (null fps) (and (numberp fps) (> fps 0)))
+                   "nil or a positive number" 'etaf-canvas)
+  (dolist (pair (list (cons :on-ready on-ready)
+                      (cons :on-click on-click)
+                      (cons :on-hover on-hover)
+                      (cons :on-drag on-drag)
+                      (cons :on-wheel on-wheel)
+                      (cons :on-key on-key)))
+    (etaf-check-prop (car pair) (cdr pair)
+                     (or (null (cdr pair)) (functionp (cdr pair)))
+                     "nil or a function" 'etaf-canvas)))
+
 (etaf-define-component etaf-canvas
     (&key columns rows background corner-radius opacity transparent z-index
           pan zoom key-mode draw on-frame fps on-ready on-click on-hover
@@ -255,47 +294,9 @@
                 :bg nil :applied-bg nil
                 :width (* cols 8.0) :height (* row-count 16.0))))
   :validate
-  (progn
-    (etaf-check-prop :columns columns
-                     (or (null columns) (and (integerp columns) (> columns 0)))
-                     "nil or a positive integer" 'etaf-canvas)
-    (etaf-check-prop :rows rows
-                     (or (null rows) (and (integerp rows) (> rows 0)))
-                     "nil or a positive integer" 'etaf-canvas)
-    (etaf-check-prop :opacity opacity
-                     (or (null opacity) (and (numberp opacity) (<= 0.0 opacity 1.0)))
-                     "nil or a number between 0.0 and 1.0" 'etaf-canvas)
-    (etaf-check-prop :corner-radius corner-radius
-                     (or (null corner-radius)
-                         (and (numberp corner-radius) (>= corner-radius 0)))
-                     "nil or a non-negative number" 'etaf-canvas)
-    (etaf-check-prop :z-index z-index
-                     (or (null z-index) (integerp z-index))
-                     "nil or an integer" 'etaf-canvas)
-    (etaf-check-prop :key-mode key-mode
-                     (or (null key-mode) (memq key-mode '(emacs raw)))
-                     "nil or one of emacs or raw" 'etaf-canvas)
-    (etaf-check-prop :fps fps
-                     (or (null fps) (and (numberp fps) (> fps 0)))
-                     "nil or a positive number" 'etaf-canvas)
-    (etaf-check-prop :on-ready on-ready
-                     (or (null on-ready) (functionp on-ready))
-                     "nil or a function" 'etaf-canvas)
-    (etaf-check-prop :on-click on-click
-                     (or (null on-click) (functionp on-click))
-                     "nil or a function" 'etaf-canvas)
-    (etaf-check-prop :on-hover on-hover
-                     (or (null on-hover) (functionp on-hover))
-                     "nil or a function" 'etaf-canvas)
-    (etaf-check-prop :on-drag on-drag
-                     (or (null on-drag) (functionp on-drag))
-                     "nil or a function" 'etaf-canvas)
-    (etaf-check-prop :on-wheel on-wheel
-                     (or (null on-wheel) (functionp on-wheel))
-                     "nil or a function" 'etaf-canvas)
-    (etaf-check-prop :on-key on-key
-                     (or (null on-key) (functionp on-key))
-                     "nil or a function" 'etaf-canvas))
+  (etaf-canvas--validate-props
+   columns rows opacity corner-radius z-index key-mode fps
+   on-ready on-click on-hover on-drag on-wheel on-key)
   :setup
   (progn
     (etaf-on-mounted
@@ -333,10 +334,14 @@
   :view
   (let* ((cur-cols (or columns 60))
          (cur-rows (or rows 18))
-         (bg (or (etaf-canvas--reactive-value background)
-                 (etaf-theme-token :ui-panel-bg "#FFFDF8")))
-         (resolved-bg (or (etaf-color-hex (etaf-canvas--reactive-value background))
-                          (etaf-canvas--theme-color :ui-panel-bg "#0d1117")))
+         (raw-bg (etaf-canvas--reactive-value background))
+         (bg (if transparent
+                 raw-bg
+               (or raw-bg (etaf-theme-token :ui-panel-bg "#FFFDF8"))))
+         (resolved-bg (if transparent
+                          (or (etaf-color-hex raw-bg) "#00000000")
+                        (or (etaf-color-hex raw-bg)
+                            (etaf-canvas--theme-color :ui-panel-bg "#0d1117"))))
          (_ (progn
               (plist-put state :raw-draw draw)
               (plist-put state :raw-on-frame on-frame)

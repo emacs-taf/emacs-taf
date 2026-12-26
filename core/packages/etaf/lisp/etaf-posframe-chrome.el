@@ -240,12 +240,24 @@ MODE adds the title-bar theme toggle over `etaf-posframe--theme-modes', as in
 (defun etaf-posframe--frame-args (panel lines)
   "Return the `posframe-show' arguments for PANEL showing LINES of content."
   (let* ((options (etaf-posframe--panel-options panel))
+         (placement (etaf-posframe--placement (plist-get options :at)))
+         (pwin (etaf-posframe--panel-parent-window panel))
+         (pbuf (and (window-live-p pwin) (window-buffer pwin)))
+         (position (if (and (etaf-posframe--placement-point-p placement)
+                            (buffer-live-p pbuf))
+                       (with-current-buffer pbuf
+                         (if (> (point-max) (point-min))
+                             (max (point-min)
+                                  (min (window-point pwin) (1- (point-max))))
+                           1))
+                     1))
          (title (plist-get options :title))
          (border (plist-get options :border))
          (theme-ref (etaf-posframe--panel-theme panel))
          (theme (and theme-ref (etaf-value theme-ref))))
     (append
-     (list :width (plist-get options :width)
+     (list :position position
+           :width (plist-get options :width)
            :height (+ lines (if title 1 0))
            :min-height (+ 1 (if title 1 0))
            :left-fringe 0

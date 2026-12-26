@@ -3372,7 +3372,7 @@
 ;; hole-punching, and graceful text fallback.
 ;;
 ;; --- Application Shell (Lifecycle, Registry, Panes, Activities, Palette, Jump, Help) ---
-;; Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+;; Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor nil) mode-line (display t) mount-options meta renderer)
 ;;;###autoload (autoload 'etaf-app-open "lisp/etaf-app" nil nil)
 ;; Open VIEW as the application buffer NAME and return the buffer.
 ;; Optional APP names the registered application symbol (stored for
@@ -3396,7 +3396,9 @@
 ;; that must survive it from `kill-emacs-hook'.  BACKGROUND and FOREGROUND,
 ;; each a colour string, ref, computed or zero-argument function, remap the
 ;; default face so cells the View does not paint match it; reactive sources
-;; repaint when they change.  CURSOR, unless `inherit' (the default), sets
+;; repaint when they change.  CURSOR (nil by default so applications start in
+;; cursorless navigation state until selectable text is clicked or an input is
+;; activated; pass `inherit' to preserve the buffer's existing cursor) sets
 ;; `cursor-type' before mounting, which is the cursor the Runtime restores.
 ;; MODE-LINE nil (the default) hides the mode line, t keeps it and another
 ;; value becomes `mode-line-format'.  STATE is what `etaf-app-state' returns.
@@ -3568,13 +3570,22 @@
 ;;;###autoload (autoload 'etaf-quick-jump-cancel "lisp/etaf-jump" nil t)
 ;; Cancel any active quick-jump hint overlay on mounted RUNTIME.
 ;;
+;; Function: etaf-caret-enter (&optional runtime pane position)
+;;;###autoload (autoload 'etaf-caret-enter "lisp/etaf-jump" nil nil)
+;; Enter read-only Emacs text cursor (`caret') state on mounted RUNTIME,
+;; locking motion and selection to PANE and placing point at POSITION.
+;;
+;; Function: etaf-caret-exit (&optional runtime)
+;;;###autoload (autoload 'etaf-caret-exit "lisp/etaf-jump" nil nil)
+;; Exit read-only text cursor (`caret') state on RUNTIME back to `navigation'.
+;;
 ;; Function: etaf-caret-toggle (&optional runtime)
 ;;;###autoload (autoload 'etaf-caret-toggle "lisp/etaf-jump" nil t)
-;; Toggle pure-keyboard caret reading and text-selection mode on RUNTIME.
+;; Toggle read-only Emacs text cursor (`caret') state on mounted RUNTIME.
 ;;
 ;; Function: etaf-caret-active-p (&optional runtime)
 ;;;###autoload (autoload 'etaf-caret-active-p "lisp/etaf-jump" nil nil)
-;; Return non-nil while keyboard caret selection mode is active on RUNTIME.
+;; Return non-nil while read-only text cursor (`caret') state is active on RUNTIME.
 ;;
 ;; Function: etaf-keys-effective-bindings (&optional runtime)
 ;;;###autoload (autoload 'etaf-keys-effective-bindings "lisp/etaf-keys-palette" nil nil)
@@ -4491,6 +4502,8 @@
 (autoload 'etaf-quick-jump "etaf-jump" nil t)
 (autoload 'etaf-quick-jump-input "etaf-jump" nil nil)
 (autoload 'etaf-quick-jump-cancel "etaf-jump" nil t)
+(autoload 'etaf-caret-enter "etaf-jump" nil nil)
+(autoload 'etaf-caret-exit "etaf-jump" nil nil)
 (autoload 'etaf-caret-toggle "etaf-jump" nil t)
 (autoload 'etaf-caret-active-p "etaf-jump" nil nil)
 (autoload 'etaf-keys-effective-bindings "etaf-keys-palette" nil nil)

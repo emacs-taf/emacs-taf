@@ -55,7 +55,7 @@
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | 向 `etaf-palette` 提供额外命令候选的函数列表。 |
 | [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | 触发内建作用域快捷跳转标签的按键序列（默认 `"M-f"`，nil 关闭）。 |
 | [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | 生成无前缀冲突快捷跳转标签的主键行字母表。 |
-| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | 开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，nil 关闭）。 |
+| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | 开关只读文本光标（`caret`）状态的按键序列（默认 `"C-c v"`，nil 关闭）。 |
 | [`etaf-key-palette-open`](keyboard.md#variable-etaf-key-palette-open) | 打开统一命令面板 `etaf-palette` 的按键序列（默认 `":"`，nil 关闭）。 |
 | [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | 键盘焦点移动时是否在回显区静默提示 `:help-echo`（不写入 `*Messages*`，默认 `t`）。 |
 | [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | 回到导航态时是否自动关闭活动输入法以保证单键导航可用（默认 `t`）。 |
@@ -73,6 +73,8 @@
 | [`ebox-input-edit-commands`](text-input.md#variable-ebox-input-edit-commands) | 会话 `:keymap` 绑定它们时编辑会话值的命令。 |
 | [`etaf-cursor-follows-input-modality`](text-input.md#variable-etaf-cursor-follows-input-modality) | 已挂载画布是否在指针点击后隐藏光标；默认为 nil。 |
 | [`ebox-allow-text-selection`](text-input.md#variable-ebox-allow-text-selection) | 已挂载画布是否允许 Emacs 原生 mark 与指针文本选择。 |
+| [`ebox-cursor-locked-pane`](text-input.md#variable-ebox-cursor-locked-pane) | 限制光标移动与选区范围的缓冲区局部分栏或滚动窗格节点。 |
+| [`ebox-pointer-text-action-function`](text-input.md#variable-ebox-pointer-text-action-function) | 主键点击画布单元时触发的可选缓冲区局部回调 `(EVENT KIND POS PANE)`。 |
 
 ## 动画
 

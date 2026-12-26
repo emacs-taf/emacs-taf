@@ -689,5 +689,56 @@ the panel's title bar both write."
       (when (buffer-live-p buffer)
         (with-current-buffer buffer (etaf-manual-close))))))
 
+(ert-deftest etaf-manual-reader-three-column-caret-selection-and-scroll-stability ()
+  "Clicking article text in the 3-column manual enables cursor motion, clean copy, and zero-drift scrolling."
+  (let ((buffer nil)
+        (config (current-window-configuration))
+        (transient-mark-mode t))
+    (unwind-protect
+        (progn
+          (setq buffer (etaf-manual-open 'introduction))
+          (with-current-buffer buffer
+            (set-window-buffer (selected-window) buffer)
+            (let* ((rt (etaf-runtime-for-buffer buffer))
+                   (win (selected-window)))
+              (etaf-runtime-refit rt (* 150 (frame-char-width)) 36)
+              (etaf-runtime-flush rt)
+              ;; 1. Opens in cursorless navigation state.
+              (should-not cursor-type)
+              (should-not (etaf-caret-active-p rt))
+              ;; Locate a prose position inside `etaf-manual-article-column'.
+              (let* ((art-node (etaf-runtime-host-node rt 'etaf-manual-article-column))
+                     (prose-pos (ebox-cursor-first-text-position art-node buffer)))
+                (should art-node)
+                (should (integerp prose-pos))
+                ;; 2. Click prose text -> enters `caret' state locked to article column.
+                (let* ((posn (list win prose-pos '(400 . 60) 0))
+                       (ev (list 'mouse-1 posn 1)))
+                  (funcall (key-binding [mouse-1] t nil posn) ev))
+                (should (etaf-caret-active-p rt))
+                (should cursor-type)
+                (should (eq ebox-cursor-locked-pane art-node))
+                ;; 3. Move down several lines across headings & spacers, select & copy with M-w:
+                ;;    cursor stays strictly inside `art-node' and copied text excludes TOC/Outline!
+                (execute-kbd-macro (kbd "C-n C-n C-a C-SPC C-n C-e M-w"))
+                (should (eq (ebox-cursor-pane-at (point) buffer) art-node))
+                (let ((copied (current-kill 0 t)))
+                  (should (> (length copied) 0))
+                  (should-not (string-match-p "本页" copied)))
+                ;; 4. Scroll article column & neighbor sidebar while cursor is active:
+                ;;    cursor never jumps horizontally into TOC or Outline!
+                (let ((before-pane (ebox-cursor-pane-at (point) buffer)))
+                  (etaf-scroll-by rt 'etaf-manual-article-column 3)
+                  (should (eq (ebox-cursor-pane-at (point) buffer) before-pane))
+                  (etaf-scroll-by rt 'etaf-manual-article-column 40)
+                  (should (eq (ebox-cursor-pane-at (point) buffer) before-pane)))
+                ;; 5. Pressing ESC exits `caret' state back to cursorless navigation.
+                (execute-kbd-macro (kbd "<escape>"))
+                (should-not (etaf-caret-active-p rt))
+                (should-not cursor-type)))))
+      (set-window-configuration config)
+      (when (and buffer (buffer-live-p buffer))
+        (with-current-buffer buffer (etaf-manual-close))))))
+
 (provide 'etaf-manual-reader-tests)
 ;;; etaf-manual-reader-tests.el ends here

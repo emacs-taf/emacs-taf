@@ -135,9 +135,9 @@ A buffer without a mounted reader returns nil."
       (setq-local truncate-lines t)
       (setq-local auto-hscroll-mode nil)
       (setq-local hscroll-margin 0)
-      ;; The reader is a document surface: Ebox repaints the canvas in place
-      ;; while scrolling, so a buffer caret would look like it jumps between
-      ;; contents.  Hide it; editing fields raise their own bar cursor.
+      ;; Start in cursorless navigation state so reader shortcuts own the
+      ;; keyboard; clicking selectable prose or pressing `C-c v' enters
+      ;; column-scoped `caret' state, and example inputs raise a bar caret.
       (setq-local cursor-type nil)
       (setq-local scroll-preserve-screen-position t)
       ;; The reader owns every column it paints; a sub-cell rounding

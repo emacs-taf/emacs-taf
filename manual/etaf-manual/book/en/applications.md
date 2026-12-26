@@ -14,7 +14,7 @@ Opening is one transaction: the buffer is prepared as a canvas, displayed, fitte
 
 ## Opening and closing
 
-#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor nil) mode-line (display t) mount-options meta renderer)
 
 Open VIEW as the application buffer NAME and return the buffer.
 
@@ -26,7 +26,7 @@ Open VIEW as the application buffer NAME and return the buffer.
 - ON-FIT is nil or a function of one argument, the display window. It runs with the application buffer current.
 - ON-CLOSE is nil or a function of no arguments. It runs with the application buffer current.
 - BACKGROUND and FOREGROUND are nil or a color: a color string, a ref, a computed or a zero-argument function returning a color string or nil.
-- CURSOR is a `cursor-type` value, or `inherit` (the default) to keep the buffer's cursor.
+- CURSOR is a `cursor-type` value (`nil` by default so the application opens in cursorless navigation state until selectable text is clicked or a text input is edited), or `inherit` to keep the buffer's existing cursor.
 - MODE-LINE is nil (the default) to hide the mode line, t to keep it, or a `mode-line-format` value.
 - DISPLAY is t (the default) to show the buffer in the selected window, a function that receives the buffer and displays it, or nil to leave it undisplayed.
 - MOUNT-OPTIONS is the OPTIONS plist of `etaf-mount`, or a function of the display window (nil when the buffer is not displayed) that returns it. A function runs in the buffer after ON-FIT, so options such as a fixed `:viewport-height` can come from the fitted state.

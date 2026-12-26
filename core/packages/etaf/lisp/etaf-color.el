@@ -282,6 +282,10 @@ provides the Theme; the first value of a key wins."
           :ui-window-bg bg :ui-window-fg fg :ui-window-border border
           :ui-window-title-bg panel :ui-window-title-fg muted
           :ui-window-title-active-fg fg
+          :ui-search-bg (if (< (or (etaf-color-luminance panel) 1.0) 0.5)
+                            (etaf-color-mix panel "#000000" 0.34)
+                          (etaf-color-mix panel fg 0.045))
+          :ui-search-fg fg
           :ui-picker-item-bg panel :ui-picker-item-fg fg
           :ui-picker-item-muted-fg muted
           :ui-pagination-muted-fg muted

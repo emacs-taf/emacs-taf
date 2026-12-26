@@ -231,8 +231,10 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   (etaf--keys-base-cmd 'etaf-close #'etaf--keys-app-quit-or-close))
 
 (defun etaf--keys-pre-command ()
-  "Intercept `keyboard-quit' (`C-g') to pop one dismissable ETAF layer first."
-  (when (eq this-command 'keyboard-quit)
+  "Intercept `keyboard-quit' (`C-g') to pop one dismissable ETAF layer first.
+When `mark-active' is non-nil, let native `keyboard-quit' deactivate the region
+before popping any caret or modal layer."
+  (when (and (eq this-command 'keyboard-quit) (not mark-active))
     (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
       (when (and (etaf-runtime-mounted-p runtime)
                  (etaf--keys-has-dismissable-layer-p runtime))

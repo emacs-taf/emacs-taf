@@ -163,15 +163,12 @@ vocals and upper harmonics animate the full width alongside bass hits."
 (defun etaf-ncm--visualizer-render-bars (cur peaks w h pal)
   "Build GPU draw command list for smoothed CUR and PEAKS vectors in W x H."
   (let* ((bands (length cur))
-         (bg (plist-get pal :bg))
          (bar-top (plist-get pal :bar-top))
          (bar-bot (plist-get pal :bar-bot))
          (cap-col (plist-get pal :cap))
          (cap-alpha (plist-get pal :cap-alpha))
          (tick-col (plist-get pal :tick))
          (tick-alpha (plist-get pal :tick-alpha))
-         (glow-col (plist-get pal :glow))
-         (glow-alpha (plist-get pal :glow-alpha))
          (w (max 64.0 (float w)))
          (h (max 24.0 (float h)))
          (pad-x 4.0)
@@ -183,16 +180,7 @@ vocals and upper harmonics animate the full width alongside bass hits."
          (slot (/ usable-w (float bands)))
          (bw (max 2.6 (* slot 0.62)))
          (rad (min 2.4 (* 0.45 bw)))
-         (avg (/ (cl-loop for i below bands sum (aref cur i)) (float (max 1 bands))))
-         (cmds (list (list :clear bg))))
-    ;; Soft ambient energy aura behind active bars
-    (when (> avg 0.05)
-      (let ((rad-g (* w 0.36)))
-        (push (list :circle :at (list (* 0.5 w) (* 0.85 h)) :radius rad-g
-                    :fill glow-col :opacity (min glow-alpha (* avg glow-alpha 2.2))
-                    :gradient (list :radial (list (* 0.5 w) (* 0.85 h) rad-g)
-                                    :to (concat glow-col "00")))
-              cmds)))
+         (cmds (list (list :clear "#00000000"))))
     ;; 32 rounded capsule bars + subtle resting ticks + floating gravity peak caps
     (dotimes (i bands)
       (let* ((lvl (min 0.98 (max 0.0 (aref cur i))))

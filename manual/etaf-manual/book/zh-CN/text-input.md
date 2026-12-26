@@ -368,7 +368,105 @@ Ebox 入口是没有 Runtime 层的同一批会话：它们直接寻址已挂载
 
 **返回。** 不适用；变量是一个布尔值。
 
-**参见。** `etaf-mount`、`etaf-cursor-follows-input-modality`。
+**参见。** `etaf-mount`、`etaf-cursor-follows-input-modality`、`ebox-cursor-locked-pane`。
+
+#### Variable: ebox-cursor-locked-pane
+
+限制光标移动与选区范围的缓冲区局部分栏或滚动窗格 Ebox 节点；为 nil 时按当前 point 所在分栏动态解析。
+
+**参见。** `ebox-cursor-pane-at`、`ebox-cursor-panes`。
+
+#### Variable: ebox-pointer-text-action-function
+
+主键点击画布单元时触发的可选缓冲区局部回调 `(EVENT KIND POS PANE)`。
+
+**语义。** 点击非控件可选文本时 KIND 为 `text`，点击空白补白、边框或图像时为 `non-text`，触发交互控件按压或拖拽前为 `control`。
+
+**参见。** `ebox-text-selectable-at-p`、`etaf-caret-enter`、`etaf-caret-exit`。
+
+#### Function: ebox-text-selectable-at-p (&optional position buffer-or-name allow-interactive)
+
+当 BUFFER-OR-NAME 中 POSITION 位于真实可选文本（而非布局补白、边框或图像）上时返回非 nil；除非 ALLOW-INTERACTIVE 非 nil，否则交互控件返回 nil。
+
+#### Function: ebox-cursor-pane-at (&optional position buffer-or-name)
+
+返回 BUFFER-OR-NAME 中 POSITION 所在的滚动容器或多栏窗格 Ebox 节点。
+
+#### Function: ebox-cursor-panes (&optional buffer-or-name root)
+
+按 `(X, Y)` 视觉顺序返回 BUFFER-OR-NAME（或 ROOT 子树）内可见的分栏或滚动窗格节点列表。
+
+#### Function: ebox-cursor-first-text-position (&optional pane buffer-or-name from-end)
+
+返回 PANE 当前可见区域内第一个（FROM-END 非 nil 时为最后一个）可选文本位置。
+
+#### Function: ebox-cursor-forward-char (&optional n)
+
+在活动分栏内向前移动 N 个字符，行尾折入同栏下一行而不跨入相邻分栏。
+
+#### Function: ebox-cursor-backward-char (&optional n)
+
+在活动分栏内向后移动 N 个字符。
+
+#### Function: ebox-cursor-next-line (&optional n)
+
+在活动分栏内向下移动 N 行，保持栏内像素列对齐并在底边自动滚动本栏。
+
+#### Function: ebox-cursor-previous-line (&optional n)
+
+在活动分栏内向上移动 N 行，保持栏内像素列对齐并在顶边自动滚动本栏。
+
+#### Function: ebox-cursor-beginning-of-line ()
+
+把 point 移到活动分栏当前行的首个非空白字符（已在该位置时移到栏内行首边界）。
+
+#### Function: ebox-cursor-end-of-line ()
+
+把 point 移到活动分栏当前行真实文本的末尾。
+
+#### Function: ebox-cursor-forward-word (&optional n)
+
+在活动分栏内向前移动 N 个词。
+
+#### Function: ebox-cursor-backward-word (&optional n)
+
+在活动分栏内向后移动 N 个词。
+
+#### Function: ebox-cursor-forward-paragraph (&optional n)
+
+在活动分栏内向前移动 N 个段落。
+
+#### Function: ebox-cursor-backward-paragraph (&optional n)
+
+在活动分栏内向后移动 N 个段落。
+
+#### Function: ebox-cursor-beginning-of-pane ()
+
+把活动分栏滚回顶部并将 point 放到首个可选文本字符处。
+
+#### Function: ebox-cursor-end-of-pane ()
+
+把活动分栏滚到底部并将 point 放到末尾可选文本之后。
+
+#### Function: ebox-cursor-scroll-page-down (&optional arg)
+
+把活动分栏向下翻一页（或滚动 ARG 行），保持光标稳定锚定在当前分栏内。
+
+#### Function: ebox-cursor-scroll-page-up (&optional arg)
+
+把活动分栏向上翻一页（或滚动 ARG 行），保持光标稳定锚定在当前分栏内。
+
+#### Function: ebox-cursor-recenter (&optional arg)
+
+围绕当前 point 居中对齐活动可滚动分栏，连续调用依次在居中、置顶、置底之间循环。
+
+#### Function: ebox-cursor-mark-pane (&optional whole-buffer)
+
+全选活动分栏的全部内容（含滚动窗格视口外的文本行）；带前缀参数 WHOLE-BUFFER 时全选整个缓冲区。
+
+#### Function: ebox-cursor-exchange-point-and-mark (&optional arg)
+
+在活动分栏内交换 point 与逻辑 mark 锚点，mark 位于视口外时自动滚动本栏使其可见。
 
 #### Variable: ebox-input-edit-commands
 
@@ -422,11 +520,15 @@ Ebox 入口是没有 Runtime 层的同一批会话：它们直接寻址已挂载
 
 #### Property: :on-blur
 
-交互输入框（`etaf-text-input`）与浮动面板（`etaf-posframe-show`）的失焦回调，在结束编辑或失去焦点时调用。
+交互输入框（`etaf-text-input`、`etaf-ui-search-field`）与浮动面板（`etaf-posframe-show`）的失焦回调，在结束编辑或失去焦点时调用。
 
 #### Property: :on-submit
 
 交互文本输入框（`etaf-text-input`、`etaf-ui-search-field`）的提交回调，用户按 Return 确认输入时以提交的文本字符串调用。
+
+#### Property: :on-clear
+
+搜索框（`etaf-ui-search-field`）的清空回调，用户点击清空控件清空非空查询时无参调用。
 
 #### Function: etaf-call-with-input (reader)
 

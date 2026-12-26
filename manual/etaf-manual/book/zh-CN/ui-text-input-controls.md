@@ -77,17 +77,17 @@
 
 <!-- index: etaf-ui-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon shortcut on-focus on-blur on-submit on-cancel on-clear keys ref)
 
-渲染圆角药丸搜索框，经 `etaf-text-input` 编辑受控查询，因此 ON-CHANGE 能看到每一次击键。
+渲染三行沉降式搜索框，经 `etaf-text-input` 编辑受控查询，因此 ON-CHANGE 能看到每一次击键。
 
-**参数。** VALUE/ON-CHANGE 或可写 BIND 提供查询。PLACEHOLDER 默认 `"Search"`。WIDTH 默认 `stretch`。ICON 非 nil 时在文本前加放大镜。使用清除控件时调用 ON-CLEAR。ON-FOCUS、ON-SUBMIT、ON-CANCEL 与 KEYS 与 `etaf-text-input` 相同。REF 命名输入，供 `etaf-text-input-begin` 使用。
+**参数。** VALUE/ON-CHANGE 或可写 BIND 提供查询。PLACEHOLDER 默认 `"Search"`。WIDTH 默认 `stretch`。ICON 非 nil 时在文本前加放大镜。SHORTCUT 可选在查询为空时在尾部显示快捷键键帽提示。使用清除控件时调用 ON-CLEAR。ON-FOCUS、ON-BLUR、ON-SUBMIT、ON-CANCEL 与 KEYS 与 `etaf-text-input` 相同。REF 命名输入，供 `etaf-text-input-begin` 使用。
 
-**语义。** 药丸高 3 行，绘制表面在文字上下各留半行。查询非空时尾部有清除控件：它离开会话、清空查询、调用 ON-CLEAR 并重新开始编辑。在药丸上任意位置按压都会开始编辑。药丸用 `:ui-search-bg` 与 `:ui-search-fg` token 绘制，放大镜用 muted 色。
+**语义。** 搜索框高 3 行，在单像素圆角边框内上下各留整 1 行内边距，编辑时边框切换为 `:ui-accent` 且不移动任何格子。查询非空时尾部有清除控件：它离开会话、清空查询、调用 ON-CLEAR 并重新开始编辑。在搜索框任意位置按压都会开始编辑。底色使用 `:ui-search-bg`（未提供时从 `:ui-panel-bg` 自动派生明暗沉降色）与 `:ui-search-fg`，放大镜用 muted 色。
 
 **返回。** 一个 View。
 
-**错误。** PLACEHOLDER 不是字符串、或 ON-CLEAR 既不是函数也不是 nil 时报 `error→ etaf-component-call-error`；其余遵循内部文本输入自己的契约。
+**错误。** PLACEHOLDER 不是字符串、SHORTCUT 既不是字符串也不是 nil、或 ON-BLUR/ON-CLEAR 既不是函数也不是 nil 时报 `error→ etaf-component-call-error`；其余遵循内部文本输入自己的契约。
 
 **示例。**
 

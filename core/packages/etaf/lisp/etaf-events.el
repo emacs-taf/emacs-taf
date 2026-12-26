@@ -216,6 +216,8 @@ the Host is a no-op, so :on-change may write it to application state; another
 value replaces the session text.  A missing Host, an unmounted Runtime and a
 second session on the same buffer are errors."
   (setq runtime (etaf-runtime-require-mounted runtime))
+  (when (etaf-runtime-ext-get runtime 'caret-state)
+    (etaf-caret-exit runtime))
   (let* ((user-on-end (plist-get options :on-end))
          (keymap (plist-get options :keymap))
          (wrapped (plist-put
@@ -273,6 +275,8 @@ reason (`manual', `target-unavailable' or `unmount').  Signals
 `etaf-event-error' when HOST-REF is not committed, or `ebox-input-error' on
 invalid options or a conflicting session."
   (setq runtime (etaf-runtime-require-mounted runtime))
+  (when (etaf-runtime-ext-get runtime 'caret-state)
+    (etaf-caret-exit runtime))
   (let* ((user-on-end (plist-get options :on-end))
          (keymap (plist-get options :keymap))
          (wrapped (plist-put

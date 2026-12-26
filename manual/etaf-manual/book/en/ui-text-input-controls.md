@@ -77,17 +77,17 @@ Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults to 
 
 <!-- index: etaf-ui-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon shortcut on-focus on-blur on-submit on-cancel on-clear keys ref)
 
-Render a rounded pill search field editing a controlled query through `etaf-text-input`, so ON-CHANGE sees every keystroke.
+Render a three-row sunken search field editing a controlled query through `etaf-text-input`, so ON-CHANGE sees every keystroke.
 
-**Arguments.** VALUE/ON-CHANGE or a writable BIND supplies the query. PLACEHOLDER defaults to `"Search"`. WIDTH defaults to `stretch`. ICON non-nil adds a magnifier before the text. ON-CLEAR is called when the clear control is used. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYS follow `etaf-text-input`. REF names the input for `etaf-text-input-begin`.
+**Arguments.** VALUE/ON-CHANGE or a writable BIND supplies the query. PLACEHOLDER defaults to `"Search"`. WIDTH defaults to `stretch`. ICON non-nil adds a magnifier before the text. SHORTCUT optionally shows a trailing keycap hint while empty. ON-CLEAR is called when the clear control is used. ON-FOCUS, ON-BLUR, ON-SUBMIT, ON-CANCEL and KEYS follow `etaf-text-input`. REF names the input for `etaf-text-input-begin`.
 
-**Semantics.** The pill is three rows tall and its painted surface leaves half a row above and below the text. A clear control follows a nonempty query: it leaves the session, empties the query, calls ON-CLEAR and resumes editing. A press anywhere on the pill begins editing. The pill paints with the `:ui-search-bg` and `:ui-search-fg` tokens and the magnifier is muted.
+**Semantics.** The field is three rows tall, reserving one full standard row of vertical padding above and below the input line inside a one-pixel rounded frame whose border switches to `:ui-accent` while editing without moving any cell. A clear control follows a nonempty query: it leaves the session, empties the query, calls ON-CLEAR and resumes editing. A press anywhere on the field begins editing. The surface paints with `:ui-search-bg` (deriving a dark or light sunken surface from `:ui-panel-bg` when absent) and `:ui-search-fg`, and the magnifier is muted.
 
 **Returns.** A View.
 
-**Errors.** `error→ etaf-component-call-error` when PLACEHOLDER is not a string or ON-CLEAR is neither a function nor nil; the inner text input's own contract applies to the rest.
+**Errors.** `error→ etaf-component-call-error` when PLACEHOLDER is not a string, SHORTCUT is neither a string nor nil, or ON-BLUR/ON-CLEAR is neither a function nor nil; the inner text input's own contract applies to the rest.
 
 **Example.**
 

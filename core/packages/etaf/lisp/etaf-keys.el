@@ -5,7 +5,7 @@
 ;;; Commentary:
 
 ;; ETAF owns a single buffer-local keyboard emulation slot (`etaf--keys-alist')
-;; operating as a lightweight 4-state machine (`navigation', `editing',
+;; operating as a lightweight 5-state machine (`navigation', `caret', `editing',
 ;; `passthrough', `transient').  `etaf--keys-sync' applies a zero-allocation
 ;; O(1) scalar guard on `post-command-hook' and composes static native keymaps
 ;; via `make-composed-keymap' only when scope inputs change.
@@ -382,6 +382,7 @@
                 (let ((active-map
                        (pcase state
                          ('editing session-map)
+                         ('caret session-map)
                          ('passthrough
                           (let ((layers (etaf--keys-compile-layers-map runtime)))
                             (if session-map
@@ -474,10 +475,36 @@ When FORCE is non-nil, bypass the scope cache signature."
 
 ;;;; Lifecycle & focus hooks (zero flush/scroll/timer hooks)
 
+(defun etaf--keys-pointer-text-action (runtime _event kind pos pane)
+  "Route canvas pointer KIND (`text', `non-text', `control') for RUNTIME."
+  (when (and (etaf-runtime-mounted-p runtime)
+             (not etaf-cursor-follows-input-modality))
+    (let ((mode (or (etaf-runtime-ext-get runtime 'text-selection-option) 'auto))
+          (state (or (etaf-runtime-key-state runtime) 'navigation)))
+      (cond
+       ((eq mode 'disabled) nil)
+       ((eq mode 'always)
+        (when (eq kind 'text)
+          (setq-local ebox-cursor-locked-pane pane)))
+       ((eq kind 'text)
+        (when (memq state '(navigation caret))
+          (etaf-caret-enter runtime pane pos)))
+       ((memq kind '(non-text control))
+        (when (etaf-runtime-ext-get runtime 'caret-state)
+          (etaf-caret-exit runtime)))))))
+
 (defun etaf--keys-install (runtime)
   "Install RUNTIME's single keyboard emulation slot and minimal hooks."
   (with-current-buffer (etaf-runtime-buffer runtime)
     (setq-local etaf--keys-runtime runtime)
+    (let ((sel-mode (if etaf--mount-text-selection
+                        (if ebox-allow-text-selection 'always 'disabled)
+                      'auto)))
+      (etaf-runtime-ext-put runtime 'text-selection-option sel-mode)
+      (unless (eq sel-mode 'disabled)
+        (setq-local ebox-pointer-text-action-function
+                    (lambda (ev kind pos pane)
+                      (etaf--keys-pointer-text-action runtime ev kind pos pane)))))
     (add-hook 'ebox-focus-change-functions #'etaf--keys-focus-change nil t)
     (add-hook 'pre-command-hook #'etaf--keys-pre-command nil t)
     (add-hook 'post-command-hook #'etaf--keys-post-command nil t)
@@ -497,6 +524,8 @@ When FORCE is non-nil, bypass the scope cache signature."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (kill-local-variable 'etaf--keys-runtime)
+        (kill-local-variable 'ebox-pointer-text-action-function)
+        (kill-local-variable 'ebox-cursor-locked-pane)
         (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
         (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
         (remove-hook 'post-command-hook #'etaf--keys-post-command t)

@@ -59,6 +59,9 @@ the reading position."
 
 (defun etaf-manual-reader--after-navigation (session)
   "Scroll SESSION after the pending render settles and remember its place."
+  (when-let* ((rt (etaf-manual-reader--runtime session)))
+    (when (etaf-caret-active-p rt)
+      (etaf-caret-exit rt)))
   (run-at-time 0 nil #'etaf-manual-reader--scroll-to-node session)
   (etaf-manual-reader--schedule-remember session))
 
@@ -70,6 +73,9 @@ the reading position."
 
 (defun etaf-manual-reader-scroll-to-definition (session name)
   "Scroll SESSION's article to the definition card of NAME, after rendering."
+  (when-let* ((rt (etaf-manual-reader--runtime session)))
+    (when (etaf-caret-active-p rt)
+      (etaf-caret-exit rt)))
   (etaf-manual-reader-reveal-definition session name)
   (run-at-time 0 nil #'etaf-manual-reader--scroll-to-definition session name))
 

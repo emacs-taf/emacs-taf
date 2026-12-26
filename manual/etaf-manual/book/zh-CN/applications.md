@@ -14,7 +14,7 @@
 
 ## 打开与关闭
 
-#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor nil) mode-line (display t) mount-options meta renderer)
 
 把 VIEW 作为应用缓冲区 NAME 打开，并返回该缓冲区。
 
@@ -26,7 +26,7 @@
 - ON-FIT 是 nil 或单参函数，参数是显示窗口。它在应用缓冲区为当前缓冲区时运行。
 - ON-CLOSE 是 nil 或无参函数。它在应用缓冲区为当前缓冲区时运行。
 - BACKGROUND 与 FOREGROUND 是 nil 或一种颜色：颜色字符串、ref、computed，或返回颜色字符串或 nil 的零参函数。
-- CURSOR 是一个 `cursor-type` 值，或 `inherit`（默认），表示保留缓冲区的光标。
+- CURSOR 是一个 `cursor-type` 值（默认 `nil`，使应用初始处于无光标导航态，点击可选文本或激活输入框时再显示光标），或 `inherit` 表示保留缓冲区原有光标。
 - MODE-LINE 为 nil（默认）时隐藏 mode line，为 t 时保留，否则是一个 `mode-line-format` 值。
 - DISPLAY 为 t（默认）时在选中窗口里显示缓冲区，是函数时由它接收并显示缓冲区，为 nil 时不显示。
 - MOUNT-OPTIONS 是 `etaf-mount` 的 OPTIONS plist，或一个以显示窗口为参数（缓冲区未显示时为 nil）返回它的函数。函数在缓冲区里、ON-FIT 之后运行，所以固定的 `:viewport-height` 这类选项可以取自适配后的状态。

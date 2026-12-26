@@ -537,7 +537,7 @@ the window does not have."
          (etaf-canvas
           :if (etaf-ncm--visualizer-gpu-p)
           :columns content :rows bars
-          :corner-radius 0 :background surface-color
+          :transparent t :corner-radius 0
           :fps 60
           :on-frame (etaf-ncm--visualizer-make-on-frame
                      spectrum playing accent surface-color))

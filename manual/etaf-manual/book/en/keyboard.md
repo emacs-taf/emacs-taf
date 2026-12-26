@@ -303,11 +303,11 @@ String of lowercase home-row characters used to generate prefix-free hint codes 
 
 #### Variable: etaf-key-caret-toggle
 
-Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"` by default, or nil to disable).
+Key sequence toggling read-only Emacs text cursor (`caret`) state (`"C-c v"` by default, or nil to disable).
 
-**Semantics.** Bound as a non-reserved navigation fallback so applications can override it when needed.
+**Semantics.** Bound as a non-reserved navigation fallback so applications can override it when needed. Clicking selectable non-control text enters the same `caret` state automatically.
 
-**See also.** `etaf-caret-toggle`, `etaf-caret-active-p`.
+**See also.** `etaf-caret-enter`, `etaf-caret-exit`, `etaf-caret-toggle`, `etaf-caret-active-p`.
 
 #### Variable: etaf-key-palette-open
 
@@ -375,25 +375,57 @@ Cancel any active quick-jump overlay and transient map on mounted RUNTIME.
 
 **See also.** `etaf-quick-jump`.
 
-#### Function: etaf-caret-toggle (&optional runtime)
+#### Function: etaf-caret-enter (&optional runtime pane position)
 
-Toggle pure-keyboard caret reading and visual text-selection mode on mounted RUNTIME.
+Enter read-only Emacs text cursor (`caret`) state on mounted RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime. Optional PANE locks cursor motion and selection to that column or scroll Ebox node; optional integer POSITION places point directly at that buffer position.
+
+**Semantics.** Shows the user's native Emacs cursor, sets `ebox-allow-text-selection` to `t`, locks `ebox-cursor-locked-pane` to the target column pane, and activates column-confined Emacs cursor motion, `set-mark-command` (`C-SPC`), Shift-selection, `kill-ring-save` (`M-w`), `isearch` (`C-s`/`C-r`), and `Tab`/`S-Tab` column cycling while shadowing unbound single-letter application shortcuts. Clicking selectable non-control text invokes this transition automatically.
+
+**Returns.** `t`.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**Example.** `(etaf-caret-enter runtime)`
+
+**See also.** `etaf-caret-exit`, `etaf-caret-toggle`, `etaf-caret-active-p`.
+
+#### Function: etaf-caret-exit (&optional runtime)
+
+Exit read-only text cursor (`caret`) state on RUNTIME back to `navigation` state.
 
 **Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** Entering caret mode shows a visible `box` cursor and enables `ebox-allow-text-selection` so arrows, `h/j/k/l` or Emacs movement keys navigate painted text, `SPC`/`v` toggles mark selection, `w`/`RET` trims canvas padding and copies to `kill-ring` before exiting, and `Esc`/`q` cancels while restoring cursor type, selection setting, and focus.
+**Semantics.** Deactivates any active mark, clears `ebox-cursor-locked-pane`, restores pre-caret `cursor-type` and `ebox-allow-text-selection` without changing scroll offsets, and returns keyboard ownership to `navigation` state. Invoked automatically when clicking a non-text canvas cell, clicking an interactive control, beginning an input session, or pressing `Escape`, `q`, `etaf-key-caret-toggle`, or `C-g` when no region is active (`C-g` with an active region deactivates the mark first while remaining in `caret` state).
 
-**Returns.** Non-nil when entering caret mode, nil when exiting.
+**Returns.** `nil`.
+
+**Errors.** `error→ etaf-runtime-error` when an explicit RUNTIME is not mounted.
+
+**Example.** `(etaf-caret-exit runtime)`
+
+**See also.** `etaf-caret-enter`, `etaf-caret-toggle`, `etaf-caret-active-p`.
+
+#### Function: etaf-caret-toggle (&optional runtime)
+
+Toggle read-only Emacs text cursor (`caret`) state on mounted RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Calls `etaf-caret-exit` when `caret` state is active, and `etaf-caret-enter` otherwise.
+
+**Returns.** Non-nil when entering `caret` state, nil when exiting.
 
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
 **Example.** `(etaf-caret-toggle runtime)`
 
-**See also.** `etaf-caret-active-p`, `etaf-key-caret-toggle`.
+**See also.** `etaf-caret-enter`, `etaf-caret-exit`, `etaf-caret-active-p`, `etaf-key-caret-toggle`.
 
 #### Function: etaf-caret-active-p (&optional runtime)
 
-Return non-nil while pure-keyboard caret selection mode is active on mounted RUNTIME.
+Return non-nil while read-only text cursor (`caret`) state is active on mounted RUNTIME.
 
 **Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
@@ -403,7 +435,7 @@ Return non-nil while pure-keyboard caret selection mode is active on mounted RUN
 
 **Example.** `(etaf-caret-active-p runtime)`
 
-**See also.** `etaf-caret-toggle`.
+**See also.** `etaf-caret-enter`, `etaf-caret-exit`, `etaf-caret-toggle`.
 
 #### Function: etaf-keys-effective-bindings (&optional runtime)
 

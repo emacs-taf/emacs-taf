@@ -161,5 +161,34 @@
         (should (eq focus 'help-test-opener)))
       (should (= (etaf-value counter) 0)))))
 
+(ert-deftest etaf-ui-key-help-omits-unkeyed-controls-and-deduplicates-labels ()
+  "Help omits unkeyed DOM control dumps, formats special keys and merges labels."
+  (with-temp-buffer
+    (let ((runtime nil))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :aria-label "音乐播放器" :width 'stretch :height '(lh 36)
+                      :keys (list (list "<home>" #'ignore "第一行")
+                                  (list "<end>" #'ignore "最后一行")
+                                  (list "s" #'ignore "搜索")
+                                  (list "/" #'ignore "搜索"))
+                (box :ref 'unkeyed-btn :role 'button :tab-index 0
+                     :aria-label "内部无键位控件" :on-press #'ignore
+                  (text "背景按钮"))))
+             '(:viewport-width 1100 :viewport-height 36))
+            (setq runtime (etaf-runtime-for-buffer (current-buffer)))
+            (etaf-help runtime)
+            (let ((text (etaf-ui-key-help-test-text)))
+              (should (string-match-p "第一行 / 最后一行" text))
+              (should (string-match-p "Home" text))
+              (should (string-match-p "End" text))
+              (should-not (string-match-p "界面控件" text))
+              (should-not (string-match-p "内部无键位控件" text))))
+        (when (and runtime (etaf-runtime-mounted-p runtime))
+          (etaf-unmount runtime))))))
+
 (provide 'etaf-shell-key-help-tests)
 ;;; etaf-shell-key-help-tests.el ends here

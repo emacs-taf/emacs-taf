@@ -501,5 +501,132 @@ padding and wrapping stay in place."
      ;; field width sizes this row to its content instead.
      (when (consp width) (list :width 'max-content)))))
 
+(eval-and-compile
+  (defun etaf-field--sunken-bg (panel-bg)
+    "Derive a recessed search surface color from PANEL-BG."
+    (if (< (or (etaf-color-luminance panel-bg) 1.0) 0.5)
+        (etaf-color-mix panel-bg "#000000" 0.34)
+      (etaf-color-mix panel-bg "#1B1F24" 0.045)))
+
+  (defun etaf-field--kbd-bg (panel-bg)
+    "Derive a subtle keycap fill from PANEL-BG."
+    (if (< (or (etaf-color-luminance panel-bg) 1.0) 0.5)
+        (etaf-color-mix panel-bg "#FFFFFF" 0.06)
+      (etaf-color-mix panel-bg "#1B1F24" 0.06)))
+
+  (defun etaf-field--kbd-border (panel-bg)
+    "Derive a subtle keycap border color from PANEL-BG."
+    (if (< (or (etaf-color-luminance panel-bg) 1.0) 0.5)
+        (etaf-color-mix panel-bg "#FFFFFF" 0.18)
+      (etaf-color-mix panel-bg "#1B1F24" 0.16))))
+
+(etaf-define-component etaf-field--search-box
+    (&key (value etaf-field--unsupplied) bind (on-change etaf-field--unsupplied)
+          (placeholder "搜索…") (width 'stretch) (icon t) shortcut
+          on-focus on-blur on-submit on-cancel on-clear keys ref)
+  "Render a three-row sunken search box over `etaf-text-input'."
+  :bindings ((runtime (etaf-current-runtime))
+             (field-ref (etaf-local-ref 'search))
+             (focused (etaf-ref nil)))
+  :validate
+  (progn
+    (etaf-check-prop :placeholder placeholder (stringp placeholder) "a string"
+                     'etaf-field--search-box)
+    (etaf-check-prop :shortcut shortcut (or (null shortcut) (stringp shortcut))
+                     "a string or nil" 'etaf-field--search-box)
+    (etaf-check-prop :on-clear on-clear
+                     (or (null on-clear) (functionp on-clear))
+                     "a function or nil" 'etaf-field--search-box))
+  :render
+  (let* ((input (etaf-field--controlled-input 'etaf-field--search-box :value
+                                              bind value on-change))
+         (text (or (etaf-field--reactive-value (car input)) ""))
+         (change (cdr input))
+         (target (or ref field-ref))
+         (is-focused (etaf-value focused)))
+    (etaf-node
+     'flex
+     (list :class (if is-focused
+                      "etaf-search-field is-focused"
+                    "etaf-search-field")
+           :role 'search :tab-index -1 :width width
+           :flex-grow (if (eq width 'stretch) 1 0)
+           :flex-basis (when (eq width 'stretch) '(ch 0))
+           :pointer 'text
+           :on-press (lambda () (etaf-text-input-begin runtime target)))
+     (delq
+      nil
+      (list
+       (and icon
+            (etaf-node 'box '(:class "etaf-search-field-icon")
+                       (list (etaf-node 'text nil '("⌕")))))
+       (etaf-node
+        'box '(:class "etaf-search-field-input")
+        (list (etaf-node
+               'etaf-text-input
+               (list :value text :on-change change :label placeholder
+                     :hide-label t :placeholder placeholder :variant 'plain
+                     :width 'stretch :keys keys :ref target
+                     :on-focus (lambda ()
+                                 (etaf-set-value focused t)
+                                 (when on-focus (funcall on-focus)))
+                     :on-blur (lambda (val)
+                                (etaf-set-value focused nil)
+                                (when on-blur (funcall on-blur val)))
+                     :on-submit (lambda (val)
+                                  (etaf-set-value focused nil)
+                                  (when on-submit (funcall on-submit val)))
+                     :on-cancel (lambda (val)
+                                  (etaf-set-value focused nil)
+                                  (when on-cancel (funcall on-cancel val))))
+               nil)))
+       (cond
+        ((not (string-empty-p text))
+         (etaf-node 'box
+                    (list :class "etaf-search-field-clear"
+                          :role 'button :tab-index 0 :aria-label "清空搜索"
+                          :help-echo "Clear" :pointer 'hand
+                          :on-press (lambda ()
+                                      (when (etaf-text-input-active-p runtime)
+                                        (etaf-text-input-end 'blur))
+                                      (when change (funcall change ""))
+                                      (when on-clear (funcall on-clear))
+                                      (etaf-text-input-begin runtime target)))
+                    (list (etaf-node 'text nil '("✕")))))
+        ((and (stringp shortcut) (not (string-empty-p shortcut)))
+         (etaf-node 'box '(:class "etaf-search-field-kbd")
+                    (list (etaf-node 'text nil (list shortcut))))))))))
+  :styles
+  (("&" :flex-direction row :align-items center
+        :min-width (ch 0) :flex-shrink 1
+        :column-gap (ch 1) :padding-inline (ch 2) :padding-block (lh 1)
+        :border-radius (px 6)
+        :border-width (px 1) :border-style solid
+        :border-color (etaf-theme-token
+                       :ui-input-border
+                       (etaf-theme-token :ui-panel-border "#D5DBE3"))
+        :background-color (etaf-theme-token
+                           :ui-search-bg
+                           (etaf-theme-token :ui-panel-bg "#FFFFFF"
+                                             etaf-field--sunken-bg))
+        :color (etaf-theme-token
+                :ui-search-fg
+                (etaf-theme-token :ui-panel-fg "#16202C")))
+   ("&.is-focused"
+    :border-color (etaf-theme-token :ui-accent "#2F6FE4"))
+   (".etaf-search-field-icon, .etaf-search-field-clear"
+    :flex-shrink 0
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-search-field-kbd"
+    :flex-shrink 0 :padding ((lh 0) (ch 1)) :border-radius (px 4)
+    :border-width (px 1) :border-style solid
+    :background-color (etaf-theme-token :ui-panel-bg "#FFFFFF"
+                                        etaf-field--kbd-bg)
+    :border-color (etaf-theme-token :ui-panel-bg "#FFFFFF"
+                                    etaf-field--kbd-border)
+    :color (etaf-theme-token :ui-muted-fg "#526174"))
+   (".etaf-search-field-input"
+    :flex-grow 1 :flex-shrink 1 :flex-basis (ch 0) :min-width (ch 0))))
+
 (provide 'etaf-field)
 ;;; etaf-field.el ends here

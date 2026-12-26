@@ -334,7 +334,7 @@
 ;; validation or transformation uses the explicit VALUE/ON-CHANGE interface.
 ;; Use inside (etaf-view (etaf-number-input ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+;; Component: etaf-ui-search-field (&key value bind on-change placeholder width icon shortcut on-focus on-blur on-submit on-cancel on-clear keys ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
@@ -342,21 +342,25 @@
 ;; :placeholder — String; default "Search". Empty-value hint and input name.
 ;; :width — Host length; default stretch; e.g. (ch 32).
 ;; :icon — Optional flag; default nil. Show a magnifier.
+;; :shortcut — Optional string; default nil. Trailing keycap hint shown while the query is empty.
 ;; :on-focus, :on-clear — Optional functions (); default nil. Editing began or the query was cleared.
-;; :on-submit, :on-cancel — Optional functions (text); default nil. Follow TextInput session semantics.
+;; :on-blur, :on-submit, :on-cancel — Optional functions (text); default nil. Follow TextInput session semantics.
 ;; :keys — Optional field-local `(KEY COMMAND [LABEL])' list; default nil. Framework-reserved events are rejected.
 ;; :ref — Optional Host reference; nil uses an instance-local input reference.
 ;;
-;; Render a rounded pill search field editing a controlled query through
+;; Render a three-row sunken search field editing a controlled query through
 ;; `etaf-text-input', so ON-CHANGE sees every keystroke. VALUE/ON-CHANGE or a
-;; writable BIND supplies the query. The pill is three rows tall and its painted
-;; surface leaves half a row above and below the text. PLACEHOLDER (default
-;; "Search") shows while the query is empty; ICON non-nil adds a magnifier;
-;; WIDTH defaults to stretch. A clear button follows a nonempty query: it
-;; empties the query, calls ON-CLEAR and keeps editing. A press anywhere on the
-;; pill begins editing. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYS follow
+;; writable BIND supplies the query. The field reserves one standard row of
+;; vertical padding above and below the input line inside a one-pixel rounded
+;; frame whose border switches to `:ui-accent' while focused, without shifting
+;; geometry. PLACEHOLDER (default "Search") shows while the query is empty; ICON
+;; non-nil adds a magnifier; SHORTCUT shows a keycap badge while empty; WIDTH
+;; defaults to stretch. A clear button follows a nonempty query: it empties the
+;; query, calls ON-CLEAR and keeps editing. A press anywhere on the field begins
+;; editing. ON-FOCUS, ON-BLUR, ON-SUBMIT, ON-CANCEL and KEYS follow
 ;; etaf-text-input; REF names the input for `etaf-text-input-begin'. Colors come
-;; from the :ui-search-* theme tokens.
+;; from `:ui-search-*' (deriving a dark/light sunken surface from `:ui-panel-bg'
+;; when `:ui-search-bg' is absent) and `:ui-input-border'/`:ui-panel-border'.
 ;; Use (etaf-view (etaf-search-field :bind query :icon t)).
 ;;
 ;; Component: etaf-ui-menu (&key label items on-select disabled)

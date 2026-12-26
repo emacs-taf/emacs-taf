@@ -303,11 +303,11 @@ ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面�
 
 #### Variable: etaf-key-caret-toggle
 
-开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，设为 nil 关闭）。
+开关只读文本光标（`caret`）状态的按键序列（默认 `"C-c v"`，设为 nil 关闭）。
 
-**语义。** 作为非保留兜底绑定，应用在需要时可覆盖。
+**语义。** 作为非保留兜底绑定，应用按需可覆盖；鼠标点击非控件可选文本也会自动进入同一 `caret` 状态。
 
-**参见。** `etaf-caret-toggle`、`etaf-caret-active-p`。
+**参见。** `etaf-caret-enter`、`etaf-caret-exit`、`etaf-caret-toggle`、`etaf-caret-active-p`。
 
 #### Variable: etaf-key-palette-open
 
@@ -375,25 +375,57 @@ ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面�
 
 **参见。** `etaf-quick-jump`。
 
-#### Function: etaf-caret-toggle (&optional runtime)
+#### Function: etaf-caret-enter (&optional runtime pane position)
 
-在已挂载 RUNTIME 上开关纯键盘选字阅读与复制模式。
+在已挂载 RUNTIME 上进入只读 Emacs 文本光标（`caret`）状态。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。可选 PANE 把光标移动与选区锁定在该分栏或滚动 Ebox 节点内；可选整数 POSITION 直接把 point 放在该缓冲区位置。
+
+**语义。** 显示用户原生 Emacs 光标，把 `ebox-allow-text-selection` 设为 `t`，将 `ebox-cursor-locked-pane` 锁定到目标分栏，接管分栏内的 Emacs 光标移动、`set-mark-command`（`C-SPC`）、Shift 选区、`kill-ring-save`（`M-w`）、`isearch`（`C-s`/`C-r`）与 `Tab`/`S-Tab` 分栏切换，同时屏蔽未绑定的单字母应用快捷键。点击非控件可选文本时会自动触发该状态。
+
+**返回。** `t`。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-caret-enter runtime)`
+
+**参见。** `etaf-caret-exit`、`etaf-caret-toggle`、`etaf-caret-active-p`。
+
+#### Function: etaf-caret-exit (&optional runtime)
+
+在 RUNTIME 上退出只读文本光标（`caret`）状态并回到 `navigation` 状态。
 
 **参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 进入后显示 `box` 光标并临时开启 `ebox-allow-text-selection`，可用方向键、`h/j/k/l` 或 Emacs 移动键在画布文本中移动，`SPC`/`v` 开关选区，`w`/`RET` 去除画布补白复制到 `kill-ring` 并退出，`Esc`/`q` 取消并还原光标形态、选区开关与原焦点。
+**语义。** 取消活动选区，清除 `ebox-cursor-locked-pane`，在不改变滚动偏移的前提下恢复进入前的 `cursor-type` 与 `ebox-allow-text-selection`，并把按键控制权交还 `navigation` 状态。点击空白与分割线等非文本区域、点击交互控件、开启输入会话，或按下 `Escape`、`q`、`etaf-key-caret-toggle` 及无活动选区时的 `C-g`（有选区时首次 `C-g` 仅取消选区并保留光标）均会自动退出。
 
-**返回。** 进入返回非 nil，退出返回 nil。
+**返回。** `nil`。
+
+**错误。** 显式传入未挂载 RUNTIME 时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-caret-exit runtime)`
+
+**参见。** `etaf-caret-enter`、`etaf-caret-toggle`、`etaf-caret-active-p`。
+
+#### Function: etaf-caret-toggle (&optional runtime)
+
+在已挂载 RUNTIME 上开关只读 Emacs 文本光标（`caret`）状态。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 当前处于 `caret` 状态时调用 `etaf-caret-exit`，否则调用 `etaf-caret-enter`。
+
+**返回。** 进入 `caret` 状态返回非 nil，退出返回 nil。
 
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
 **示例。** `(etaf-caret-toggle runtime)`
 
-**参见。** `etaf-caret-active-p`、`etaf-key-caret-toggle`。
+**参见。** `etaf-caret-enter`、`etaf-caret-exit`、`etaf-caret-active-p`、`etaf-key-caret-toggle`。
 
 #### Function: etaf-caret-active-p (&optional runtime)
 
-当已挂载 RUNTIME 正处于纯键盘选字复制模式时返回非 nil。
+当已挂载 RUNTIME 正处于只读文本光标（`caret`）状态时返回非 nil。
 
 **参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
@@ -403,7 +435,7 @@ ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面�
 
 **示例。** `(etaf-caret-active-p runtime)`
 
-**参见。** `etaf-caret-toggle`。
+**参见。** `etaf-caret-enter`、`etaf-caret-exit`、`etaf-caret-toggle`。
 
 #### Function: etaf-keys-effective-bindings (&optional runtime)
 

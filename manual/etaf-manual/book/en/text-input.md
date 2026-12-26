@@ -368,7 +368,105 @@ Whether a mounted canvas allows native Emacs mark and pointer text selection.
 
 **Returns.** Not applicable; the variable is a boolean.
 
-**See also.** `etaf-mount`, `etaf-cursor-follows-input-modality`.
+**See also.** `etaf-mount`, `etaf-cursor-follows-input-modality`, `ebox-cursor-locked-pane`.
+
+#### Variable: ebox-cursor-locked-pane
+
+Buffer-local column or scroll pane Ebox node confining cursor motion and region selection, or nil to resolve dynamically from point.
+
+**See also.** `ebox-cursor-pane-at`, `ebox-cursor-panes`.
+
+#### Variable: ebox-pointer-text-action-function
+
+Optional buffer-local callback `(EVENT KIND POS PANE)` run on primary canvas pointer presses.
+
+**Semantics.** KIND is `text` when pressing selectable non-control text, `non-text` on blank padding, borders or graphics, and `control` right before an interactive control press or drag executes.
+
+**See also.** `ebox-text-selectable-at-p`, `etaf-caret-enter`, `etaf-caret-exit`.
+
+#### Function: ebox-text-selectable-at-p (&optional position buffer-or-name allow-interactive)
+
+Return non-nil when POSITION in BUFFER-OR-NAME sits on authored selectable text rather than layout spacers, borders or graphics. Interactive controls return nil unless ALLOW-INTERACTIVE is non-nil.
+
+#### Function: ebox-cursor-pane-at (&optional position buffer-or-name)
+
+Return the enclosing scrollable or multi-column pane Ebox node at POSITION in BUFFER-OR-NAME.
+
+#### Function: ebox-cursor-panes (&optional buffer-or-name root)
+
+Return visible column or scrollable pane nodes in BUFFER-OR-NAME ordered by `(X, Y)` coordinates, optionally restricted to ROOT's subtree.
+
+#### Function: ebox-cursor-first-text-position (&optional pane buffer-or-name from-end)
+
+Return the first (or last when FROM-END is non-nil) visible selectable text position inside PANE.
+
+#### Function: ebox-cursor-forward-char (&optional n)
+
+Move point forward N characters within the active column pane, wrapping to the next row inside the same column instead of crossing into adjacent columns.
+
+#### Function: ebox-cursor-backward-char (&optional n)
+
+Move point backward N characters within the active column pane.
+
+#### Function: ebox-cursor-next-line (&optional n)
+
+Move point down N lines within the active column pane, preserving pixel column alignment and scrolling the pane at its bottom edge.
+
+#### Function: ebox-cursor-previous-line (&optional n)
+
+Move point up N lines within the active column pane, preserving pixel column alignment and scrolling the pane at its top edge.
+
+#### Function: ebox-cursor-beginning-of-line ()
+
+Move point to the first non-whitespace content character of the active column pane's current row (or the column's left content edge when already there).
+
+#### Function: ebox-cursor-end-of-line ()
+
+Move point to the end of authored content on the active column pane's current row.
+
+#### Function: ebox-cursor-forward-word (&optional n)
+
+Move point forward N words strictly within the active column pane.
+
+#### Function: ebox-cursor-backward-word (&optional n)
+
+Move point backward N words strictly within the active column pane.
+
+#### Function: ebox-cursor-forward-paragraph (&optional n)
+
+Move point forward N paragraphs within the active column pane.
+
+#### Function: ebox-cursor-backward-paragraph (&optional n)
+
+Move point backward N paragraphs within the active column pane.
+
+#### Function: ebox-cursor-beginning-of-pane ()
+
+Scroll the active column pane to its top and place point on its first selectable text character.
+
+#### Function: ebox-cursor-end-of-pane ()
+
+Scroll the active column pane to its end and place point after its last selectable text character.
+
+#### Function: ebox-cursor-scroll-page-down (&optional arg)
+
+Scroll the active column pane down one page (or ARG lines) while keeping point anchored inside the column.
+
+#### Function: ebox-cursor-scroll-page-up (&optional arg)
+
+Scroll the active column pane up one page (or ARG lines) while keeping point anchored inside the column.
+
+#### Function: ebox-cursor-recenter (&optional arg)
+
+Recenter the active scrollable column pane around point, cycling center, top and bottom on repeated invocations.
+
+#### Function: ebox-cursor-mark-pane (&optional whole-buffer)
+
+Select all content lines of the active column pane (including off-screen lines in scrollable columns), or the entire buffer with prefix WHOLE-BUFFER.
+
+#### Function: ebox-cursor-exchange-point-and-mark (&optional arg)
+
+Exchange point and logical mark inside the active column pane, scrolling an off-screen mark back into view when needed.
 
 #### Variable: ebox-input-edit-commands
 
@@ -422,11 +520,15 @@ Focus callback of interactive fields (`etaf-text-input`, `etaf-ui-search-field`)
 
 #### Property: :on-blur
 
-Blur callback of interactive fields (`etaf-text-input`) and floating panels (`etaf-posframe-show`), invoked when editing ends or focus leaves the control or panel.
+Blur callback of interactive fields (`etaf-text-input`, `etaf-ui-search-field`) and floating panels (`etaf-posframe-show`), invoked when editing ends or focus leaves the control or panel.
 
 #### Property: :on-submit
 
 Submission callback of interactive text fields (`etaf-text-input`, `etaf-ui-search-field`), invoked with the committed text string when the user confirms input with Return.
+
+#### Property: :on-clear
+
+Clear callback of search fields (`etaf-ui-search-field`), invoked with no arguments when the user activates the clear control to empty a nonempty query.
 
 #### Function: etaf-call-with-input (reader)
 

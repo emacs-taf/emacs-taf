@@ -254,5 +254,104 @@
       (etaf-set-value extras-ref nil)
       (should-error (etaf-pane-focus 'main runtime) :type 'etaf-event-error))))
 
+(ert-deftest etaf-shell-three-state-caret-modality-and-conflict-free-keys ()
+  "Applications cleanly separate cursorless `navigation', column-scoped `caret' and `editing' states."
+  (let ((buf nil)
+        (app-events nil)
+        (field-val (etaf-ref "seed"))
+        (config (current-window-configuration))
+        (transient-mark-mode t))
+    (unwind-protect
+        (progn
+          (setq buf
+                (etaf-app-open
+                 " *etaf-three-state-caret-test*"
+                 (lambda ()
+                   (etaf-view
+                    (row :width '(ch 64) :height '(lh 8)
+                         :keys (list (list "n" (lambda () (push 'app-next app-events)) "Next")
+                                     (list "w" (lambda () (push 'app-w app-events)) "App W"))
+                      (column :ref 'left-col :width '(ch 18) :height '(lh 8) :overflow 'scroll
+                        (box :ref 'nav-btn :tab-index 0
+                             :on-press (lambda () (push 'nav-pressed app-events))
+                          (text "Jump Button"))
+                        (box (text "Sidebar prose")))
+                      (column :ref 'main-col :width '(ch 46) :height '(lh 8)
+                              :overflow 'scroll :cross-align 'center
+                        (column :width '(ch 36)
+                          (box (text "First article line for selection"))
+                          (box (text "Second article line with words"))
+                          (etaf-text-input :ref 'composer :bind field-val
+                                           :hide-label t :width '(ch 24)))))))
+                 :display t
+                 :mount-options '(:viewport-width 512 :viewport-height 8)))
+          (with-current-buffer buf
+            (let* ((rt (etaf-runtime-for-buffer buf))
+                   (win (selected-window))
+                   (main-node (etaf-runtime-host-node rt 'main-col))
+                   (left-node (etaf-runtime-host-node rt 'left-col))
+                   (prose-pos (ebox-cursor-first-text-position main-node buf))
+                   (margin-pos (1- prose-pos)))
+              ;; 1. Default `navigation' state: cursor is hidden and `n' runs app shortcut.
+              (should-not cursor-type)
+              (should-not (etaf-caret-active-p rt))
+              (execute-kbd-macro (kbd "n"))
+              (should (equal app-events '(app-next)))
+              ;; 2. Primary click on selectable prose enters `caret' state with visible cursor.
+              (let* ((posn (list win prose-pos '(80 . 0) 0))
+                     (ev (list 'mouse-1 posn 1))
+                     (cmd (key-binding [mouse-1] t nil posn)))
+                (funcall cmd ev))
+              (should (etaf-caret-active-p rt))
+              (should cursor-type)
+              (should (eq ebox-cursor-locked-pane main-node))
+              ;; In `caret' state, `n' and `w' do NOT fire app shortcuts; arrows/M-f/C-SPC/M-w work!
+              (execute-kbd-macro (kbd "n w"))
+              (should (equal app-events '(app-next)))
+              (execute-kbd-macro (kbd "C-SPC M-f M-f"))
+              (should (region-active-p))
+              ;; First C-g deactivates mark while keeping `caret' state and cursor alive!
+              (let ((this-command 'keyboard-quit))
+                (run-hooks 'pre-command-hook)
+                (when (eq this-command 'keyboard-quit)
+                  (deactivate-mark)))
+              (should-not (region-active-p))
+              (should (etaf-caret-active-p rt))
+              (should cursor-type)
+              ;; Select two lines across columns and copy via M-w: zero sidebar bleed!
+              (execute-kbd-macro (kbd "C-a C-SPC C-n C-e M-w"))
+              (should (equal (current-kill 0 t)
+                             "First article line for selection\nSecond article line with words"))
+              (should (etaf-caret-active-p rt))
+              ;; Tab cycles locked pane to `left-col' and back to `main-col'.
+              (execute-kbd-macro (kbd "TAB"))
+              (should (eq ebox-cursor-locked-pane left-node))
+              (execute-kbd-macro (kbd "TAB"))
+              (should (eq ebox-cursor-locked-pane main-node))
+              ;; 3. Clicking non-text margin exits `caret' state and hides cursor.
+              (let* ((posn (list win margin-pos '(150 . 0) 0))
+                     (ev (list 'mouse-1 posn 1))
+                     (cmd (key-binding [mouse-1] t nil posn)))
+                (funcall cmd ev))
+              (should-not (etaf-caret-active-p rt))
+              (should-not cursor-type)
+              (execute-kbd-macro (kbd "n"))
+              (should (equal app-events '(app-next app-next)))
+              ;; 4. Re-enter `caret' state, then open `etaf-text-input' (`editing'):
+              ;;    `C-y' pastes copied text, and ending edit returns to cursorless `navigation'!
+              (etaf-caret-enter rt main-node prose-pos)
+              (should (etaf-caret-active-p rt))
+              (kill-new " pasted")
+              (etaf-text-input-begin rt 'composer)
+              (should-not (etaf-caret-active-p rt))
+              (should (equal cursor-type '(bar . 2)))
+              (execute-kbd-macro (kbd "C-y"))
+              (etaf-text-input-end)
+              (should (equal (etaf-value field-val) "seed pasted"))
+              (should-not cursor-type))))
+      (set-window-configuration config)
+      (when (and buf (buffer-live-p buf))
+        (ignore-errors (etaf-app-close buf))))))
+
 (provide 'etaf-shell-keys-tests)
 ;;; etaf-shell-keys-tests.el ends here

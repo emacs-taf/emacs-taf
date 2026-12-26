@@ -63,8 +63,10 @@ With CLOSING, also return it while its close function runs."
 
 (defun etaf-app--prepare-canvas (cursor mode-line)
   "Give the current buffer the display settings of a mounted canvas.
-CURSOR becomes `cursor-type' unless it is `inherit'.  MODE-LINE nil hides
-the mode line, t keeps it and another value replaces it."
+CURSOR becomes `cursor-type' unless it is `inherit' (nil by default so the
+application starts in cursorless navigation state until text is clicked or
+edited).  MODE-LINE nil hides the mode line, t keeps it and another value
+replaces it."
   (setq-local truncate-lines t)
   (setq-local auto-hscroll-mode nil)
   (setq-local scroll-margin 0)
@@ -157,7 +159,7 @@ the buffer alive."
 
 ;;;###autoload
 (cl-defun etaf-app-open (name view &key app state on-fit on-close background foreground
-                              (cursor 'inherit) mode-line (display t) mount-options meta
+                              (cursor nil) mode-line (display t) mount-options meta
                               renderer)
   "Open VIEW as the application buffer NAME and return the buffer.
 Optional APP names the application ID symbol (returned by `etaf-app-id' and
@@ -173,8 +175,8 @@ of no arguments, runs once in the buffer when the buffer is killed or
 
 BACKGROUND and FOREGROUND, each a colour string, ref, computed or
 zero-argument function, remap the default face; a reactive source repaints
-when it changes.  CURSOR, unless `inherit' (the default), sets
-`cursor-type' before mounting.
+when it changes.  CURSOR (nil by default; pass `inherit' to preserve the
+buffer's existing cursor) sets `cursor-type' before mounting.
 MODE-LINE nil (the default) hides the mode line, t keeps it, and another
 value becomes `mode-line-format'.  STATE is returned by `etaf-app-state'.
 MOUNT-OPTIONS, a plist or a function of the display window (nil when
