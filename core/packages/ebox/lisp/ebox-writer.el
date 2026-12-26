@@ -157,6 +157,12 @@ TOTAL is the line count before the edit."
 
 ;;;; Position preservation across rewrites
 
+(defun ebox--pos-at-x (bol x)
+  "Return the buffer position at pixel X of the line starting at BOL."
+  (let* ((eol (save-excursion (goto-char bol) (line-end-position)))
+         (string (buffer-substring bol eol)))
+    (+ bol (car (ebox--px-cut string x 0 0)))))
+
 (defun ebox--edits-end (mount edits)
   "Return the old buffer position where MOUNT's ordered EDITS end."
   (let ((delta 0) (rest edits))
@@ -182,13 +188,19 @@ BOL non-nil means the position is at the line start."
     (eq result t)))
 
 (defun ebox--tracked-position (mount kind window pos first last edits)
-  "Return (KIND WINDOW LINE COLUMN) for POS when EDITS of MOUNT rewrite it."
+  "Return (KIND WINDOW LINE PIXEL-X) for POS when EDITS of MOUNT rewrite it."
   (unless (or (and first (< pos first)) (and last (> pos last)))
     (let* ((line (if (eql pos first) (caar edits) (ebox--line-of mount pos)))
-           (column (if (eql pos first) 0
-                     (- pos (save-excursion (goto-char pos) (line-beginning-position))))))
-      (when (or (null edits) (ebox--line-rewritten-p line (zerop column) edits))
-        (list kind window line column)))))
+           (px (if (eql pos first)
+                   0
+                 (save-excursion
+                   (goto-char pos)
+                   (let ((bol (line-beginning-position)))
+                     (if (<= pos bol)
+                         0
+                       (ebox--measure-raw (buffer-substring bol pos))))))))
+      (when (or (null edits) (ebox--line-rewritten-p line (zerop px) edits))
+        (list kind window line px)))))
 
 (defun ebox--track-positions (mount edits)
   "Return point and window positions of MOUNT's buffer that EDITS rewrite."
@@ -230,13 +242,13 @@ BOL non-nil means the position is at the line start."
   "Restore TRACKED positions of MOUNT after EDITS."
   (let ((last (max 0 (1- (ebox-mount-lines mount)))))
     (dolist (entry tracked)
-      (pcase-let* ((`(,kind ,window ,line ,column) entry)
+      (pcase-let* ((`(,kind ,window ,line ,px) entry)
                    (new-line (min last (car (ebox--map-line line edits))))
                    (pos (save-excursion
                           (ebox--goto-line mount new-line)
-                          (if (eq kind 'start)
+                          (if (or (eq kind 'start) (<= px 0))
                               (point)
-                            (min (+ (point) column) (line-end-position)))))
+                            (ebox--pos-at-x (point) px))))
                    (fits (and (window-live-p window)
                               (<= (ebox-mount-lines mount)
                                   (window-body-height window)))))

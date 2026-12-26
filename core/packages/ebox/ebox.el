@@ -600,6 +600,101 @@
 ;; user selects and copies painted text.  Interactive controls keep their own
 ;; press and drag gestures.
 ;;
+;; Variable: ebox-cursor-locked-pane
+;; Enclosing pane `ebox-node' confining cursor motion and region selection in
+;; the current buffer, or nil to resolve dynamically from point.
+;;
+;; Variable: ebox-pointer-text-action-function
+;; Optional buffer-local callback `(EVENT KIND POS PANE)' invoked on primary
+;; pointer presses: `text' on selectable non-control text, `non-text' on blank
+;; layout cells, borders or graphics, and `control' before an interactive
+;; control press or drag runs.
+;;
+;; Function: ebox-text-selectable-at-p (&optional position buffer-or-name allow-interactive)
+;;;###autoload (autoload 'ebox-text-selectable-at-p "ebox" nil nil)
+;; Return non-nil when POSITION in BUFFER-OR-NAME sits on selectable text.
+;; Interactive controls return nil unless ALLOW-INTERACTIVE is non-nil.
+;;
+;; Function: ebox-cursor-pane-at (&optional position buffer-or-name)
+;;;###autoload (autoload 'ebox-cursor-pane-at "ebox" nil nil)
+;; Return the enclosing column or scroll pane node at POSITION in BUFFER-OR-NAME.
+;;
+;; Function: ebox-cursor-panes (&optional buffer-or-name root)
+;;;###autoload (autoload 'ebox-cursor-panes "ebox" nil nil)
+;; Return visible column or scroll pane nodes in BUFFER-OR-NAME in `(X, Y)' order.
+;;
+;; Function: ebox-cursor-first-text-position (&optional pane buffer-or-name from-end)
+;;;###autoload (autoload 'ebox-cursor-first-text-position "ebox" nil nil)
+;; Return the first (or last when FROM-END) visible text position in PANE.
+;;
+;; Function: ebox-cursor-forward-char (&optional n)
+;;;###autoload (autoload 'ebox-cursor-forward-char "ebox" nil t)
+;; Move point forward N characters within the active column pane.
+;;
+;; Function: ebox-cursor-backward-char (&optional n)
+;;;###autoload (autoload 'ebox-cursor-backward-char "ebox" nil t)
+;; Move point backward N characters within the active column pane.
+;;
+;; Function: ebox-cursor-next-line (&optional n)
+;;;###autoload (autoload 'ebox-cursor-next-line "ebox" nil t)
+;; Move point down N lines within the active column pane, scrolling at edges.
+;;
+;; Function: ebox-cursor-previous-line (&optional n)
+;;;###autoload (autoload 'ebox-cursor-previous-line "ebox" nil t)
+;; Move point up N lines within the active column pane, scrolling at edges.
+;;
+;; Function: ebox-cursor-beginning-of-line ()
+;;;###autoload (autoload 'ebox-cursor-beginning-of-line "ebox" nil t)
+;; Move point to the first content character of the active pane's current row.
+;;
+;; Function: ebox-cursor-end-of-line ()
+;;;###autoload (autoload 'ebox-cursor-end-of-line "ebox" nil t)
+;; Move point to the end of content on the active pane's current row.
+;;
+;; Function: ebox-cursor-forward-word (&optional n)
+;;;###autoload (autoload 'ebox-cursor-forward-word "ebox" nil t)
+;; Move point forward N words within the active column pane.
+;;
+;; Function: ebox-cursor-backward-word (&optional n)
+;;;###autoload (autoload 'ebox-cursor-backward-word "ebox" nil t)
+;; Move point backward N words within the active column pane.
+;;
+;; Function: ebox-cursor-forward-paragraph (&optional n)
+;;;###autoload (autoload 'ebox-cursor-forward-paragraph "ebox" nil t)
+;; Move forward N paragraphs within the active column pane.
+;;
+;; Function: ebox-cursor-backward-paragraph (&optional n)
+;;;###autoload (autoload 'ebox-cursor-backward-paragraph "ebox" nil t)
+;; Move backward N paragraphs within the active column pane.
+;;
+;; Function: ebox-cursor-beginning-of-pane ()
+;;;###autoload (autoload 'ebox-cursor-beginning-of-pane "ebox" nil t)
+;; Scroll the active column pane to its top and place point on its first text.
+;;
+;; Function: ebox-cursor-end-of-pane ()
+;;;###autoload (autoload 'ebox-cursor-end-of-pane "ebox" nil t)
+;; Scroll the active column pane to its end and place point after its last text.
+;;
+;; Function: ebox-cursor-scroll-page-down (&optional arg)
+;;;###autoload (autoload 'ebox-cursor-scroll-page-down "ebox" nil t)
+;; Scroll the active column pane down one page (or ARG lines).
+;;
+;; Function: ebox-cursor-scroll-page-up (&optional arg)
+;;;###autoload (autoload 'ebox-cursor-scroll-page-up "ebox" nil t)
+;; Scroll the active column pane up one page (or ARG lines).
+;;
+;; Function: ebox-cursor-recenter (&optional arg)
+;;;###autoload (autoload 'ebox-cursor-recenter "ebox" nil t)
+;; Recenter the active scrollable pane around point (center, top, bottom).
+;;
+;; Function: ebox-cursor-mark-pane (&optional whole-buffer)
+;;;###autoload (autoload 'ebox-cursor-mark-pane "ebox" nil t)
+;; Select all content of the active column pane (or WHOLE-BUFFER with prefix).
+;;
+;; Function: ebox-cursor-exchange-point-and-mark (&optional arg)
+;;;###autoload (autoload 'ebox-cursor-exchange-point-and-mark "ebox" nil t)
+;; Exchange point and logical mark in the active column pane, scrolling if needed.
+;;
 ;;;; Input sessions
 ;;
 ;; Function: ebox-input-begin (buffer-or-name node &rest options)
@@ -898,6 +993,8 @@
 (require 'ebox-drag)
 (require 'ebox-pointer)
 (require 'ebox-input)
+(require 'ebox-cursor)
+(require 'ebox-region)
 (require 'ebox-mode)
 (require 'ebox-file)
 

@@ -90,12 +90,6 @@ X and WIDTH are pixels, Y and HEIGHT root lines; nil when not laid out."
       (setq cur (ebox-node-parent cur)))
     (cons top bot)))
 
-(defun ebox--pos-at-x (bol x)
-  "Return the buffer position at pixel X of the line starting at BOL."
-  (let* ((eol (save-excursion (goto-char bol) (line-end-position)))
-         (string (buffer-substring bol eol)))
-    (+ bol (car (ebox--px-cut string x 0 0)))))
-
 (defun ebox--text-row-span-at-line (node row)
   "Return `(ROW BEG . END)' for text NODE on the current buffer line, or nil."
   (let* ((bol (line-beginning-position))

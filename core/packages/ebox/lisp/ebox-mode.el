@@ -22,6 +22,8 @@
 (require 'ebox-drag)
 (require 'ebox-pointer)
 (require 'ebox-input)
+(require 'ebox-cursor)
+(require 'ebox-region)
 
 ;;;; Raw key passthrough sessions
 
@@ -205,6 +207,18 @@
   :type 'boolean
   :group 'ebox)
 
+(defconst ebox--canvas-mouse-down-cmd
+  (ebox--make-internal-command
+   "ebox--canvas-mouse-down"
+   (lambda (event) (interactive "e") (ebox--canvas-mouse-down event)))
+  "Internal uninterned command for `ebox--canvas-mouse-down'.")
+
+(defconst ebox--canvas-mouse-click-cmd
+  (ebox--make-internal-command
+   "ebox--canvas-mouse-click"
+   (lambda (event) (interactive "e") (ebox--canvas-mouse-click event)))
+  "Internal uninterned command for `ebox--canvas-mouse-click'.")
+
 (defvar ebox--buffer-pointer-mode-map
   (let ((map (make-sparse-keymap)))
     (dolist (area '(nil right-fringe left-fringe right-margin left-margin))
@@ -222,11 +236,25 @@
       (ebox--make-internal-command
        "ebox--hover-event"
        (lambda (event) (interactive "e") (ebox--hover-event event))))
-    (dolist (event '(down-mouse-1 drag-mouse-1))
-      (define-key map (vector event)
-                  `(menu-item "" mouse-set-point
-                              :filter ,(lambda (cmd)
-                                         (unless ebox-allow-text-selection cmd)))))
+    (define-key map [down-mouse-1]
+                `(menu-item "" mouse-set-point
+                            :filter ,(lambda (cmd)
+                                       (cond
+                                        ((functionp ebox-pointer-text-action-function)
+                                         ebox--canvas-mouse-down-cmd)
+                                        ((not ebox-allow-text-selection) cmd)
+                                        (t nil)))))
+    (define-key map [drag-mouse-1]
+                `(menu-item "" mouse-set-point
+                            :filter ,(lambda (cmd)
+                                       (unless (or ebox-allow-text-selection
+                                                   (functionp ebox-pointer-text-action-function))
+                                         cmd))))
+    (define-key map [mouse-1]
+                `(menu-item "" nil
+                            :filter ,(lambda (_cmd)
+                                       (when (functionp ebox-pointer-text-action-function)
+                                         ebox--canvas-mouse-click-cmd))))
     map)
   "Pointer, wheel and hover keymap of mounted Ebox buffers.")
 
@@ -274,14 +302,20 @@
 (defvar-local ebox--saved-show-paren nil
   "Original local flag and value of `show-paren-mode' while the mode is on.")
 
+(defvar-local ebox--saved-region-hooks nil
+  "Saved `(HIGHLIGHT UNHIGHLIGHT EXTRACT)' triples while the mode is on.")
+
 (defconst ebox--graphic-cursor-min-cells 3
   "Minimum cell width for a display image to suppress the blinking box cursor.")
 
 (defvar-local ebox--graphic-cursor-hidden nil
-  "Non-nil while `ebox-buffer-mode' hides `cursor-type' on a wide graphic.")
+  "Non-nil (`graphic' or `space') while overriding `cursor-type' on wide cells.")
 
 (defvar-local ebox--graphic-cursor-saved nil
-  "Original (LOCAL-P . VALUE) of `cursor-type' saved before hiding on graphic.")
+  "Original (LOCAL-P . VALUE) of `cursor-type' saved before wide-cell override.")
+
+(defvar-local ebox--graphic-cursor-override nil
+  "Exact `cursor-type' value last installed by `ebox--sync-graphic-cursor'.")
 
 (defun ebox--display-graphic-wide-p (disp)
   "Return non-nil when display spec DISP renders a wide graphical image."
@@ -313,38 +347,57 @@
                         w)
                       threshold)))))))))
 
+(defun ebox--wide-space-bar-cursor ()
+  "Return a narrow `(bar . 2)' cursor spec for wide blank layout spacers."
+  '(bar . 2))
+
 (defun ebox--restore-graphic-cursor ()
   "Restore `cursor-type' saved by `ebox--sync-graphic-cursor'."
   (when ebox--graphic-cursor-hidden
-    (when (null cursor-type)
+    (when (equal cursor-type ebox--graphic-cursor-override)
       (if (car ebox--graphic-cursor-saved)
           (setq-local cursor-type (cdr ebox--graphic-cursor-saved))
         (kill-local-variable 'cursor-type)))
     (setq ebox--graphic-cursor-hidden nil
-          ebox--graphic-cursor-saved nil)))
+          ebox--graphic-cursor-saved nil
+          ebox--graphic-cursor-override nil)))
 
 (defun ebox--sync-graphic-cursor (&optional buffer)
-  "Hide `cursor-type' while point sits on a wide graphical display slice."
+  "Hide `cursor-type' on wide graphics and narrow `box' on wide blank spacers."
   (let ((buf (or buffer (current-buffer))))
     (when (buffer-live-p buf)
       (with-current-buffer buf
         (when ebox-buffer-mode
-          (let ((on-wide (and (< (point) (point-max))
-                              (ebox--display-graphic-wide-p
-                               (get-text-property (point) 'display)))))
-            (if on-wide
-                (cond
-                 (ebox--graphic-cursor-hidden
-                  (when cursor-type
-                    (setq ebox--graphic-cursor-saved
-                          (cons (local-variable-p 'cursor-type) cursor-type))
-                    (setq-local cursor-type nil)))
-                 (cursor-type
+          (when (and ebox--graphic-cursor-hidden
+                     (not (equal cursor-type ebox--graphic-cursor-override)))
+            ;; External code changed `cursor-type' explicitly; adopt it as base.
+            (setq ebox--graphic-cursor-hidden nil
+                  ebox--graphic-cursor-saved nil
+                  ebox--graphic-cursor-override nil))
+          (let* ((base (if ebox--graphic-cursor-hidden
+                           (cdr ebox--graphic-cursor-saved)
+                         cursor-type))
+                 (disp (and base (< (point) (point-max))
+                            (get-text-property (point) 'display)))
+                 (cw (max 1 (or (plist-get (ebox-display-metrics buf) :char-width) 1)))
+                 (sw (and disp (ebox--fixed-space-width disp)))
+                 (on-wide-img (and disp (ebox--display-graphic-wide-p disp)))
+                 (on-wide-space (and (or ebox-allow-text-selection
+                                         ebox-cursor-locked-pane)
+                                     (numberp sw) (>= sw (* 2 cw))
+                                     (memq base '(t box hollow)))))
+            (cond
+             ((or on-wide-img on-wide-space)
+              (let ((kind (if on-wide-img 'graphic 'space))
+                    (ov (if on-wide-img nil (ebox--wide-space-bar-cursor))))
+                (unless ebox--graphic-cursor-hidden
                   (setq ebox--graphic-cursor-saved
-                        (cons (local-variable-p 'cursor-type) cursor-type)
-                        ebox--graphic-cursor-hidden t)
-                  (setq-local cursor-type nil)))
-              (ebox--restore-graphic-cursor))))))))
+                        (cons (local-variable-p 'cursor-type) cursor-type)))
+                (setq ebox--graphic-cursor-hidden kind
+                      ebox--graphic-cursor-override ov)
+                (setq-local cursor-type ov)))
+             (t
+              (ebox--restore-graphic-cursor)))))))))
 
 (defun ebox--mode-install-keymaps ()
   "Install pointer-only or full Ebox keymaps according to `:keyboard-owner'."
@@ -375,7 +428,21 @@
           (cons (local-variable-p 'show-paren-mode)
                 (bound-and-true-p show-paren-mode))))
   (setq-local show-paren-mode nil)
+  (unless ebox--saved-region-hooks
+    (setq ebox--saved-region-hooks
+          (list (cons (local-variable-p 'redisplay-highlight-region-function)
+                      redisplay-highlight-region-function)
+                (cons (local-variable-p 'redisplay-unhighlight-region-function)
+                      redisplay-unhighlight-region-function)
+                (cons (local-variable-p 'region-extract-function)
+                      region-extract-function))))
+  (setq-local redisplay-highlight-region-function #'ebox--highlight-region)
+  (setq-local redisplay-unhighlight-region-function #'ebox--unhighlight-region)
+  (setq-local region-extract-function #'ebox--extract-region)
   (add-hook 'activate-mark-hook #'ebox--refuse-mark nil t)
+  (add-hook 'activate-mark-hook #'ebox--record-mark-anchor nil t)
+  (add-hook 'deactivate-mark-hook #'ebox--clear-mark-anchor nil t)
+  (add-hook 'post-command-hook #'ebox--sync-mark-anchor-post-command nil t)
   (add-hook 'mouse-leave-buffer-hook #'ebox--pointer-leave nil t)
   (add-hook 'kill-buffer-hook #'ebox--clear-pointer-hover nil t)
   (add-hook 'post-command-hook #'ebox--sync-graphic-cursor nil t)
@@ -392,13 +459,34 @@
                      (memq (car entry) ebox--scroll-overridden-modes)))
                minor-mode-overriding-map-alist))
   (remove-hook 'activate-mark-hook #'ebox--refuse-mark t)
+  (remove-hook 'activate-mark-hook #'ebox--record-mark-anchor t)
+  (remove-hook 'deactivate-mark-hook #'ebox--clear-mark-anchor t)
+  (remove-hook 'post-command-hook #'ebox--sync-mark-anchor-post-command t)
   (remove-hook 'mouse-leave-buffer-hook #'ebox--pointer-leave t)
   (remove-hook 'kill-buffer-hook #'ebox--clear-pointer-hover t)
   (remove-hook 'post-command-hook #'ebox--sync-graphic-cursor t)
   (remove-hook 'ebox-after-flush-functions #'ebox--sync-graphic-cursor t)
+  (ebox--clear-region-overlays)
   (ebox--restore-graphic-cursor)
   (ebox--clear-pointer-hover)
   (kill-local-variable 'ebox--pointer-help)
+  (kill-local-variable 'ebox-cursor-locked-pane)
+  (kill-local-variable 'ebox--cursor-goal-x)
+  (kill-local-variable 'ebox--cursor-scroll-goal-x)
+  (kill-local-variable 'ebox--cursor-mark-anchor)
+  (kill-local-variable 'ebox--cursor-region-cache)
+  (when ebox--saved-region-hooks
+    (pcase-let ((`(,hl ,uhl ,ext) ebox--saved-region-hooks))
+      (if (car hl)
+          (setq-local redisplay-highlight-region-function (cdr hl))
+        (kill-local-variable 'redisplay-highlight-region-function))
+      (if (car uhl)
+          (setq-local redisplay-unhighlight-region-function (cdr uhl))
+        (kill-local-variable 'redisplay-unhighlight-region-function))
+      (if (car ext)
+          (setq-local region-extract-function (cdr ext))
+        (kill-local-variable 'region-extract-function)))
+    (setq ebox--saved-region-hooks nil))
   (when ebox--saved-overline-margin
     (if (car ebox--saved-overline-margin)
         (setq-local overline-margin (cdr ebox--saved-overline-margin))

@@ -25,6 +25,9 @@
 (defvar ebox--focused-node-fn nil
   "Hook `(BUFFER-OR-NAME) -> NODE-OR-NIL' registered by `ebox-focus'.")
 
+(defvar ebox--around-scroll-fn nil
+  "Hook `(NODE OLD-OFFSET NEW-OFFSET APPLY-FN)' registered by `ebox-cursor'.")
+
 ;;;; Derived selector states and liveness
 
 (defun ebox--interaction-states (node)
@@ -118,20 +121,29 @@ A text node has no box of its own; it is live when its parent is."
          (limit (if geo (max 0 (- (ebox-geo-ch geo) (ebox-geo-vh geo))) 0))
          (offset (max 0 (min offset limit)))
          (shown (ebox-node-scroll-offset node)))
-    (setf (ebox-node-pinned node) (>= offset limit)
-          (ebox-node-scroll node) offset)
     (unless (= offset shown)
-      (let ((mount (ebox--mount-of node)))
-        (if (and geo mount (zerop (logand (ebox-node-dirty node) 15)))
-            (progn
-              (setf (ebox-geo-scroll geo) offset)
-              (push (list node 0 (ebox-node-h node) (ebox-node-h node))
-                    (ebox-mount-report mount))
-              (ebox--enqueue node))
-          (ebox--mark node ebox--d-layout))
-        (ebox--settle))
-      (when-let* ((fn (plist-get (ebox-node-inter node) :scroll)))
-        (funcall fn offset)))
+      (let ((apply-scroll
+             (lambda ()
+               (setf (ebox-node-pinned node) (>= offset limit)
+                     (ebox-node-scroll node) offset)
+               (let ((mount (ebox--mount-of node)))
+                 (if (and geo mount (zerop (logand (ebox-node-dirty node) 15)))
+                     (progn
+                       (setf (ebox-geo-scroll geo) offset)
+                       (push (list node 0 (ebox-node-h node) (ebox-node-h node))
+                             (ebox-mount-report mount))
+                       (ebox--enqueue node))
+                   (ebox--mark node ebox--d-layout))
+                 (ebox--settle))
+               (when-let* ((fn (plist-get (ebox-node-inter node) :scroll)))
+                 (funcall fn offset)))))
+        (if (functionp ebox--around-scroll-fn)
+            (funcall ebox--around-scroll-fn node shown offset apply-scroll)
+          (funcall apply-scroll)))
+      (setf (ebox-node-pinned node) (>= offset limit)))
+    (when (= offset shown)
+      (setf (ebox-node-pinned node) (>= offset limit)
+            (ebox-node-scroll node) offset))
     offset))
 
 (defun ebox-node-scroll-into-view (node &optional align)

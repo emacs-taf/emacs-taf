@@ -342,6 +342,9 @@
         (setf (ebox--drag-st-reason st) 'input
               (ebox--drag-st-done st) t)))))))
 
+(defvar ebox--before-control-gesture-fn nil
+  "Hook `(BUFFER NODE)' run before an interactive press or drag executes.")
+
 (defun ebox--track-drag (event callback &optional defer-active lock edge)
   "Track primary-button EVENT on its owner, calling CALLBACK per phase."
   (when ebox--drag-active
@@ -376,6 +379,8 @@
             (condition-case problem
                 (progn
                   (unless defer-active
+                    (when (functionp ebox--before-control-gesture-fn)
+                      (funcall ebox--before-control-gesture-fn buffer owner))
                     (ebox--set-mount-state mount 'active owner)
                     (setf (ebox--drag-st-active st) t))
                   (setf (ebox--drag-st-started st) t)
@@ -442,6 +447,8 @@
                       (ebox--dispatching-activation t)
                       (last-input-event (plist-get gesture :event)))
                  (when (commandp command)
+                   (when (functionp ebox--before-control-gesture-fn)
+                     (funcall ebox--before-control-gesture-fn buffer owner))
                    (with-current-buffer buffer (command-execute command))))))))
        t))))
 

@@ -220,6 +220,35 @@
                (or dimmed-root dimmed-default))))
     (cons (and (stringp bg) bg) dimmed)))
 
+(defvar-local ebox--region-remap-cookie nil
+  "Buffer-local `face-remap-add-relative' cookie aligning `region' polarity.")
+
+(defun ebox--dark-color-p (color)
+  "Return non-nil when COLOR is dark in perceived brightness."
+  (when-let* ((rgb (or (ebox--backdrop-filter-components color)
+                       (and (stringp color)
+                            (cdr (assoc-string color color-name-rgb-alist t))))))
+    (< (+ (* 299 (nth 0 rgb)) (* 587 (nth 1 rgb)) (* 114 (nth 2 rgb)))
+       (* 1000 32768))))
+
+(defun ebox--sync-region-polarity (bg)
+  "Keep Emacs `region' face as-is, remapping only when BG flips light/dark."
+  (when ebox--region-remap-cookie
+    (face-remap-remove-relative ebox--region-remap-cookie)
+    (setq ebox--region-remap-cookie nil))
+  (when (stringp bg)
+    (let* ((canvas-dark (ebox--dark-color-p bg))
+           (base-bg (ebox--backdrop-filter-default :background))
+           (frame-dark (if base-bg
+                           (ebox--dark-color-p base-bg)
+                         (eq (frame-parameter nil 'background-mode) 'dark))))
+      (unless (eq canvas-dark frame-dark)
+        (setq ebox--region-remap-cookie
+              (face-remap-add-relative
+               'region
+               :background (if canvas-dark "#264F78" "#CFE8FF")
+               :foreground 'unspecified))))))
+
 (defun ebox--sync-canvas (mount)
   "Paint MOUNT's buffer and fringe background to match its composited canvas."
   (pcase-let* ((`(,bg . ,dimmed) (ebox--canvas-background mount))
@@ -232,7 +261,8 @@
         (setq ebox--canvas-remap-entry (and cookie (cdr cookie)))
         (setf (ebox-mount-canvas mount) bg
               (ebox-mount-canvas-dimmed mount) dimmed
-              (ebox-mount-canvas-cookie mount) cookie)))
+              (ebox-mount-canvas-cookie mount) cookie))
+      (ebox--sync-region-polarity bg))
     (let ((fringe-bg (and dimmed bg)))
       (unless (equal fringe-bg (ebox-mount-fringe-canvas mount))
         (when-let* ((fcookie (ebox-mount-fringe-cookie mount)))
@@ -256,6 +286,9 @@
     (face-remap-remove-relative fcookie))
   (when-let* ((ov (ebox-mount-last-line-overlay mount)))
     (when (overlayp ov) (delete-overlay ov)))
+  (when ebox--region-remap-cookie
+    (face-remap-remove-relative ebox--region-remap-cookie)
+    (setq ebox--region-remap-cookie nil))
   (setq ebox--canvas-remap-entry nil)
   (setf (ebox-mount-canvas mount) nil
         (ebox-mount-canvas-dimmed mount) nil
