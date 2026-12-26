@@ -528,11 +528,16 @@ and a standalone player lay out by the same rule."
   (or (not (etaf-ncm--compact-layout-p app))
       (eq (etaf-ncm--read app :pane) 'aside)))
 
-(defconst etaf-ncm--slot-overscan 4
-  "Extra row slots retained above and below the visible list viewport.")
+(defconst etaf-ncm--slot-overscan 28
+  "Extra row slots retained above and below the visible list viewport.
+Must comfortably exceed `etaf-ncm-wheel-rows' so consecutive wheel ticks glide
+inside the pre-rendered window with zero relayout.")
 
 (defconst etaf-ncm--min-slot-pool 24
   "Minimum fixed row-slot pool size retained across library switches.")
+
+(defconst etaf-ncm--max-slot-pool 96
+  "Upper cap on fixed row-slot pool size so host count stays strictly O(viewport).")
 
 (defun etaf-ncm--render-rows (app)
   "Return how many of APP's loaded rows its scrolling canvas holds."
@@ -544,7 +549,8 @@ and a standalone player lay out by the same rule."
 Depends only on `:page-size' (never on loaded row count) so switching between
 short and 1,000-row libraries mounts and unmounts zero row components."
   (let ((page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size))))
-    (max etaf-ncm--min-slot-pool (+ page (* 2 etaf-ncm--slot-overscan)))))
+    (min (max (+ page (* 2 etaf-ncm-wheel-rows)) etaf-ncm--max-slot-pool)
+         (max etaf-ncm--min-slot-pool (+ page (* 2 etaf-ncm--slot-overscan))))))
 
 (defun etaf-ncm--clamp-window-start (app start)
   "Clamp 0-based scroll offset START inside APP's rendered rows."
@@ -552,12 +558,22 @@ short and 1,000-row libraries mounts and unmounts zero row components."
         (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size))))
     (max 0 (min (or start 0) (max 0 (- render-total page))))))
 
-(defun etaf-ncm--slot-start-for (app window-start)
-  "Return clamped 0-based `:slot-start' centered around WINDOW-START."
-  (let ((render-total (etaf-ncm--render-rows app))
-        (pool (etaf-ncm--slot-pool-size app)))
+(defun etaf-ncm--slot-start-for (app window-start &optional direction)
+  "Return clamped 0-based `:slot-start' around WINDOW-START.
+When DIRECTION is positive (scrolling down) or negative (scrolling up), bias
+most spare slots ahead of the scroll direction so subsequent wheel ticks run
+pure native Ebox viewport slicing without sliding slots."
+  (let* ((render-total (etaf-ncm--render-rows app))
+         (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size)))
+         (pool (etaf-ncm--slot-pool-size app))
+         (spare (max 0 (- pool page)))
+         (trail (cond ((and direction (> direction 0))
+                       (min 12 (/ spare 2)))
+                      ((and direction (< direction 0))
+                       (- spare (min 12 (/ spare 2))))
+                      (t (/ spare 2)))))
     (max 0 (min (max 0 (- render-total pool))
-                (- (or window-start 0) etaf-ncm--slot-overscan)))))
+                (- (or window-start 0) trail)))))
 
 (defun etaf-ncm--request-list-scroll (app offset)
   "Schedule a scroll sync of APP's list scroller to 0-based line OFFSET."
@@ -657,19 +673,23 @@ between short and 1,000-row libraries mounts and unmounts zero components."
 (defun etaf-ncm--on-list-scroll (app new-offset)
   "Update APP's `:window-start' on native scroll and slide slots past overscan."
   (let* ((offset (max 0 (or new-offset 0)))
+         (prev-offset (or (etaf-ncm--read app :window-start) 0))
+         (direction (- offset prev-offset))
          (render-total (etaf-ncm--render-rows app))
          (page (max 1 (or (etaf-ncm--read app :page-size) etaf-ncm-page-size)))
          (pool (etaf-ncm--slot-pool-size app))
          (max-start (max 0 (- render-total pool)))
          (slot-start (or (etaf-ncm--read app :slot-start) 0))
          (view-end (min render-total (+ offset page)))
-         (top-breach (and (> slot-start 0) (< offset (+ slot-start 2))))
+         (guard (max 2 etaf-ncm-wheel-rows))
+         (top-breach (and (> slot-start 0) (< offset (+ slot-start guard))))
          (bot-breach (and (< slot-start max-start)
-                          (> view-end (- (+ slot-start pool) 2)))))
+                          (> view-end (- (+ slot-start pool) guard)))))
     (etaf-batch
       (etaf-ncm--write app :window-start offset)
       (when (or top-breach bot-breach)
-        (etaf-ncm--write app :slot-start (etaf-ncm--slot-start-for app offset))
+        (etaf-ncm--write app :slot-start
+                         (etaf-ncm--slot-start-for app offset direction))
         (etaf-ncm--refresh-slots app)))))
 
 (defun etaf-ncm--ensure-selection-in-window (app selection)
