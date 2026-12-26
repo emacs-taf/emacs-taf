@@ -1229,18 +1229,64 @@ def cmd_setup(ctx, extra_args):
     ctx.flush_result(f"配置已写入：{did}")
 
 
+def normalize_phone(raw):
+    text = str(raw or "").strip()
+    text = re.sub(r"^(?:\+?86|0086)[\s-]*", "", text)
+    return re.sub(r"[\s-]+", "", text)
+
+
+def login_session_path(local_dir):
+    return os.path.join(local_dir, "login-session.json")
+
+
+def login_session_set(local_dir, phone, cookie):
+    os.makedirs(local_dir, exist_ok=True)
+    path = login_session_path(local_dir)
+    payload = json.dumps(
+        {"phone": phone, "cookie": cookie or "", "at": int(time.time() * 1000)},
+        indent=2,
+        ensure_ascii=False,
+    )
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(payload)
+    os.chmod(path, 0o600)
+
+
+def login_session_get(local_dir, phone):
+    path = login_session_path(local_dir)
+    if not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return ""
+    if (
+        isinstance(data, dict)
+        and data.get("phone") == phone
+        and isinstance(data.get("cookie"), str)
+        and (time.time() * 1000 - float(data.get("at") or 0)) <= 15 * 60 * 1000
+    ):
+        return data["cookie"]
+    return ""
+
+
 def cmd_login(ctx):
     ctx.need_deps()
     if ctx.sms_request:
-        phone = ctx.sms_phone or ctx.conf_get("phone")
+        phone = normalize_phone(ctx.sms_phone or ctx.conf_get("phone"))
         if not phone:
             die("usage", "短信登录要先给手机号：login --sms <手机号>", 2)
         if ctx.sms_code:
+            ctx.cookie = login_session_get(ctx.local_dir, phone)
             res = ctx.api_json(["sms-login", phone, ctx.sms_code])
             cookie = res["cookie"]
             ctx.conf_set("cookie", cookie)
             ctx.cookie = cookie
             ctx.conf_set("phone", phone)
+            with contextlib.suppress(OSError):
+                os.remove(login_session_path(ctx.local_dir))
             sess = ctx.api_json(["session"])
             ctx.kv("nick", sess.get("nick", ""))
             ctx.kv("uid", sess.get("uid", 0))
@@ -1248,7 +1294,9 @@ def cmd_login(ctx):
             ctx.kv("as_of", now_iso())
             ctx.flush_result(f"登录成功：{sess.get('nick', '')}（cookie 已存 {ctx.cfg_path}）")
         else:
-            ctx.api_json(["sms-send", phone])
+            ctx.cookie = ""
+            sent = ctx.api_json(["sms-send", phone])
+            login_session_set(ctx.local_dir, phone, sent.get("cookie") or "")
             ctx.conf_set("phone", phone)
             masked = mask_phone(phone)
             ctx.kv("phone", masked)
@@ -1259,39 +1307,36 @@ def cmd_login(ctx):
         return
 
     for attempt in range(1, ctx.refresh + 1):
-        qr = ctx.api_json(["qr-start"])
-        key = qr["key"]
-        url = qr["url"]
-        png = f"/tmp/netease-login-qr-{key[:8]}.png"
-        for old in glob.glob("/tmp/netease-login-qr-*.png"):
-            try:
+        for old in [*glob.glob("/tmp/netease-login-qr-*.png"), "/tmp/netease-login-qr.png"]:
+            with contextlib.suppress(OSError):
                 os.remove(old)
-            except OSError:
-                pass
         if shutil.which("osascript"):
             subprocess.run(
                 ["osascript", "-e",
                  'tell application "Preview" to close (every window whose name contains "netease-login-qr")'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
             )
-        if shutil.which("qrencode"):
-            subprocess.run(["qrencode", "-o", png, "-s", "8", "-m", "2", url], check=False)
-            try:
-                shutil.copyfile(png, "/tmp/netease-login-qr.png")
-            except OSError:
-                pass
-            subprocess.run(["qrencode", "-t", "UTF8", "-m", "1", url], check=False)
-            if shutil.which("open"):
-                proc = subprocess.run(["open", "-a", "Preview", png],
-                                      stderr=subprocess.DEVNULL, check=False)
-                if proc.returncode != 0:
-                    subprocess.run(["open", png], stderr=subprocess.DEVNULL, check=False)
-        else:
+        ctx.cookie = ""
+        qr = ctx.api_json(["qr-start", "/tmp/netease-login-qr.png"])
+        key = qr["key"]
+        url = qr["url"]
+        png = f"/tmp/netease-login-qr-{key[:8]}.png"
+        with contextlib.suppress(OSError):
+            shutil.copyfile("/tmp/netease-login-qr.png", png)
+        opened = False
+        if shutil.which("open"):
+            proc = subprocess.run(["open", "-a", "Preview", png],
+                                  stderr=subprocess.DEVNULL, check=False)
+            if proc.returncode != 0:
+                proc = subprocess.run(["open", png], stderr=subprocess.DEVNULL, check=False)
+            opened = proc.returncode == 0
+        if not opened:
             ctx.kv("qr_url", url)
         sys.stderr.write(
             f"第 {attempt}/{ctx.refresh} 张码：{png}（刚弹到最前面）。用网易云 App 右上角「扫一扫」扫它，扫完在手机上点「确认登录」。过期自动换新。\n"
             f'扫了没反应/手机没出确认页？改用短信（更稳）：bash "{SELF_SH}" login --sms <手机号>\n'
         )
+        ctx.cookie = qr.get("cookie") or ""
         res = ctx.api_json(["qr-poll", key, "--timeout", str(ctx.timeout)])
         state = res.get("state")
         if state == "ok":
@@ -1307,8 +1352,10 @@ def cmd_login(ctx):
             return
         if state == "expired":
             sys.stderr.write("这张码过期了，自动换一张…（扫了没反应就换短信：login --sms <手机号>）\n")
+        elif state in ("risk", "error"):
+            die("auth", res.get("message") or f"扫码未通过（state={state}）", 3)
         else:
-            die("timeout", f"扫码没完成（state={state}）", 5)
+            die("timeout", "扫码等待超时（未检测到手机确认）；可重跑 login 或改用短信：netease-music login --sms <手机号>", 5)
     die("timeout", f"连着 {ctx.refresh} 张码都没扫成（扫码不稳）：改用短信登录 netease-music login --sms <手机号>", 5)
 
 
@@ -1493,7 +1540,7 @@ def cmd_downloads(ctx):
 
 def cmd_check(ctx):
     ok = True
-    for binary in ("node", "python3", "mpv", "qrencode"):
+    for binary in ("node", "python3", "mpv"):
         if shutil.which(binary):
             ctx.kv(f"bin_{binary}", "ok")
         else:
