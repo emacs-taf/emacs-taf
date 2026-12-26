@@ -23,7 +23,7 @@
 ## Prerequisites
 
 - Emacs 29.1 or newer (native SQLite recommended for persistent storage).
-- `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-ui`, `etaf-shell`, `etaf-db`, and `etaf-posframe` on `load-path`.
+- `ecss`, `ebox`, `etaf`, and `etaf-ui` on `load-path`.
 - Optional `rsvg-convert` (`librsvg`, e.g. `brew install librsvg` on macOS or `apt install librsvg2-bin` on Linux) for vector PDF compilation; live export preview and SVG export need no external tools. Run `(etaf-ext-export-doctor)` to verify.
 
 ## Quick Start

@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-《ETAF 参考手册》记录九个 ETAF 核心包 ecss、ekp、ebox、etaf、etaf-media、etaf-ui、etaf-doc、etaf-db 和 etaf-posframe 的全部公共接口。它仿照《Emacs Lisp 参考手册》，按子系统和对象组织，为每个公共函数、宏、变量、钩子、错误、组件、Host、属性、样式属性和主题 token 各写一个定义条目，并通过概念和公共接口讲清每个子系统怎样工作。手册有英文和简体中文两个版本。
+《ETAF 参考手册》记录七个 ETAF 基础核心包 `ecss`、`ekp`、`ebox`、`etaf`（含内置动画、SQLite `etaf-db-*` 持久化与浮动子 frame `etaf-posframe-*` 面板）、`etaf-media`、`etaf-ui` 和 `etaf-doc` 的全部公共接口。它仿照《Emacs Lisp 参考手册》，按子系统和对象组织，为每个公共函数、宏、变量、钩子、错误、组件、Host、属性、样式属性和主题 token 各写一个定义条目，并通过概念和公共接口讲清每个子系统怎样工作。手册有英文和简体中文两个版本。
 
 本仓库包含全书源文件、`etaf-manual` 包和用 ETAF 自身实现的 Emacs 阅读器应用；这个包把全书作为数据读取，供 Emacs 工具和网站构建使用。全书与代码对照检查：签名与包的 Commentary 不符、正文点名了非公共符号、写出的版本号过期、译本与原文结构不一致，或者可运行示例挂载失败时，构建都会失败。
 
@@ -10,7 +10,7 @@
 
 ## 环境要求
 
-Emacs 29.1 或更高版本、`etaf` 0.3.23、`etaf-ui` 0.3.19、`etaf-doc` 0.1.1 与 Posframe（运行 `make book-check` 检查 `etaf-posframe` 时需要）。门禁还会读取相邻的 `ecss`、`ekp`、`ebox`、`etaf`、`etaf-media`、`etaf-ui`、`etaf-doc`、`etaf-db` 和 `etaf-posframe` 包目录。
+Emacs 29.1 或更高版本、`etaf`、`etaf-ui`、`etaf-doc` 与 Posframe（运行 `make book-check` 校验浮动面板时需要）。门禁还会读取 `../../core/packages/` 下的 `ecss`、`ekp`、`ebox`、`etaf`、`etaf-media`、`etaf-ui` 和 `etaf-doc` 包目录。
 
 ## 使用
 

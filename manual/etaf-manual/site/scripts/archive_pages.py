@@ -37,38 +37,43 @@ STAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[
 
 MONOREPO = "emacs-taf/emacs-taf"
 CORE_REPO = "emacs-taf/etaf"
-# Core framework, extension, installer and manual packages live together in
+# Core framework, extension-engine and installer packages live together in
 # `emacs-taf/etaf` under `packages/<name>` (and `core/packages/<name>` in the
 # canonical monorepo).
 CORE_PACKAGES = {
-    "ecss", "ekp", "ebox", "etaf", "etaf-anim", "etaf-data", "etaf-gpu", "etaf-shell",
-    "etaf-media", "etaf-ui", "etaf-doc", "etaf-posframe", "etaf-ext",
-    "etaf-db", "etaf-gamekit", "etaf-install",
-    "etaf-highlight", "etaf-export",
+    "ecss", "ekp", "ebox", "etaf",
+    "etaf-media", "etaf-ui", "etaf-doc", "etaf-ext",
+    "etaf-gamekit", "etaf-install",
+}
+DEVTOOLS_PACKAGES = {
+    "etaf-devtools",
+}
+MANUAL_PACKAGES = {
+    "etaf-manual",
 }
 LIB_PACKAGES = {
     "egfx",
 }
 GAME_PACKAGES = {
-    "etaf-balatro", "etaf-solitaire", "etaf-xiangqi", "etaf-tanks", "etaf-salvage",
+    "etaf-balatro", "etaf-xiangqi", "etaf-tanks",
 }
-REPOSITORIES = {"etaf-web": MONOREPO}
+REPOSITORIES = {"etaf-web": MONOREPO, "etaf-devtools": MONOREPO}
 
 # Where the page files each package this project publishes.  A new archive
 # package must be placed here: the writer refuses to publish pages while a
 # package is left over, because a silent "Other" section hides the omission
 # from readers.  A package another author publishes states its own group.
 GROUPS = (
-    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "etaf-anim", "etaf-data",
-                   "etaf-gpu", "etaf-shell", "ebox", "ecss", "ekp", "etaf-db",
-                   "etaf-posframe", "etaf-ext", "etaf-gamekit", "etaf-devtools", "etaf-manual"}),
-    ("Extensions", {"etaf-translate", "etaf-highlight", "etaf-export"}),
+    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf",
+                   "ebox", "ecss", "ekp", "etaf-ext", "etaf-gamekit",
+                   "etaf-devtools", "etaf-manual"}),
+    ("Extensions", {"etaf-translate"}),
     ("Applications", {"etaf-md", "etaf-org", "etaf-rss", "etaf-reader", "etaf-algo-lab",
                       "etaf-screensaver", "etaf-desktop", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",
-                      "etaf-video-player", "etaf-video-studio", "etaf-slides",
+                      "etaf-video-player", "etaf-video-studio",
                       "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "etaf-term", "maillist", "tabella", "zettel"}),
-    ("Games", {"etaf-balatro", "etaf-solitaire", "etaf-xiangqi", "etaf-tanks", "etaf-salvage"}),
+    ("Games", {"etaf-balatro", "etaf-xiangqi", "etaf-tanks"}),
 )
 
 MANUAL = "https://etaf.top/introduction/"
@@ -843,7 +848,13 @@ def package_page(item, sources, updated, rows_by_name, used_by, directory, origi
         slug = REPOSITORIES.get(name, f"emacs-taf/{name}")
         repo = f"https://github.com/{slug}"
         label = slug
-        layer = "libs" if name in LIB_PACKAGES else ("games" if name in GAME_PACKAGES else "apps")
+        layer = (
+            "manual" if name in MANUAL_PACKAGES
+            else "devtools" if name in DEVTOOLS_PACKAGES
+            else "libs" if name in LIB_PACKAGES
+            else "games" if name in GAME_PACKAGES
+            else "apps"
+        )
         if revision and workspace and revision == workspace:
             commit_url = f"https://github.com/{MONOREPO}/commit/{revision}"
             changelog_url = f"https://github.com/{MONOREPO}/blob/{revision}/{layer}/{name}/CHANGELOG.md"

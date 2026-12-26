@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-The ETAF Reference Manual documents every public interface of the nine core ETAF packages: ecss, ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and etaf-posframe. Like the Emacs Lisp Reference Manual, it is organized by subsystem and object, gives one definition entry for each public function, macro, variable, hook, error, component, Host, property, style property and theme token, and explains how each subsystem works through concepts and public interfaces. It is written in English and Simplified Chinese.
+The ETAF Reference Manual documents every public interface of the seven foundational ETAF core packages: `ecss`, `ekp`, `ebox`, `etaf` (including animations, SQLite `etaf-db-*` persistence and floating `etaf-posframe-*` child-frame panels), `etaf-media`, `etaf-ui` and `etaf-doc`. Like the Emacs Lisp Reference Manual, it is organized by subsystem and object, gives one definition entry for each public function, macro, variable, hook, error, component, Host, property, style property and theme token, and explains how each subsystem works through concepts and public interfaces. It is written in English and Simplified Chinese.
 
 This repository holds the book source, the `etaf-manual` package, which reads the book as data for Emacs tools and the site build, and the Emacs reader application built with ETAF itself. The book is checked against the code: a build fails when a signature differs from its package's Commentary, when the text names a symbol that is not public, when a stated version is out of date, when a translation diverges, or when a runnable example fails to mount.
 
@@ -10,7 +10,7 @@ The book is complete: 91 chapters in 13 parts, appendices A-K, the concept index
 
 ## Requirements
 
-Emacs 29.1 or later, `etaf` 0.3.23, `etaf-ui` 0.3.19, `etaf-doc` 0.1.1 and Posframe (required by `make book-check` for `etaf-posframe`). The gate also reads the sibling `ecss`, `ekp`, `ebox`, `etaf`, `etaf-media`, `etaf-ui`, `etaf-doc`, `etaf-db` and `etaf-posframe` package directories.
+Emacs 29.1 or later, `etaf`, `etaf-ui`, `etaf-doc` and Posframe (used by `make book-check` for floating panel verification). The gate also reads the `ecss`, `ekp`, `ebox`, `etaf`, `etaf-media`, `etaf-ui` and `etaf-doc` package directories under `../../core/packages/`.
 
 ## Use
 

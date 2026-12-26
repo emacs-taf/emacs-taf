@@ -129,10 +129,6 @@
 | [etaf-pi](https://github.com/emacs-taf/etaf-pi) | 原生 Pi 代理客户端：流式对话、工具输出、会话恢复与多行输入 |
 | [etaf-video-studio](https://github.com/emacs-taf/etaf-video-studio) | 录制、非破坏性剪辑并导出软件教程视频 |
 | [etaf-algo-lab](https://github.com/emacs-taf/etaf-algo-lab) | 在 Emacs 内观看、操控并比较算法运行 |
-| [etaf-slides](https://github.com/emacs-taf/etaf-slides) | 将 Markdown 演示稿呈现为等比 16:9 幻灯片，带演讲者备注、总览与计时器 |
-| [etaf-solitaire](https://github.com/emacs-taf/etaf-solitaire) | Verdant：K+ Klondike 纸牌，支持撤销与重做 |
-| [etaf-salvage](https://github.com/emacs-taf/etaf-salvage) | Salvage Station：实时探索与回收 |
-| [etaf-mario](https://github.com/emacs-taf/etaf-mario) | 超级马里奥：四关纯文本平台跳跃，字符精灵、道具与敌人 |
 
 ## Monorepo 结构与分层只读投影
 

@@ -2,14 +2,14 @@
 
 ## Purpose and Layering
 
-`etaf-ext` sits above `etaf`, `etaf-ui`, `etaf-shell`, `etaf-db`, and `etaf-posframe` and consumes only their declared public APIs. It never calls `ebox-` primitives or internal `etaf--` / `etaf-ui--` symbols. Within `etaf-ext`, built-in universal extensions (`etaf-ext-highlight` and `etaf-ext-export`) sit strictly above the engine core (`etaf-ext-core` / `etaf-ext-runtime`) with zero upward dependencies, while external extension packages (such as `etaf-translate` and user scripts) depend unidirectionally on `etaf-ext` and standalone developer tools such as `etaf-devtools` remain completely independent.
+`etaf-ext` sits above `etaf` and `etaf-ui` and consumes only their declared public APIs. It never calls `ebox-` primitives or internal `etaf--` / `etaf-ui--` symbols. Within `etaf-ext`, built-in universal extensions (`etaf-ext-highlight` and `etaf-ext-export`) sit strictly above the engine core (`etaf-ext-core` / `etaf-ext-runtime`) with zero upward dependencies, while external extension packages (such as `etaf-translate` and user scripts) depend unidirectionally on `etaf-ext` and standalone developer tools such as `etaf-devtools` remain completely independent.
 
 ```
-ecss -> ebox -> etaf -> etaf-ui / etaf-shell / etaf-db / etaf-posframe -> etaf-ext
-                                                                              ^
-                                                          +-------------------+------------+
-                                                          |                                |
-                                                   etaf-translate                     user scripts
+ecss -> ebox -> etaf -> etaf-ui -> etaf-ext
+                                      ^
+                  +-------------------+------------+
+                  |                                |
+           etaf-translate                     user scripts
 ```
 
 ## Module Responsibilities (Strictly Acyclic DAG)

@@ -6,7 +6,7 @@ This manual is for people who write or check chapters of the ETAF Reference Manu
 
 ## What the manual contains
 
-The book documents the public interfaces of the nine core packages: ecss, ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and etaf-posframe. It explains how each subsystem works, including data flow, ordering, invariants, errors and cost, through concepts and public interfaces. It does not name private functions, internal data structures or symbols that are absent from a package's Commentary, even when their names have no double hyphen. It describes only implemented behavior; a planned capability is at most mentioned as not implemented yet. It is a reference, organized by subsystem and object, not a tutorial.
+The book documents the public interfaces of the seven foundational core packages: `ecss`, `ekp`, `ebox`, `etaf` (including animations, SQLite persistence and floating child-frame panels), `etaf-media`, `etaf-ui` and `etaf-doc`. It explains how each subsystem works, including data flow, ordering, invariants, errors and cost, through concepts and public interfaces. It does not name private functions, internal data structures or symbols that are absent from a package's Commentary, even when their names have no double hyphen. It describes only implemented behavior; a planned capability is at most mentioned as not implemented yet. It is a reference, organized by subsystem and object, not a tutorial.
 
 ## Source layout
 
@@ -232,11 +232,11 @@ The gate reads the book and the sibling provider checkouts and reports each prob
 | `definition entries differ from LANGUAGE`, `section structure differs from LANGUAGE`, `runnable examples differ from LANGUAGE`, `index terms differ from LANGUAGE` | A translation does not match the reference language |
 | `generated NAME does not link KIND NAME`, `generated concept index does not link TARGET` / `does not list TERM` | Generated content misses an interface or index term it promises |
 | `Unknown generated content` | `generate` names no implemented generator |
-| `provider checkout missing: DIRECTORY`, `cannot read provider source`, `cannot load provider package PACKAGE` | A provider cannot be read or loaded; a package documented outside the workspace, such as `etaf-posframe`, needs its own dependency on `load-path` |
+| `provider checkout missing: DIRECTORY`, `cannot read provider source`, `cannot load provider package PACKAGE` | A provider cannot be read or loaded; optional ELPA dependencies such as `posframe` must be available on `load-path` when validating floating panel chapters |
 
 ## Commands
 
-Run these from the repository root, with the provider repositories checked out as siblings.  The panels part documents `etaf-posframe`, which needs Posframe — an ELPA package, not a checkout — so `make book-check` and `make coverage` also need `POSFRAME_DIR`, defaulting to the newest `~/.emacs.d/elpa/posframe-*`:
+Run these from the package root (`manual/etaf-manual/`).  The panels part documents `etaf`'s floating child-frame subsystem (`etaf-posframe-*`), which uses optional Posframe — an ELPA package, not a monorepo checkout — so `make book-check` and `make coverage` also resolve `POSFRAME_DIR`, defaulting to the newest `~/.emacs.d/elpa/posframe-*`:
 
 | Command | Effect |
 | --- | --- |
