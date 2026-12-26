@@ -512,6 +512,100 @@ steps carry the caller's values, and a success reloads the player."
       (should-error (etaf-ncm-login app) :type 'user-error))
     (should-not (etaf-ncm-tests--request :login-sms))))
 
+(ert-deftest etaf-ncm-tests-login-e2e-strips-stale-cookie-and-keeps-session ()
+  "End-to-end SMS login isolates stale `MUSIC_U' and preserves challenge cookies.
+Runs the real bundled `netease-cli.mjs' + `netease-api.mjs' against a local
+loopback server when `config.json' and `NETEASE_COOKIE' still hold an expired
+login from months ago."
+  (skip-unless (executable-find etaf-ncm-node-program))
+  (let* ((state-dir (make-temp-file "etaf-ncm-login-state" t))
+         (srv-script (expand-file-name "mock-netease-server.mjs" state-dir))
+         (port-file (expand-file-name "server.port" state-dir))
+         (req-log (expand-file-name "requests.json" state-dir))
+         (srv-proc nil))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "config.json" state-dir)
+            (insert "{\"cookie\":\"MUSIC_U=stale_expired_u; __csrf=stale_csrf\",\"phone\":\"13800000000\"}\n"))
+          (with-temp-file srv-script
+            (insert
+             "import http from 'node:http';\n"
+             "import fs from 'node:fs';\n"
+             (format "const portFile = %s;\n" (prin1-to-string port-file))
+             (format "const reqLog = %s;\n" (prin1-to-string req-log))
+             "const seen = [];\n"
+             "const srv = http.createServer((req, res) => {\n"
+             "  let body = '';\n"
+             "  req.on('data', (c) => { body += c; });\n"
+             "  req.on('end', () => {\n"
+             "    seen.push({ url: req.url, cookie: req.headers.cookie || '', bodyLen: body.length });\n"
+             "    fs.writeFileSync(reqLog, JSON.stringify(seen, null, 2));\n"
+             "    if (req.url.startsWith('/weapi/sms/captcha/sent')) {\n"
+             "      res.setHeader('Set-Cookie', ['NCM_CHALLENGE=step1_tok; Path=/']);\n"
+             "      res.end(JSON.stringify({ code: 200, data: true }));\n"
+             "    } else if (req.url.startsWith('/weapi/w/login/cellphone')) {\n"
+             "      res.setHeader('Set-Cookie', ['MUSIC_U=fresh_valid_u; Path=/', '__csrf=fresh_csrf; Path=/']);\n"
+             "      res.end(JSON.stringify({ code: 200, profile: { userId: 99, nickname: '已登录用户' } }));\n"
+             "    } else if (req.url.startsWith('/weapi/w/nuser/account/get')) {\n"
+             "      res.end(JSON.stringify({ code: 200, profile: { userId: 99, nickname: '已登录用户', vipType: 11 } }));\n"
+             "    } else {\n"
+             "      res.end(JSON.stringify({ code: 200, songs: [], recommend: [], playlist: [] }));\n"
+             "    }\n"
+             "  });\n"
+             "});\n"
+             "srv.listen(0, '127.0.0.1', () => {\n"
+             "  fs.writeFileSync(portFile, String(srv.address().port));\n"
+             "});\n"))
+          (setq srv-proc (make-process :name "etaf-ncm-mock-netease"
+                                       :command (list (executable-find etaf-ncm-node-program) srv-script)
+                                       :noquery t))
+          (should (etaf-ncm-tests--wait (lambda () (file-readable-p port-file))))
+          (let* ((port (string-trim (with-temp-buffer
+                                      (insert-file-contents port-file)
+                                      (buffer-string))))
+                 (process-environment
+                  (append (list (format "NETEASE_API_BASE_URL=http://127.0.0.1:%s" port)
+                                "NETEASE_COOKIE=MUSIC_U=env_stale_u; __csrf=env_stale_csrf")
+                          process-environment))
+                 (client (etaf-ncm-make-client :state-directory state-dir :timeout 15))
+                 (app (etaf-ncm-create :client client))
+                 (answers '("+86 138-0000-0000" "042819")))
+            (cl-letf (((symbol-function 'read-string)
+                       (lambda (&rest _) (or (pop answers) ""))))
+              (etaf-ncm-login app)
+              (should (etaf-ncm-tests--wait
+                       (lambda ()
+                         (equal (plist-get (plist-get (etaf-ncm-state app) :account) :nick)
+                                "已登录用户")))))
+            (let* ((logged (json-parse-string
+                            (with-temp-buffer
+                              (insert-file-contents req-log)
+                              (buffer-string))
+                            :object-type 'plist :array-type 'list))
+                   (sent-req (nth 0 logged))
+                   (login-req (nth 1 logged))
+                   (saved-cfg (json-parse-string
+                               (with-temp-buffer
+                                 (insert-file-contents (expand-file-name "config.json" state-dir))
+                                 (buffer-string))
+                               :object-type 'plist)))
+              ;; Step 1 (`sms/captcha/sent'): strips stale MUSIC_U/__csrf and injects PC/web markers.
+              (should (string-prefix-p "/weapi/sms/captcha/sent" (plist-get sent-req :url)))
+              (should-not (string-search "stale" (plist-get sent-req :cookie)))
+              (should (string-search "os=pc" (plist-get sent-req :cookie)))
+              (should (string-search "WNMCID=" (plist-get sent-req :cookie)))
+              (should (string-search "NMTID=" (plist-get sent-req :cookie)))
+              ;; Step 2 (`w/login/cellphone'): carries Step 1's challenge cookie across subprocesses.
+              (should (string-prefix-p "/weapi/w/login/cellphone" (plist-get login-req :url)))
+              (should-not (string-search "stale" (plist-get login-req :cookie)))
+              (should (string-search "NCM_CHALLENGE=step1_tok" (plist-get login-req :cookie)))
+              ;; Final `config.json' stores the new MUSIC_U and normalized phone, cleaning temp session.
+              (should (string-search "MUSIC_U=fresh_valid_u" (plist-get saved-cfg :cookie)))
+              (should (equal (plist-get saved-cfg :phone) "13800000000"))
+              (should-not (file-exists-p (expand-file-name "login-session.json" state-dir))))))
+      (when (process-live-p srv-proc) (delete-process srv-proc))
+      (delete-directory state-dir t))))
+
 (ert-deftest etaf-ncm-tests-failure-banner-outlives-status-polls ()
   "A failure stays in the banner through routine polls and clears on a success.
 The status timer is not user action: it must not wipe the message the reader

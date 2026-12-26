@@ -1337,9 +1337,17 @@ seeks by offset: show the target immediately, then ask for the difference."
 ;;; Login
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-ncm--normalize-phone-string (phone)
+  "Strip optional `+86'/`0086' prefix, spaces and hyphens from PHONE."
+  (let* ((trimmed (string-trim (format "%s" (or phone ""))))
+         (stripped (if (string-match "\\`\\(?:\\+?86\\|0086\\)[ \t-]*\\([0-9][0-9 \t-]\\{4,\\}\\)\\'" trimmed)
+                       (match-string 1 trimmed)
+                     trimmed)))
+    (replace-regexp-in-string "[ \t-]+" "" stripped)))
+
 (defun etaf-ncm--login-phone (phone)
   "Return PHONE as a digits-only string, or signal `etaf-ncm-error'."
-  (let ((text (string-trim (format "%s" (or phone "")))))
+  (let ((text (etaf-ncm--normalize-phone-string phone)))
     (unless (string-match-p "\\`[0-9]\\{5,20\\}\\'" text)
       (signal 'etaf-ncm-error (list (format "手机号应是 5-20 位数字：%S" phone))))
     text))

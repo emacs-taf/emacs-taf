@@ -38,22 +38,71 @@
 //   qr-start                            生成扫码登录的二维码内容与 key
 //   qr-poll <key> [--timeout 120]       轮询扫码结果，成功时输出 cookie
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { openImageFile, renderQrPngBuffer } from './lib/qr-png.mjs';
 
+const BASE_URL = process.env.NETEASE_API_BASE_URL || 'https://music.163.com';
 const NONCE = '0CoJUm6Qyw8W8jud';
 const IV = '0102030405060708';
 const PUBKEY = '010001';
 const MODULUS =
   '00e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b725152b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ecbda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d813cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7';
 const UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0';
 const COOKIE = process.env.NETEASE_COOKIE || '';
 // 同一次进程里的请求共用一份 cookie。登录、二次放号确认和安全验证都要求
 // 同一个会话：服务端把挑战绑在本次请求下发的 cookie 上，换一份就认不出来。
 let jar = COOKIE;
+
+function randomLowerLetters(len) {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz';
+  const bytes = crypto.randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+// 登录前清理旧的过期登录凭证（MUSIC_U / __csrf），保留同一次登录流程下发的挑战 cookie，
+// 并补齐 PC / 网页端基础访客标识，避免裸请求或残留旧凭证触发网易云风控。
+function prepareLoginSession() {
+  const map = new Map();
+  for (const part of (jar || '').split(/;\s*/)) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && k !== 'MUSIC_U' && k !== '__csrf') map.set(k, v);
+    }
+  }
+  const now = String(Date.now());
+  const nuid = map.get('_ntes_nuid') || crypto.randomBytes(16).toString('hex');
+  const defaults = {
+    os: 'pc',
+    appver: '3.1.17.204416',
+    osver: 'Microsoft-Windows-10-Professional-build-19045-64bit',
+    channel: 'netease',
+    WEVNSM: '1.0.0',
+    ntes_kaola_ad: '1',
+    __remember_me: 'true',
+    WNMCID: `${randomLowerLetters(6)}.${now}.01.0`,
+    _ntes_nuid: nuid,
+    _ntes_nnid: `${nuid},${now}`,
+    NMTID: crypto.randomBytes(16).toString('hex'),
+  };
+  for (const [k, v] of Object.entries(defaults)) {
+    if (!map.get(k)) map.set(k, v);
+  }
+  jar = [...map].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+function normalizePhone(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^(?:\+?86|0086)[\s-]*/, '')
+    .replace(/[\s-]+/g, '');
+}
 
 function aesEncrypt(text, key) {
   const c = crypto.createCipheriv('aes-128-cbc', Buffer.from(key), Buffer.from(IV));
@@ -110,7 +159,7 @@ function networkReason(e) {
 async function plainPost(path, data) {
   let res;
   try {
-    res = await fetch('https://music.163.com/' + path, {
+    res = await fetch(BASE_URL + '/' + path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -154,7 +203,7 @@ async function weapiPost(path, data = {}) {
   const body = new URLSearchParams(weapi(data)).toString();
   let res;
   try {
-    res = await fetch('https://music.163.com/weapi/' + path + '?csrf_token=' + encodeURIComponent(cookieValue('__csrf')), {
+    res = await fetch(BASE_URL + '/weapi/' + path + '?csrf_token=' + encodeURIComponent(cookieValue('__csrf')), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -672,9 +721,15 @@ async function cmdDislike(args) {
   return { id, disliked: true, code: j.code };
 }
 async function cmdSmsSend(phone) {
-  const j = await weapiPost('sms/captcha/sent', { cellphone: String(phone), ctcode: '86', secrete: 'music_user_login', source: 'webMainStation' });
+  prepareLoginSession();
+  const cleanPhone = normalizePhone(phone);
+  const j = await weapiPost('sms/captcha/sent', {
+    cellphone: cleanPhone,
+    ctcode: '86',
+    secrete: 'music_middleuser_pclogin',
+  });
   if (j.code !== 200) throw new ApiError('external', `发验证码没成功（code=${j.code}）：${j.message || JSON.stringify(j).slice(0, 120)}`);
-  return { sent: true };
+  return { sent: true, cookie: jar };
 }
 
 // 网易云把额外确认/风控挑战用这几个码下发：参数在响应的 data 里
@@ -684,18 +739,17 @@ const RISK_CODES = new Set([8860, -462, 8821]);
 let loggedIn = false;
 const hasLogin = () => loggedIn;
 
-// 安全验证要用户拿手机确认：有 qrencode 就把码画成图并打开，否则把链接交出去
-function showVerifyQr(url) {
+// 安全验证要用户拿手机确认：直接用内置零依赖编码器生成 PNG 并调用系统看图器打开（跨 macOS / Windows / Linux）
+async function showVerifyQr(url) {
   console.error('网易云要求安全验证：用本账号的网易云 App 扫下面这张码确认。');
   console.error('验证链接：' + url);
   try {
     const png = resolve(tmpdir(), 'netease-verify.png');
-    execFileSync('qrencode', ['-o', png, '-s', '8', '-m', '2', url], { stdio: 'ignore' });
-    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
-    execFileSync(opener, [png], { stdio: 'ignore' });
+    await writeFile(png, renderQrPngBuffer(url, 8, 2));
+    openImageFile(png);
     console.error('二维码图片：' + png);
   } catch {
-    // 没装 qrencode 或打不开看图程序：上面的链接照样可以手动打开
+    // 无图形环境打不开看图程序时，上面的验证链接照样可以手动打开
   }
 }
 
@@ -730,7 +784,7 @@ async function verifyRisk(j) {
     params,
   });
   const url = 'https://st.music.163.com/encrypt-pages?' + query.toString();
-  showVerifyQr(url);
+  await showVerifyQr(url);
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2000));
@@ -745,8 +799,18 @@ async function verifyRisk(j) {
 }
 
 async function cmdSmsLogin(phone, code) {
-  const payload = { phone: String(phone), countrycode: '86', captcha: String(code), rememberLogin: true };
-  let j = await weapiPost('login/cellphone', payload);
+  prepareLoginSession();
+  const cleanPhone = normalizePhone(phone);
+  const payload = {
+    type: '1',
+    https: 'true',
+    phone: cleanPhone,
+    countrycode: '86',
+    captcha: String(code || '').trim(),
+    remember: 'true',
+    secureCaptcha: '',
+  };
+  let j = await weapiPost('w/login/cellphone', payload);
   if (!hasLogin() && RISK_CODES.has(Number(j.code))) {
     if (await verifyRisk(j)) {
       if (!hasLogin()) throw new ApiError('auth', '安全验证过了但没拿到登录态：重新发一次验证码再试');
@@ -754,7 +818,7 @@ async function cmdSmsLogin(phone, code) {
     }
     // 没有验证参数时是「手机号被回收」的确认：同一会话里认下来再登一次
     const confirmed = await weapiPost('login/cellphone/twice/used/confirm', {});
-    if (!hasLogin()) j = await weapiPost('login/cellphone', payload);
+    if (!hasLogin()) j = await weapiPost('w/login/cellphone', payload);
     if (!hasLogin()) {
       const why = j.message || j.msg || confirmed.message || '服务端仍要求额外确认';
       const hint = Number(j.code) === 503 ? '（验证码已被上一次请求用掉了，重新发一次）' : '';
@@ -763,16 +827,23 @@ async function cmdSmsLogin(phone, code) {
     return { state: 'ok', cookie: jar };
   }
   if (!hasLogin()) {
-    throw new ApiError('auth', `登录没成（code=${j.code}）：${j.message || JSON.stringify(j).slice(0, 200)}`);
+    throw new ApiError('auth', `登录没成（code=${j.code}）：${j.message || j.msg || JSON.stringify(j).slice(0, 200)}`);
   }
   return { state: 'ok', cookie: jar };
 }
-async function cmdQrStart() {
+async function cmdQrStart(pngOut) {
+  prepareLoginSession();
   const j = await weapiPost('login/qrcode/unikey', { type: 1, header: {} });
   if (!j.unikey) throw new ApiError('external', '拿不到二维码 key：' + JSON.stringify(j).slice(0, 160));
-  return { key: j.unikey, url: 'https://music.163.com/login?codekey=' + j.unikey };
+  const url = 'https://music.163.com/login?codekey=' + j.unikey;
+  if (pngOut) {
+    await mkdir(dirname(resolve(pngOut)), { recursive: true });
+    await writeFile(resolve(pngOut), renderQrPngBuffer(url, 8, 2));
+  }
+  return { key: j.unikey, url, ...(pngOut ? { png: resolve(pngOut) } : {}), cookie: jar };
 }
 async function cmdQrPoll(key, o) {
+  prepareLoginSession();
   const deadline = Date.now() + o.timeout * 1000;
   let state = 'waiting';
   while (Date.now() < deadline) {
@@ -856,7 +927,7 @@ const HANDLERS = {
   'like-state': () => cmdLikeState(pos[0]),
   'sms-send': () => cmdSmsSend(pos[0]),
   'sms-login': () => cmdSmsLogin(pos[0], pos[1]),
-  'qr-start': () => cmdQrStart(),
+  'qr-start': () => cmdQrStart(pos[0]),
   'qr-poll': () => cmdQrPoll(pos[0], opts),
 };
 

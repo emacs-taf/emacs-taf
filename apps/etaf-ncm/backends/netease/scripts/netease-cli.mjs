@@ -34,6 +34,7 @@ const STATE_DIR =
   process.env.NETEASE_MUSIC_STATE_DIR ||
   join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'netease-music');
 const CONFIG = join(STATE_DIR, 'config.json');
+const LOGIN_SESSION = join(STATE_DIR, 'login-session.json');
 const KEEPALIVE_PID = join(STATE_DIR, 'keepalive.pid');
 // 登录可能要等手机上的安全验证，比普通取数宽松得多。
 const API_TIMEOUT = 300_000;
@@ -51,7 +52,10 @@ class CliError extends Error {
 // 这里只转发，让调用方拿到原样的 error/hint 与退出码。
 function nodeRun(script, args, { cookie } = {}) {
   const env = { ...process.env };
-  if (cookie) env.NETEASE_COOKIE = cookie;
+  if (cookie !== undefined) {
+    if (cookie) env.NETEASE_COOKIE = cookie;
+    else delete env.NETEASE_COOKIE;
+  }
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [script, ...args],
       { env, timeout: API_TIMEOUT, maxBuffer: 8 << 20, windowsHide: true },
@@ -121,20 +125,55 @@ function emit({ conclusion, ...fields }) {
 
 // ---------- 登录 ----------
 // 短信登录分两步，和命令行一致：先发码，再拿码换 cookie。
-async function login(phone, code) {
+// 两步之间把发码下发的设备与挑战 cookie 暂存进 login-session.json，同时隔绝旧过期 MUSIC_U。
+function normalizePhone(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^(?:\+?86|0086)[\s-]*/, '')
+    .replace(/[\s-]+/g, '');
+}
+
+async function readLoginSession(phone) {
+  try {
+    const saved = JSON.parse(await readFile(LOGIN_SESSION, 'utf8'));
+    if (saved && saved.phone === phone && typeof saved.cookie === 'string'
+        && Date.now() - Number(saved.at || 0) <= 15 * 60_000) {
+      return saved.cookie;
+    }
+  } catch {
+    // 没有暂存会话或已损坏：退回干净的空会话
+  }
+  return '';
+}
+
+async function writeLoginSession(phone, sessionCookie) {
+  await mkdir(STATE_DIR, { recursive: true });
+  await writeFile(
+    LOGIN_SESSION,
+    JSON.stringify({ phone, cookie: sessionCookie || '', at: Date.now() }, null, 2),
+    { encoding: 'utf8', mode: 0o600 },
+  );
+}
+
+async function login(rawPhone, code) {
+  const phone = normalizePhone(rawPhone);
   if (!/^\d{5,20}$/.test(phone || '')) {
     throw new CliError('usage', '短信登录要先给手机号：login --sms <手机号>');
   }
   if (!code) {
-    await api(['sms-send', phone]);
+    const sent = await api(['sms-send', phone], '');
+    await writeLoginSession(phone, sent.cookie || '');
     await writeConfig({ phone });
     const masked = maskPhone(phone);
     return { conclusion: `验证码已发到 ${masked}：收到后输入验证码完成登录`, phone: masked };
   }
-  if (!/^\d{3,8}$/.test(code)) throw new CliError('usage', '验证码应是 3-8 位数字');
-  const { cookie: session } = await api(['sms-login', phone, code]);
+  const cleanCode = String(code).trim();
+  if (!/^\d{3,8}$/.test(cleanCode)) throw new CliError('usage', '验证码应是 3-8 位数字');
+  const pendingCookie = await readLoginSession(phone);
+  const { cookie: session } = await api(['sms-login', phone, cleanCode], pendingCookie);
   // 先落盘：接口已经给了登录态，后面取昵称失败也不该把这次登录丢掉。
   await writeConfig({ cookie: session, phone });
+  await rm(LOGIN_SESSION, { force: true });
   const account = await api(['session'], session);
   return { conclusion: `登录成功：${account.nick || maskPhone(phone)}`, nick: account.nick, uid: account.uid };
 }

@@ -423,7 +423,11 @@ backend.  Windows is served by `netease-cli.mjs', which needs no shell."
 
 (defun etaf-ncm--login-phone-argument (request)
   "Return REQUEST's digits-only phone number, or signal `etaf-ncm-error'."
-  (let ((phone (string-trim (or (plist-get request :phone) ""))))
+  (let* ((raw (string-trim (or (plist-get request :phone) "")))
+         (stripped (if (string-match "\\`\\(?:\\+?86\\|0086\\)[ \t-]*\\([0-9][0-9 \t-]\\{4,\\}\\)\\'" raw)
+                       (match-string 1 raw)
+                     raw))
+         (phone (replace-regexp-in-string "[ \t-]+" "" stripped)))
     (unless (string-match-p "\\`[0-9]\\{5,20\\}\\'" phone)
       (signal 'etaf-ncm-error
               (list (format "Login needs a 5-20 digit phone number: %S"
