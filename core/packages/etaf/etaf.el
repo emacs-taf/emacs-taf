@@ -4034,12 +4034,17 @@
 
 ;;;; Tier 1: Reactive Kernel, View DSL, Compiler, Components, Context & Behaviors
 
-(let ((etaf--loading t))
-  (require 'etaf-reactive)
-  (require 'etaf-context)
-  (require 'etaf-view)
-  (require 'etaf-compiler)
-  (require 'etaf-component))
+(eval-and-compile
+  (let ((etaf--loading t))
+    (require 'etaf-reactive)
+    (require 'etaf-context)
+    (require 'etaf-view)
+    (require 'etaf-compiler)
+    (require 'etaf-component)))
+
+(defvar etaf-behavior--ensure-keys-function)
+(defvar etaf--renderer-loader-function)
+(defvar etaf-portal--host-loader-function)
 
 ;;;; Tier 2: Cohesive Retained Runtime, Keymap Stack, Panes & Viewport (On Demand)
 
