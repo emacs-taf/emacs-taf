@@ -205,4 +205,94 @@ two preparations with the same :id and size are the same image."
   (should-error (ebox-image-kitty-stream-present 'not-a-stream "/tmp/x.rgba" 1 1 'rgba32-file))
   (should-error (ebox-image-kitty-stream-destroy 'not-a-stream)))
 
+(defun ebox-test-probe-kitty-terminal (xtversion &optional env late-ack)
+  "Simulate a 24-bit text terminal Kitty probe with XTVERSION and ENV alist.
+When LATE-ACK is non-nil, deliver the Kitty APC reply after DA1 (matching
+tmux passthrough where tmux answers DSR/DA1 before the outer host replies).
+Exercises the public `ebox-image-kitty-available-p' contract end to end."
+  (let* ((params nil)
+         (events nil)
+         (sent nil)
+         (noninteractive nil)
+         (ebox-image-kitty-protocol 'auto)
+         (ack "\e_Gi=31;OK\e\\")
+         (ver (if xtversion (format "\eP>|%s\e\\" xtversion) ""))
+         (reply (if late-ack
+                    (concat ver "\e[6;20;10t\e[0n\e[?1;2;4c" ack)
+                  (concat ack ver "\e[6;20;10t\e[0n\e[?62;c"))))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _f) nil))
+              ((symbol-function 'display-color-cells)
+               (lambda (&optional _f) 16777216))
+              ((symbol-function 'terminal-live-p) (lambda (_t) t))
+              ((symbol-function 'terminal-parameter)
+               (lambda (_terminal prop) (alist-get prop params)))
+              ((symbol-function 'set-terminal-parameter)
+               (lambda (_terminal prop val)
+                 (setf (alist-get prop params) val)))
+              ((symbol-function 'getenv)
+               (lambda (name) (cdr (assoc name env))))
+              ((symbol-function 'send-string-to-terminal)
+               (lambda (str &optional _terminal)
+                 (setq sent str
+                       events (append reply nil))))
+              ((symbol-function 'read-event)
+               (lambda (&optional _prompt _inherit _seconds)
+                 (pop events))))
+      (cons (ebox-image-kitty-available-p) sent))))
+
+(ert-deftest ebox-image-kitty-auto-recognizes-rex-and-tmux-hosts ()
+  "Auto Kitty probing recognizes Rex directly and host terminals behind tmux."
+  (should (equal (car (ebox-test-probe-kitty-terminal "rex 1.0.1"))
+                 '(:cell-width 10 :cell-height 20 :local t)))
+  (should (equal (car (ebox-test-probe-kitty-terminal "Rex(1.0.1)"))
+                 '(:cell-width 10 :cell-height 20 :local t)))
+  (should (equal (car (ebox-test-probe-kitty-terminal "rex"))
+                 '(:cell-width 10 :cell-height 20 :local t)))
+  (should-not (car (ebox-test-probe-kitty-terminal "forex 1.0")))
+  (should-not (car (ebox-test-probe-kitty-terminal "rexer 1.0")))
+  (should-not (car (ebox-test-probe-kitty-terminal "xterm 388")))
+  ;; Empty XTVERSION falls back to TERM_PROGRAM / TERM.
+  (should (car (ebox-test-probe-kitty-terminal
+                nil '(("TERM_PROGRAM" . "rex") ("TERM" . "xterm-256color")))))
+  (should (car (ebox-test-probe-kitty-terminal
+                nil '(("TERM" . "xterm-rex")))))
+  (should-not (car (ebox-test-probe-kitty-terminal
+                    nil '(("TERM" . "forex-256color")))))
+  ;; Inside modern tmux, XTVERSION/DSR/DA1 arrive synchronously from tmux
+  ;; BEFORE the outer host terminal's passthrough Kitty APC `OK' reply, and
+  ;; TERM/TERM_PROGRAM are rewritten to tmux; REX_BLOCK / REX_SESSION still
+  ;; unlock Unicode placeholders without leaking the late APC reply.
+  (let ((res (ebox-test-probe-kitty-terminal
+              "tmux 3.7b"
+              '(("TMUX" . "/tmp/tmux-501/default,123,0")
+                ("TERM" . "tmux-256color")
+                ("TERM_PROGRAM" . "tmux")
+                ("TERM_PROGRAM_VERSION" . "3.7b")
+                ("REX_BLOCK" . "block:01"))
+              t)))
+    (should (equal (car res) '(:cell-width 10 :cell-height 20 :local t)))
+    (should (string-prefix-p "\ePtmux;" (cdr res))))
+  (should (car (ebox-test-probe-kitty-terminal
+                "tmux 3.7b"
+                '(("TMUX" . "/tmp/tmux-501/default,123,0")
+                  ("TERM" . "tmux-256color")
+                  ("TERM_PROGRAM" . "tmux")
+                  ("LC_TERMINAL" . "iTerm2")
+                  ("LC_TERMINAL_VERSION" . "3.6.9"))
+                t)))
+  ;; tmux 3.7b inside an older iTerm2 3.5 must not mistake tmux's 3.7b for 3.6+.
+  (should-not (car (ebox-test-probe-kitty-terminal
+                    "tmux 3.7b"
+                    '(("TMUX" . "/tmp/tmux-501/default,123,0")
+                      ("TERM" . "tmux-256color")
+                      ("TERM_PROGRAM" . "tmux")
+                      ("TERM_PROGRAM_VERSION" . "3.7b")
+                      ("LC_TERMINAL" . "iTerm2")
+                      ("LC_TERMINAL_VERSION" . "3.5.11")))))
+  (should-not (car (ebox-test-probe-kitty-terminal
+                    "tmux 3.7b"
+                    '(("TMUX" . "/tmp/tmux-501/default,123,0")
+                      ("TERM" . "tmux-256color")
+                      ("TERM_PROGRAM" . "tmux"))))))
+
 ;;; ebox-image-file-tests.el ends here

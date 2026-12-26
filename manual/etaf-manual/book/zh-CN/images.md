@@ -110,13 +110,13 @@
 
 <!-- index: Kitty 图形协议; Unicode placeholder; 终端图像; Kitty 帧流 -->
 
-在支持 Kitty 图形协议与 Unicode placeholder（`U=1`，如 Kitty 0.28+、Ghostty、Ghostel 与 iTerm2 3.6+）的 24-bit 文本终端上，Ebox 按进程隔离的 24-bit 图像 ID 上传一次图像，并生成一块 COLUMNS×ROWS 的 `U+10EEEE` 组合占位格，其 `:foreground` 编码该 ID。每个单元格都占一列文本并携带各自的行列与高位字节组合变音符，因此 Ebox 常规文本布局、增量行 diff、滚动、水平裁剪与模态遮罩无需光标坐标钩子即可工作；透明 PNG 或栅格化 SVG 会叠在所在盒子的 `:background` 之上，悬停与背景压暗也会保护前景 ID 不被覆写。本地 PNG 文件通过 `t=f` 零拷贝传输；SVG 与其它栅格格式在 `rsvg-convert`、`ffmpeg`、ImageMagick 或 macOS `sips` 可用时自动转为 PNG，不可用时回退到 `ebox-image-converters` 与占位格。
+在支持 Kitty 图形协议与 Unicode placeholder（`U=1`，如 Kitty 0.28+、Ghostty、Ghostel、Rex 与 iTerm2 3.6+）的 24-bit 文本终端上，Ebox 按进程隔离的 24-bit 图像 ID 上传一次图像，并生成一块 COLUMNS×ROWS 的 `U+10EEEE` 组合占位格，其 `:foreground` 编码该 ID。每个单元格都占一列文本并携带各自的行列与高位字节组合变音符，因此 Ebox 常规文本布局、增量行 diff、滚动、水平裁剪与模态遮罩无需光标坐标钩子即可工作；透明 PNG 或栅格化 SVG 会叠在所在盒子的 `:background` 之上，悬停与背景压暗也会保护前景 ID 不被覆写。本地 PNG 文件通过 `t=f` 零拷贝传输；SVG 与其它栅格格式在 `rsvg-convert`、`ffmpeg`、ImageMagick 或 macOS `sips` 可用时自动转为 PNG，不可用时回退到 `ebox-image-converters` 与占位格。
 
 #### Variable: ebox-image-kitty-protocol
 
 控制文本 frame 上是否启用 Kitty 终端图形协议。
 
-**语义。** 默认值 `auto` 对每个文本终端做一次单往返探测，并在支持 `U=1` 的 24-bit 终端（Kitty 0.28+、Ghostty、Ghostel 与 iTerm2 3.6+）上启用。设为 `t` 时，只要 24-bit 文本终端对 Kitty 查询返回 `OK` 即启用，不检查终端名称。设为 nil 时禁用协议，文本 frame 始终回退到 `ebox-image-converters` 或占位格。
+**语义。** 默认值 `auto` 对每个文本终端做一次单往返探测，并在支持 `U=1` 的 24-bit 终端（Kitty 0.28+、Ghostty、Ghostel、Rex 与 iTerm2 3.6+）上启用。设为 `t` 时，只要 24-bit 文本终端对 Kitty 查询返回 `OK` 即启用，不检查终端名称。设为 nil 时禁用协议，文本 frame 始终回退到 `ebox-image-converters` 或占位格。
 
 **参见。** `ebox-image-kitty-available-p`、`ebox-image-prepare`。
 

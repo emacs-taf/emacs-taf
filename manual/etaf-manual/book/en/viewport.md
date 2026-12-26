@@ -124,7 +124,7 @@ Return unified display capability facts for FRAME-OR-RUNTIME as a fresh plist.
 
 **Arguments.** FRAME-OR-RUNTIME is a mounted Runtime, a frame, or omitted (defaulting to the active Component's Runtime, the current buffer's Runtime, or the selected frame).
 
-**Semantics.** Classifies the target display into four tiers via `:tier`: `gpu` (native hardware `egfx` surfaces), `graphic` (GUI Emacs buffer images and SVG), `kitty` (pixel-capable text terminals such as Kitty, Ghostty, and iTerm2 3.6+ supporting Kitty Unicode placeholders), and `tty` (cell-only text terminals or batch sessions). Also reports `:graphic`, `:gpu`, `:kitty`, `:pixels`, `:pixel-stream`, `:svg`, `:child-frame`, `:cell-width`, `:cell-height`, `:ascent`, `:density`, and `:local`. Reads inside a mounted Runtime track `etaf-display-metrics` reactively.
+**Semantics.** Classifies the target display into four tiers via `:tier`: `gpu` (native hardware `egfx` surfaces), `graphic` (GUI Emacs buffer images and SVG), `kitty` (pixel-capable text terminals such as Kitty, Ghostty, Rex, and iTerm2 3.6+ supporting Kitty Unicode placeholders), and `tty` (cell-only text terminals or batch sessions). Also reports `:graphic`, `:gpu`, `:kitty`, `:pixels`, `:pixel-stream`, `:svg`, `:child-frame`, `:cell-width`, `:cell-height`, `:ascent`, `:density`, and `:local`. Reads inside a mounted Runtime track `etaf-display-metrics` reactively.
 
 **Errors.** Passing an unmounted Runtime explicitly signals error→ `etaf-runtime-error`.
 

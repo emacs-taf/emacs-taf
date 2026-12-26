@@ -21,10 +21,10 @@
 (defcustom ebox-image-kitty-protocol 'auto
   "Control Kitty terminal graphics protocol use on text frames.
 `auto' probes the terminal once and enables Unicode placeholder graphics
-on compliant 24-bit terminals (such as Kitty 0.28+, Ghostty, Ghostel and
-iTerm2 3.6+).  t enables transmission on any 24-bit text terminal that
-acknowledges the Kitty graphics query.  nil disables the protocol so text
-frames always fall back to `ebox-image-converters' or placeholders."
+on compliant 24-bit terminals (such as Kitty 0.28+, Ghostty, Ghostel,
+Rex and iTerm2 3.6+).  t enables transmission on any 24-bit text terminal
+that acknowledges the Kitty graphics query.  nil disables the protocol so
+text frames always fall back to `ebox-image-converters' or placeholders."
   :type '(choice (const :tag "Auto" auto)
                  (const :tag "Enabled" t)
                  (const :tag "Disabled" nil))
@@ -141,49 +141,76 @@ finish in a few milliseconds while busy startup sessions do not time out.")
   (let ((tmux (getenv "TMUX")))
     (and (stringp tmux) (not (string-empty-p tmux)))))
 
+(defun ebox-kitty--env-nonempty-p (name)
+  "Return non-nil when environment variable NAME is set and non-empty."
+  (let ((val (getenv name)))
+    (and (stringp val) (not (string-empty-p val)))))
+
+(defun ebox-kitty--multiplexer-version-p (down-ver)
+  "Return non-nil when DOWN-VER is empty or identifies a multiplexer."
+  (let ((case-fold-search nil))
+    (or (string-empty-p down-ver)
+        (string-match-p "\\`\\(?:tmux\\|screen\\)\\(?:[ (/-]\\|\\'\\)"
+                        down-ver))))
+
+(defun ebox-kitty--version-at-least-p (ver min-major min-minor)
+  "Return non-nil when VER starts with MAJOR.MINOR >= MIN-MAJOR.MIN-MINOR."
+  (let ((case-fold-search nil))
+    (and (stringp ver)
+         (string-match "\\`\\([0-9]+\\)\\.\\([0-9]+\\)" ver)
+         (let ((major (string-to-number (match-string 1 ver)))
+               (minor (string-to-number (match-string 2 ver))))
+           (or (> major min-major)
+               (and (= major min-major) (>= minor min-minor)))))))
+
 (defun ebox-kitty--iterm2-p (version-string)
   "Return non-nil when VERSION-STRING or environment identifies iTerm2."
-  (let ((ver (downcase (or version-string "")))
-        (prog (downcase (or (getenv "TERM_PROGRAM") ""))))
-    (or (string-match-p "iterm2" ver)
-        (and (string-empty-p ver) (string= prog "iterm.app")))))
+  (let ((case-fold-search nil)
+        (down (downcase (or version-string ""))))
+    (or (string-match-p "iterm2" down)
+        (and (ebox-kitty--multiplexer-version-p down)
+             (or (string= (downcase (or (getenv "TERM_PROGRAM") ""))
+                          "iterm.app")
+                 (string= (downcase (or (getenv "LC_TERMINAL") ""))
+                          "iterm2")
+                 (ebox-kitty--env-nonempty-p "ITERM_SESSION_ID"))))))
 
 (defun ebox-kitty--unicode-terminal-p (version-string)
   "Return non-nil when VERSION-STRING or environment indicates U=1 support.
-Kitty 0.28+, Ghostty, Ghostel and iTerm2 3.6+ implement Kitty Unicode
-placeholders."
-  (let* ((ver (or version-string ""))
+Kitty 0.28+, Ghostty, Ghostel, Rex and iTerm2 3.6+ implement Kitty
+Unicode placeholders."
+  (let* ((case-fold-search nil)
+         (ver (or version-string ""))
          (down (downcase ver)))
     (or
      ;; Kitty reports "kitty(0.46.1)" or "kitty 0.46.1"
-     (and (string-match "kitty[( ]+\\([0-9]+\\)\\.\\([0-9]+\\)" down)
-          (let ((major (string-to-number (match-string 1 down)))
-                (minor (string-to-number (match-string 2 down))))
-            (or (> major 0) (>= minor 28))))
-     ;; Ghostty / libghostty-vt (Ghostel)
+     (and (string-match "kitty[( ]+\\([0-9]+\\.[0-9]+\\)" down)
+          (ebox-kitty--version-at-least-p (match-string 1 down) 0 28))
+     ;; Ghostty / libghostty-vt (Ghostel, Rex)
      (string-match-p "\\(?:ghostty\\|ghostel\\)" down)
+     (string-match-p "\\`rex\\(?:[ (/-]\\|\\'\\)" down)
      ;; iTerm2 3.6+ reports "iTerm2 3.6.9"
-     (and (string-match "iterm2[ /]+\\([0-9]+\\)\\.\\([0-9]+\\)" down)
-          (let ((major (string-to-number (match-string 1 down)))
-                (minor (string-to-number (match-string 2 down))))
-            (or (> major 3) (and (= major 3) (>= minor 6)))))
-     ;; Fallback when XTVERSION is intercepted (for example inside tmux)
-     (and (string-empty-p ver)
-          (let ((term (or (getenv "TERM") ""))
+     (and (string-match "iterm2[ /]+\\([0-9]+\\.[0-9]+\\)" down)
+          (ebox-kitty--version-at-least-p (match-string 1 down) 3 6))
+     ;; Fallback when XTVERSION is empty or intercepted by tmux/screen
+     (and (ebox-kitty--multiplexer-version-p down)
+          (let ((term (downcase (or (getenv "TERM") "")))
                 (prog (downcase (or (getenv "TERM_PROGRAM") "")))
-                (prog-ver (or (getenv "TERM_PROGRAM_VERSION") "")))
-            (or (and (getenv "KITTY_WINDOW_ID")
-                     (not (string-empty-p (getenv "KITTY_WINDOW_ID"))))
-                (and (getenv "GHOSTTY_RESOURCES_DIR")
-                     (not (string-empty-p (getenv "GHOSTTY_RESOURCES_DIR"))))
+                (lc-term (downcase (or (getenv "LC_TERMINAL") ""))))
+            (or (ebox-kitty--env-nonempty-p "KITTY_WINDOW_ID")
+                (ebox-kitty--env-nonempty-p "GHOSTTY_RESOURCES_DIR")
+                (ebox-kitty--env-nonempty-p "REX_SESSION")
+                (ebox-kitty--env-nonempty-p "REX_BLOCK")
                 (string-match-p "kitty\\|ghostty" term)
-                (member prog '("kitty" "ghostty"))
+                (string-match-p
+                 "\\(?:\\`\\|[-_./:]\\)rex\\(?:[-_./:]\\|\\'\\)" term)
+                (member prog '("kitty" "ghostty" "rex"))
                 (and (string= prog "iterm.app")
-                     (string-match "\\`\\([0-9]+\\)\\.\\([0-9]+\\)" prog-ver)
-                     (let ((major (string-to-number (match-string 1 prog-ver)))
-                           (minor (string-to-number (match-string 2 prog-ver))))
-                       (or (> major 3)
-                           (and (= major 3) (>= minor 6)))))))))))
+                     (ebox-kitty--version-at-least-p
+                      (getenv "TERM_PROGRAM_VERSION") 3 6))
+                (and (string= lc-term "iterm2")
+                     (ebox-kitty--version-at-least-p
+                      (getenv "LC_TERMINAL_VERSION") 3 6))))))))
 
 (defun ebox-kitty--state (terminal)
   "Return or initialize TERMINAL's Kitty state record."
@@ -250,6 +277,38 @@ within a short inter-byte timeout (indicating a standalone Escape key)."
      (t
       (string ?\e next)))))
 
+(defun ebox-kitty--record-probe-reply (state buf)
+  "Populate Kitty capability STATE from collected terminal probe reply BUF."
+  (let ((ack (and (string-match-p "\e_Gi=31;OK\e\\\\" buf) t))
+        (ver (when (string-match "\eP>|\\([^\e]*\\)\e\\\\" buf)
+               (match-string 1 buf)))
+        (cell-w nil)
+        (cell-h nil))
+    (cond
+     ((string-match "\e\\[6;\\([0-9]+\\);\\([0-9]+\\)t" buf)
+      (let ((h (string-to-number (match-string 1 buf)))
+            (w (string-to-number (match-string 2 buf))))
+        (when (and (> w 0) (> h 0))
+          (setq cell-w w cell-h h))))
+     ((and (string-match "\e\\[4;\\([0-9]+\\);\\([0-9]+\\)t" buf)
+           (let ((wh (string-to-number (match-string 1 buf)))
+                 (ww (string-to-number (match-string 2 buf))))
+             (and (> ww 0) (> wh 0)
+                  (string-match "\e\\[8;\\([0-9]+\\);\\([0-9]+\\)t" buf)
+                  (let ((rows (string-to-number (match-string 1 buf)))
+                        (cols (string-to-number (match-string 2 buf))))
+                    (when (and (> cols 0) (> rows 0))
+                      (setq cell-w (max 1 (round ww cols))
+                            cell-h (max 1 (round wh rows)))
+                      t)))))))
+    (setf (ebox-kitty--state-ack state) ack
+          (ebox-kitty--state-unicode-capable state)
+          (and ack (ebox-kitty--unicode-terminal-p ver))
+          (ebox-kitty--state-delete-before-replace state)
+          (ebox-kitty--iterm2-p ver)
+          (ebox-kitty--state-cell-width state) cell-w
+          (ebox-kitty--state-cell-height state) cell-h)))
+
 (defun ebox-kitty--probe-terminal (frame)
   "Actively probe FRAME's text terminal once for Kitty graphics capabilities.
 Sends a single round-trip containing a Kitty 1x1 query (`a=q'), XTVERSION
@@ -272,8 +331,10 @@ probe boundary and leak stray text into buffers."
                (buf "")
                (done nil)
                (saved nil)
+               (ack-seen nil)
                (dsr-seen nil)
                (da1-seen nil)
+               (grace (if (ebox-kitty--state-local-fs state) 0.05 0.15))
                (deadline (+ (float-time) ebox-kitty--probe-timeout)))
           ;; Drain any already-queued events before probing.  Consume pending
           ;; terminal escape sequences cleanly (never push raw ESC bytes into
@@ -288,7 +349,8 @@ probe boundary and leak stray text into buffers."
               (setq pre (read-event nil nil 0))))
           (send-string-to-terminal query terminal)
           (while (and (not done) (< (float-time) deadline))
-            (let ((ev (read-event nil nil (if da1-seen 0.04 0.05))))
+            (let ((ev (read-event nil nil (if da1-seen grace 0.05)))
+                  (ready (or (not tmux) ack-seen)))
               (cond
                ((null ev)
                 (when da1-seen
@@ -299,46 +361,21 @@ probe boundary and leak stray text into buffers."
                       (push ev saved)
                     (setq buf (concat buf seq))
                     (cond
+                     ((string-prefix-p "\e_Gi=31;" seq)
+                      (setq ack-seen t
+                            done (and dsr-seen da1-seen)))
                      ((string= seq "\e[0n")
-                      (setq dsr-seen t))
+                      (setq dsr-seen t
+                            done (and da1-seen ready)))
                      ((string-match-p "\\`\e\\[\\?[0-9;]*c\\'" seq)
-                      (setq da1-seen t)
-                      (when dsr-seen
-                        (setq done t)))))))
+                      (setq da1-seen t
+                            done (and dsr-seen ready)))))))
                (t
                 (push ev saved)))))
           (when saved
             (setq unread-command-events
                   (append (nreverse saved) unread-command-events)))
-          (let ((ack (and (string-match-p "\e_Gi=31;OK\e\\\\" buf) t))
-                (ver (when (string-match "\eP>|\\([^\e]*\\)\e\\\\" buf)
-                       (match-string 1 buf)))
-                (cell-w nil)
-                (cell-h nil))
-            (cond
-             ((string-match "\e\\[6;\\([0-9]+\\);\\([0-9]+\\)t" buf)
-              (let ((h (string-to-number (match-string 1 buf)))
-                    (w (string-to-number (match-string 2 buf))))
-                (when (and (> w 0) (> h 0))
-                  (setq cell-w w cell-h h))))
-             ((and (string-match "\e\\[4;\\([0-9]+\\);\\([0-9]+\\)t" buf)
-                   (let ((wh (string-to-number (match-string 1 buf)))
-                         (ww (string-to-number (match-string 2 buf))))
-                     (and (> ww 0) (> wh 0)
-                          (string-match "\e\\[8;\\([0-9]+\\);\\([0-9]+\\)t" buf)
-                          (let ((rows (string-to-number (match-string 1 buf)))
-                                (cols (string-to-number (match-string 2 buf))))
-                            (when (and (> cols 0) (> rows 0))
-                              (setq cell-w (max 1 (round ww cols))
-                                    cell-h (max 1 (round wh rows)))
-                              t)))))))
-            (setf (ebox-kitty--state-ack state) ack
-                  (ebox-kitty--state-unicode-capable state)
-                  (and ack (ebox-kitty--unicode-terminal-p ver))
-                  (ebox-kitty--state-delete-before-replace state)
-                  (ebox-kitty--iterm2-p ver)
-                  (ebox-kitty--state-cell-width state) cell-w
-                  (ebox-kitty--state-cell-height state) cell-h)))))
+          (ebox-kitty--record-probe-reply state buf))))
     state))
 
 (defun ebox-kitty--capabilities (&optional frame)

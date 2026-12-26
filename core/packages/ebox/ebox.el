@@ -752,7 +752,7 @@
 ;; Variable: ebox-image-kitty-protocol
 ;; Control Kitty terminal graphics protocol use on text frames: `auto'
 ;; (default: probe once and enable on compliant 24-bit Unicode-placeholder
-;; terminals such as Kitty 0.28+, Ghostty, Ghostel and iTerm2 3.6+), t
+;; terminals such as Kitty 0.28+, Ghostty, Ghostel, Rex and iTerm2 3.6+), t
 ;; (enable on any 24-bit text terminal acknowledging the Kitty query), or
 ;; nil (disable).
 ;;
