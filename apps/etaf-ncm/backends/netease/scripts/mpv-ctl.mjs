@@ -191,13 +191,19 @@ async function ensureMpv(paths = resolvePaths()) {
     sock = await connect(300, paths.sock);
     if (sock) return makeClient(sock);
     const out = fs.openSync(paths.log, 'a');
-    const child = spawn(
-      'mpv',
-      ['--idle=yes', '--no-video', '--force-window=no', '--audio-display=no', '--no-terminal', '--prefetch-playlist=yes', `--input-ipc-server=${paths.sock}`, '--volume=70'],
-      { detached: true, stdio: ['ignore', out, out], windowsHide: true },
-    );
-    child.unref();
-    while (Date.now() < deadline) {
+    let spawnError = null;
+    try {
+      const child = spawn(
+        'mpv',
+        ['--idle=yes', '--no-video', '--force-window=no', '--audio-display=no', '--no-terminal', '--prefetch-playlist=yes', `--input-ipc-server=${paths.sock}`, '--volume=70'],
+        { detached: true, stdio: ['ignore', out, out], windowsHide: true },
+      );
+      child.on('error', (err) => { spawnError = err; });
+      child.unref();
+    } finally {
+      try { fs.closeSync(out); } catch { /* ignore */ }
+    }
+    while (!spawnError && Date.now() < deadline) {
       await sleep(250);
       sock = await connect(300, paths.sock);
       if (sock) return makeClient(sock);

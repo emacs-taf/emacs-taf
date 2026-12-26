@@ -409,8 +409,16 @@ the rest are the arguments.  Signal `etaf-ncm-error' for an unknown request."
            :like :unlike :shuffle :repeat :cover)
        (cons (etaf-ncm--program node cli)
              (cons cli (etaf-ncm--cli-arguments request))))
-      ;; Queue snapshots and downloads still live in the POSIX shell entry.
-      ((or :queue-save :queue-load :download :downloads)
+      ;; Queue snapshots and downloads still live in the POSIX shell entry;
+      ;; Windows serves the read-only download registry directly from Node.
+      (:downloads
+       (if (eq system-type 'windows-nt)
+           (cons (etaf-ncm--program node cli)
+                 (cons cli (etaf-ncm--cli-arguments request)))
+         (cons (etaf-ncm--script music)
+               (append (list music) (etaf-ncm--script-arguments request)
+                       (list "--json" "--quiet")))))
+      ((or :queue-save :queue-load :download)
        (cons (etaf-ncm--script music)
              (append (list music) (etaf-ncm--script-arguments request)
                      (list "--json" "--quiet"))))
@@ -577,6 +585,7 @@ do not depend on a shell being present."
      (:quit '("quit"))
      (:like '("like"))
      (:unlike '("unlike"))
+     (:downloads '("downloads"))
      (:cover
       (let ((id (plist-get request :id))
             (file (plist-get request :file)))

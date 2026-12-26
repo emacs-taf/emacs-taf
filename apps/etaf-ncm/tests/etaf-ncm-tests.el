@@ -3430,6 +3430,236 @@ batch there; private FM answers with new songs, so it keeps the word."
             (should (= 1000 (plist-get (etaf-ncm-state app) :rows-total)))
             (should (= (funcall count-row-hosts) initial-hosts))))))))
 
+(ert-deftest etaf-ncm-tests-play-ids-closes-keepalive-handle-under-gc ()
+  "Real `netease-cli.mjs' closes `keepalive.log' FileHandle so forced GC never crashes."
+  (skip-unless (and etaf-ncm-tests--shell-entry-p
+                    (executable-find etaf-ncm-node-program)))
+  (let* ((directory (make-temp-file "etaf-ncm-gc-play" t))
+         (state-dir (expand-file-name "state" directory))
+         (scripts (expand-file-name "scripts" directory))
+         (lib-dir (expand-file-name "lib" scripts))
+         (src-scripts (expand-file-name "scripts" etaf-ncm-backend-directory))
+         (force-gc (expand-file-name "force-gc.cjs" directory))
+         (node-wrap (expand-file-name "node-gc.sh" directory))
+         (real-node (executable-find etaf-ncm-node-program))
+         reply)
+    (unwind-protect
+        (progn
+          (make-directory state-dir t)
+          (make-directory lib-dir t)
+          (copy-file (expand-file-name "netease-cli.mjs" src-scripts)
+                     (expand-file-name "netease-cli.mjs" scripts) t)
+          (copy-file (expand-file-name "lib/queue.mjs" src-scripts)
+                     (expand-file-name "queue.mjs" lib-dir) t)
+          (with-temp-file (expand-file-name "cdn-url.mjs" lib-dir)
+            (insert "process.stdin.pipe(process.stdout);\n"))
+          (with-temp-file (expand-file-name "netease-api.mjs" scripts)
+            (insert
+             "const cmd = process.argv[2];\n"
+             "if (cmd === 'play-ids') {\n"
+             "  console.log(JSON.stringify({ songs: [\n"
+             "    { id: 101, name: '寻人启事', artist: '徐佳莹', album: '寻人启事', ms: 276000 },\n"
+             "    { id: 102, name: '慢冷', artist: '梁静茹', album: '太阳如常升起', ms: 289000 }\n"
+             "  ] }));\n"
+             "} else if (cmd === 'url') {\n"
+             "  console.log(JSON.stringify({ items: [\n"
+             "    { id: 101, level: 'lossless', url: 'http://127.0.0.1:9/101.flac' },\n"
+             "    { id: 102, level: 'lossless', url: 'http://127.0.0.1:9/102.flac' }\n"
+             "  ] }));\n"
+             "} else {\n"
+             "  console.log(JSON.stringify({ ok: true }));\n"
+             "}\n"))
+          (with-temp-file (expand-file-name "mpv-ctl.mjs" scripts)
+            (insert
+             "import fs from 'node:fs';\n"
+             "import path from 'node:path';\n"
+             "export async function quitMpv() { return { was_running: false }; }\n"
+             "if (process.argv[1] && process.argv[1].endsWith('mpv-ctl.mjs')) {\n"
+             "  const cmd = process.argv[2];\n"
+             "  const dir = process.env.NETEASE_MUSIC_STATE_DIR;\n"
+             "  const flag = path.join(dir, 'status-polled');\n"
+             "  if (cmd === 'status') {\n"
+             "    if (!fs.existsSync(flag)) {\n"
+             "      fs.writeFileSync(flag, '1');\n"
+             "      console.log(JSON.stringify({ idle: true, playing: false, pos: -1, count: 0 }));\n"
+             "    } else {\n"
+             "      console.log(JSON.stringify({ idle: false, playing: true, pos: 0, count: 2,\n"
+             "        title: '[#101] 徐佳莹 - 寻人启事', path: 'http://127.0.0.1:9/101.flac',\n"
+             "        elapsed: 1, duration: 276, volume: 70, repeat: false, repeat_mode: 'off', shuffle: false }));\n"
+             "    }\n"
+             "  } else if (cmd) {\n"
+             "    console.log(JSON.stringify({ ok: true, command: cmd }));\n"
+             "  }\n"
+             "}\n"))
+          (with-temp-file (expand-file-name "refresh-urls.mjs" scripts)
+            (insert "setTimeout(() => process.exit(0), 50);\n"))
+          (with-temp-file force-gc
+            (insert "setInterval(() => { if (typeof global.gc === 'function') global.gc(); }, 10).unref();\n"))
+          (with-temp-file node-wrap
+            (insert "#!/bin/sh\n"
+                    (format "exec %s --expose-gc --require %s \"$@\"\n"
+                            (shell-quote-argument real-node)
+                            (shell-quote-argument force-gc))))
+          (set-file-modes node-wrap #o755)
+          (let ((client (etaf-ncm-make-client :backend-directory directory
+                                              :state-directory state-dir
+                                              :node-program node-wrap
+                                              :timeout 15)))
+            (etaf-ncm-client-call
+             client
+             (list :op :play :target '(:kind :daily) :ids '(101 102) :start 1)
+             (lambda (result) (setq reply result)))
+            (should (etaf-ncm-tests--wait (lambda () reply)))
+            (should (equal (car reply) :ok))
+            (should (equal (plist-get (cadr reply) :song_id) 101))))
+      (let ((pid-file (expand-file-name "keepalive.pid" state-dir)))
+        (when (file-readable-p pid-file)
+          (condition-case nil
+              (let ((pid (string-to-number
+                          (with-temp-buffer
+                            (insert-file-contents pid-file)
+                            (string-trim (buffer-string))))))
+                (when (> pid 0) (signal-process pid 'SIGTERM)))
+            ((file-error process-error) nil))))
+      (delete-directory directory t))))
+
+(ert-deftest etaf-ncm-tests-refresh-urls-updates-m3u-and-timestamp ()
+  "Real `refresh-urls.mjs --once' rewrites `queue.m3u8', stamps `urls_at', and skips fresh runs."
+  (skip-unless (executable-find etaf-ncm-node-program))
+  (let* ((directory (make-temp-file "etaf-ncm-refresh-urls" t))
+         (state-dir (expand-file-name "state" directory))
+         (scripts (expand-file-name "scripts" directory))
+         (lib-dir (expand-file-name "lib" scripts))
+         (src-scripts (expand-file-name "scripts" etaf-ncm-backend-directory))
+         (api-calls (expand-file-name "api-calls.log" state-dir))
+         (reloaded-m3u (expand-file-name "reloaded.m3u8" state-dir))
+         (node (executable-find etaf-ncm-node-program)))
+    (unwind-protect
+        (progn
+          (make-directory state-dir t)
+          (make-directory lib-dir t)
+          (copy-file (expand-file-name "refresh-urls.mjs" src-scripts)
+                     (expand-file-name "refresh-urls.mjs" scripts) t)
+          (copy-file (expand-file-name "lib/queue.mjs" src-scripts)
+                     (expand-file-name "queue.mjs" lib-dir) t)
+          (with-temp-file (expand-file-name "cdn-url.mjs" lib-dir)
+            (insert "process.stdin.pipe(process.stdout);\n"))
+          (with-temp-file (expand-file-name "netease-api.mjs" scripts)
+            (insert
+             "import fs from 'node:fs';\n"
+             (format "fs.appendFileSync(%s, process.argv.slice(2).join(' ') + '\\n');\n"
+                     (prin1-to-string api-calls))
+             "console.log(JSON.stringify({ items: [\n"
+             "  { id: 202, level: 'lossless', url: 'http://127.0.0.1:9/202-fresh.flac' }\n"
+             "] }));\n"))
+          (with-temp-file (expand-file-name "mpv-ctl.mjs" scripts)
+            (insert
+             "import fs from 'node:fs';\n"
+             "const [cmd, arg] = process.argv.slice(2);\n"
+             "if (cmd === 'playlist') {\n"
+             "  console.log(JSON.stringify({ count: 2, pos: 0, entries: [] }));\n"
+             "} else if (cmd === 'status') {\n"
+             "  console.log(JSON.stringify({ idle: false, count: 2, pos: 0,\n"
+             "    title: '[#201] 歌手甲 - 第一首', path: 'http://127.0.0.1:9/201-old.flac' }));\n"
+             "} else if (cmd === 'reload') {\n"
+             (format "  fs.copyFileSync(arg, %s);\n" (prin1-to-string reloaded-m3u))
+             "  console.log(JSON.stringify({ reloaded: true }));\n"
+             "}\n"))
+          (with-temp-file (expand-file-name "queue.json" state-dir)
+            (insert "{\"songs\":[\n"
+                    "  {\"id\":201,\"name\":\"第一首\",\"artist\":\"歌手甲\",\"ms\":200000},\n"
+                    "  {\"id\":202,\"name\":\"第二首\",\"artist\":\"歌手乙\",\"ms\":210000}\n"
+                    "]}\n"))
+          (with-temp-file (expand-file-name "urls.txt" state-dir)
+            (insert "201\tlossless\thttp://127.0.0.1:9/201-old.flac\n"
+                    "202\tlossless\thttp://127.0.0.1:9/202-old.flac\n"))
+          (with-temp-file (expand-file-name "queue.m3u8" state-dir)
+            (insert "#EXTM3U\n"
+                    "#EXTINF:200,[#201] 歌手甲 - 第一首\n"
+                    "http://127.0.0.1:9/201-old.flac\n"
+                    "#EXTINF:210,[#202] 歌手乙 - 第二首\n"
+                    "http://127.0.0.1:9/202-old.flac\n"))
+          (let ((stale (- (floor (float-time)) 300)))
+            (with-temp-file (expand-file-name "urls_at" state-dir)
+              (insert (number-to-string stale))))
+          (let ((process-environment
+                 (cons (concat "NETEASE_MUSIC_STATE_DIR=" state-dir)
+                       process-environment)))
+            (should (zerop (call-process node nil nil nil
+                                         (expand-file-name "refresh-urls.mjs" scripts)
+                                         "--once")))
+            (should (file-readable-p reloaded-m3u))
+            (let ((m3u-text (with-temp-buffer
+                              (insert-file-contents reloaded-m3u)
+                              (buffer-string)))
+                  (stamp (string-to-number
+                          (with-temp-buffer
+                            (insert-file-contents (expand-file-name "urls_at" state-dir))
+                            (string-trim (buffer-string))))))
+              (should (string-search "http://127.0.0.1:9/201-old.flac" m3u-text))
+              (should (string-search "http://127.0.0.1:9/202-fresh.flac" m3u-text))
+              (should-not (string-search "http://127.0.0.1:9/202-old.flac" m3u-text))
+              (should (>= stamp (- (floor (float-time)) 10))))
+            ;; Immediate second pass sees fresh `urls_at' and makes zero extra API calls.
+            (should (zerop (call-process node nil nil nil
+                                         (expand-file-name "refresh-urls.mjs" scripts)
+                                         "--once")))
+            (let ((calls (split-string
+                          (with-temp-buffer
+                            (insert-file-contents api-calls)
+                            (string-trim (buffer-string)))
+                          "\n" t)))
+              (should (= (length calls) 1)))))
+      (delete-directory directory t))))
+
+(ert-deftest etaf-ncm-tests-background-polls-and-side-fetches-stay-quiet ()
+  "Transient background poll, cover or lyric failures never paint an error banner,
+while explicit user command failures still report single-line normalized hints."
+  (setq etaf-ncm-tests--requests nil)
+  (let* ((etaf-ncm-status-interval 0.05)
+         (etaf-ncm-idle-poll-interval 0.05)
+         (etaf-ncm-buffer-name " *etaf-ncm-tests-quiet-bg*")
+         (fail-bg nil)
+         (fail-next nil)
+         (client (lambda (request callback)
+                   (pcase (plist-get request :op)
+                     ((and (or :status :cover :lyric :liked-ids :downloads :queue)
+                           (guard fail-bg))
+                      (funcall callback
+                               (list :error "Backend command failed (exit 1)"
+                                     :hint "transient\nbackground\ntrace")))
+                     (:next
+                      (if fail-next
+                          (funcall callback
+                                   (list :error "Backend command failed (exit 1)"
+                                         :hint "line1\n\nline2"))
+                        (etaf-ncm-tests--client request callback)))
+                     (_ (etaf-ncm-tests--client request callback)))))
+         (directory (make-temp-file "etaf-ncm-quiet-cache" t))
+         (app (etaf-ncm-create
+               :client client
+               :cache-file (expand-file-name "library-cache.eld" directory))))
+    (unwind-protect
+        (progn
+          (etaf-ncm-open app)
+          (should (etaf-ncm-tests--wait
+                   (lambda () (> (plist-get (etaf-ncm-state app) :rows-total) 0))))
+          ;; Now flip background polling & side-fetches (cover/lyric/status/queue) to fail.
+          (setq fail-bg t)
+          (etaf-ncm-press-row app 2)
+          (etaf-ncm-press-row app 2)
+          (accept-process-output nil 0.25)
+          (should-not (plist-get (etaf-ncm-state app) :error))
+          ;; A direct user command failure still surfaces and collapses multi-line hints.
+          (setq fail-next t)
+          (etaf-ncm-next-track app)
+          (should (equal (plist-get (etaf-ncm-state app) :error)
+                         "Backend command failed (exit 1)"))
+          (should (equal (plist-get (etaf-ncm-state app) :message)
+                         "Backend command failed (exit 1)（line1 line2）")))
+      (etaf-ncm-close)
+      (delete-directory directory t))))
+
 (provide 'etaf-ncm-tests)
 
 ;;; etaf-ncm-tests.el ends here

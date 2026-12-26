@@ -428,7 +428,7 @@ previous state back, and the reply reconciles it with measured facts."
                     :on-ok (lambda (_data)
                              (etaf-ncm--optimistic-command-settle app)
                              (etaf-ncm--sync-liked-list app song-id (not unlike))
-                             (etaf-ncm--request-status app))
+                             (etaf-ncm--request-status app t))
                     :on-error (lambda (_message _hint _code)
                                 (etaf-ncm--optimistic-command-settle app)
                                 (when (and song-id (plist-get app :liked-ids-loaded))
@@ -590,13 +590,13 @@ move the queue reloads it."
                   :on-ok (lambda (_data)
                            (etaf-ncm--optimistic-command-settle app)
                            (etaf-batch
-                             (etaf-ncm--request-status app)
+                             (etaf-ncm--request-status app t)
                              (when (memq (plist-get request :op)
                                          etaf-ncm--queue-commands)
-                               (etaf-ncm--request-queue app))))
+                               (etaf-ncm--request-queue app t))))
                   :on-error (lambda (_message _hint _code)
                               (etaf-ncm--optimistic-command-settle app)
-                              (etaf-ncm--request-status app))))
+                              (etaf-ncm--request-status app t))))
 
 (defconst etaf-ncm--double-press-window 1.0
   "Seconds within which a second press on the same row counts as a double press.

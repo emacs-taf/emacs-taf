@@ -10,8 +10,8 @@
 // 一到 4 分钟，就把「当前这首之后还没播的」批量重取，原地换掉 m3u 里对应的行。
 // mpv 是按需读取下一首的，所以换 URL 不影响正在放的那首。
 // 队列被换掉 / 停止 / mpv 退出，脚本自己收工。
-import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API = join(HERE, 'netease-api.mjs');
 const MPVCTL = join(HERE, 'mpv-ctl.mjs');
+const CDN = join(HERE, 'lib', 'cdn-url.mjs');
 const STATE_DIR =
   process.env.NETEASE_MUSIC_STATE_DIR ||
   join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'netease-music');
@@ -89,35 +90,99 @@ async function agedSeconds() {
   }
 }
 
+async function localDownloadedIds() {
+  const local = new Set();
+  let raw = {};
+  try {
+    raw = JSON.parse(await readFile(join(STATE_DIR, 'downloads.json'), 'utf8'));
+  } catch {
+    return local;
+  }
+  for (const [id, entry] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    if (!entry || typeof entry !== 'object' || !entry.file) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      if ((await stat(entry.file)).isFile()) local.add(String(id));
+    } catch {
+      continue;
+    }
+  }
+  return local;
+}
+
+function probeUrls(fresh) {
+  if (!fresh.size) return Promise.resolve(fresh);
+  const input = [...fresh].map(([id, value]) => `${id}\t${value.level}\t${value.url}`).join('\n') + '\n';
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath,
+      [CDN, '--sample', '1', '--concurrency', '16', '--timeout', '2000'],
+      { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    let out = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(fresh);
+    }, 20_000);
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(fresh);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const fixed = new Map();
+      if (code === 0) {
+        for (const line of out.split('\n')) {
+          const [id, level, url] = line.split('\t');
+          if (id && url) fixed.set(String(id), { level: level || '', url });
+        }
+      }
+      resolve(fixed.size ? fixed : fresh);
+    });
+    child.stdin.end(input);
+  });
+}
+
 async function refresh() {
   if ((await agedSeconds()) < STALE_AFTER) return false;
-  const [status, queue, urls] = await Promise.all([
-    mpv(['status']), readQueue(STATE_DIR), readUrls(STATE_DIR),
+  const [status, queue, urls, downloaded] = await Promise.all([
+    mpv(['status']), readQueue(STATE_DIR), readUrls(STATE_DIR), localDownloadedIds(),
   ]);
   if (status.idle || !status.count) return false;
   const current = songOfEntry(status, queue, urls);
-  // 当前这首正在放，地址还能用；只换它之后还没播到的。
+  // 当前这首正在放，地址还能用；已下载到本地的歌播的是磁盘文件，都不参与直链刷新。
   const songs = queue.songs;
   const from = current ? songs.findIndex((song) => String(song.id) === String(current.id)) + 1 : 0;
-  const pending = songs.slice(from).map((song) => String(song.id));
-  if (!pending.length) return false;
+  const pending = songs
+    .slice(from)
+    .map((song) => String(song.id))
+    .filter((id) => !downloaded.has(id));
+  const files = queueFiles(STATE_DIR);
+  if (!pending.length) {
+    await writeFile(files.urlsAt, String(Math.floor(Date.now() / 1000)), 'utf8');
+    return false;
+  }
   const level = await quality();
   const key = await cookie();
-  let changed = 0;
+  const fresh = new Map();
   for (let i = 0; i < pending.length; i += URL_CHUNK) {
     // eslint-disable-next-line no-await-in-loop
     const { items } = await api(['url', ...pending.slice(i, i + URL_CHUNK), '--level', level], key);
     for (const item of items || []) {
       if (!item.url) continue;
-      urls.set(String(item.id), { level: item.level || '', url: item.url });
-      changed += 1;
+      fresh.set(String(item.id), { level: item.level || '', url: item.url });
     }
   }
-  if (!changed) return false;
+  if (!fresh.size) return false;
+  const healed = await probeUrls(fresh);
+  for (const [id, entry] of healed) {
+    urls.set(id, entry);
+  }
   await writeUrls(STATE_DIR, urls);
   const tracks = songs.map((song) => ({ song, ...urls.get(String(song.id)) })).filter((track) => track.url);
-  await mpv(['reload', queueFiles(STATE_DIR).m3u]);
-  log(`换了 ${changed} 个地址（第 ${from + 1} 首之后）`);
+  await writeFile(files.m3u, m3uOf(tracks), 'utf8');
+  await writeFile(files.urlsAt, String(Math.floor(Date.now() / 1000)), 'utf8');
+  await mpv(['reload', files.m3u]);
+  log(`换了 ${healed.size} 个地址（第 ${from + 1} 首之后）`);
   return true;
 }
 

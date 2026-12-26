@@ -15,7 +15,7 @@
 //   成功：stdout 一行 JSON（--json）或一行结论，退出 0
 //   失败：stderr 一行 {"error":CODE,"hint":TEXT}，退出 usage=2 auth=3 notfound=4 其它=5
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +34,7 @@ const STATE_DIR =
   process.env.NETEASE_MUSIC_STATE_DIR ||
   join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'netease-music');
 const CONFIG = join(STATE_DIR, 'config.json');
+const DOWNLOADS = join(STATE_DIR, 'downloads.json');
 const LOGIN_SESSION = join(STATE_DIR, 'login-session.json');
 const KEEPALIVE_PID = join(STATE_DIR, 'keepalive.pid');
 // 登录可能要等手机上的安全验证，比普通取数宽松得多。
@@ -254,7 +255,7 @@ async function playSongs(songs, { start, shuffle = false } = {}) {
   });
   await mpv(['shuffle', shuffle ? 'on' : 'off']);
   await mpv(['play', queueFiles(STATE_DIR).m3u, ...(startAt ? ['--index', String(startAt - 1)] : [])]);
-  await startKeepalive();
+  await startKeepalive().catch(() => {});
   return announce(queue);
 }
 
@@ -296,13 +297,23 @@ async function announce(queue) {
 // 直链约 5 分钟过期：后台按 URLS_AT 重取「还没播到的」地址并原地换掉 m3u 的行。
 async function startKeepalive() {
   await stopKeepalive();
+  await mkdir(STATE_DIR, { recursive: true });
   // 日志跟 shell 入口用同一个文件，出问题时直接看 keepalive.log。
+  // spawn 继承 fd 后父进程必须立刻关闭 FileHandle：Node 25 在 GC 时回收未关的
+  // FileHandle 会直接抛致命 ERR_INVALID_STATE（<anonymous_script>:0，exit 1）。
   const log = await open(join(STATE_DIR, 'keepalive.log'), 'a');
-  const child = spawn(process.execPath, [REFRESH], {
-    detached: true, stdio: ['ignore', log.fd, log.fd], env: process.env, windowsHide: true,
-  });
-  child.unref();
-  await writeFile(KEEPALIVE_PID, String(child.pid), 'utf8');
+  let pid = null;
+  try {
+    const child = spawn(process.execPath, [REFRESH], {
+      detached: true, stdio: ['ignore', log.fd, log.fd], env: process.env, windowsHide: true,
+    });
+    child.on('error', () => {});
+    child.unref();
+    pid = child.pid;
+  } finally {
+    await log.close();
+  }
+  if (pid) await writeFile(KEEPALIVE_PID, String(pid), 'utf8');
 }
 
 async function stopKeepalive() {
@@ -409,7 +420,9 @@ async function add(target) {
   const { items } = await api(['url', String(song.id), '--level', await quality()], await cookie());
   const item = (items || [])[0];
   if (!item || !item.url) throw new CliError('notfound', `这首拿不到播放地址（可能要 VIP 或已下架）：${song.name}`);
-  const track = { song, level: item.level || '', url: item.url };
+  const probed = await probeUrls(new Map([[String(song.id), { level: item.level || '', url: item.url }]]));
+  const resolved = probed.get(String(song.id)) || { level: item.level || '', url: item.url };
+  const track = { song, level: resolved.level, url: resolved.url };
   // 先让 mpv 收到这一首，再落盘：反过来会留下「队列里有一首播不到的」。
   const staged = join(STATE_DIR, 'queue-add.m3u8');
   await writeFile(staged, m3uOf([track]), 'utf8');
@@ -539,6 +552,32 @@ const COMMANDS = {
       ...(flags.has('--force') ? ['--force'] : [])];
     const data = await api(args, await cookie());
     return { conclusion: data.file ? `封面已保存：${data.file}` : `封面：${data.cover || ''}`, ...data };
+  },
+
+  downloads: async () => {
+    let raw = {};
+    try {
+      raw = JSON.parse(await readFile(DOWNLOADS, 'utf8'));
+    } catch {
+      raw = {};
+    }
+    const found = [];
+    for (const entry of Object.values(raw && typeof raw === 'object' ? raw : {})) {
+      if (!entry || typeof entry !== 'object' || !entry.file) continue;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        if ((await stat(entry.file)).isFile()) found.push(entry);
+      } catch {
+        continue;
+      }
+    }
+    found.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    return {
+      conclusion: found.length ? `本地已下载 ${found.length} 首` : '本地还没有下载歌曲',
+      count: found.length,
+      total: found.length,
+      downloads: found,
+    };
   },
 
   like: () => setLike(true),

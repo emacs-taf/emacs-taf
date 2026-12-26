@@ -266,11 +266,15 @@ backend failure, so nothing reaches the caller of a player action."
                         (etaf-ncm--write model :message text))
                       (when on-error (funcall on-error text nil code)))
                   (unless quiet
-                    (etaf-ncm--write model :error message)
-                    (etaf-ncm--write model :message
-                                     (if (and hint (not (string-empty-p hint)))
-                                         (format "%s（%s）" message hint)
-                                       message)))
+                    (let ((clean-hint (and (stringp hint)
+                                           (replace-regexp-in-string
+                                            "[ \t\r\n]+" " "
+                                            (string-trim hint)))))
+                      (etaf-ncm--write model :error message)
+                      (etaf-ncm--write model :message
+                                       (if (and clean-hint (not (string-empty-p clean-hint)))
+                                           (format "%s（%s）" message clean-hint)
+                                         message))))
                   (when on-error (funcall on-error message hint code))))))
     (condition-case error
         (etaf-ncm-client-call

@@ -438,7 +438,7 @@ player show a filled heart for a song in the liked library."
             (> (- (float-time) (or (plist-get app :liked-ids-at) 0))
                etaf-ncm-library-refresh-interval))
     (etaf-ncm--call
-     app (list :op :liked-ids)
+     app (list :op :liked-ids) :quiet t
      :on-ok (lambda (data)
               (let ((table (make-hash-table :test 'eql)))
                 (dolist (id (etaf-ncm--list (plist-get data :ids)))
@@ -455,7 +455,7 @@ The backend owns the registry (a successful `download' registers its file), so
 this asks for the current truth instead of reading the state directory; a file
 deleted outside the player simply stops being listed."
   (etaf-ncm--call
-   app (list :op :downloads)
+   app (list :op :downloads) :quiet t
    :on-ok (lambda (data)
             (let ((table (make-hash-table :test 'eql)))
               (dolist (entry (etaf-ncm--list (plist-get data :downloads)))
@@ -486,8 +486,10 @@ deleted outside the player simply stops being listed."
                                                   :vip (plist-get data :vip)
                                                   :logged-in (eq t (plist-get data :loggedIn)))))))
 
-(defun etaf-ncm--request-status (app)
+(defun etaf-ncm--request-status (app &optional quiet)
   "Ask the backend for APP's playback truth.
+When QUIET is non-nil (periodic background polls and post-command
+reconciliation), transient failures do not paint a sticky error banner.
 The reply carries the position measured when the backend answered, so the
 round trip is added back before publishing it: without that the lyric line and
 the progress bar run one backend latency behind the song."
@@ -502,7 +504,7 @@ the progress bar run one backend latency behind the song."
         (protected (and (> (or (plist-get app :commands-pending) 0) 0)
                         (copy-sequence (plist-get app :optimistic-keys)))))
     (etaf-ncm--call
-     app (list :op :status)
+     app (list :op :status) :quiet quiet
      :on-ok (lambda (data)
               (let* ((now (float-time))
                      (trip (- now (or requested-at now)))
@@ -595,7 +597,7 @@ still-unsettled command published when that request was sent."
                                (plist-get previous :queue-pos)))
                    (and (plist-get previous :song-id) song-id
                         (not (equal song-id (plist-get previous :song-id))))))
-      (etaf-ncm--request-queue app)))))
+      (etaf-ncm--request-queue app t)))))
 
 (defun etaf-ncm--status-flag (value)
   "Read a boolean or numeric status flag VALUE supplied by the backend."
@@ -678,7 +680,7 @@ cache (or at the song's deterministic path) is published without a request."
                                           (error-message-string err))
                                   :debug)))))
           (etaf-ncm--call
-           app (list :op :cover :id id :file file)
+           app (list :op :cover :id id :file file) :quiet t
            :on-ok (lambda (data)
                     (let ((saved (plist-get data :file)))
                       (when (and (stringp saved) (file-readable-p saved))
@@ -700,10 +702,11 @@ Use the queue position only before playback status identifies the song."
              (seq-find (lambda (entry) (equal (plist-get entry :id) status-id)) songs))
         (and (null status-id) (integerp pos) (> pos 0) (nth (1- pos) songs)))))
 
-(defun etaf-ncm--request-queue (app)
-  "Load APP's queue count, index and track list."
+(defun etaf-ncm--request-queue (app &optional quiet)
+  "Load APP's queue count, index and track list.
+QUIET suppresses visible error banners for automatic background refreshes."
   (etaf-ncm--call
-   app (list :op :queue :limit 200)
+   app (list :op :queue :limit 200) :quiet quiet
    :on-ok (lambda (data)
             (let ((previous (etaf-ncm--read app :queue))
                   (queue (list :count (or (etaf-ncm--parse-number
@@ -731,7 +734,7 @@ backend request; a miss fetches and stores the text for the next session."
                                :loading nil))
       (etaf-ncm--write app :lyric (list :id song-id :lines nil :trans nil :loading t))
       (etaf-ncm--call
-       app (list :op :lyric :id song-id)
+       app (list :op :lyric :id song-id) :quiet t
        :on-ok (lambda (data)
                 (let ((lyric (etaf-ncm--string (plist-get data :lyric)))
                       (trans (etaf-ncm--string (plist-get data :trans))))
@@ -771,7 +774,7 @@ second for the same second."
           (etaf-ncm--set-clock
            app (if (> duration 0) (min elapsed duration) elapsed))))
       (when (etaf-ncm--poll-due-p app now)
-        (etaf-ncm--request-status app))
+        (etaf-ncm--request-status app t))
       (etaf-ncm--refresh-background-list app now))))
 
 (defun etaf-ncm--poll-due-p (app now)
