@@ -10,13 +10,13 @@ The manual documents the version combination in the table below. Except for EKP 
 | Package | Version | Documented with |
 | --- | --- | --- |
 | `ecss` | 0.1.6 | Emacs 28.1 |
-| `ekp` | 1.0.12 | Emacs 29.1 |
-| `ebox` | 3.1.21 | Emacs 29.1, `ecss 0.1.6`, `ekp 1.0.12` |
+| `ekp` | 1.0.13 | Emacs 29.1 |
+| `ebox` | 3.1.21 | Emacs 29.1, `ecss 0.1.6`, `ekp 1.0.13` |
 | `etaf` | 0.3.28 | Emacs 29.1, `ebox 3.1.21`, `ecss 0.1.6` |
 | `etaf-ui` | 0.3.23 | Emacs 29.1, `etaf 0.3.28` |
 | `etaf-media` | 0.1.7 | Emacs 29.1, `etaf 0.3.28`, `ebox 3.1.21` |
 | `etaf-doc` | 0.1.6 | Emacs 29.1, `etaf 0.3.28` |
-| `etaf-manual` | 0.1.44 | Emacs 29.1, `etaf 0.3.28`, `etaf-ui 0.3.23`, `etaf-doc 0.1.6` |
+| `etaf-manual` | 0.1.45 | Emacs 29.1, `etaf 0.3.28`, `etaf-ui 0.3.23`, `etaf-doc 0.1.6` |
 <!-- END:GENERATED:manual-version-table-en -->
 
 The third column is the combination this edition documents.  Each package's `Package-Requires` header states the minimum it installs with, which can be lower.
