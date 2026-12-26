@@ -28,6 +28,7 @@ export no_proxy="$NO_PROXY"
 # 状态目录（cookie/队列/缓存）：默认在 XDG 状态目录；NETEASE_MUSIC_STATE_DIR 可以指走。
 LOCAL_DIR="${NETEASE_MUSIC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/netease-music}"
 CFG="$LOCAL_DIR/config.json"
+LOGIN_SESSION="$LOCAL_DIR/login-session.json"
 API="$SKILL_DIR/scripts/netease-api.mjs"
 MPVCTL="$SKILL_DIR/scripts/mpv-ctl.mjs"
 QUEUE="$LOCAL_DIR/queue.json"
@@ -854,26 +855,68 @@ cmd_setup() { # setup [--cookie 值] [--quality 级别]；不带参数就告诉�
 }
 
 mask_phone() { local p="$1"; [ ${#p} -ge 8 ] && printf '%s****%s' "${p:0:3}" "${p: -4}" || printf '%s' "$p"; }
+normalize_phone() {
+  python3 -c 'import re, sys
+s = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
+s = re.sub(r"^(?:\+?86|0086)[\s-]*", "", s)
+print(re.sub(r"[\s-]+", "", s))' "${1:-}"
+}
+login_session_set() {
+  mkdir -p "$LOCAL_DIR"
+  python3 - "$LOGIN_SESSION" "$1" "$2" <<'PY'
+import json, os, sys, time
+p, phone, cookie = sys.argv[1], sys.argv[2], sys.argv[3]
+payload = json.dumps({"phone": phone, "cookie": cookie, "at": int(time.time() * 1000)}, indent=2, ensure_ascii=False)
+fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(payload)
+os.chmod(p, 0o600)
+PY
+}
+login_session_get() {
+  [ -f "$LOGIN_SESSION" ] || return 0
+  python3 - "$LOGIN_SESSION" "$1" <<'PY'
+import json, sys, time
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+if (isinstance(d, dict)
+    and d.get("phone") == sys.argv[2]
+    and isinstance(d.get("cookie"), str)
+    and (time.time() * 1000 - float(d.get("at") or 0)) <= 15 * 60 * 1000):
+    print(d["cookie"], end="")
+PY
+}
 
 cmd_login() { # 登录：默认扫码（过期自动换码）；--sms [手机号] / --sms-code 走短信验证码（推荐）
   need_deps
-  local attempt=0 j key url png res state cookie sess nick uid
+  local attempt=0 j key url png res state cookie sess nick uid qr_cookie
   if [ "$SMS_REQUEST" = 1 ]; then
     local phone="$SMS_PHONE"
     [ -n "$phone" ] || phone="$(conf_get phone)"
+    phone="$(normalize_phone "$phone")"
     [ -n "$phone" ] || die usage "短信登录要先给手机号：login --sms <手机号>" 2
     if [ -n "$SMS_CODE" ]; then
+      local pending_cookie
+      pending_cookie="$(login_session_get "$phone")"
+      COOKIE="$pending_cookie"
       res="$(api_out sms-login "$phone" "$SMS_CODE")" || exit $?
       cookie="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["cookie"])' <<<"$res")"
       conf_set cookie "$cookie"; COOKIE="$cookie"
       conf_set phone "$phone"
+      rm -f "$LOGIN_SESSION"
       sess="$(api_out session)" || exit $?
       nick="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["nick"])' <<<"$sess")"
       uid="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["uid"])' <<<"$sess")"
       kv nick "$nick"; kv uid "$uid"; kv config "$CFG"; kv as_of "$(now)"
       flush_result "登录成功：${nick}（cookie 已存 ${CFG}）"
     else
-      api_or_die sms-send "$phone" >/dev/null
+      local sent sent_cookie
+      COOKIE=""
+      sent="$(api_out sms-send "$phone")" || exit $?
+      sent_cookie="$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("cookie") or "")' <<<"$sent")"
+      login_session_set "$phone" "$sent_cookie"
       conf_set phone "$phone"
       kv phone "$(mask_phone "$phone")"; kv as_of "$(now)"
       flush_result "验证码已发到 $(mask_phone "$phone")：拿到后跑 netease-music login --sms-code <验证码>（手机号已记在本机，换号再 --sms <新号>）"
@@ -882,22 +925,21 @@ cmd_login() { # 登录：默认扫码（过期自动换码）；--sms [手机号
   fi
   while [ "$attempt" -lt "$REFRESH" ]; do
     attempt=$((attempt + 1))
-    j="$(api_out qr-start)" || exit $?
+    rm -f /tmp/netease-login-qr-*.png /tmp/netease-login-qr.png   # 旧的码一律删掉，避免扫到作废的那张
+    osascript -e 'tell application "Preview" to close (every window whose name contains "netease-login-qr")' >/dev/null 2>&1 || true
+    COOKIE=""
+    j="$(api_out qr-start /tmp/netease-login-qr.png)" || exit $?
     key="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["key"])' <<<"$j")"
     url="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' <<<"$j")"
+    qr_cookie="$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("cookie") or "")' <<<"$j")"
     png="/tmp/netease-login-qr-${key:0:8}.png"
-    rm -f /tmp/netease-login-qr-*.png   # 旧的码一律删掉，避免扫到作废的那张
-    osascript -e 'tell application "Preview" to close (every window whose name contains "netease-login-qr")' >/dev/null 2>&1 || true
-    if command -v qrencode >/dev/null 2>&1; then
-      qrencode -o "$png" -s 8 -m 2 "$url"
-      cp "$png" /tmp/netease-login-qr.png   # 稳定路径，方便找
-      qrencode -t UTF8 -m 1 "$url"
-      open -a Preview "$png" 2>/dev/null || open "$png" 2>/dev/null || true
-    else
+    cp /tmp/netease-login-qr.png "$png"
+    if ! (open -a Preview "$png" 2>/dev/null || open "$png" 2>/dev/null); then
       kv qr_url "$url"
     fi
-    echo "第 $attempt/$REFRESH 张码：${png}（刚弹到最前面）。用网易云 App 右上角「扫一扫」扫它，扫完在手机上点「确认登录」。过期自动换新。" >&2
+    echo "第 ${attempt}/${REFRESH} 张码：${png}（刚弹到最前面）。用网易云 App 右上角「扫一扫」扫它，扫完在手机上点「确认登录」。过期自动换新。" >&2
     echo "扫了没反应/手机没出确认页？改用短信（更稳）：bash \"$SELF\" login --sms <手机号>" >&2
+    COOKIE="$qr_cookie"
     res="$(api_out qr-poll "$key" --timeout "$TIMEOUT")" || exit $?
     state="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["state"])' <<<"$res")"
     if [ "$state" = "ok" ]; then
@@ -912,9 +954,16 @@ cmd_login() { # 登录：默认扫码（过期自动换码）；--sms [手机号
       flush_result "登录成功：${nick}（cookie 已存 ${CFG}）"
       return
     fi
-    [ "$state" = "expired" ] && echo "这张码过期了，自动换一张…（扫了没反应就换短信：login --sms <手机号>）" >&2 || die timeout "扫码没完成（state=${state}）" 5
+    if [ "$state" = "expired" ]; then
+      echo "这张码过期了，自动换一张…（扫了没反应就换短信：login --sms <手机号>）" >&2
+    elif [ "$state" = "risk" ] || [ "$state" = "error" ]; then
+      local msg; msg="$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("message") or "")' <<<"$res")"
+      die auth "${msg:-扫码未通过（state=${state}），请改用短信登录：netease-music login --sms <手机号>}" 3
+    else
+      die timeout "扫码等待超时（未检测到手机确认）；可重跑 login 或改用短信：netease-music login --sms <手机号>" 5
+    fi
   done
-  die timeout "连着 $REFRESH 张码都没扫成（扫码不稳）：改用短信登录 netease-music login --sms <手机号>" 5
+  die timeout "连着 ${REFRESH} 张码都没扫成（扫码不稳）：改用短信登录 netease-music login --sms <手机号>" 5
 }
 cmd_download() { # download <关键词|id> [--level 档] [-o 目录] [--force]
   local target="" level="" output="" force=0
@@ -1020,7 +1069,7 @@ for e in json.load(sys.stdin)["downloads"]:
 
 cmd_check() {
   local ok=true b
-  for b in node python3 mpv qrencode; do
+  for b in node python3 mpv; do
     if command -v "$b" >/dev/null 2>&1; then kv "bin_$b" ok; else kv "bin_$b" missing; ok=false; fi
   done
   kv quality "$QUALITY"

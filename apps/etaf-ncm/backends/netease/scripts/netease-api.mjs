@@ -44,6 +44,8 @@ import { dirname, resolve } from 'node:path';
 import { openImageFile, renderQrPngBuffer } from './lib/qr-png.mjs';
 
 const BASE_URL = process.env.NETEASE_API_BASE_URL || 'https://music.163.com';
+const EAPI_BASE_URL = process.env.NETEASE_API_BASE_URL || 'https://interfacepc.music.163.com';
+const EAPI_KEY = 'e82ckenh8dichen8';
 const NONCE = '0CoJUm6Qyw8W8jud';
 const IV = '0102030405060708';
 const PUBKEY = '010001';
@@ -51,6 +53,17 @@ const MODULUS =
   '00e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b725152b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ecbda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d813cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7';
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0';
+const MAC_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const COOKIE_ATTR_RE = /^(?:path|expires|max-age|domain|samesite|secure|httponly)$/i;
+const WEB_SYNTH_COOKIE_KEYS = new Set([
+  'WEVNSM',
+  'WNMCID',
+  '_ntes_nuid',
+  '_ntes_nnid',
+  'ntes_kaola_ad',
+  '__remember_me',
+]);
 const COOKIE = process.env.NETEASE_COOKIE || '';
 // 同一次进程里的请求共用一份 cookie。登录、二次放号确认和安全验证都要求
 // 同一个会话：服务端把挑战绑在本次请求下发的 cookie 上，换一份就认不出来。
@@ -65,7 +78,7 @@ function randomLowerLetters(len) {
 }
 
 // 登录前清理旧的过期登录凭证（MUSIC_U / __csrf），保留同一次登录流程下发的挑战 cookie，
-// 并补齐 PC / 网页端基础访客标识，避免裸请求或残留旧凭证触发网易云风控。
+// 补齐访客与桌面设备标识，且绝不伪造十六进制 NMTID（真实 NMTID 由服务端以 00O... 下发）。
 function prepareLoginSession() {
   const map = new Map();
   for (const part of (jar || '').split(/;\s*/)) {
@@ -73,7 +86,9 @@ function prepareLoginSession() {
     if (idx > 0) {
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      if (k && k !== 'MUSIC_U' && k !== '__csrf') map.set(k, v);
+      if (k && k !== 'MUSIC_U' && k !== '__csrf' && !COOKIE_ATTR_RE.test(k)) {
+        map.set(k, v);
+      }
     }
   }
   const now = String(Date.now());
@@ -89,7 +104,8 @@ function prepareLoginSession() {
     WNMCID: `${randomLowerLetters(6)}.${now}.01.0`,
     _ntes_nuid: nuid,
     _ntes_nnid: `${nuid},${now}`,
-    NMTID: crypto.randomBytes(16).toString('hex'),
+    deviceId: crypto.randomBytes(26).toString('hex').toUpperCase(),
+    buildver: String(Math.floor(Date.now() / 1000)),
   };
   for (const [k, v] of Object.entries(defaults)) {
     if (!map.get(k)) map.set(k, v);
@@ -138,6 +154,19 @@ function weapi(data) {
   };
 }
 
+function eapi(uri, data) {
+  const text = JSON.stringify(data);
+  const message = `nobody${uri}use${text}md5forencrypt`;
+  const digest = crypto.createHash('md5').update(message).digest('hex');
+  const plain = `${uri}-36cd479b6b5-${text}-36cd479b6b5-${digest}`;
+  const cipher = crypto.createCipheriv('aes-128-ecb', Buffer.from(EAPI_KEY), null);
+  return {
+    params: Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
+      .toString('hex')
+      .toUpperCase(),
+  };
+}
+
 class ApiError extends Error {
   constructor(code, hint) {
     super(hint);
@@ -176,7 +205,9 @@ async function plainPost(path, data) {
   absorbCookies(lastSetCookie);
   const text = await res.text();
   if (!text) throw new ApiError('external', `接口返回空（HTTP ${res.status}）`);
-  return JSON.parse(text);
+  const json = JSON.parse(text);
+  if (json && typeof json.cookie === 'string') absorbBodyCookie(json.cookie);
+  return json;
 }
 
 let lastSetCookie = [];
@@ -184,18 +215,43 @@ let lastSetCookie = [];
 // 把响应里的 cookie 并进会话：同名的取新的，其余保留
 function absorbCookies(setCookies) {
   if (!setCookies || !setCookies.length) return;
-  if (setCookies.some((c) => c.startsWith('MUSIC_U='))) loggedIn = true;
-  const kept = jar ? jar.split('; ').filter(Boolean) : [];
+  for (const c of setCookies) {
+    const kv = String(c || '').split(';')[0].trim();
+    if (kv.startsWith('MUSIC_U=') && kv.length > 8) loggedIn = true;
+  }
+  const kept = jar ? jar.split(/;\s*/).filter(Boolean) : [];
   jar = jarToCookie([...kept, ...setCookies]);
 }
 
-// 登录会分多步下发 Set-Cookie，同名会有多条；按名字去重（取最后一条），避免服务端看到重复 cookie
+// 扫码 803 与部分桌面端 eapi 登录接口不走 Set-Cookie，而是把 "MUSIC_U=...;;__csrf=..." 放在响应体 cookie 字段里
+function absorbBodyCookie(rawCookie) {
+  if (!rawCookie || typeof rawCookie !== 'string') return;
+  const pairs = [];
+  for (const seg of rawCookie.replace(/;;+/g, ';').split(';')) {
+    const i = seg.indexOf('=');
+    if (i <= 0) continue;
+    const k = seg.slice(0, i).trim();
+    const v = seg.slice(i + 1).trim();
+    if (!k || COOKIE_ATTR_RE.test(k)) continue;
+    if (k === 'MUSIC_U' && v.length > 2) loggedIn = true;
+    pairs.push(`${k}=${v}`);
+  }
+  if (!pairs.length) return;
+  const kept = jar ? jar.split(/;\s*/).filter(Boolean) : [];
+  jar = jarToCookie([...kept, ...pairs]);
+}
+
+// 登录会分多步下发 Set-Cookie，同名会有多条；按名字去重并剔除 Path/Max-Age 等属性段
 function jarToCookie(cookies) {
   const map = new Map();
   for (const c of cookies) {
-    const kv = c.split(';')[0];
+    const kv = String(c || '').split(';')[0];
     const i = kv.indexOf('=');
-    if (i > 0) map.set(kv.slice(0, i).trim(), kv.slice(i + 1));
+    if (i > 0) {
+      const k = kv.slice(0, i).trim();
+      const v = kv.slice(i + 1).trim();
+      if (k && !COOKIE_ATTR_RE.test(k)) map.set(k, v);
+    }
   }
   return [...map].map(([k, v]) => `${k}=${v}`).join('; ');
 }
@@ -225,6 +281,75 @@ async function weapiPost(path, data = {}) {
   } catch {
     throw new ApiError('external', `接口返回的不是 JSON（HTTP ${res.status}）：${text.slice(0, 120)}`);
   }
+  if (json && typeof json.cookie === 'string') absorbBodyCookie(json.cookie);
+  return json;
+}
+
+// macOS 桌面客户端 eapi 通道（interfacepc.music.163.com + os=osx）：
+// 网页 weapi 与 os=pc 在无浏览器 Watchman checkToken 时对扫码轮询/验证码登录直接回 -462，
+// 而 macOS 桌面端 eapi 通道走原生桌面协议，实测扫码轮询直接返回 801 等待扫码。
+async function eapiPost(path, data = {}) {
+  const cleanPath = String(path).replace(/^\/?(?:eapi|api)\//, '');
+  const uri = '/api/' + cleanPath;
+  const deviceId = cookieValue('deviceId') || crypto.randomBytes(26).toString('hex').toUpperCase();
+  const buildver = cookieValue('buildver') || String(Math.floor(Date.now() / 1000));
+  if (!cookieValue('deviceId') || !cookieValue('buildver')) {
+    absorbBodyCookie(`deviceId=${deviceId}; buildver=${buildver}`);
+  }
+  const header = {
+    osver: '15.5',
+    deviceId,
+    os: 'osx',
+    appver: '3.1.10.5100',
+    versioncode: '140',
+    mobilename: '',
+    buildver,
+    resolution: '1920x1080',
+    __csrf: cookieValue('__csrf'),
+    channel: 'netease',
+    requestId: `${Date.now()}_${String(Math.floor(Math.random() * 1000)).padStart(4, '0')}`,
+  };
+  const musicU = cookieValue('MUSIC_U');
+  if (musicU) header.MUSIC_U = musicU;
+  const nmtid = cookieValue('NMTID');
+  if (nmtid) header.NMTID = nmtid;
+  const headerCookies = Object.entries(header).map(
+    ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`,
+  );
+  for (const seg of (jar || '').split(/;\s*/)) {
+    const idx = seg.indexOf('=');
+    if (idx > 0) {
+      const k = seg.slice(0, idx).trim();
+      if (k && !(k in header) && !WEB_SYNTH_COOKIE_KEYS.has(k) && !COOKIE_ATTR_RE.test(k)) {
+        headerCookies.push(seg);
+      }
+    }
+  }
+  const body = new URLSearchParams(eapi(uri, { ...data, e_r: false, header })).toString();
+  let res;
+  try {
+    res = await fetch(EAPI_BASE_URL + '/eapi/' + cleanPath, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Cookie: headerCookies.join('; '),
+        'User-Agent': MAC_UA,
+      },
+      body,
+    });
+  } catch (e) {
+    throw new ApiError('external', '连不上 music.163.com：' + networkReason(e));
+  }
+  lastSetCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  absorbCookies(lastSetCookie);
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ApiError('external', `接口返回的不是 JSON（HTTP ${res.status}）：${text.slice(0, 120)}`);
+  }
+  if (json && typeof json.cookie === 'string') absorbBodyCookie(json.cookie);
   return json;
 }
 
@@ -723,21 +848,61 @@ async function cmdDislike(args) {
 async function cmdSmsSend(phone) {
   prepareLoginSession();
   const cleanPhone = normalizePhone(phone);
-  const j = await weapiPost('sms/captcha/sent', {
+  let j = await eapiPost('middle/captcha/sent/v1', {
     cellphone: cleanPhone,
     ctcode: '86',
     secrete: 'music_middleuser_pclogin',
+    scene: '0',
   });
-  if (j.code !== 200) throw new ApiError('external', `发验证码没成功（code=${j.code}）：${j.message || JSON.stringify(j).slice(0, 120)}`);
+  if (Number(j.code) !== 200 && Number(j.code) !== 400 && Number(j.code) !== 405) {
+    const j2 = await weapiPost('sms/captcha/sent', {
+      cellphone: cleanPhone,
+      ctcode: '86',
+      secrete: 'music_middleuser_pclogin',
+    });
+    if (Number(j2.code) === 200) j = j2;
+  }
+  if (Number(j.code) !== 200) {
+    throw new ApiError('external', `发验证码没成功（code=${j.code}）：${j.message || j.msg || JSON.stringify(j).slice(0, 120)}`);
+  }
   return { sent: true, cookie: jar };
 }
 
 // 网易云把额外确认/风控挑战用这几个码下发：参数在响应的 data 里
 const RISK_CODES = new Set([8860, -462, 8821]);
+const CREDENTIAL_ERROR_CODES = new Set([501, 502, 503]);
 // 只认这次请求下发的 MUSIC_U：进来的 cookie 里本来就有登录态时，
 // 失败响应也会让「jar 里有 MUSIC_U」成立。
 let loggedIn = false;
 const hasLogin = () => loggedIn;
+
+function extractVerifyInfo(j) {
+  const data = j && typeof j.data === 'object' && j.data ? j.data : j || {};
+  let extra = data.params;
+  if (typeof extra === 'string') {
+    try {
+      extra = JSON.parse(extra);
+    } catch {
+      extra = null;
+    }
+  }
+  const hasToken = Boolean(data.verifyId && data.verifyType && data.verifyToken);
+  const hasSign = Boolean(extra && extra.event_id && extra.sign);
+  let fallbackUrl =
+    typeof data.url === 'string' && /^https?:\/\//i.test(data.url)
+      ? data.url.replace(/^http:\/\//i, 'https://')
+      : '';
+  if (!fallbackUrl && hasToken) {
+    const q = new URLSearchParams({
+      verifyToken: String(data.verifyToken),
+      verifyId: String(data.verifyId),
+      verifyType: String(data.verifyType),
+      ...(hasSign ? { params: JSON.stringify({ event_id: extra.event_id, sign: extra.sign }) } : {}),
+    });
+    fallbackUrl = 'https://st.music.163.com/encrypt-pages?' + q.toString();
+  }
+  return { data, extra, hasToken, hasSign, fallbackUrl };
+}
 
 // 安全验证要用户拿手机确认：直接用内置零依赖编码器生成 PNG 并调用系统看图器打开（跨 macOS / Windows / Linux）
 async function showVerifyQr(url) {
@@ -753,29 +918,36 @@ async function showVerifyQr(url) {
   }
 }
 
-// 8860/-462/8821 带 verify 参数时是网易云的风控二次验证：生成验证二维码，
-// 等用户拿手机确认；确认后登录态落在同一个会话的 cookie 里，不用再登一次。
-async function verifyRisk(j) {
-  const data = j.data || {};
-  let extra = data.params;
-  if (typeof extra === 'string') {
-    try {
-      extra = JSON.parse(extra);
-    } catch {
-      extra = null;
-    }
+// 8860/-462/8821 带 verify 参数时是网易云的风控二次验证。
+// 注意 frontrisk/verify/getqrcode 仅在已持有 MUSIC_U 时签发可轮询的 qrCode；
+// 未登录阶段调用它必然返回 {"code":301,"message":"un login"}，此时必须改走服务端随 -462 下发的官方 H5 验证链接。
+async function verifyRisk(j, { mode = 'sms' } = {}) {
+  const { data, extra, hasToken, hasSign, fallbackUrl } = extractVerifyInfo(j);
+  if (!hasToken) return false;
+  let qrCode = '';
+  if (cookieValue('MUSIC_U') && hasSign) {
+    const params = JSON.stringify({ event_id: extra.event_id, sign: extra.sign });
+    const made = await weapiPost('frontrisk/verify/getqrcode', {
+      verifyConfigId: data.verifyId,
+      verifyType: data.verifyType,
+      token: data.verifyToken,
+      params,
+      size: 150,
+    });
+    qrCode = (made.data && made.data.qrCode) || '';
   }
-  if (!data.verifyId || !data.verifyType || !data.verifyToken || !extra || !extra.event_id || !extra.sign) return false;
+  if (!qrCode) {
+    if (mode === 'qr') return false;
+    if (fallbackUrl) {
+      await showVerifyQr(fallbackUrl);
+      throw new ApiError(
+        'auth',
+        `网易云要求先完成安全验证（已打开验证二维码，也可手动打开 ${fallbackUrl} ），完成后重新发一次验证码登录`,
+      );
+    }
+    return false;
+  }
   const params = JSON.stringify({ event_id: extra.event_id, sign: extra.sign });
-  const made = await weapiPost('frontrisk/verify/getqrcode', {
-    verifyConfigId: data.verifyId,
-    verifyType: data.verifyType,
-    token: data.verifyToken,
-    params,
-    size: 150,
-  });
-  const qrCode = made.data && made.data.qrCode;
-  if (!qrCode) throw new ApiError('external', '安全验证二维码没生成：' + JSON.stringify(made).slice(0, 200));
   const query = new URLSearchParams({
     qrCode,
     verifyToken: data.verifyToken,
@@ -789,7 +961,7 @@ async function verifyRisk(j) {
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2000));
     const s = await weapiPost('frontrisk/verify/qrcodestatus', { qrCode });
-    const status = (s.data && s.data.qrCodeStatus) ?? s.qrCodeStatus;
+    const status = Number((s.data && s.data.qrCodeStatus) ?? s.qrCodeStatus);
     const reason = (s.data && s.data.detailReason) ?? s.detailReason;
     if (status === 20 && !reason) return true;
     if (status === 21) throw new ApiError('auth', '安全验证的二维码过期了：重新发一次验证码再来');
@@ -808,17 +980,21 @@ async function cmdSmsLogin(phone, code) {
     countrycode: '86',
     captcha: String(code || '').trim(),
     remember: 'true',
+    rememberLogin: 'true',
     secureCaptcha: '',
   };
-  let j = await weapiPost('w/login/cellphone', payload);
+  let j = await eapiPost('w/login/cellphone', payload);
+  if (!hasLogin() && !CREDENTIAL_ERROR_CODES.has(Number(j.code)) && !RISK_CODES.has(Number(j.code))) {
+    j = await weapiPost('w/login/cellphone', payload);
+  }
   if (!hasLogin() && RISK_CODES.has(Number(j.code))) {
-    if (await verifyRisk(j)) {
+    if (await verifyRisk(j, { mode: 'sms' })) {
       if (!hasLogin()) throw new ApiError('auth', '安全验证过了但没拿到登录态：重新发一次验证码再试');
       return { state: 'ok', cookie: jar };
     }
     // 没有验证参数时是「手机号被回收」的确认：同一会话里认下来再登一次
-    const confirmed = await weapiPost('login/cellphone/twice/used/confirm', {});
-    if (!hasLogin()) j = await weapiPost('w/login/cellphone', payload);
+    const confirmed = await eapiPost('login/cellphone/twice/used/confirm', {});
+    if (!hasLogin()) j = await eapiPost('w/login/cellphone', payload);
     if (!hasLogin()) {
       const why = j.message || j.msg || confirmed.message || '服务端仍要求额外确认';
       const hint = Number(j.code) === 503 ? '（验证码已被上一次请求用掉了，重新发一次）' : '';
@@ -833,7 +1009,10 @@ async function cmdSmsLogin(phone, code) {
 }
 async function cmdQrStart(pngOut) {
   prepareLoginSession();
-  const j = await weapiPost('login/qrcode/unikey', { type: 1, header: {} });
+  let j = await eapiPost('login/qrcode/unikey', { type: 3 });
+  if (!j.unikey && Number(j.code) === 404) {
+    j = await weapiPost('login/qrcode/unikey', { type: 1, header: {} });
+  }
   if (!j.unikey) throw new ApiError('external', '拿不到二维码 key：' + JSON.stringify(j).slice(0, 160));
   const url = 'https://music.163.com/login?codekey=' + j.unikey;
   if (pngOut) {
@@ -842,26 +1021,55 @@ async function cmdQrStart(pngOut) {
   }
   return { key: j.unikey, url, ...(pngOut ? { png: resolve(pngOut) } : {}), cookie: jar };
 }
+async function cmdQrCheck(key) {
+  let j = await eapiPost('login/qrcode/client/login', { key, type: 3 });
+  if (Number(j.code) === 404) {
+    j = await weapiPost('login/qrcode/client/login', { key, type: 1 });
+  }
+  const code = Number(j.code);
+  if (code === 800) return { state: 'expired', code, message: j.message || '二维码已过期' };
+  if (code === 801) return { state: 'waiting', code, message: j.message || '等待扫码' };
+  if (code === 802) {
+    return {
+      state: 'scanned',
+      code,
+      nickname: j.nickname || '',
+      message: j.message || '已扫码，请在手机上点「确认登录」',
+    };
+  }
+  if (code === 803) {
+    if (!hasLogin()) throw new ApiError('external', '登录成功了但没拿到 MUSIC_U：' + jar.slice(0, 120));
+    return { state: 'ok', code, cookie: jar };
+  }
+  if (RISK_CODES.has(code)) {
+    if (await verifyRisk(j, { mode: 'qr' })) {
+      if (!hasLogin()) throw new ApiError('external', '安全验证过了但没拿到 MUSIC_U：' + jar.slice(0, 120));
+      return { state: 'ok', code, cookie: jar };
+    }
+    const { fallbackUrl } = extractVerifyInfo(j);
+    return {
+      state: 'risk',
+      code,
+      ...(fallbackUrl ? { verifyUrl: fallbackUrl } : {}),
+      message: '当前网络触发网易云扫码风控，请改用短信验证码登录：netease-music login --sms <手机号>',
+    };
+  }
+  return { state: 'error', code, message: j.message || `扫码异常（code=${code}）` };
+}
 async function cmdQrPoll(key, o) {
   prepareLoginSession();
   const deadline = Date.now() + o.timeout * 1000;
   let state = 'waiting';
   while (Date.now() < deadline) {
-    const j = await weapiPost('login/qrcode/client/login', { key, type: 1 });
-    if (j.code === 800) return { state: 'expired', code: j.code };
-    if (j.code === 802 && state !== 'scanned') {
+    const r = await cmdQrCheck(key);
+    if (r.state === 'expired' || r.state === 'ok' || r.state === 'risk' || r.state === 'error') {
+      return r;
+    }
+    if (r.state === 'scanned' && state !== 'scanned') {
       state = 'scanned';
       console.error('已扫到，等你在手机上点「确认登录」…');
     }
-    if (j.code === 803) {
-      if (!hasLogin()) throw new ApiError('external', '登录成功了但没拿到 MUSIC_U：' + jar.slice(0, 120));
-      return { state: 'ok', cookie: jar };
-    }
-    if (RISK_CODES.has(Number(j.code)) && (await verifyRisk(j))) {
-      if (!hasLogin()) throw new ApiError('external', '安全验证过了但没拿到 MUSIC_U：' + jar.slice(0, 120));
-      return { state: 'ok', cookie: jar };
-    }
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r2) => setTimeout(r2, 2000));
   }
   return { state, code: 801 };
 }
@@ -928,6 +1136,10 @@ const HANDLERS = {
   'sms-send': () => cmdSmsSend(pos[0]),
   'sms-login': () => cmdSmsLogin(pos[0], pos[1]),
   'qr-start': () => cmdQrStart(pos[0]),
+  'qr-check': () => {
+    prepareLoginSession();
+    return cmdQrCheck(pos[0]);
+  },
   'qr-poll': () => cmdQrPoll(pos[0], opts),
 };
 

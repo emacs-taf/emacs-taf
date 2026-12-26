@@ -540,12 +540,11 @@ login from months ago."
              "  req.on('end', () => {\n"
              "    seen.push({ url: req.url, cookie: req.headers.cookie || '', bodyLen: body.length });\n"
              "    fs.writeFileSync(reqLog, JSON.stringify(seen, null, 2));\n"
-             "    if (req.url.startsWith('/weapi/sms/captcha/sent')) {\n"
-             "      res.setHeader('Set-Cookie', ['NCM_CHALLENGE=step1_tok; Path=/']);\n"
+             "    if (req.url.startsWith('/eapi/middle/captcha/sent/v1')) {\n"
+             "      res.setHeader('Set-Cookie', ['NCM_CHALLENGE=step1_tok; Path=/', 'NMTID=00O_step1_nmtid; Path=/']);\n"
              "      res.end(JSON.stringify({ code: 200, data: true }));\n"
-             "    } else if (req.url.startsWith('/weapi/w/login/cellphone')) {\n"
-             "      res.setHeader('Set-Cookie', ['MUSIC_U=fresh_valid_u; Path=/', '__csrf=fresh_csrf; Path=/']);\n"
-             "      res.end(JSON.stringify({ code: 200, profile: { userId: 99, nickname: '已登录用户' } }));\n"
+             "    } else if (req.url.startsWith('/eapi/w/login/cellphone')) {\n"
+             "      res.end(JSON.stringify({ code: 200, cookie: 'MUSIC_U=fresh_valid_u; Max-Age=1296000; Path=/;;__csrf=fresh_csrf; Path=/', profile: { userId: 99, nickname: '已登录用户' } }));\n"
              "    } else if (req.url.startsWith('/weapi/w/nuser/account/get')) {\n"
              "      res.end(JSON.stringify({ code: 200, profile: { userId: 99, nickname: '已登录用户', vipType: 11 } }));\n"
              "    } else {\n"
@@ -589,18 +588,20 @@ login from months ago."
                                  (insert-file-contents (expand-file-name "config.json" state-dir))
                                  (buffer-string))
                                :object-type 'plist)))
-              ;; Step 1 (`sms/captcha/sent'): strips stale MUSIC_U/__csrf and injects PC/web markers.
-              (should (string-prefix-p "/weapi/sms/captcha/sent" (plist-get sent-req :url)))
+              ;; Step 1 (`eapi/middle/captcha/sent/v1'): strips stale MUSIC_U/__csrf without forged NMTID.
+              (should (string-prefix-p "/eapi/middle/captcha/sent/v1" (plist-get sent-req :url)))
               (should-not (string-search "stale" (plist-get sent-req :cookie)))
-              (should (string-search "os=pc" (plist-get sent-req :cookie)))
-              (should (string-search "WNMCID=" (plist-get sent-req :cookie)))
-              (should (string-search "NMTID=" (plist-get sent-req :cookie)))
-              ;; Step 2 (`w/login/cellphone'): carries Step 1's challenge cookie across subprocesses.
-              (should (string-prefix-p "/weapi/w/login/cellphone" (plist-get login-req :url)))
+              (should-not (string-search "NMTID=" (plist-get sent-req :cookie)))
+              (should (string-search "os=osx" (plist-get sent-req :cookie)))
+              ;; Step 2 (`eapi/w/login/cellphone'): carries Step 1's challenge & real NMTID across subprocesses.
+              (should (string-prefix-p "/eapi/w/login/cellphone" (plist-get login-req :url)))
               (should-not (string-search "stale" (plist-get login-req :cookie)))
+              (should (string-search "os=osx" (plist-get login-req :cookie)))
               (should (string-search "NCM_CHALLENGE=step1_tok" (plist-get login-req :cookie)))
-              ;; Final `config.json' stores the new MUSIC_U and normalized phone, cleaning temp session.
+              (should (string-search "NMTID=00O_step1_nmtid" (plist-get login-req :cookie)))
+              ;; Final `config.json' stores the new MUSIC_U (without cookie attributes) and normalized phone.
               (should (string-search "MUSIC_U=fresh_valid_u" (plist-get saved-cfg :cookie)))
+              (should-not (string-search "Max-Age" (plist-get saved-cfg :cookie)))
               (should (equal (plist-get saved-cfg :phone) "13800000000"))
               (should-not (file-exists-p (expand-file-name "login-session.json" state-dir))))))
       (when (process-live-p srv-proc) (delete-process srv-proc))
