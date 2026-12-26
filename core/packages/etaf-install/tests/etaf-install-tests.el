@@ -84,14 +84,14 @@
                 (package-archive-contents nil)
                 (package--initialized t))
             (let ((all (etaf-install-status)))
-              ;; Applications appear before Games, Extensions and Frameworks
+              ;; Applications appear before Games and Frameworks
               (should (eq (plist-get (car all) :group) 'application))
               (should (< (cl-position 'application all :key (lambda (s) (plist-get s :group)))
                          (cl-position 'game all :key (lambda (s) (plist-get s :group)))))
               (should (< (cl-position 'game all :key (lambda (s) (plist-get s :group)))
-                         (cl-position 'extension all :key (lambda (s) (plist-get s :group)))))
-              (should (< (cl-position 'extension all :key (lambda (s) (plist-get s :group)))
                          (cl-position 'framework all :key (lambda (s) (plist-get s :group)))))
+              (should (eq (plist-get (etaf-install-status 'etaf-manual) :group) 'framework))
+              (should (eq (plist-get (etaf-install-status 'etaf-translate) :group) 'application))
               (should (equal (plist-get (etaf-install-status 'etaf-manual) :updated)
                              "2026-12-11T08:30:00Z")))
             (let ((buf (etaf-install-manage)))
@@ -102,7 +102,7 @@
                     (should (string-match-p "2026-12-11 [0-9][0-9]:[0-9][0-9]"
                                             (buffer-string)))
                     (goto-char (point-min))
-                    (should (eq (tabulated-list-get-id) 'etaf-manual))
+                    (should (eq (tabulated-list-get-id) 'etaf-md))
                     (let ((group-cell (aref (tabulated-list-get-entry) 2)))
                       (should (equal (substring-no-properties group-cell) "Application"))
                       (should (string-match-p "Standalone end-user applications"

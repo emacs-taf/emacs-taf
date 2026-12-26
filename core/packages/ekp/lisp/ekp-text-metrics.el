@@ -36,7 +36,7 @@
 Covers Hangul Jamo, CJK radicals/symbols/kana/bopomofo/compatibility,
 CJK unified ideographs (BMP and SIP/TIP extensions), Hangul syllables,
 and halfwidth/fullwidth forms."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (and (integerp char)
        (>= char #x1100)
        (or (<= char #x11FF)
@@ -53,7 +53,7 @@ and halfwidth/fullwidth forms."
 
 (defsubst ekp--tm-cjk-char-p (char)
   "Internal inline alias for `ekp-text-metrics-cjk-char-p' on CHAR."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (ekp-text-metrics-cjk-char-p char))
 
 (defun ekp-text-metrics-cjk-fullwidth-punct-p (char)
@@ -61,7 +61,7 @@ and halfwidth/fullwidth forms."
 Requires a Unicode punctuation general category (or U+FF5E fullwidth
 tilde), excluding U+3007 ideographic number zero, Suzhou numerals,
 full-width alphanumerics, and U+3000 ideographic space."
-  (declare (important-return-value t))
+  (declare (side-effect-free t))
   (and (characterp char)
        (or (and (>= char #x3001) (<= char #x303F))
            (and (>= char #xFE10) (<= char #xFE1F))
@@ -105,7 +105,7 @@ full-width alphanumerics, and U+3000 ideographic space."
 
 (defun ekp-text-metrics-kinsoku-no-start-p (char)
   "Return non-nil when CHAR must not begin a wrapped line."
-  (declare (important-return-value t))
+  (declare (side-effect-free t))
   (and (characterp char)
        (aref ekp--tm-kinsoku-no-start-table char)))
 
@@ -115,7 +115,7 @@ full-width alphanumerics, and U+3000 ideographic space."
   "Return non-nil when CHAR must not end a wrapped line.
 Matches Unicode opening/initial punctuation (`Ps'/`Pi') plus currency
 prefixes such as `$', `£', and `¥'."
-  (declare (important-return-value t))
+  (declare (side-effect-free t))
   (and (characterp char)
        (or (memq (get-char-code-property char 'general-category) '(Ps Pi))
            (memq char ekp--tm-kinsoku-no-end-extra))))
@@ -124,7 +124,7 @@ prefixes such as `$', `£', and `¥'."
 
 (defun ekp-text-metrics-extension-char-p (char)
   "Return non-nil when CHAR extends the preceding grapheme cluster."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (and (integerp char)
        (>= char #x300)
        (or (<= char #x36F)
@@ -139,25 +139,25 @@ prefixes such as `$', `£', and `¥'."
 
 (defsubst ekp--tm-extension-char-p (char)
   "Internal inline alias for `ekp-text-metrics-extension-char-p' on CHAR."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (ekp-text-metrics-extension-char-p char))
 
 (defun ekp-text-metrics-regional-indicator-p (char)
   "Return non-nil when CHAR is a Unicode regional indicator symbol."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (and (integerp char)
        (>= char #x1F1E6)
        (<= char #x1F1FF)))
 
 (defsubst ekp--tm-regional-indicator-p (char)
   "Internal inline alias for `ekp-text-metrics-regional-indicator-p' on CHAR."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (ekp-text-metrics-regional-indicator-p char))
 
 (defun ekp-text-metrics-cluster-end (string start end)
   "Return the exclusive end index of the grapheme cluster at START.
 Scans STRING from START up to END."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (if (>= start end)
       end
     (let ((next (1+ start)))
@@ -180,7 +180,7 @@ Scans STRING from START up to END."
   "Return non-nil when zero-width CHAR attaches to the preceding glyph.
 Combining marks (`Mn'/`Mc'/`Me'), ZWJ/ZWNJ, CGJ, word joiner, BOM, and
 variation selectors return non-nil; zero-width space (U+200B) returns nil."
-  (declare (important-return-value t))
+  (declare (side-effect-free t))
   (and (characterp char)
        (or (memq (get-char-code-property char 'general-category) '(Mn Mc Me))
            (memq char '(#x200C #x200D #x034F #x2060 #xFEFF))
@@ -220,7 +220,7 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
 
 (defun ekp-text-metrics-buffer-locals ()
   "Return a fresh list of canonical display-metric buffer-local variables."
-  (declare (important-return-value t))
+  (declare (side-effect-free t))
   (copy-sequence ekp--tm-buffer-locals-list))
 
 (defconst ekp--tm-native-buffer-pixel-width
@@ -296,7 +296,6 @@ variation selectors return non-nil; zero-width space (U+200B) returns nil."
 BUFFER defaults to the current buffer.  Uses Emacs 31's two-argument
 `string-pixel-width' when supported, else synchronizes canonical
 display-metric locals into a single reusable hidden work buffer."
-  (declare (important-return-value t))
   (unless (stringp string)
     (signal 'wrong-type-argument (list 'stringp string)))
   (let ((source (ekp--tm-resolve-buffer buffer)))
@@ -315,7 +314,6 @@ display-metric locals into a single reusable hidden work buffer."
   "Return (WIDTH . HEIGHT) in pixels of STRING as rendered in BUFFER.
 BUFFER defaults to the current buffer.  Measures in the shared hidden
 work buffer carrying BUFFER's display-metric local variables."
-  (declare (important-return-value t))
   (unless (stringp string)
     (signal 'wrong-type-argument (list 'stringp string)))
   (let ((source (ekp--tm-resolve-buffer buffer)))
@@ -326,7 +324,6 @@ work buffer carrying BUFFER's display-metric local variables."
 WINDOW defaults to the selected window.  Accounts for fringes, margins,
 scroll bars, and the truncation/continuation glyph column reserved when
 no right fringe is present."
-  (declare (important-return-value t))
   (let ((win (or window (selected-window))))
     (when (window-live-p win)
       (let* ((outer (window-pixel-width win))

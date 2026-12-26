@@ -552,7 +552,7 @@ def build_archive_catalog(root, selection, checkpoint, manifest_packages, commun
     installers and archive pages can discover targets dynamically from one
     authoritative manifest.
     """
-    valid_groups = {"framework", "extension", "application", "game"}
+    valid_groups = {"framework", "application", "game"}
     inst_targets, inst_tools = _parse_installer_catalog(installer_catalog_path(root))
     pkg_opts = selection.get("packages") or {}
     catalog = {}
@@ -564,7 +564,9 @@ def build_archive_catalog(root, selection, checkpoint, manifest_packages, commun
         curated = inst_targets.get(name) or {}
         role = (checkpoint.get(name) or {}).get("role")
         group = opts.get("group") or curated.get("group") or (
-            role if role in valid_groups else ("framework" if name == "etaf-install" else "application")
+            role if role in valid_groups
+            else ("framework" if role in ("manual", "devtools", "installer") or name == "etaf-install"
+                  else "application")
         )
         label = opts.get("label") or curated.get("label") or item.get("summary") or name
         open_cmd = opts["open"] if "open" in opts else curated.get("open", "")

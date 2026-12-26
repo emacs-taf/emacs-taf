@@ -102,11 +102,11 @@ const apps = [
    'Compiled web page with outline sidebar and code blocks in Emacs',
    '把网页编译为原生 ETAF 阅读与交互视图',
    'Emacs 里的原生网页阅读器'],
-  ['etaf-manual', 'site/shots-2026/etaf-manual.webp', 1600, 915,
-   'built-in bilingual ETAF reference manual inside Emacs',
-   'ETAF Reference Manual three-pane reader inside Emacs',
-   '内置在 Emacs 里的中英双语 ETAF 参考手册阅读器',
-   'Emacs 里的 ETAF 三栏手册阅读器'],
+  ['etaf-translate', 'site/shots-2026/etaf-translate.webp', 1600, 915,
+   'immersive bilingual paragraph translation across ETAF apps',
+   'Immersive English-to-Chinese paragraph translation overlay in Emacs',
+   '跨 ETAF 应用的沉浸式逐段双语对照翻译',
+   'Emacs 里的 ETAF 沉浸式双语对照翻译'],
   ['etaf-agenda', 'site/shots-2026/etaf-agenda.webp', 1600, 915,
    'projects, tasks, habit streaks and activity heatmaps on SQLite',
    'Agenda workspace with domains, tasks, habit dots and heatmap in Emacs',
@@ -122,15 +122,6 @@ const apps = [
    'Full-screen plasma character wave screensaver in Emacs',
    '空闲时全屏运行的纯文本生成式屏保效果',
    'Emacs 里的字符波纹全屏屏保'],
-];
-
-// [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]
-const extensions = [
-  ['etaf-translate', 'site/shots-2026/etaf-translate.webp', 1600, 915,
-   'immersive bilingual paragraph translation across ETAF apps',
-   'Immersive English-to-Chinese paragraph translation overlay in Emacs',
-   '跨 ETAF 应用的沉浸式逐段双语对照翻译',
-   'Emacs 里的 ETAF 沉浸式双语对照翻译扩展'],
 ];
 
 // [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]
@@ -195,7 +186,6 @@ const text = {
     nav: {
       manual: 'Manual',
       apps: 'Applications',
-      extensions: 'Extensions',
       games: 'Games',
       packages: 'Packages',
       native: 'Native',
@@ -204,8 +194,7 @@ const text = {
     },
     built: 'Built with ETAF',
     applications: 'Applications',
-    extensionsTitle: 'Extensions',
-    moreExtensions: 'Universal extensions (built-in highlighting and vector PDF/SVG export in etaf-ext, plus standalone extensions) and companion packages install straight from the',
+    moreApps: 'All framework packages, applications and games install straight from the',
     moreAppsArchive: 'package archive',
     moreAppsMedia: 'media library',
     moreAppsJoin: 'or browse every capture in the',
@@ -236,7 +225,6 @@ const text = {
     nav: {
       manual: '手册',
       apps: '应用',
-      extensions: '扩展',
       games: '游戏',
       packages: '包归档',
       native: '原生模块',
@@ -245,8 +233,7 @@ const text = {
     },
     built: '用 ETAF 构建的应用',
     applications: '应用',
-    extensionsTitle: '通用扩展',
-    moreExtensions: '通用扩展（etaf-ext 内置划线批注与矢量 PDF/SVG 导出，及配套独立扩展）和全部应用均可在',
+    moreApps: '全部框架核心包、应用与游戏均可在',
     moreAppsArchive: '包归档',
     moreAppsMedia: '媒体图库',
     moreAppsJoin: '一键安装，也可以去',
@@ -275,7 +262,6 @@ export function landing(language) {
     github,
     features: features[language].map(([title, body]) => ({ title, body })),
     apps: shots(apps, zh),
-    extensions: shots(extensions, zh),
     games: shots(games, zh),
     guide: guide[language].map(([label, slug]) => ({ label, href: `${t.base}${slug}/` })),
   };

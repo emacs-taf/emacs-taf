@@ -198,11 +198,13 @@ class ElispRulesTests(unittest.TestCase):
             ";;; -*- lexical-binding: t; -*-\n"
             "(defun demo-wide (s buf)\n"
             "  \"This docstring first line intentionally exceeds eighty columns to trigger the static width gate.\"\n"
+            "  (declare (important-return-value t))\n"
             "  (string-pixel-width s buf))\n"
         )
         errs = RULES.check_runtime_ast("apps/demo/lisp/demo.el", bad, is_app_or_game=True)
         rules_hit = {msg.split("]")[0].lstrip("[") for _, _, msg in errs}
         self.assertIn("emacs29-string-pixel-width-2arg", rules_hit)
+        self.assertIn("emacs29-declare-important-return-value", rules_hit)
         self.assertIn("docstring-width-80", rules_hit)
 
         good = (

@@ -7,7 +7,7 @@ Emacs TAF 生态的官方安装入口。`etaf-install` 构建在 Emacs 内置 `p
 ## 能力
 
 - 启用后自动注册官方 ETAF 包归档（`https://etaf.top/packages/`），不改写用户配置文件，也不放宽 TLS 校验策略。
-- 优先从归档 `manifest.json` 的 `catalog` 动态读取框架、扩展、应用与游戏目标，离线或旧归档自动回退内置目录。
+- 优先从归档 `manifest.json` 的 `catalog` 动态读取框架、应用与游戏目标，离线或旧归档自动回退内置目录。
 - 安装或更新目标时，按依赖闭包自动下载、校验 SHA-256、缓存（`~/.cache/emacs-taf/native/`）并激活声明的预编译原生动态模块（可通过 `etaf-install-auto-native` 关闭）。
 - 提供 `M-x etaf-install-manage` 生命周期管理面板（`i` 安装、`n` 原生模块、`u` 更新、`U` 全部更新、`d` 卸载、`RET` 打开、`?` 诊断、`g` 刷新）以及 `M-x etaf-install-doctor` 能力检查与合并系统命令生成。
 

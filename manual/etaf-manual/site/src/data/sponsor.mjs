@@ -24,7 +24,7 @@ const copy = {
     channelNote: 'Currently accepting sponsorships via Afdian (WeChat Pay & Alipay). International channels will follow once available.',
     asideEyebrow: 'Open Source Pledge',
     asideTitle: 'Emacs 29.1+ · GPL-3.0',
-    asideDetail: 'Every framework package, extension, application and game in ETAF stays 100% free software with zero paywalls.',
+    asideDetail: 'Every framework package, application and game in ETAF stays 100% free software with zero paywalls.',
     tiersEyebrow: 'Membership Tiers',
     tiersHeading: 'Ways to support',
     tiers: [
@@ -60,7 +60,7 @@ const copy = {
     ],
     boundsTitle: 'What never changes',
     boundsItems: [
-      'Every framework package, extension and application remains 100% open source with no paywalled features.',
+      'Every framework package, application and game remains 100% open source with no paywalled features.',
       'Sponsorship is a thank-you, not a service contract — no paid issue priority or custom feature SLAs.',
       'Zero in-Emacs nag screens, startup banners or donation prompts inside any ETAF package.',
     ],
@@ -100,7 +100,7 @@ const copy = {
     channelNote: '当前开放爱发电通道（支持微信支付与支付宝），支持按月订阅或自选金额单次发电。',
     asideEyebrow: '开源承诺',
     asideTitle: 'Emacs 29.1+ · GPL-3.0',
-    asideDetail: 'ETAF 生态的全部框架、扩展、应用与游戏永久完全开源，无功能付费墙，也绝不在 Emacs 内插催捐弹窗。',
+    asideDetail: 'ETAF 生态的全部框架、应用与游戏永久完全开源，无功能付费墙，也绝不在 Emacs 内插催捐弹窗。',
     tiersEyebrow: '赞助方案',
     tiersHeading: '支持方式',
     tiers: [
@@ -136,7 +136,7 @@ const copy = {
     ],
     boundsTitle: '明确边界',
     boundsItems: [
-      '全部框架、扩展与应用永久开源，绝不设功能付费墙。',
+      '全部框架、应用与游戏永久开源，绝不设功能付费墙。',
       '赞助出于认可而非外包合同，不以赞助换取特定排期或定制开发承诺。',
       '绝不在 Emacs 启动、安装或任何 ETAF 包界面里插入催捐弹窗。',
     ],

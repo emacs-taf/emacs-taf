@@ -578,8 +578,7 @@ installed.  With NO-CONFIRM, skip the prompt."
   "Non-nil after quitting `*ETAF Packages*' so `post-command-hook' stays silent.")
 
 (defconst etaf-install--group-short-labels
-  '((application . "App") (game . "Game")
-    (extension . "Ext") (framework . "Core"))
+  '((application . "App") (game . "Game") (framework . "Core"))
   "Compact group labels used in narrow `*ETAF Packages*' viewports.")
 
 (defun etaf-install--manage-statuses ()

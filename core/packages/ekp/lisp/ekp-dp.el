@@ -45,7 +45,7 @@
 (defun ekp--compute-badness (adjustment-pixel flexibility-pixel)
   "Compute Knuth-Plass badness from ADJUSTMENT-PIXEL and FLEXIBILITY-PIXEL.
 Returns 0 if no adjustment needed, 10000 (infinite) if impossible."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (cond
    ((= adjustment-pixel 0) 0)
    ((<= flexibility-pixel 0) ekp--infinite-badness)
@@ -56,7 +56,7 @@ Returns 0 if no adjustment needed, 10000 (infinite) if impossible."
   "Classify line tightness from ADJUSTMENT-PIXEL and FLEXIBILITY-PIXEL.
 Return the fitness class 0-3: 0=tight (shrunk), 1=decent, 2=loose,
 3=very-loose."
-  (declare (pure t) (side-effect-free t) (important-return-value t))
+  (declare (pure t) (side-effect-free t))
   (if (<= flexibility-pixel 0)
       1
     (let ((ratio (/ (float adjustment-pixel) flexibility-pixel)))

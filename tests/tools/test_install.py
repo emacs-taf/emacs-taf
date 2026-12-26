@@ -969,7 +969,7 @@ class InstallTests(unittest.TestCase):
           ;; Target tooltip ALWAYS holds full description even when compacted.
           (let ((tip (get-text-property 0 'help-echo (aref trans-row target-idx))))
             (unless (and (stringp tip)
-                         (string-match-p "Immersive page translation extension" tip))
+                         (string-match-p "Immersive page translation" tip))
               (error "Target tooltip missing full description at width %d: %S" width tip)))
           ;; System CLI tooltip ALWAYS holds all tools and missing status.
           (let ((tip (get-text-property 0 'help-echo (aref ncm-row cli-idx))))

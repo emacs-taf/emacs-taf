@@ -46,8 +46,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
   :group 'etaf-install)
 
 (defconst etaf-install--targets
-  '((etaf-manual "ETAF reference manual" application etaf-manual-open)
-    (etaf-md "Markdown reading view" application etaf-md-open)
+  '((etaf-md "Markdown reading view" application etaf-md-open)
     (etaf-org "Org reading view and living documents" application etaf-org-open)
     (etaf-video-player "Video with sound in a buffer" application etaf-video-player-open)
     (etaf-desktop "Windows and workspaces" application etaf-desktop-open)
@@ -61,10 +60,11 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (maillist "Mailing-list archive client" application maillist-open sqlite)
     (zettel "Spatial card-note wall and linked-note workspace" application zettel-open sqlite)
     (etaf-agenda "Daily log, task list, calendar and habits" application etaf-agenda-open sqlite)
+    (etaf-translate "Immersive page translation" application nil)
     (etaf-xiangqi "Xiangqi" game etaf-xiangqi-open)
     (etaf-tanks "Tank battle" game etaf-tanks-open)
-    (etaf-translate "Immersive page translation extension" extension nil)
     (etaf-install "Install ETAF" framework etaf-install)
+    (etaf-manual "ETAF reference manual" framework etaf-manual-open)
     (etaf "ETAF core runtime, application shell and floating panel host" framework nil)
     (etaf-ui "ETAF components and gallery" framework etaf-ui-gallery-open)
     (etaf-doc "Shared document parsing, typesetting and widgets" framework nil)
@@ -75,8 +75,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (ecss "CSS cascade engine" framework nil)
     (ekp "Knuth-Plass paragraph layout" framework nil))
   "Installable targets as (PACKAGE LABEL GROUP OPEN &rest CAPABILITIES).
-GROUP groups the menu: `application', `game', `extension' or `framework'.
-Only packages built on `etaf-ext' use `extension'.  OPEN is the
+GROUP groups the menu: `application', `game' or `framework'.  OPEN is the
 command that presents the installed target, or nil.  CAPABILITIES lists extra
 required features, such as `sqlite'.")
 
@@ -443,15 +442,13 @@ When WITH-TIME is non-nil, formats as `YYYY-MM-DD HH:MM'; else `YYYY-MM-DD'."
 (defconst etaf-install--group-labels
   '((application . "Application")
     (game . "Game")
-    (extension . "Extension")
     (framework . "Framework"))
   "Menu prefix for each target group, in display order.")
 
 (defconst etaf-install--group-descriptions
   '((application . "Standalone end-user applications")
     (game . "Playable games built on ETAF")
-    (extension . "Add-on extensions managed by etaf-ext")
-    (framework . "Core libraries & frameworks (installed automatically as dependencies)"))
+    (framework . "Core framework, manual & tooling (installed automatically as dependencies)"))
   "Hover tooltip descriptions for each target group.")
 
 (defun etaf-install--available-targets ()

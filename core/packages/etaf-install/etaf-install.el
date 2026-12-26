@@ -17,7 +17,7 @@
 ;;;###autoload (autoload 'etaf-install "etaf-install" nil t)
 ;; Install PACKAGE from the official archive and open its existing application.
 ;; Interactive use offers the supported targets grouped as applications,
-;; games, extensions and framework, with the component gallery as the
+;; games and framework, with the component gallery as the
 ;; default.  Each target may expose a `<package>-doctor' returning the same
 ;; :required and :optional facts as `etaf-install-doctor', which are merged
 ;; into its report.  NO-OPEN suppresses opening, for batch installation.
@@ -75,7 +75,7 @@
 ;; Function: etaf-install-manage ()
 ;;;###autoload (autoload 'etaf-install-manage "etaf-install" nil t)
 ;; Show installed and available ETAF targets in a native tabulated list,
-;; ordered applications, games, extensions and framework.  The buffer includes
+;; ordered applications, games and framework.  The buffer includes
 ;; a responsive `Updated' column (populated asynchronously from the archive
 ;; `manifest.json' without blocking open) and a `System CLI' column showing
 ;; only manual OS command-line tools the user must install (excluding

@@ -7,7 +7,7 @@ The official installation entry for the Emacs TAF ecosystem. `etaf-install` is a
 ## Capabilities
 
 - Registers the official ETAF package archive (`https://etaf.top/packages/`) automatically when activated, without modifying user init files or TLS policy.
-- Discovers available framework, extension, application and game targets dynamically from the archive's `manifest.json` catalog, with a built-in fallback for offline use.
+- Discovers available framework, application and game targets dynamically from the archive's `manifest.json` catalog, with a built-in fallback for offline use.
 - Automatically downloads, SHA-256 verifies, caches (`~/.cache/emacs-taf/native/`) and activates prebuilt native dynamic modules declared by installed packages (opt out via `etaf-install-auto-native`).
 - Provides `M-x etaf-install-manage` for lifecycle management (`i` install, `n` native, `u` update, `U` update all, `d` remove, `RET` open, `?` doctor, `g` refresh) and `M-x etaf-install-doctor` for capability diagnostics and combined OS package-manager install commands.
 

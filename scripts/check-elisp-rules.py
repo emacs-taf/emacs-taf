@@ -25,7 +25,9 @@ Replaces unstructured prose rules with executable checks over Emacs Lisp source:
      minibuffer prompts outside a deferred timer.
  13. no-fullwidth-space-indent: view strings never use U+3000 fullwidth spaces.
  14. emacs29-string-pixel-width-2arg: reject 2-arg `(string-pixel-width STR BUF)`
-     outside `ebox-measure.el` (Emacs 30+ only; breaks Emacs 29).
+     outside `ebox-measure.el` (Emacs 30+ only; breaks Emacs 29), and
+     `emacs29-declare-important-return-value`: reject `(declare (important-return-value ...))`
+     (Emacs 30+ only; emits unknown-property warnings on Emacs 29).
  15. autoload-interactive-mismatch: explicit `;;;###autoload (autoload 'SYM ... t)`
      cookies must match genuinely interactive definitions.
  16. docstring-width-80: runtime defun/defmacro docstrings stay <= 80 columns
@@ -922,11 +924,16 @@ def check_runtime_ast(
                     add(hit[0], "native-event-sync-prompt",
                         f"`:on-native-event` calls blocking `{hit[1]}` inside process filter; defer with `(run-at-time 0 nil ...)`")
 
-        # Rule 14: 2-arg (string-pixel-width STR BUF) is Emacs 30+ only.
+        # Rule 14: 2-arg (string-pixel-width STR BUF) and (declare (important-return-value ...)) are Emacs 30+ only.
         if head == "string-pixel-width" and len(node.items) >= 3:
             if rel != "core/packages/ebox/lisp/ebox-measure.el" and not _has_inline_opt_out(lines, node.line, "string-pixel-width-allow:"):
                 add(node.line, "emacs29-string-pixel-width-2arg",
                     "2-arg `(string-pixel-width STR BUF)` fails on Emacs 29; probe arity or use `ebox`/single-arg fallback")
+        if head == "declare":
+            for spec in node.items[1:]:
+                if isinstance(spec, SexpList) and spec.items and atom_name(spec.items[0]) == "important-return-value":
+                    add(spec.line, "emacs29-declare-important-return-value",
+                        "`(declare (important-return-value ...))` warns on Emacs 29; use `(side-effect-free t)` on pure functions or omit")
 
         # Rule 25: etaf-cli-service-call :on-success / :on-error lambdas receive 1 arg.
         if head == "etaf-cli-service-call":

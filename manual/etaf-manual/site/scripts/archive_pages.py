@@ -67,11 +67,10 @@ GROUPS = (
     ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf",
                    "ebox", "ecss", "ekp", "etaf-ext", "etaf-gamekit",
                    "etaf-devtools", "etaf-manual"}),
-    ("Extensions", {"etaf-translate"}),
     ("Applications", {"etaf-md", "etaf-org", "etaf-rss", "etaf-reader", "etaf-algo-lab",
                       "etaf-screensaver", "etaf-desktop", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",
-                      "etaf-video-player", "etaf-video-studio",
+                      "etaf-translate", "etaf-video-player", "etaf-video-studio",
                       "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "etaf-term", "maillist", "tabella", "zettel"}),
     ("Games", {"etaf-balatro", "etaf-xiangqi", "etaf-tanks"}),
 )
@@ -740,7 +739,7 @@ def archive_pages(package_dir):
 <section class="hero">
 <p class="eyebrow">package.el archive</p>
 <h1>ETAF package archive</h1>
-<p class="lead">One archive for all of ETAF: the framework, its extensions, its applications and its games.
+<p class="lead">One archive for all of ETAF: the framework, its applications and its games.
 Add it once, then <code>M-x etaf-install</code> pulls everything a target needs.</p>
 <p class="meta"><span><strong>{len(packages)}</strong> packages</span>
 <span class="dot" aria-hidden="true">·</span>
@@ -779,7 +778,7 @@ versioned file never changes bytes.</p>
     archive_og_hash = og_cards.render_card(
         og_cards.CardSpec(
             title="Package archive",
-            subtitle="Framework, extensions, applications and games. One package.el entry installs everything.",
+            subtitle="Framework, applications and games. One package.el entry installs everything.",
             url_label="etaf.top/packages",
             footer_left="PACKAGE.EL ARCHIVE",
             footer_right=f"{len(packages)} {pkg_noun}",
@@ -792,7 +791,7 @@ versioned file never changes bytes.</p>
     (package_dir / "index.html").write_text(page(
         "ETAF package archive", body,
         canonical="https://etaf.top/packages/",
-        description="ETAF package archive: framework, extensions, applications and games for Emacs 29.1 "
+        description="ETAF package archive: framework, applications and games for Emacs 29.1 "
                     "and newer. One package.el entry installs everything.",
         og_image=archive_og_url,
         og_image_alt="ETAF package archive"))

@@ -22,7 +22,6 @@ const pairRows = <T,>(items: T[]) => {
 // Every paired row splits columns by natural aspect ratio so paired captures
 // share one height without cropping or letterbox bars.
 const appRows = pairRows(t.apps.slice(1));
-const extRows = pairRows(t.extensions);
 const ogKey = language === 'zh' ? 'landing-zh' : 'landing-en';
 const ogPath = language === 'zh' ? '/og/zh-cn.png' : '/og/landing.png';
 const ogHash = (ogHashes as Record<string, string>)[ogKey];
@@ -90,7 +89,6 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
       </a>
       <nav class="nav-links">
         <a class="hide-sm" href="#apps">{t.nav.apps}</a>
-        <a class="hide-md" href="#extensions">{t.nav.extensions}</a>
         <a class="hide-sm" href="#games">{t.nav.games}</a>
         <a href={`${t.base}introduction/`}>{t.nav.manual}</a>
         <a href={t.contact.archive.href}>{t.nav.packages}</a>
@@ -176,34 +174,11 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
           </div>
         ))}
       </div>
-    </section>
-
-    <section class="wrap showcase sub-showcase" id="extensions">
-      <header class="section-head">
-        <span class="eyebrow">{t.extensionsTitle}</span>
-      </header>
-      <div class="games">
-        {extRows.map((row) => (
-          <div class="shot-row" style={`grid-template-columns: ${row.map((e) => `${(e.width / e.height).toFixed(3)}fr`).join(' ')}`}>
-            {row.map((shot) => (
-              <figure class="shot">
-                <a class="frame" href={shot.image} data-lightbox>
-                  <img src={shot.image} alt={shot.alt} loading="lazy" width={shot.width} height={shot.height} />
-                </a>
-                <figcaption>
-                  <a class="repo" href={shot.href}>{shot.name}<span aria-hidden="true">↗</span></a>
-                  <span>{shot.caption}</span>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-        ))}
-      </div>
       <p class="more-note">
         {language === 'zh' ? (
-          <>{t.moreExtensions}<a href={t.contact.archive.href}>{t.moreAppsArchive}</a>{t.moreAppsJoin}<a href={t.contact.media.href}>{t.moreAppsMedia}</a>{t.moreAppsTail}</>
+          <>{t.moreApps}<a href={t.contact.archive.href}>{t.moreAppsArchive}</a>{t.moreAppsJoin}<a href={t.contact.media.href}>{t.moreAppsMedia}</a>{t.moreAppsTail}</>
         ) : (
-          <>{t.moreExtensions} <a href={t.contact.archive.href}>{t.moreAppsArchive}</a>, {t.moreAppsJoin} <a href={t.contact.media.href}>{t.moreAppsMedia}</a>.</>
+          <>{t.moreApps} <a href={t.contact.archive.href}>{t.moreAppsArchive}</a>, {t.moreAppsJoin} <a href={t.contact.media.href}>{t.moreAppsMedia}</a>.</>
         )}
       </p>
     </section>
