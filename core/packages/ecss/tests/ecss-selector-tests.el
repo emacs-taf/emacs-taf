@@ -333,5 +333,100 @@
     (should-not (ecss-selector-match-p ":dir(rtl)" subject))
     (should-not (ecss-selector-match-p ":lang(rtl)" subject))))
 
+(ert-deftest ecss-selector-test-attribute-case-and-empty-substrings ()
+  "Substring *= is case-sensitive by default and empty ^=/$=/=* never match."
+  (let ((subject (ecss-subject-create
+                  :attributes '(("data-kind" . "commit") ("data-empty" . "")))))
+    (let ((case-fold-search t))
+      (should (ecss-selector-match-p "[data-kind*=omm]" subject))
+      (should-not (ecss-selector-match-p "[data-kind*=OMM]" subject))
+      (should-not (ecss-selector-match-p "[data-kind*=OMM s]" subject))
+      (should (ecss-selector-match-p "[data-kind*=OMM i]" subject)))
+    (dolist (sel '("[data-kind^=\"\"]" "[data-kind$=\"\"]" "[data-kind*=\"\"]"
+                   "[data-empty^=\"\"]" "[data-empty$=\"\"]"
+                   "[data-empty*=\"\"]"))
+      (should-not (ecss-selector-match-p sel subject)))
+    (should (ecss-selector-match-p "[data-empty=\"\"]" subject))))
+
+(ert-deftest ecss-selector-test-metadata-pseudos-are-not-subject-local ()
+  "Inherited :lang and :dir pseudos are never classified as subject-local."
+  (dolist (sel '(":lang(en)" ":dir(rtl)" "div.card:lang(zh-CN)"
+                 ":is(.card, :dir(ltr))" ":not(:lang(en))"))
+    (should-not (ecss-selector-subject-local-p sel))
+    (should-not (ecss-selector-subject-local-p sel t))))
+
+(ert-deftest ecss-selector-test-preserves-caller-match-data ()
+  "Parsing and matching selectors must not clobber caller regex match data."
+  (let* ((first (ecss-subject-create
+                 :type "div" :classes '("card")
+                 :attributes '(("data-tags" . "alpha beta"))))
+         (_parent (ecss-subject-create :children (list first))))
+    (should (string-match "\\(hello\\)-\\(world\\)" "hello-world"))
+    (ecss-selector-parse "div/* comment */.card:nth-child( 2n + 1 of .card )")
+    (ecss-selector-normalize ":lang( en ):foo( bar )")
+    (should (ecss-selector-match-p "[data-tags~=beta]" first))
+    (should (ecss-selector-match-p ":nth-child(2n+1)" first))
+    (should (equal (match-string 1 "hello-world") "hello"))
+    (should (equal (match-string 2 "hello-world") "world"))))
+
+(ert-deftest ecss-selector-test-has-scopes-candidate-traversal ()
+  "Direct :has combinators avoid scanning unrelated subtrees and siblings."
+  (let* ((grandchild (ecss-subject-create :type "span" :classes '("deep")))
+         (child (ecss-subject-create :type "section"
+                                     :children (list grandchild)))
+         (target (ecss-subject-create :type "div" :children (list child)))
+         (sib1-child (ecss-subject-create :type "em" :classes '("sib-deep")))
+         (sib1 (ecss-subject-create :type "p" :classes '("next")
+                                    :children (list sib1-child)))
+         (sib2 (ecss-subject-create :type "p" :classes '("later")))
+         (root (ecss-subject-create :type "main"
+                                    :children (list target sib1 sib2)))
+         (visited nil)
+         (adapter
+          (ecss-subject-adapter-create
+           :type #'ecss-subject-type
+           :id #'ecss-subject-id
+           :classes #'ecss-subject-classes
+           :attributes #'ecss-subject-attributes
+           :states #'ecss-subject-states
+           :parent #'ecss-subject-parent
+           :children (lambda (node)
+                       (push node visited)
+                       (ecss-subject-children node)))))
+    ;; Direct child :has(> ...) only inspects target's direct children.
+    (should (ecss-selector-match-p "div:has(> section)" target adapter))
+    (should (equal visited (list target)))
+    (setq visited nil)
+    (should-not (ecss-selector-match-p "div:has(> .deep)" target adapter))
+    (should (equal visited (list target)))
+    ;; Immediate sibling :has(+ ...) never descends into target or siblings.
+    (setq visited nil)
+    (should (ecss-selector-match-p "div:has(+ p.next)" target adapter))
+    (should visited)
+    (should (cl-every (lambda (node) (eq node root)) visited))
+    ;; Following sibling :has(~ ...) never descends into target or siblings.
+    (setq visited nil)
+    (should (ecss-selector-match-p "div:has(~ p.later)" target adapter))
+    (should visited)
+    (should (cl-every (lambda (node) (eq node root)) visited))
+    ;; Chained relative combinators continue to match accurately.
+    (should (ecss-selector-match-p "div:has(+ p > em.sib-deep)" target adapter))
+    (should (ecss-selector-match-p "div:has(+ p + p.later)" target adapter))
+    (should (ecss-selector-match-p "div:has(> section > .deep)" target adapter))))
+
+(ert-deftest ecss-selector-test-scope-root-guard-rejects-nil-subject ()
+  "Unbound scope root and anchor never match a nil custom subject."
+  (let ((adapter (ecss-subject-adapter-create
+                  :type (lambda (_) "nil-node")
+                  :id (lambda (_) nil)
+                  :classes (lambda (_) nil)
+                  :attributes (lambda (_) nil)
+                  :states (lambda (_) nil)
+                  :parent (lambda (_) nil)
+                  :children (lambda (_) nil))))
+    (should-not (ecss-selector-match-p "&" nil adapter))
+    (should-not (ecss-selector-match-p ":scope" nil adapter))
+    (should-not (ecss-selector-match-p '(:anchor) nil adapter))))
+
 (provide 'ecss-selector-tests)
 ;;; ecss-selector-tests.el ends here

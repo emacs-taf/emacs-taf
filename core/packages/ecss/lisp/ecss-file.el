@@ -23,7 +23,7 @@ later against the consumer's schema.  No input is mutated."
     (unless (and (consp rule) (proper-list-p rule) (stringp (car rule))
                  (zerop (% (length (cdr rule)) 2)))
       (user-error "Invalid ECSS rule: %S" rule))
-    (ecss-selector-parse (car rule))
+    (ecss--validate-selector (ecss-selector-parse (car rule)))
     (cl-loop for (property _value) on (cdr rule) by #'cddr
              unless (and property (symbolp property))
              do (user-error "ECSS property must be a non-nil symbol: %S" property)))

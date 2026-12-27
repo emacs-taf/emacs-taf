@@ -100,5 +100,31 @@
                    (ecss-merge-declarations
                     schemas '(app/padding 1) '(app/top 2))))))
 
+(ert-deftest ecss-schema-explicit-nil-callbacks-and-input-guards ()
+  "Explicit nil callbacks default cleanly; custom prefixes and dotted lists fail."
+  (let* ((pkg (ecss-schema-package-create
+               'app
+               '((:id app/val :initial 5 :normalizer nil :validator nil
+                      :equality nil :impacts (data)))))
+         (schemas (ecss-schema-set-compose pkg))
+         (sheet (ecss-stylesheet-create))
+         (subject (ecss-subject-create :type "box"))
+         (style (ecss-compute-style schemas subject :declarations '(app/val 9))))
+    (should (= (ecss-computed-style-value style 'app/val) 9))
+    (should-error
+     (ecss-expand-declarations schemas '(app/val . 9))
+     :type 'ecss-invalid-declaration)
+    (should-error
+     (ecss-stylesheet-declare-layers sheet '(base . theme))
+     :type 'ecss-invalid-rule)
+    (should-error
+     (ecss-schema-package-create
+      'app '((:id --app/val :initial 0 :impacts (data))))
+     :type 'ecss-invalid-property-schema)
+    (should-error
+     (ecss-schema-package-create
+      'app '((:id app/other :initial 0 :aliases (--other) :impacts (data))))
+     :type 'ecss-invalid-property-schema)))
+
 (provide 'ecss-schema-tests)
 ;;; ecss-schema-tests.el ends here

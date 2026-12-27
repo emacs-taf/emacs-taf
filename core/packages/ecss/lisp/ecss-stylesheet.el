@@ -30,7 +30,7 @@
                (:constructor ecss--make-stylesheet)
                (:conc-name ecss--stylesheet-))
   "Ordered rules and cascade layers with no global state."
-  rules layers source-order index)
+  rules rules-tail layers source-order index)
 
 (cl-defstruct (ecss-scope (:constructor ecss--make-scope))
   "A stylesheet mounted at a subject tree root."
@@ -59,31 +59,31 @@
     (:list
      (cons :list (mapcar #'ecss--scope-selector (cdr selector))))
     ((or :is :where)
-     (if (ecss--scope-reference-p selector)
-         (cons (car selector) (mapcar #'ecss--scope-selector (cdr selector)))
-       (list :descendant '(:scope-root) selector)))
+     (cons (car selector) (mapcar #'ecss--scope-selector (cdr selector))))
     (:and
      (cond
       ((cl-some #'ecss--scope-direct-reference-p (cdr selector)) selector)
-      ((ecss--scope-reference-p selector)
+      ((cl-some (lambda (item) (memq (car-safe item) '(:is :where)))
+                (cdr selector))
        (cons :and
              (mapcar (lambda (item)
-                       (if (and (memq (car-safe item) '(:is :where))
-                                (ecss--scope-reference-p item))
+                       (if (memq (car-safe item) '(:is :where))
                            (ecss--scope-selector item)
                          item))
                      (cdr selector))))
       (t (list :descendant '(:scope-root) selector))))
     ((or :descendant :child :adjacent :sibling)
-     (if (ecss--scope-reference-p selector)
-         (list (car selector)
-               (if (ecss--scope-reference-p (nth 1 selector))
-                   (ecss--scope-selector (nth 1 selector))
-                 (nth 1 selector))
-               (if (ecss--scope-reference-p (nth 2 selector))
-                   (ecss--scope-selector (nth 2 selector))
-                 (nth 2 selector)))
-       (list :descendant '(:scope-root) selector)))
+     (let ((right (nth 2 selector)))
+       (list (car selector)
+             (ecss--scope-selector (nth 1 selector))
+             (if (or (ecss--scope-reference-p right)
+                     (memq (car-safe right) '(:is :where))
+                     (and (eq (car-safe right) :and)
+                          (cl-some (lambda (item)
+                                     (memq (car-safe item) '(:is :where)))
+                                   (cdr right))))
+                 (ecss--scope-selector right)
+               right))))
     (_
      (if (ecss--scope-reference-p selector)
          selector
@@ -189,7 +189,7 @@ SCOPE-ROOT enables the scope-root bucket when `eq' to SUBJECT."
   (let (buckets)
     (when-let* ((universal (ecss--rule-index-universal index)))
       (push universal buckets))
-    (when (eq subject scope-root)
+    (when (and scope-root (eq subject scope-root))
       (when-let* ((sr (ecss--rule-index-scope-root index)))
         (push sr buckets)))
     (when-let* ((by-id (ecss--rule-index-by-id index))
@@ -209,7 +209,8 @@ SCOPE-ROOT enables the scope-root bucket when `eq' to SUBJECT."
 
 (defun ecss-stylesheet-create ()
   "Create an empty independent stylesheet."
-  (ecss--make-stylesheet :rules nil :layers nil :source-order 0 :index nil))
+  (ecss--make-stylesheet
+   :rules nil :rules-tail nil :layers nil :source-order 0 :index nil))
 
 (defun ecss--stylesheet-check (stylesheet)
   "Return STYLESHEET or signal when it is invalid."
@@ -265,6 +266,7 @@ ORIGIN defaults to `author'."
   "Remove all rules and layers from STYLESHEET."
   (ecss--stylesheet-check stylesheet)
   (setf (ecss--stylesheet-rules stylesheet) nil
+        (ecss--stylesheet-rules-tail stylesheet) nil
         (ecss--stylesheet-layers stylesheet) nil
         (ecss--stylesheet-source-order stylesheet) 0
         (ecss--stylesheet-index stylesheet) nil)
@@ -275,7 +277,7 @@ ORIGIN defaults to `author'."
 ORIGIN defaults to `author'."
   (ecss--stylesheet-check stylesheet)
   (setq origin (ecss--validate-origin (or origin 'author)))
-  (unless (and (listp layers) (cl-every (lambda (layer) layer) layers))
+  (unless (and (proper-list-p layers) (cl-every (lambda (layer) layer) layers))
     (signal 'ecss-invalid-rule (list :layers layers)))
   (let ((result (ecss--copy-boundary-data
                  (ecss--origin-layers stylesheet origin))))
@@ -300,11 +302,14 @@ ORIGIN defaults to `author'."
       (ecss--set-origin-layers
        stylesheet origin
        (append layers (list (ecss--copy-boundary-data layer))))))
-  (setf (ecss--stylesheet-source-order stylesheet)
-        (ecss-rule-source-order rule)
-        (ecss--stylesheet-rules stylesheet)
-        (append (ecss--stylesheet-rules stylesheet) (list rule))
-        (ecss--stylesheet-index stylesheet) nil))
+  (let ((cell (list rule)))
+    (if-let* ((tail (ecss--stylesheet-rules-tail stylesheet)))
+        (setcdr tail cell)
+      (setf (ecss--stylesheet-rules stylesheet) cell))
+    (setf (ecss--stylesheet-rules-tail stylesheet) cell
+          (ecss--stylesheet-source-order stylesheet)
+          (ecss-rule-source-order rule)
+          (ecss--stylesheet-index stylesheet) nil)))
 
 ;;;###autoload
 (cl-defun ecss-stylesheet-add-rule
@@ -368,6 +373,7 @@ Hosts retain ownership of subject identities and their adapter tree."
                                (ecss--stylesheet-rules stylesheet)))
          (snapshot (ecss--make-stylesheet
                     :rules frozen-rules
+                    :rules-tail (last frozen-rules)
                     :layers (ecss--copy-boundary-data
                              (ecss--stylesheet-layers stylesheet))
                     :source-order (ecss--stylesheet-source-order stylesheet)

@@ -49,5 +49,14 @@
   (should (equal (ecss-read-rules "((\".item\" demo/value (error \"inert\")))")
                  '((".item" demo/value (error "inert"))))))
 
+(ert-deftest ecss-rules-validation-rejects-invalid-parsed-selectors ()
+  "Selector AST validation catches invalid pseudo-classes upfront."
+  (dolist (selector '(":nth-child(what)" ":nth-of-type(2n of .item)"
+                      ":lang(   )" ":dir()"))
+    (should-error (ecss-validate-rules (list (list selector :color "red")))
+                  :type 'ecss-invalid-selector)
+    (should-error (ecss-read-rules (format "((%S :color \"red\"))" selector))
+                  :type 'ecss-invalid-selector)))
+
 (provide 'ecss-file-tests)
 ;;; ecss-file-tests.el ends here

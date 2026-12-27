@@ -335,7 +335,7 @@ PROPERTY 在计算样式 STYLE 中有层叠赢家时返回非 nil。
 
 ## 派生样式
 
-#### Function: ecss-computed-style-copy-with-values (style values &key active-properties specified-properties)
+#### Function: ecss-computed-style-copy-with-values (style values &key (active-properties nil active-supplied-p) (specified-properties nil specified-supplied-p))
 
 返回用替换后的 VALUES 与可选元数据复制的 STYLE。
 

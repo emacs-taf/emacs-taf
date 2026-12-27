@@ -368,5 +368,124 @@
                       (ecss-compute-style schemas child-c-from-b :scopes scope-b)
                       'test/color))))))
 
+(ert-deftest ecss-scope-mounted-beats-global-unscoped-stylesheet ()
+  "Mounted scopes beat global unscoped stylesheets on equal specificity."
+  (let* ((schemas (ecss-schema-set-compose
+                   (ecss-schema-package-create
+                    'test '((:id test/color :initial "default"
+                             :validator stringp :impacts (paint))
+                            (:id test/tag :initial "none"
+                             :validator stringp :impacts (paint))))))
+         (outer (ecss-subject-create :classes '("outer")))
+         (inner (ecss-subject-create :parent outer :classes '("inner")))
+         (child (ecss-subject-create :parent inner :classes '("item")))
+         (global (ecss-stylesheet-create))
+         (mounted (ecss-stylesheet-create)))
+    (ecss-stylesheet-add-rule global schemas "*" '(test/tag "global"))
+    (ecss-stylesheet-add-rule global schemas ".item" '(test/color "global"))
+    (ecss-stylesheet-add-rule mounted schemas "&" '(test/tag "mounted-root"))
+    (ecss-stylesheet-add-rule mounted schemas ".item" '(test/color "mounted"))
+    (let* ((scope (ecss-scope-create outer mounted))
+           (child-style (ecss-compute-style schemas child
+                                            :stylesheet global
+                                            :scopes (list scope)))
+           (root-style (ecss-compute-style schemas outer
+                                           :stylesheet global
+                                           :scopes (list scope))))
+      (should (equal "mounted"
+                     (ecss-computed-style-value child-style 'test/color)))
+      (should (equal "mounted-root"
+                     (ecss-computed-style-value root-style 'test/tag))))
+    ;; A mounted rule with rule-level :scope still beats global unscoped and
+    ;; ranks nearer rule-level scopes ahead of farther ones.
+    (let ((scoped-mount (ecss-stylesheet-create)))
+      (ecss-stylesheet-add-rule scoped-mount schemas ".item"
+                                '(test/color "mount-outer-scope")
+                                :scope ".outer")
+      (ecss-stylesheet-add-rule scoped-mount schemas ".item"
+                                '(test/color "mount-inner-scope")
+                                :scope ".inner")
+      (let* ((scope (ecss-scope-create outer scoped-mount))
+             (style (ecss-compute-style schemas child
+                                        :stylesheet global
+                                        :scopes (list scope))))
+        (should (equal "mount-inner-scope"
+                       (ecss-computed-style-value style 'test/color)))))))
+
+(ert-deftest ecss-scope-combinator-anchors-left-branch-off-root ()
+  "Ordinary combinators inside mounted scopes do not match root on left."
+  (let* ((schemas (ecss-schema-set-compose
+                   (ecss-schema-package-create
+                    'test '((:id test/color :initial "default"
+                             :validator stringp :impacts (paint))
+                            (:id test/tag :initial "none"
+                             :validator stringp :impacts (paint))
+                            (:id test/flag :initial "no"
+                             :validator stringp :impacts (paint))))))
+         (root (ecss-subject-create :type "div" :classes '("a" "b")))
+         (child-c (ecss-subject-create :parent root :type "div"
+                                       :classes '("c" "y")))
+         (mid-b (ecss-subject-create :parent root :type "div"
+                                     :classes '("a" "b")))
+         (grandchild-c (ecss-subject-create :parent mid-b :type "div"
+                                            :classes '("c" "y")))
+         (sheet (ecss-stylesheet-create)))
+    (ecss-stylesheet-add-rule sheet schemas ".b > .c" '(test/color "child"))
+    (ecss-stylesheet-add-rule sheet schemas ":is(.b > .c)" '(test/tag "is"))
+    (ecss-stylesheet-add-rule sheet schemas ".a > :is(&.x, .y)"
+                              '(test/flag "yes"))
+    (let ((scopes (list (ecss-scope-create root sheet))))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-c :scopes scopes)
+                      'test/color)))
+      (should (equal "none"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-c :scopes scopes)
+                      'test/tag)))
+      (should (equal "no"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-c :scopes scopes)
+                      'test/flag)))
+      (should (equal "child"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas grandchild-c :scopes scopes)
+                      'test/color)))
+      (should (equal "is"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas grandchild-c :scopes scopes)
+                      'test/tag)))
+      (should (equal "yes"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas grandchild-c :scopes scopes)
+                      'test/flag))))))
+
+(ert-deftest ecss-scope-inline-source-order-follows-mounted-scopes ()
+  "Inline declarations receive source order strictly after mounted scopes."
+  (let* ((schemas (ecss-schema-set-compose
+                   (ecss-schema-package-create
+                    'test '((:id test/a :initial "none" :validator stringp
+                             :impacts (paint))
+                            (:id test/b :initial "none" :validator stringp
+                             :impacts (paint))))))
+         (root (ecss-subject-create))
+         (child (ecss-subject-create :parent root :classes '("item")))
+         (s1 (ecss-stylesheet-create))
+         (s2 (ecss-stylesheet-create)))
+    (dotimes (_ 3)
+      (ecss-stylesheet-add-rule s1 schemas ".item" '(test/a "s1")))
+    (dotimes (_ 3)
+      (ecss-stylesheet-add-rule s2 schemas ".item" '(test/a "s2")))
+    (let* ((style (ecss-compute-style
+                   schemas child
+                   :scopes (list (ecss-scope-create root s1)
+                                 (ecss-scope-create root s2))
+                   :declarations '(test/b "inline")
+                   :provenance t))
+           (prov (ecss-computed-style-provenance style))
+           (scope-order (plist-get (plist-get prov 'test/a) :source-order))
+           (inline-order (plist-get (plist-get prov 'test/b) :source-order)))
+      (should (> inline-order scope-order)))))
+
 (provide 'ecss-scope-tests)
 ;;; ecss-scope-tests.el ends here

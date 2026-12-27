@@ -40,6 +40,10 @@
   '("nth-child" "nth-last-child" "nth-of-type" "nth-last-of-type")
   "Functional pseudo-classes whose matching reads sibling positions.")
 
+(defconst ecss--metadata-pseudos
+  '("lang" "dir")
+  "Functional pseudo-classes whose matching inherits ancestor metadata.")
+
 (defconst ecss--validated-selectors
   (make-hash-table :test #'eq :weakness 'key)
   "Weak identity set of selector ASTs already validated.")
@@ -103,8 +107,8 @@ Function values retain identity so executable literals remain callable."
   (when (and (eq (ecss--parser-peek parser) ?/)
              (eq (ecss--parser-peek parser 1) ?*))
     (cl-incf (ecss--selector-parser-position parser) 2)
-    (let ((end (string-match "\\*/" (ecss--selector-parser-input parser)
-                             (ecss--selector-parser-position parser))))
+    (let ((end (string-match-p "\\*/" (ecss--selector-parser-input parser)
+                               (ecss--selector-parser-position parser))))
       (unless end
         (signal 'ecss-invalid-selector (list :unclosed-comment)))
       (setf (ecss--selector-parser-position parser) (+ end 2)))
@@ -228,14 +232,16 @@ Function values retain identity so executable literals remain callable."
               ((eq character ?\)) (cl-decf depth)))))
     (unless (zerop depth)
       (signal 'ecss-invalid-selector (list :unclosed-pseudo)))
-    (string-trim
-     (substring (ecss--selector-parser-input parser) start
-                (1- (ecss--selector-parser-position parser))))))
+    (save-match-data
+      (string-trim
+       (substring (ecss--selector-parser-input parser) start
+                  (1- (ecss--selector-parser-position parser)))))))
 
 (defun ecss--nth-expression-normalize (expression)
   "Return normalized CSS AN+B EXPRESSION."
-  (replace-regexp-in-string
-   "[[:space:]]+" "" (downcase (string-trim expression))))
+  (save-match-data
+    (replace-regexp-in-string
+     "[[:space:]]+" "" (downcase (string-trim expression)))))
 
 (defun ecss--nth-expression-valid-p (expression)
   "Return non-nil when EXPRESSION is a valid CSS AN+B expression."
@@ -274,13 +280,15 @@ selectors and quoted strings may contain the word without starting the split."
           (setq index (+ index 1)))))
       (cl-incf index))
     (if split
-        (let ((formula (string-trim (substring argument 0 split)))
-              (selector (string-trim (substring argument (+ split 2)))))
+        (let ((formula (save-match-data
+                         (string-trim (substring argument 0 split))))
+              (selector (save-match-data
+                          (string-trim (substring argument (+ split 2))))))
           (unless (and (not (string-empty-p formula))
                        (not (string-empty-p selector)))
             (signal 'ecss-invalid-selector (list :invalid-nth-of argument)))
           (cons formula (ecss-selector-parse selector)))
-      (cons (string-trim argument) nil))))
+      (cons (save-match-data (string-trim argument)) nil))))
 
 (defun ecss--anchor-relative-selector (selector kind)
   "Anchor relative SELECTOR with leading combinator KIND."
@@ -468,8 +476,9 @@ selectors and quoted strings may contain the word without starting the split."
              (or (null filter)
                  (and (member name '("nth-child" "nth-last-child"))
                       (ecss-selector-valid-p filter)))))
-       ((member name '("lang" "dir"))
-        (and (not (string-empty-p (string-trim argument))) (null filter)))
+       ((member name ecss--metadata-pseudos)
+        (and (not (string-empty-p (save-match-data (string-trim argument))))
+             (null filter)))
        (t (null filter)))))
    (t nil)))
 
@@ -516,7 +525,8 @@ selectors and quoted strings may contain the word without starting the split."
     (:state
      (let ((state (nth 1 selector)))
        (not (if (consp state)
-                (member (car state) ecss--positional-pseudos)
+                (or (member (car state) ecss--positional-pseudos)
+                    (member (car state) ecss--metadata-pseudos))
               (or (member state ecss--structural-pseudos)
                   (and (equal state "scope") (not scope-root-stable-p)))))))
     ((or :and :list :is :where :not)

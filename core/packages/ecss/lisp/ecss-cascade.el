@@ -59,21 +59,21 @@
 
 (defun ecss--scope-distance (scope subject adapter)
   "Return SUBJECT distance to matching SCOPE through ADAPTER, or nil."
-  (if (null scope)
-      most-positive-fixnum
-    (cl-loop for current = subject then (ecss--subject-parent current adapter)
-             for distance from 0 while current
-             when (ecss--selector-match-valid scope current adapter)
-             return distance)))
+  (cl-loop for current = subject then (ecss--subject-parent current adapter)
+           for distance from 0 while current
+           when (ecss--selector-match-valid scope current adapter)
+           return distance))
 
 (defun ecss--rule-match-facts (rule subject adapter)
   "Return RULE match facts for SUBJECT through ADAPTER, or nil."
   (when-let* ((specificity
                (ecss--selector-matched-specificity-valid
                 (ecss-rule-selector rule) subject adapter)))
-    (let ((distance (ecss--scope-distance
-                     (ecss-rule-scope rule) subject adapter)))
-      (when (numberp distance) (cons specificity distance)))))
+    (let ((scope (ecss-rule-scope rule)))
+      (if (null scope)
+          (cons specificity nil)
+        (when-let* ((distance (ecss--scope-distance scope subject adapter)))
+          (cons specificity distance))))))
 
 (defun ecss--candidate-from-rule
     (rule property value specificity distance declaration-order offset)
@@ -96,11 +96,14 @@ the match precedence facts."
   "Return candidates from validated RULE for SUBJECT through ADAPTER.
 MOUNT-DISTANCE adds mounted-scope proximity; OFFSET shifts source order."
   (when-let* ((facts (ecss--rule-match-facts rule subject adapter)))
-    (let ((specificity (car facts))
-          (distance (if mount-distance
-                        (+ mount-distance (or (cdr facts) 0))
-                      (cdr facts)))
-          (order-offset (or offset 0)))
+    (let* ((specificity (car facts))
+           (rule-distance (cdr facts))
+           (distance (cond ((and mount-distance rule-distance)
+                            (+ mount-distance rule-distance))
+                           (mount-distance mount-distance)
+                           (rule-distance rule-distance)
+                           (t most-positive-fixnum)))
+           (order-offset (or offset 0)))
       (cl-loop for (property value) on (ecss-rule-declarations rule) by #'cddr
                for declaration-order from 0
                collect (ecss--candidate-from-rule
@@ -153,9 +156,10 @@ rule source order."
                 :selector :inline)))))
 
 (defun ecss--collect-scope-candidates (scopes subject adapter offset)
-  "Collect candidates from SCOPES for SUBJECT through ADAPTER starting at OFFSET."
+  "Collect candidates from SCOPES for SUBJECT through ADAPTER at OFFSET.
+Return `(CANDIDATES . NEXT-OFFSET)'."
   (let (result)
-    (dolist (scope scopes result)
+    (dolist (scope scopes (cons result offset))
       (let* ((index (ecss-scope-compiled-index scope))
              (subjects (ecss-scope-subjects scope))
              (scope-root (ecss-scope-root scope)))
@@ -194,11 +198,13 @@ SCHEMAS validates inline declarations and ADAPTER exposes SUBJECT."
             (cl-loop for rule in rules
                      append (ecss--match-rule-candidates
                              rule subject adapter nil 0)))))
-         (scope-cands
+         (scope-result
           (when scopes
             (ecss--collect-scope-candidates scopes subject adapter offset)))
+         (scope-cands (car scope-result))
+         (inline-offset (if scope-result (cdr scope-result) offset))
          (inline-cands
-          (ecss--inline-candidates schemas declarations offset)))
+          (ecss--inline-candidates schemas declarations inline-offset)))
     (nconc base-cands scope-cands inline-cands)))
 
 (defun ecss--group-candidates (candidates)
@@ -224,14 +230,17 @@ SCHEMAS validates inline declarations and ADAPTER exposes SUBJECT."
    candidates))
 
 (defun ecss--skip-reverted-layer (candidates winner)
-  "Remove WINNER origin and layer from CANDIDATES."
-  (seq-remove
-   (lambda (candidate)
-     (and (eq (ecss--candidate-origin candidate)
-              (ecss--candidate-origin winner))
-          (equal (ecss--candidate-layer candidate)
-                 (ecss--candidate-layer winner))))
-   candidates))
+  "Remove WINNER origin and layer from CANDIDATES.
+Inline declarations occupy a layer distinct from unlayered author rules."
+  (let ((origin (ecss--candidate-origin winner))
+        (inline (and (ecss--candidate-inline winner) t))
+        (layer (ecss--candidate-layer winner)))
+    (seq-remove
+     (lambda (candidate)
+       (and (eq (ecss--candidate-origin candidate) origin)
+            (eq (and (ecss--candidate-inline candidate) t) inline)
+            (equal (ecss--candidate-layer candidate) layer)))
+     candidates)))
 
 (defun ecss--resolve-source (value property subject resolver)
   "Resolve VALUE for PROPERTY and SUBJECT only through explicit RESOLVER."
@@ -391,15 +400,115 @@ sources.  Retain winner facts when PROVENANCE-P is non-nil."
             (when provenance-p
               (setq provenance
                     (plist-put provenance property
-                               (if winner (ecss--candidate-provenance winner)
-                                 '(:source inherit)))))))
+                               (cond (winner (ecss--candidate-provenance winner))
+                                     ((eq value ecss--absent)
+                                      '(:source initial :origin ua))
+                                     (t '(:source inherit))))))))
         (list table provenance)))))
 
-(defun ecss--record-cycle (stack name diagnostics)
-  "Record a custom property cycle from STACK through NAME in DIAGNOSTICS."
-  (let ((path (reverse (cons name stack))))
-    (unless (member (list :type 'variable-cycle :path path) (car diagnostics))
-      (push (list :type 'variable-cycle :path path) (car diagnostics)))))
+(defun ecss--record-cycle-path (path diagnostics)
+  "Record custom property cycle PATH in DIAGNOSTICS."
+  (let ((entry (list :type 'variable-cycle :path path)))
+    (unless (member entry (car diagnostics))
+      (push entry (car diagnostics)))))
+
+(defun ecss--collect-var-deps (value raw acc)
+  "Push custom property names referenced in VALUE present in RAW onto ACC."
+  (cond
+   ((ecss--var-ref-p value)
+    (let ((target (ecss--var-ref-name value)))
+      (when (and (not (eq (gethash target raw ecss--absent) ecss--absent))
+                 (not (memq target acc)))
+        (push target acc)))
+    (if (ecss--var-ref-fallback-present-p value)
+        (ecss--collect-var-deps (ecss--var-ref-fallback value) raw acc)
+      acc))
+   ((consp value)
+    (ecss--collect-var-deps
+     (cdr value) raw (ecss--collect-var-deps (car value) raw acc)))
+   ((vectorp value)
+    (dotimes (i (length value))
+      (setq acc (ecss--collect-var-deps (aref value i) raw acc)))
+    acc)
+   (t acc)))
+
+(defun ecss--cycle-path-in-scc (start scc deps)
+  "Return a deterministic cycle path starting and ending at START in SCC.
+DEPS maps custom properties to their outgoing dependency lists."
+  (if (memq start (gethash start deps))
+      (list start start)
+    (let ((queue (list (list start)))
+          (visited (make-hash-table :test #'eq))
+          found)
+      (puthash start t visited)
+      (while (and queue (null found))
+        (let* ((path (pop queue))
+               (node (car path)))
+          (dolist (next (gethash node deps))
+            (when (and (null found) (memq next scc))
+              (cond
+               ((eq next start)
+                (setq found (nreverse (cons start path))))
+               ((not (gethash next visited))
+                (puthash next t visited)
+                (setq queue (nconc queue (list (cons next path))))))))))
+      found)))
+
+(defun ecss--find-cyclic-sccs (names deps)
+  "Return sorted cyclic strongly connected components over NAMES and DEPS."
+  (let ((next-index 0)
+        (indices (make-hash-table :test #'eq))
+        (lowlinks (make-hash-table :test #'eq))
+        (on-stack (make-hash-table :test #'eq))
+        stack cyclic)
+    (cl-labels
+        ((visit (v)
+           (puthash v next-index indices)
+           (puthash v next-index lowlinks)
+           (cl-incf next-index)
+           (push v stack)
+           (puthash v t on-stack)
+           (dolist (w (gethash v deps))
+             (cond
+              ((null (gethash w indices))
+               (visit w)
+               (puthash v (min (gethash v lowlinks) (gethash w lowlinks))
+                        lowlinks))
+              ((gethash w on-stack)
+               (puthash v (min (gethash v lowlinks) (gethash w indices))
+                        lowlinks))))
+           (when (= (gethash v lowlinks) (gethash v indices))
+             (let (scc done)
+               (while (not done)
+                 (let ((w (pop stack)))
+                   (remhash w on-stack)
+                   (push w scc)
+                   (when (eq w v) (setq done t))))
+               (when (or (cdr scc) (memq v (gethash v deps)))
+                 (push (sort scc (lambda (a b)
+                                   (string< (symbol-name a) (symbol-name b))))
+                       cyclic))))))
+      (dolist (name names)
+        (unless (gethash name indices)
+          (visit name))))
+    (sort cyclic (lambda (a b)
+                   (string< (symbol-name (car a)) (symbol-name (car b)))))))
+
+(defun ecss--mark-custom-property-cycles (names raw resolved diagnostics)
+  "Mark cyclic custom properties in NAMES invalid in RESOLVED.
+RAW holds raw custom property values; DIAGNOSTICS records detected cycles."
+  (let (deps)
+    (dolist (name names)
+      (when-let* ((refs (nreverse
+                         (ecss--collect-var-deps (gethash name raw) raw nil))))
+        (unless deps (setq deps (make-hash-table :test #'eq)))
+        (puthash name refs deps)))
+    (when deps
+      (dolist (scc (ecss--find-cyclic-sccs names deps))
+        (dolist (member scc)
+          (puthash member ecss--invalid resolved))
+        (ecss--record-cycle-path
+         (ecss--cycle-path-in-scc (car scc) scc deps) diagnostics)))))
 
 (defun ecss--resolve-var-fallback
     (reference raw resolved stack diagnostics)
@@ -415,7 +524,7 @@ sources.  Retain winner facts when PROVENANCE-P is non-nil."
   (let ((memo (gethash name resolved ecss--absent)))
     (cond ((not (eq memo ecss--absent)) memo)
           ((memq name stack)
-           (ecss--record-cycle stack name diagnostics)
+           (ecss--record-cycle-path (reverse (cons name stack)) diagnostics)
            ecss--invalid)
           (t
            (let ((value (gethash name raw ecss--absent)))
@@ -470,9 +579,11 @@ STACK detects cycles and DIAGNOSTICS records them."
   (when raw
     (let ((resolved (make-hash-table :test #'eq)) names result)
       (maphash (lambda (name _value) (push name names)) raw)
-      (dolist (name (sort names
-                          (lambda (left right)
-                            (string< (symbol-name left) (symbol-name right)))))
+      (setq names (sort names
+                        (lambda (left right)
+                          (string< (symbol-name left) (symbol-name right)))))
+      (ecss--mark-custom-property-cycles names raw resolved diagnostics)
+      (dolist (name names)
         (let ((value (ecss--resolve-custom-property
                       name raw resolved nil diagnostics)))
           (unless (eq value ecss--invalid)

@@ -125,23 +125,26 @@
     (cl-loop for (property value) on plist by #'cddr
              for slot = (gethash property slot-map)
              do
-             (if (and slot (eq (aref slot-order slot) property))
+             (if slot
                  (when (eq (aref vec slot) ecss--absent)
                    (aset vec slot (ecss--copy-boundary-data value)))
-               (push property extra)
-               (push (ecss--copy-boundary-data value) extra)))
+               (let ((key (or (ecss-schema-set-canonical-id schemas property)
+                              property)))
+                 (push key extra)
+                 (push (ecss--copy-boundary-data value) extra))))
     (cons vec (nreverse extra))))
 
 ;;;###autoload
 (cl-defun ecss-computed-style-copy-with-values
-    (style values &key active-properties specified-properties)
+    (style values &key (active-properties nil active-supplied-p)
+           (specified-properties nil specified-supplied-p))
   "Return STYLE copied with replacement VALUES and optional metadata.
 
 This is a narrow immutable-style transformation for consumers that have
 already proved selector/cascade facts unchanged and only need to propagate a
 safe computed-value delta.  Omitted ACTIVE-PROPERTIES and
-SPECIFIED-PROPERTIES retain STYLE's metadata; all mutable values are copied at
-the public boundary."
+SPECIFIED-PROPERTIES retain STYLE's metadata; explicit nil clears them.
+All mutable values are copied at the public boundary."
   (unless (ecss-computed-style-p style)
     (signal 'wrong-type-argument (list 'ecss-computed-style-p style)))
   (let* ((schemas (ecss--computed-style-schemas style))
@@ -149,12 +152,12 @@ the public boundary."
          (packed (ecss--values-vector-from-plist schemas values)))
     (setf (ecss--computed-style-values copy) (car packed)
           (ecss--computed-style-extra-values copy) (cdr packed))
-    (when active-properties
+    (when active-supplied-p
       (setf (ecss--computed-style-active-mask copy)
             (ecss--mask-from-property-list schemas active-properties)
             (ecss--computed-style-active-list copy)
             (ecss--copy-boundary-data active-properties)))
-    (when specified-properties
+    (when specified-supplied-p
       (setf (ecss--computed-style-specified-mask copy)
             (ecss--mask-from-property-list schemas specified-properties)
             (ecss--computed-style-specified-list copy)

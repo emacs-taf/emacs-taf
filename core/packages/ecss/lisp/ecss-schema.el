@@ -61,8 +61,9 @@
   schemas)
 
 (defun ecss--canonical-property-id-p (id)
-  "Return non-nil when ID is a namespaced property symbol."
+  "Return non-nil when ID is a namespaced non-custom property symbol."
   (and (symbolp id)
+       (not (ecss--custom-property-p id))
        (let ((name (symbol-name id)))
          (and (string-match-p "/" name)
               (not (string-prefix-p "/" name))
@@ -75,10 +76,11 @@
 
 (defun ecss--options-valid-p (options)
   "Return non-nil when OPTIONS is an accepted property option plist."
-  (and (listp options)
-       (zerop (% (length options) 2))
-       (cl-loop for key in options by #'cddr
-                always (memq key ecss--schema-option-keys))))
+  (let ((len (proper-list-p options)))
+    (and len
+         (zerop (% len 2))
+         (cl-loop for key in options by #'cddr
+                  always (memq key ecss--schema-option-keys)))))
 
 (defun ecss--plist-unique-keys-p (plist)
   "Return non-nil when PLIST contains each key once."
@@ -101,9 +103,14 @@ When NONEMPTY is non-nil, reject an empty list."
                  value)
        (= (length value) (length (delete-dups (copy-sequence value))))))
 
+(defun ecss--valid-aliases-p (aliases)
+  "Return non-nil when ALIASES is a unique list of non-custom symbols."
+  (and (ecss--unique-symbol-list-p aliases)
+       (not (cl-some #'ecss--custom-property-p aliases))))
+
 (defun ecss--schema-option (options key fallback)
-  "Return KEY from OPTIONS when present, otherwise FALLBACK."
-  (if (plist-member options key) (plist-get options key) fallback))
+  "Return non-nil KEY from OPTIONS, otherwise FALLBACK."
+  (or (plist-get options key) fallback))
 
 (defun ecss--validate-schema-functions (options)
   "Validate callable schema fields in OPTIONS."
@@ -127,7 +134,7 @@ When NONEMPTY is non-nil, reject an empty list."
     (unless (and (ecss--canonical-property-id-p id)
                  (ecss--options-valid-p definition)
                  (ecss--plist-unique-keys-p definition)
-                 (ecss--unique-symbol-list-p
+                 (ecss--valid-aliases-p
                   (or (plist-get definition :aliases) nil))
                  (ecss--unique-symbol-list-p
                   (plist-get definition :impacts) t)
@@ -356,8 +363,9 @@ or change VALUE, and errors from PREDICATE propagate."
    :name name :fallback-present-p (and fallback t) :fallback (car fallback)))
 
 (defun ecss--declaration-list-p (declarations)
-  "Return non-nil when DECLARATIONS is an even property/value list."
-  (and (listp declarations) (zerop (% (length declarations) 2))))
+  "Return non-nil when DECLARATIONS is an even proper property/value list."
+  (let ((len (proper-list-p declarations)))
+    (and len (zerop (% len 2)))))
 
 (defun ecss--schema-for (schemas property)
   "Return PROPERTY schema from SCHEMAS, or nil."

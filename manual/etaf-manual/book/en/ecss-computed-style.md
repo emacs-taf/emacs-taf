@@ -335,7 +335,7 @@ Return defensive diagnostics from computed STYLE.
 
 ## Deriving a style
 
-#### Function: ecss-computed-style-copy-with-values (style values &key active-properties specified-properties)
+#### Function: ecss-computed-style-copy-with-values (style values &key (active-properties nil active-supplied-p) (specified-properties nil specified-supplied-p))
 
 Return STYLE copied with replacement VALUES and optional metadata.
 

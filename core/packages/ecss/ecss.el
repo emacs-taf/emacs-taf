@@ -40,15 +40,15 @@
 ;;;###autoload (autoload 'ecss-computed-style-active-properties "ecss" nil nil)
 ;; Return actively supplied property identifiers from computed STYLE.
 ;;
-;; Function: ecss-computed-style-copy-with-values (style values &key active-properties specified-properties)
+;; Function: ecss-computed-style-copy-with-values (style values &key (active-properties nil active-supplied-p) (specified-properties nil specified-supplied-p))
 ;;;###autoload (autoload 'ecss-computed-style-copy-with-values "ecss" nil nil)
 ;; Return STYLE copied with replacement VALUES and optional metadata.
 ;;
 ;; This is a narrow immutable-style transformation for consumers that have
 ;; already proved selector/cascade facts unchanged and only need to propagate a
 ;; safe computed-value delta.  Omitted ACTIVE-PROPERTIES and
-;; SPECIFIED-PROPERTIES retain STYLE's metadata; all mutable values are copied at
-;; the public boundary.
+;; SPECIFIED-PROPERTIES retain STYLE's metadata; explicit nil clears them.
+;; All mutable values are copied at the public boundary.
 ;;
 ;; Function: ecss-computed-style-custom-properties (style)
 ;;;###autoload (autoload 'ecss-computed-style-custom-properties "ecss" nil nil)

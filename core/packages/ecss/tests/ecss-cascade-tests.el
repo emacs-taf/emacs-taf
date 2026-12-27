@@ -438,6 +438,122 @@
                      '((:type variable-cycle :path (--a --b --a))))))
     (should (null (ecss-computed-style-custom-properties style)))))
 
+(ert-deftest ecss-cascade-test-variable-cycle-ignores-internal-fallbacks ()
+  "Every variable in a cycle is guaranteed-invalid regardless of name order."
+  (let* ((schemas (ecss-cascade-test--schemas))
+         (subject (ecss-cascade-test--subject))
+         (ab (ecss-compute-style
+              schemas subject
+              :declarations
+              (list '--a (ecss-var '--b 10) '--b (ecss-var '--a 20)
+                    '--outer (ecss-var '--a 77)
+                    'app/width (ecss-var '--a 9))))
+         (za (ecss-compute-style
+              schemas subject
+              :declarations
+              (list '--z (ecss-var '--a 10) '--a (ecss-var '--z 20)
+                    '--outer (ecss-var '--z 77)
+                    'app/width (ecss-var '--z 9))))
+         (self (ecss-compute-style
+                schemas subject
+                :declarations
+                (list '--self (ecss-var '--self 5)
+                      '--ok 4
+                      '--fb-cycle (ecss-var '--ok (ecss-var '--fb-cycle))
+                      'app/width (ecss-var '--self 11)))))
+    (should (equal (ecss-computed-style-custom-properties ab) '(--outer 77)))
+    (should (= (ecss-cascade-test--value ab 'app/width) 9))
+    (should (equal (ecss-computed-style-custom-properties za) '(--outer 77)))
+    (should (= (ecss-cascade-test--value za 'app/width) 9))
+    (should (equal (ecss-computed-style-custom-properties self) '(--ok 4)))
+    (should (= (ecss-cascade-test--value self 'app/width) 11))))
+
+(ert-deftest ecss-cascade-test-inline-revert-layer-falls-back-to-unlayered ()
+  "Inline revert-layer reverts only inline declarations, not unlayered rules."
+  (let ((schemas (ecss-cascade-test--schemas))
+        (stylesheet (ecss-stylesheet-create))
+        (subject (ecss-cascade-test--subject :classes '("target"))))
+    (ecss-stylesheet-declare-layers stylesheet '(base))
+    (ecss-stylesheet-add-rule
+     stylesheet schemas ".target" '(app/color "layered" --theme 7) :layer 'base)
+    (ecss-stylesheet-add-rule
+     stylesheet schemas ".target" '(app/color "unlayered" --theme 42))
+    (let ((style (ecss-compute-style
+                  schemas subject :stylesheet stylesheet
+                  :declarations
+                  (list 'app/color (ecss-wide-value 'revert-layer)
+                        '--theme (ecss-wide-value 'revert-layer)
+                        'app/width (ecss-var '--theme)))))
+      (should (equal (ecss-cascade-test--value style 'app/color) "unlayered"))
+      (should (= (ecss-cascade-test--value style 'app/width) 42)))))
+
+(ert-deftest ecss-cascade-test-custom-revert-provenance-distinguishes-absent ()
+  "Reverting an uninherited custom property records initial, not inherit."
+  (let* ((schemas (ecss-cascade-test--schemas))
+         (subject (ecss-cascade-test--subject))
+         (absent-style
+          (ecss-compute-style
+           schemas subject
+           :declarations (list '--theme (ecss-wide-value 'revert))
+           :provenance t))
+         (parent (ecss-compute-style
+                  schemas subject :declarations '(--theme 9)))
+         (inherited-style
+          (ecss-compute-style
+           schemas subject :parent-style parent
+           :declarations (list '--theme (ecss-wide-value 'revert))
+           :provenance t))
+         (absent-fact (plist-get (ecss-computed-style-provenance absent-style)
+                                 '--theme))
+         (inherit-fact (plist-get (ecss-computed-style-provenance inherited-style)
+                                  '--theme)))
+    (should (eq (plist-get absent-fact :source) 'initial))
+    (should (eq (plist-get inherit-fact :source) 'inherit))))
+
+(ert-deftest ecss-cascade-test-copy-with-values-nil-metadata-and-aliases ()
+  "Explicit nil metadata clears masks; alias keys resolve through slots."
+  (let* ((schemas
+          (ecss-schema-set-compose
+           (ecss-schema-package-create
+            'app
+            (list
+             (list :id 'app/color :initial "black" :inherits t
+                   :aliases '(:fg) :validator #'stringp :impacts '(paint))
+             (list :id 'app/width :initial 0 :validator #'integerp
+                   :impacts '(geometry))))))
+         (subject (ecss-cascade-test--subject))
+         (style (ecss-compute-style
+                 schemas subject
+                 :declarations '(app/color "red" app/width 10)))
+         (cleared (ecss-computed-style-copy-with-values
+                   style '(:fg "green")
+                   :active-properties nil
+                   :specified-properties nil)))
+    (should (equal (ecss-computed-style-value cleared :fg) "green"))
+    (should (equal (ecss-computed-style-value cleared 'app/color) "green"))
+    (should (equal (ecss-computed-style-values cleared) '(app/color "green")))
+    (should (null (ecss-computed-style-active-properties cleared)))
+    (should (null (ecss-computed-style-specified-properties cleared)))
+    (should-not (ecss-computed-style-present-p cleared 'app/color))
+    (should-not (ecss-computed-style-specified-p cleared 'app/color))))
+
+(ert-deftest ecss-cascade-test-stylesheet-preserves-order-at-scale ()
+  "Appending many rules preserves insertion order across clear and scope."
+  (let ((schemas (ecss-cascade-test--schemas))
+        (sheet (ecss-stylesheet-create)))
+    (dotimes (i 200)
+      (ecss-stylesheet-add-rule
+       sheet schemas (format ".c-%d" i) (list 'app/width i)))
+    (let ((rules (ecss-stylesheet-rules sheet)))
+      (should (= (length rules) 200))
+      (should (equal (ecss-rule-selector (car rules)) '(:class "c-0")))
+      (should (equal (ecss-rule-selector (car (last rules))) '(:class "c-199"))))
+    (ecss-stylesheet-clear sheet)
+    (ecss-stylesheet-add-rule sheet schemas ".after" '(app/width 1))
+    (should (= (length (ecss-stylesheet-rules sheet)) 1))
+    (should (equal (ecss-rule-selector (car (ecss-stylesheet-rules sheet)))
+                   '(:class "after")))))
+
 (ert-deftest ecss-cascade-test-parent-plist-is-snapshotted ()
   (let* ((schemas (ecss-cascade-test--schemas))
          (payload (list 'original))

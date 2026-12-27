@@ -198,7 +198,8 @@ an alist.  PARENT and CHILDREN establish its initial tree position."
 (defun ecss--attribute-token-member-p (needle value insensitive)
   "Return whether NEEDLE occurs in whitespace-separated VALUE.
 Compare without case when INSENSITIVE is non-nil."
-  (let ((tokens (split-string (format "%s" value) "[ \t\n\r\f]+" t)))
+  (let ((tokens (save-match-data
+                  (split-string (format "%s" value) "[ \t\n\r\f]+" t))))
     (cl-some (lambda (token)
                (if insensitive
                    (string-equal (downcase needle) (downcase token))
@@ -216,10 +217,16 @@ Compare without case when INSENSITIVE is non-nil."
           ((equal operator "|=")
            (or (string-equal actual expected)
                (string-prefix-p (concat expected "-") actual)))
-          ((equal operator "^=") (string-prefix-p expected actual))
-          ((equal operator "$=") (string-suffix-p expected actual))
+          ((equal operator "^=")
+           (and (not (string-empty-p expected))
+                (string-prefix-p expected actual)))
+          ((equal operator "$=")
+           (and (not (string-empty-p expected))
+                (string-suffix-p expected actual)))
           ((equal operator "*=")
-           (string-match-p (regexp-quote expected) actual)))))
+           (and (not (string-empty-p expected))
+                (let ((case-fold-search nil))
+                  (string-match-p (regexp-quote expected) actual)))))))
 
 (defun ecss--selector-match-attribute (selector subject adapter)
   "Return whether attribute SELECTOR matches SUBJECT through ADAPTER."
@@ -260,34 +267,82 @@ Compare without case when INSENSITIVE is non-nil."
                    thereis (ecss--selector-match-valid
                             left sibling adapter)))))))
 
-(defun ecss--subject-descendants (subject adapter)
-  "Return all descendants of SUBJECT through ADAPTER."
-  (cl-loop for child in (ecss--subject-children subject adapter)
-           append (cons child (ecss--subject-descendants child adapter))))
+(defun ecss--descendant-some (predicate subject adapter)
+  "Return non-nil if any descendant of SUBJECT via ADAPTER satisfies PREDICATE."
+  (cl-some (lambda (child)
+             (or (funcall predicate child)
+                 (ecss--descendant-some predicate child adapter)))
+           (ecss--subject-children subject adapter)))
 
 (defun ecss--subject-following-siblings (subject adapter)
   "Return siblings following SUBJECT through ADAPTER."
-  (when-let* ((parent (ecss--subject-parent subject adapter)))
-    (let ((siblings (ecss--subject-children parent adapter)))
-      (while (and siblings (not (eq (pop siblings) subject))))
-      siblings)))
+  (cdr (memq subject (ecss--subject-siblings subject adapter))))
 
-(defun ecss--relative-candidates (subject adapter)
-  "Return possible relative-selector targets from SUBJECT through ADAPTER."
-  (append
-   (ecss--subject-descendants subject adapter)
-   (cl-loop for sibling in (ecss--subject-following-siblings subject adapter)
-            append (cons sibling (ecss--subject-descendants sibling adapter)))))
+(defun ecss--relative-selector-scope (selector)
+  "Return minimal candidate scope keyword for relative SELECTOR."
+  (pcase (car-safe selector)
+    (:anchor :anchor)
+    ((and (or :child :descendant :adjacent :sibling) kind)
+     (pcase (ecss--relative-selector-scope (nth 1 selector))
+       (:anchor
+        (pcase kind
+          (:child :children)
+          (:descendant :descendants)
+          (:adjacent :next-sibling)
+          (:sibling :following-siblings)))
+       (:children
+        (if (memq kind '(:adjacent :sibling)) :children :descendants))
+       (:descendants :descendants)
+       (:next-sibling
+        (if (memq kind '(:adjacent :sibling))
+            :following-siblings
+          :next-sibling-descendants))
+       (:next-sibling-descendants :next-sibling-descendants)
+       (:following-siblings
+        (if (memq kind '(:adjacent :sibling))
+            :following-siblings
+          :following-sibling-descendants))
+       (:following-sibling-descendants :following-sibling-descendants)
+       (_ :all)))
+    (_ :all)))
+
+(defun ecss--selector-match-has-one (selector subject adapter)
+  "Return non-nil when relative SELECTOR matches a candidate of SUBJECT.
+ADAPTER exposes SUBJECT's tree."
+  (let ((match (lambda (candidate)
+                 (ecss--selector-match-valid selector candidate adapter))))
+    (pcase (ecss--relative-selector-scope selector)
+      (:children
+       (cl-some match (ecss--subject-children subject adapter)))
+      (:descendants
+       (ecss--descendant-some match subject adapter))
+      (:next-sibling
+       (when-let* ((next (cadr (memq subject
+                                     (ecss--subject-siblings subject adapter)))))
+         (funcall match next)))
+      (:next-sibling-descendants
+       (when-let* ((next (cadr (memq subject
+                                     (ecss--subject-siblings subject adapter)))))
+         (ecss--descendant-some match next adapter)))
+      (:following-siblings
+       (cl-some match (ecss--subject-following-siblings subject adapter)))
+      (:following-sibling-descendants
+       (cl-some (lambda (sibling)
+                  (ecss--descendant-some match sibling adapter))
+                (ecss--subject-following-siblings subject adapter)))
+      (_
+       (or (ecss--descendant-some match subject adapter)
+           (cl-some (lambda (sibling)
+                      (or (funcall match sibling)
+                          (ecss--descendant-some match sibling adapter)))
+                    (ecss--subject-following-siblings subject adapter)))))))
 
 (defun ecss--selector-match-has (selectors subject adapter)
   "Return whether SUBJECT has a relative target matching SELECTORS via ADAPTER."
   (let ((ecss--selector-anchor subject))
-    (cl-some (lambda (candidate)
-               (cl-some (lambda (selector)
-                          (ecss--selector-match-valid
-                           selector candidate adapter))
-                        selectors))
-             (ecss--relative-candidates subject adapter))))
+    (cl-some (lambda (selector)
+               (ecss--selector-match-has-one selector subject adapter))
+             selectors)))
 
 (defun ecss--structural-of-type-p (name subject adapter)
   "Match of-type structural pseudo NAME for SUBJECT through ADAPTER."
@@ -324,22 +379,24 @@ Compare without case when INSENSITIVE is non-nil."
 
 (defun ecss--nth-expression-matches-p (expression position)
   "Return whether one-based POSITION matches CSS AN+B EXPRESSION."
-  (let* ((expression (ecss--nth-expression-normalize expression))
-         (expression (pcase expression
-                       ("odd" "2n+1") ("even" "2n") (_ expression)))
-         (n-position (string-match
-                      "\\`\\([+-]?[0-9]*\\)n\\([+-][0-9]+\\)?\\'" expression)))
-    (if n-position
-        (let* ((a-text (match-string 1 expression))
-               (a (cond ((or (null a-text) (string-empty-p a-text)) 1)
-                        ((equal a-text "+") 1)
-                        ((equal a-text "-") -1)
-                        (t (string-to-number a-text))))
-               (b (string-to-number (or (match-string 2 expression) "0"))))
-          (if (zerop a) (= position b)
-            (and (if (> a 0) (>= position b) (<= position b))
-                 (= (% (- position b) a) 0))))
-      (= position (string-to-number expression)))))
+  (save-match-data
+    (let* ((expression (ecss--nth-expression-normalize expression))
+           (expression (pcase expression
+                         ("odd" "2n+1") ("even" "2n") (_ expression)))
+           (n-position (string-match
+                        "\\`\\([+-]?[0-9]*\\)n\\([+-][0-9]+\\)?\\'"
+                        expression)))
+      (if n-position
+          (let* ((a-text (match-string 1 expression))
+                 (a (cond ((or (null a-text) (string-empty-p a-text)) 1)
+                          ((equal a-text "+") 1)
+                          ((equal a-text "-") -1)
+                          (t (string-to-number a-text))))
+                 (b (string-to-number (or (match-string 2 expression) "0"))))
+            (if (zerop a) (= position b)
+              (and (if (> a 0) (>= position b) (<= position b))
+                   (= (% (- position b) a) 0))))
+        (= position (string-to-number expression))))))
 
 (defun ecss--nth-siblings (subject adapter filter)
   "Return siblings eligible for nth matching of SUBJECT via ADAPTER and FILTER.
@@ -417,7 +474,7 @@ inherited properties of a tree, unlike ordinary attribute selectors."
    ((and (consp state) (member (car state) ecss--positional-pseudos))
     (ecss--functional-structural-state-p
      (car state) (cadr state) subject adapter (caddr state)))
-   ((and (consp state) (member (car state) '("lang" "dir")))
+   ((and (consp state) (member (car state) ecss--metadata-pseudos))
     (ecss--functional-metadata-state-p
      (car state) (cadr state) subject adapter))
    (t (member state (ecss--adapter-call adapter 'states subject)))))
@@ -426,8 +483,8 @@ inherited properties of a tree, unlike ordinary attribute selectors."
   "Match validated SELECTOR against SUBJECT through ADAPTER."
   (pcase (car selector)
     (:universal t)
-    (:anchor (eq subject ecss--selector-anchor))
-    (:scope-root (eq subject ecss--scope-root))
+    (:anchor (and ecss--selector-anchor (eq subject ecss--selector-anchor)))
+    (:scope-root (and ecss--scope-root (eq subject ecss--scope-root)))
     (:type (equal (nth 1 selector) (ecss--adapter-call adapter 'type subject)))
     (:id (equal (nth 1 selector) (ecss--adapter-call adapter 'id subject)))
     (:class (member (nth 1 selector)
