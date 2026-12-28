@@ -85,8 +85,12 @@
                        (error "Lazy module %S loaded eagerly" lazy)))
                    (unless (< added 40)
                      (error "Expected < 40 features added, got %d" added))
-                   (unless (< consed 100000)
-                     (error "Expected < 100000 cons cells, got %d" consed))
+                   (let ((budget (if (and (locate-library "etaf.elc")
+                                          (locate-library "ebox.elc"))
+                                     100000
+                                   250000)))
+                     (unless (< consed budget)
+                       (error "Expected < %d cons cells, got %d" budget consed)))
                    ;; Lazy Component auto-loads transparently on first render:
                    (let ((buf (generate-new-buffer " *etaf-lazy-comp*")))
                      (unwind-protect

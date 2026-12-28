@@ -1580,33 +1580,42 @@ configured program variables."
 
 (ert-deftest etaf-video-player-tests-fullscreen-modes-and-mode-line-restore ()
   "Pure Fullscreen toggles window and frame tiers, hides/restores mode-line and shares the cinema deck."
-  (unwind-protect
-      (let ((buf (etaf-video-player-open '(:demo :audio nil))))
-        (with-current-buffer buf
-          (let ((orig-ml mode-line-format)
-                (rt (etaf-runtime-for-buffer buf)))
-            (etaf-runtime-flush rt)
-            (let ((normal-text (buffer-substring-no-properties (point-min) (point-max))))
-              (should (string-match-p "全屏" normal-text)))
-            ;; Window fullscreen
-            (should (eq 'window (etaf-video-player-toggle-fullscreen)))
-            (etaf-runtime-flush rt)
-            (should (eq 'window (etaf-fullscreen-mode buf)))
-            (should (null mode-line-format))
-            (let ((fs-text (buffer-substring-no-properties (point-min) (point-max))))
-              (should (string-match-p "↩ 退出" fs-text))
-              (should (string-match-p "真全屏 Z" fs-text)))
-            ;; Frame fullscreen
-            (should (eq 'frame (etaf-video-player-toggle-frame-fullscreen)))
-            (etaf-runtime-flush rt)
-            (should (eq 'frame (etaf-fullscreen-mode buf)))
-            ;; Toggle frame fullscreen again exits and restores mode-line
-            (should-not (etaf-video-player-toggle-frame-fullscreen))
-            (etaf-runtime-flush rt)
-            (should-not (etaf-fullscreen-mode buf))
-            (should (equal mode-line-format orig-ml)))
-          (etaf-video-player-close)))
-    (etaf-video-player-tests--cleanup)))
+  (etaf-video-player-tests--cleanup)
+  (let ((log (etaf-video-player-tests--log)))
+    (unwind-protect
+        (etaf-video-player-tests--with-fixture
+         log
+         (list "FAKE_FFMPEG_FRAMES=40" "FAKE_FFMPEG_INTERVAL=0.05"
+               "FAKE_FFPROBE_DURATION=4.0")
+         (let ((buf (etaf-video-player-open
+                     (list :file etaf-video-player-tests--input :audio nil))))
+           (with-current-buffer buf
+             (let ((orig-ml mode-line-format)
+                   (rt (etaf-runtime-for-buffer buf)))
+               (etaf-runtime-flush rt)
+               (let ((normal-text (buffer-substring-no-properties (point-min) (point-max))))
+                 (should (string-match-p "全屏" normal-text)))
+               ;; Window fullscreen
+               (should (eq 'window (etaf-video-player-toggle-fullscreen)))
+               (etaf-runtime-flush rt)
+               (should (eq 'window (etaf-fullscreen-mode buf)))
+               (should (null mode-line-format))
+               (let ((fs-text (buffer-substring-no-properties (point-min) (point-max))))
+                 (should (string-match-p "↩ 退出" fs-text))
+                 (should (string-match-p "真全屏 Z" fs-text)))
+               ;; Frame fullscreen
+               (should (eq 'frame (etaf-video-player-toggle-frame-fullscreen)))
+               (etaf-runtime-flush rt)
+               (should (eq 'frame (etaf-fullscreen-mode buf)))
+               ;; Toggle frame fullscreen again exits and restores mode-line
+               (should-not (etaf-video-player-toggle-frame-fullscreen))
+               (etaf-runtime-flush rt)
+               (should-not (etaf-fullscreen-mode buf))
+               (should (equal mode-line-format orig-ml)))
+             (etaf-video-player-close))))
+      (etaf-video-player-tests--cleanup)
+      (when (file-exists-p log)
+        (delete-file log)))))
 
 (defvar etaf-video-player-tests--lower-leader-alist nil
   "Simulated lower emulation keymap alist (such as `evil-mode-map-alist').")

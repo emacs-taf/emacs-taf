@@ -98,20 +98,20 @@ LEAKS_HARNESS = r"""
          ((ert-test-skipped-p res) (cl-incf skip-count))
          (t
           (cl-incf fail-count)
-          (princ (format "TEST-FAIL: %s\n" name))))
+          (princ (format "\nTEST-FAIL: %s\n" name))))
         (when after-bufs
           (cl-incf leak-count (length after-bufs))
           (let ((print-escape-newlines t) (print-circle t))
-            (princ (format "LEAK [buffer] %s: %S\n" name (mapcar #'buffer-name after-bufs)))))
+            (princ (format "\nLEAK [buffer] %s: %S\n" name (mapcar #'buffer-name after-bufs)))))
         (when after-procs
           (cl-incf leak-count (length after-procs))
           (let ((print-escape-newlines t) (print-circle t))
-            (princ (format "LEAK [process] %s: %S\n" name (mapcar #'process-name after-procs)))))
+            (princ (format "\nLEAK [process] %s: %S\n" name (mapcar #'process-name after-procs)))))
         (when after-timers
           (cl-incf leak-count (length after-timers))
           (let ((print-escape-newlines t) (print-circle t))
-            (princ (format "LEAK [timer] %s: %S\n" name (mapcar #'etaf-audit--timer-desc after-timers)))))))
-    (princ (format "SUMMARY: total=%d passed=%d skipped=%d failed=%d leaks=%d\n"
+            (princ (format "\nLEAK [timer] %s: %S\n" name (mapcar #'etaf-audit--timer-desc after-timers)))))))
+    (princ (format "\nSUMMARY: total=%d passed=%d skipped=%d failed=%d leaks=%d\n"
                    (length names) pass-count skip-count fail-count leak-count))
     (kill-emacs (if (and (= fail-count 0) (= leak-count 0)) 0 1))))
 """
@@ -148,13 +148,15 @@ def run_leaks(pkg_root: Path, emacs: str, timeout: int, strict_caches: bool, ext
     manifest, entry, files, names = load_manifest(pkg_root)
     # Emacs core internal buffers and timers created lazily by Emacs itself.
     buf_ignore = [
-        r"\`\*Messages\*\'\|\`\*scratch\*\'\|\`\*Warnings\*\'\|\`\*Native-compile-Log\*\'\|\` \*code-conversion-work\*\'\|\` \*work\*\'",
+        r"\`\*Messages\*\'\|\`\*scratch\*\'\|\`\*Warnings\*\'\|\`\*Native-compile-Log\*\'\|\` \*code-conversion-work\*\'\|\` \*work\*\'\|\` \*string-pixel-width\*\'",
     ]
     proc_ignore: list[str] = []
     timer_ignore = [r"\`undo-auto--boundary-timer\'"]
     if not strict_caches:
-        # Process-wide intentional singletons shared across tests (QuickJS native wakeup pipe).
+        # Process-wide intentional singletons shared across tests (QuickJS native wakeup pipe;
+        # Emacs 29 `make-pipe-process :buffer nil` also allocates a buffer of the same name).
         proc_ignore.append(r"\`etaf-doc-typeset-native\'")
+        buf_ignore.append(r"\`etaf-doc-typeset-native\'")
     buf_ignore.extend(extra_buf_ignore)
     proc_ignore.extend(extra_proc_ignore)
     timer_ignore.extend(extra_timer_ignore)

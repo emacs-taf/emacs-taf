@@ -329,6 +329,28 @@ class NativeReleaseTests(unittest.TestCase):
             self.assertIn("-IC:/emacs/include", explicit.stdout, rel)
             self.assertNotIn("EMACS_INCLUDE / EMACS_ROOT is not set", explicit.stderr, rel)
 
+    def test_etaf_doc_fetch_vendor_lock_and_windows_npx_resolution(self):
+        fv_path = ROOT / "core/packages/etaf-doc/native/fetch-vendor.py"
+        spec = importlib.util.spec_from_file_location("etaf_doc_fetch_vendor", fv_path)
+        fv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fv)
+
+        lock = json.loads((fv_path.parent / "vendor-lock.json").read_text(encoding="utf-8"))
+        self.assertEqual([], fv.validate_lock(lock, check_outputs=False))
+        mj = lock["dependencies"]["mathjax"]
+        self.assertIn("archive_sha256", mj)
+        self.assertIn("mhchemparser", mj.get("bundled_dependencies", {}))
+        self.assertIn("archive_sha256", mj["bundled_dependencies"]["mhchemparser"])
+
+        # Windows `.CMD` npx path must be preserved verbatim (never bare "npx")
+        # and mismatched local esbuild versions must fall back to pinned npx.
+        mismatched = subprocess.CompletedProcess(["esbuild"], 0, stdout="0.27.2\n", stderr="")
+        with mock.patch.object(fv.shutil, "which", side_effect=lambda name: (
+            r"C:\tools\esbuild.exe" if name == "esbuild" else r"C:\nodejs\npx.CMD"
+        )), mock.patch.object(fv.subprocess, "run", return_value=mismatched):
+            self.assertEqual([r"C:\nodejs\npx.CMD", "--yes", "esbuild@0.25.0"],
+                             fv._resolve_esbuild_cmd("0.25.0"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,27 @@
 (defconst etaf-gamekit-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
 
+(defun etaf-gamekit-test--program-available-p (program)
+  "Return non-nil when PROGRAM is an executable path or on `exec-path'."
+  (and (stringp program)
+       (or (file-executable-p program)
+           (and (executable-find program) t))))
+
+(defun etaf-gamekit-test--godot-available-p ()
+  "Return non-nil when the managed Godot runtime is installed."
+  (etaf-gamekit-test--program-available-p etaf-gamekit-godot-program))
+
+(defun etaf-gamekit-test--openspiel-available-p ()
+  "Return non-nil when the managed OpenSpiel Python runtime is installed."
+  (etaf-gamekit-test--program-available-p etaf-gamekit-openspiel-python-program))
+
+(defun etaf-gamekit-test--boardgame-io-available-p ()
+  "Return non-nil when Node.js and `native/boardgame-io/node_modules' exist."
+  (and (etaf-gamekit-test--program-available-p etaf-gamekit-node-program)
+       (file-directory-p
+        (expand-file-name "../native/boardgame-io/node_modules/boardgame.io"
+                          etaf-gamekit-test--directory))))
+
 (etaf-gamekit-register-backend 'gamekit-test-peer
   :title "Controllable protocol peer" :features '(test-peer)
   :launch (lambda (options)
@@ -171,10 +192,13 @@
 
 (ert-deftest etaf-gamekit-games-route-actions-to-different-native-kernels ()
   "Game definitions run boardgame.io turns and OpenSpiel poker through one API."
-  (let ((tabletop (etaf-gamekit-start etaf-gamekit-test--tabletop))
-        (poker (etaf-gamekit-start etaf-gamekit-test--poker)))
+  (skip-unless (and (etaf-gamekit-test--boardgame-io-available-p)
+                    (etaf-gamekit-test--openspiel-available-p)))
+  (let (tabletop poker)
     (unwind-protect
         (progn
+          (setq tabletop (etaf-gamekit-start etaf-gamekit-test--tabletop)
+                poker (etaf-gamekit-start etaf-gamekit-test--poker))
           (etaf-gamekit-test--wait tabletop) (etaf-gamekit-test--wait poker)
           (should (eq (plist-get (etaf-gamekit-game-info tabletop) :backend) 'boardgame-io))
           (etaf-gamekit-action tabletop "move" '(:name "claim" :args [2]))
@@ -194,6 +218,8 @@
 
 (ert-deftest etaf-gamekit-game-snapshots-restore-through-the-same-action-api ()
   "Opaque native/replay snapshots restore observations without frontend parsing."
+  (skip-unless (and (etaf-gamekit-test--boardgame-io-available-p)
+                    (etaf-gamekit-test--openspiel-available-p)))
   (dolist (case (list (list etaf-gamekit-test--tabletop "move" '(:name "claim" :args [2]))
                      (list etaf-gamekit-test--poker "act" '(:action 0))))
     (let ((session (etaf-gamekit-start (car case))) (file (make-temp-file "gamekit-snapshot-")))
@@ -211,6 +237,7 @@
 
 (ert-deftest etaf-gamekit-openspiel-bot-answers-for-the-side-to-move ()
   "The OpenSpiel adapter plays a search move and keeps it undoable."
+  (skip-unless (etaf-gamekit-test--openspiel-available-p))
   (let ((session (etaf-gamekit-start etaf-gamekit-test--xiangqi)))
     (unwind-protect
         (progn
@@ -236,6 +263,7 @@
 
 (ert-deftest etaf-gamekit-bot-policies-follow-the-game ()
   "The search policy needs a supported evaluation; random plays any turn-based game."
+  (skip-unless (etaf-gamekit-test--openspiel-available-p))
   (let ((session (etaf-gamekit-start etaf-gamekit-test--poker)))
     (unwind-protect
         (progn
@@ -390,6 +418,7 @@
 
 (ert-deftest etaf-gamekit-godot-publishes-only-changed-frame-strips ()
   "The shared Godot publisher writes changed strips and describes them."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (let ((project (etaf-gamekit-test--frame-project))
         (canvas (make-temp-file "gamekit-strips-" t)) session)
     (unwind-protect
@@ -423,6 +452,7 @@
 
 (ert-deftest etaf-gamekit-godot-publishes-raw-rgba-frames ()
   "The shared Godot publisher writes tight RGBA8 frames, skips identical frames, and retires old files."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (let ((project (etaf-gamekit-test--frame-project))
         (canvas (make-temp-file "gamekit-rgba-" t)) session)
     (unwind-protect
@@ -471,6 +501,7 @@
 
 (ert-deftest etaf-gamekit-godot-project-controls-stream-cadence ()
   "A project's rate changes autonomous observation spacing, not its clock."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (dolist (rate '(1 60))
     (let ((directory (etaf-gamekit-test--clock-project (number-to-string rate))) session)
       (unwind-protect
@@ -497,6 +528,7 @@
 
 (ert-deftest etaf-gamekit-godot-preserves-batched-input-order ()
   "A full outstanding native command burst acknowledges every input in order."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (let ((directory (etaf-gamekit-test--clock-project "60")) session)
     (unwind-protect
         (progn
@@ -512,6 +544,7 @@
 
 (ert-deftest etaf-gamekit-godot-rejects-invalid-stream-rates ()
   "Invalid project settings fail startup and surface the actionable reason."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (dolist (rate '("0" "61" "\"fast\""))
     (let ((directory (etaf-gamekit-test--clock-project rate)) session)
       (unwind-protect
@@ -924,6 +957,7 @@
 
 (ert-deftest etaf-gamekit-godot-strips-shrink-and-directory-change ()
   "Godot strip publisher cleans obsolete strips on shrink and directory switch."
+  (skip-unless (etaf-gamekit-test--godot-available-p))
   (let ((project (etaf-gamekit-test--frame-project))
         (dir-a (make-temp-file "gamekit-shrink-a-" t))
         (dir-b (make-temp-file "gamekit-shrink-b-" t))

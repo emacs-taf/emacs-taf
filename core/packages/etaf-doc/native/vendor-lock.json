@@ -46,8 +46,18 @@
       "version": "3.2.2",
       "license": "Apache-2.0",
       "url": "https://registry.npmjs.org/mathjax-full/-/mathjax-full-3.2.2.tgz",
+      "archive_sha256": "d8f080d2e4bdfb75284aac34d5eff155002eca47798b1d4e4bde31453e653f87",
+      "esbuild_version": "0.25.0",
+      "bundled_dependencies": {
+        "mhchemparser": {
+          "version": "4.2.1",
+          "license": "Apache-2.0",
+          "url": "https://registry.npmjs.org/mhchemparser/-/mhchemparser-4.2.1.tgz",
+          "archive_sha256": "2e314f7b4ace7f24786919a65ac0b9ab07d61f64d1a962625a65569eb7cacaf7"
+        }
+      },
       "outputs_sha256": {
-        "vendor/mathjax/mathjax-tex-svg.global.js": "9da8715555528acbdc6977c20364e19f3494af4595794d83e4d13b4681f6cff0"
+        "vendor/mathjax/mathjax-tex-svg.global.js": "f17c3841d8d94521b5d4fca6e043f7e235d439bf79f1b7f76b614c8f4e4dd5e3"
       }
     }
   }

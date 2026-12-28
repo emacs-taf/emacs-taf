@@ -220,6 +220,26 @@ class TestAuditToolTest(unittest.TestCase):
             self.assertEqual(leaks.returncode, 0, leaks.stdout + leaks.stderr)
             self.assertIn("total=1 passed=1 skipped=0 failed=0 leaks=0", leaks.stdout)
 
+    def test_ignores_emacs_lazy_string_pixel_width_work_buffer(self):
+        with tempfile.TemporaryDirectory(prefix="etaf-ta-spw-") as tmp:
+            pkg = Path(tmp)
+            self._make_pkg(
+                pkg,
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(require 'ert)\n"
+                "(require 'demo-pkg)\n"
+                "(ert-deftest demo-spw ()\n"
+                "  (get-buffer-create \" *string-pixel-width*\")\n"
+                "  (should t))\n",
+                [{"name": "demo-spw", "file": "tests/demo-pkg-tests.el", "purpose": "Emacs 29 string-pixel-width buffer."}],
+            )
+            res = subprocess.run(
+                ["python3", str(TEST_AUDIT), "leaks", "--root", str(pkg)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("leaks=0", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

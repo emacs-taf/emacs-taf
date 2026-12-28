@@ -98,7 +98,27 @@ def safe_extractall(tf: tarfile.TarFile, dest: Path) -> None:
     tf.extractall(dest, members=members)
 
 
-def validate_lock(lock: dict) -> list[str]:
+def _validate_archive_entry(label: str, entry: object, archive_filename, cache: Path) -> list[str]:
+    errors = []
+    if not isinstance(entry, dict):
+        return [f"vendor-lock.json: missing dependency {label}"]
+    if not entry.get("url", "").startswith("https://"):
+        errors.append(f"vendor-lock.json: {label}: url must use HTTPS")
+    if not entry.get("version"):
+        errors.append(f"vendor-lock.json: {label}: missing version")
+    expected_arch = entry.get("archive_sha256")
+    if expected_arch and entry.get("version"):
+        cached_arch = cache / archive_filename(entry)
+        if cached_arch.is_file():
+            actual_arch = sha256_file(cached_arch)
+            if actual_arch != expected_arch:
+                errors.append(
+                    f"{cached_arch}: SHA-256 mismatch (got {actual_arch}, expected {expected_arch})"
+                )
+    return errors
+
+
+def validate_lock(lock: dict, *, check_outputs: bool = True) -> list[str]:
     errors = []
     if lock.get("schema") != 1:
         errors.append("vendor-lock.json: expected schema 1")
@@ -113,29 +133,47 @@ def validate_lock(lock: dict) -> list[str]:
     }
     for name in ("pele", "quickjs", "mathjax"):
         entry = deps.get(name)
+        errors.extend(_validate_archive_entry(name, entry, archive_names[name], cache))
         if not isinstance(entry, dict):
-            errors.append(f"vendor-lock.json: missing dependency {name}")
             continue
-        if not entry.get("url", "").startswith("https://"):
-            errors.append(f"vendor-lock.json: {name}: url must use HTTPS")
-        if not entry.get("version"):
-            errors.append(f"vendor-lock.json: {name}: missing version")
-        expected_arch = entry.get("archive_sha256")
-        if expected_arch and entry.get("version"):
-            cached_arch = cache / archive_names[name](entry)
-            if cached_arch.is_file():
-                actual_arch = sha256_file(cached_arch)
-                if actual_arch != expected_arch:
-                    errors.append(
-                        f"{cached_arch}: SHA-256 mismatch (got {actual_arch}, expected {expected_arch})"
-                    )
-        for out_rel, expected in (entry.get("outputs_sha256") or {}).items():
-            out_path = ROOT / out_rel
-            if out_path.is_file():
-                actual = sha256_file(out_path)
-                if actual != expected:
-                    errors.append(f"{out_rel}: SHA-256 mismatch (got {actual}, expected {expected})")
+        for sub_name, sub_entry in (entry.get("bundled_dependencies") or {}).items():
+            errors.extend(
+                _validate_archive_entry(
+                    f"{name}.{sub_name}",
+                    sub_entry,
+                    lambda e, sn=sub_name: f"{sn}-{e['version']}.tgz",
+                    cache,
+                )
+            )
+        if check_outputs:
+            for out_rel, expected in (entry.get("outputs_sha256") or {}).items():
+                out_path = ROOT / out_rel
+                if out_path.is_file():
+                    actual = sha256_file(out_path)
+                    if actual != expected:
+                        errors.append(f"{out_rel}: SHA-256 mismatch (got {actual}, expected {expected})")
     return errors
+
+
+def _resolve_esbuild_cmd(esbuild_ver: str) -> list[str]:
+    """Return an OS-portable argv invoking pinned esbuild (Windows `.CMD` safe)."""
+    esbuild_bin = shutil.which("esbuild")
+    if esbuild_bin:
+        try:
+            probe = subprocess.run(
+                [esbuild_bin, "--version"],
+                capture_output=True, text=True, timeout=15,
+            )
+            if probe.returncode == 0 and probe.stdout.strip() == esbuild_ver:
+                return [esbuild_bin]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    npx_bin = shutil.which("npx")
+    if npx_bin:
+        return [npx_bin, "--yes", f"esbuild@{esbuild_ver}"]
+    raise RuntimeError(
+        "Building vendor/mathjax/mathjax-tex-svg.global.js requires `esbuild` or `npx` on PATH"
+    )
 
 
 def materialize_pele(entry: dict, cache: Path) -> None:
@@ -186,39 +224,60 @@ def materialize_mathjax(entry: dict, cache: Path) -> None:
         return
     archive = download(entry["url"], cache / f"mathjax-full-{entry['version']}.tgz",
                        entry.get("archive_sha256"))
-    esbuild = shutil.which("esbuild") or shutil.which("npx")
-    if not esbuild:
-        raise RuntimeError(
-            "Building vendor/mathjax/mathjax-tex-svg.global.js requires `esbuild` or `npx` on PATH")
     esbuild_ver = entry.get("esbuild_version", "0.25.0")
+    esbuild_cmd = _resolve_esbuild_cmd(esbuild_ver)
+    bundled_archives: dict[str, tuple[dict, Path]] = {}
+    for dep_name, dep_entry in (entry.get("bundled_dependencies") or {}).items():
+        dep_arch = download(
+            dep_entry["url"],
+            cache / f"{dep_name}-{dep_entry['version']}.tgz",
+            dep_entry.get("archive_sha256"),
+        )
+        bundled_archives[dep_name] = (dep_entry, dep_arch)
     with tempfile.TemporaryDirectory(prefix="etaf-mathjax-") as tmp:
         work = Path(tmp)
         with tarfile.open(archive, "r:gz") as tf:
             safe_extractall(tf, work)
         pkg_dir = work / "package"
-        entry_file = pkg_dir / "_etaf_entry.mjs"
-        entry_file.write_text(MATHJAX_ENTRY, encoding="utf-8")
         target.parent.mkdir(parents=True, exist_ok=True)
+        for dep_name, (_dep_entry, dep_arch) in bundled_archives.items():
+            dep_work = work / f"dep-{dep_name}"
+            with tarfile.open(dep_arch, "r:gz") as tf:
+                safe_extractall(tf, dep_work)
+            dep_pkg = dep_work / "package"
+            dest_mod = pkg_dir / "node_modules" / dep_name
+            dest_mod.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(dep_pkg), str(dest_mod))
+            for lic in ("LICENSE", "LICENSE.txt"):
+                lic_src = dest_mod / lic
+                if lic_src.is_file():
+                    shutil.copy2(lic_src, target.parent / f"LICENSE.{dep_name}")
+                    break
+        entry_file = pkg_dir / "_etaf_entry.mjs"
+        with entry_file.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(MATHJAX_ENTRY)
         for meta in ("LICENSE", "package.json"):
             src = pkg_dir / meta
             if src.is_file():
                 shutil.copy2(src, target.parent / meta)
-        cmd = (["esbuild"] if shutil.which("esbuild") else ["npx", "--yes", f"esbuild@{esbuild_ver}"]) + [
-            str(entry_file),
+        cmd = esbuild_cmd + [
+            "_etaf_entry.mjs",
             "--bundle",
             "--format=iife",
             "--platform=neutral",
             "--target=es2020",
             "--minify",
-            f"--outfile={target}",
+            "--outfile=_etaf_bundle.js",
         ]
         subprocess.run(cmd, cwd=pkg_dir, check=True)
+        bundle_bytes = (pkg_dir / "_etaf_bundle.js").read_bytes().replace(b"\r\n", b"\n")
     if expected:
-        actual = sha256_file(target)
+        actual = sha256_bytes(bundle_bytes)
         if actual != expected:
             raise RuntimeError(
                 f"mathjax-tex-svg.global.js SHA-256 mismatch: got {actual}, expected {expected}"
             )
+    target.write_bytes(bundle_bytes)
 
 
 def main() -> int:
@@ -227,7 +286,7 @@ def main() -> int:
                         help="Validate vendor-lock.json and verify any materialized files")
     args = parser.parse_args()
     lock = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
-    errors = validate_lock(lock)
+    errors = validate_lock(lock, check_outputs=args.check)
     if errors:
         for err in errors:
             print(err, file=sys.stderr)
