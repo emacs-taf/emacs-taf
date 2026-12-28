@@ -457,9 +457,13 @@
 
 (etaf-define-component etaf-ext--manager-app
     (&key theme-ref tick-ref filter-ref query-ref selected-ref pane-ref
-          viewport-ref target-ref popup-p on-close)
+          viewport-ref target-ref popup-p on-close on-unmount)
   "Reactive centered-card Extension Manager root component."
-  :setup (progn (etaf-theme-provide theme-ref) nil)
+  :setup (progn
+           (etaf-theme-provide theme-ref)
+           (when (functionp on-unmount)
+             (etaf-on-unmounted on-unmount))
+           nil)
   :render
   (let* ((_tick (etaf-value tick-ref))
          (theme (etaf-value theme-ref))
@@ -544,7 +548,14 @@
 
 ;;;; Shared Session Builder & Public Entry Commands
 
-(defun etaf-ext--ui-make-session (target-runtime init-vp popup-p on-close)
+(defun etaf-ext--ui-cancel-timers (timers)
+  "Cancel each still-scheduled timer in TIMERS."
+  (dolist (tm timers)
+    (when (and (timerp tm) (memq tm timer-list))
+      (cancel-timer tm))))
+
+(defun etaf-ext--ui-make-session
+    (target-runtime init-vp popup-p on-close &optional on-unmount)
   "Create reactive refs, listeners and root View for the extension manager."
   (let* ((origin-rt (or target-runtime
                         (etaf-current-runtime)
@@ -569,19 +580,23 @@
               (etaf-set-value theme-ref (etaf-ext-theme)))))
          (cleanup
           (lambda ()
-            (setq live-p nil)
-            (remove-hook 'etaf-ext-change-functions change-listener)
-            (when (boundp 'enable-theme-functions)
-              (remove-hook 'enable-theme-functions theme-listener))
-            (when (boundp 'disable-theme-functions)
-              (remove-hook 'disable-theme-functions theme-listener))))
+            (when live-p
+              (setq live-p nil)
+              (remove-hook 'etaf-ext-change-functions change-listener)
+              (when (boundp 'enable-theme-functions)
+                (remove-hook 'enable-theme-functions theme-listener))
+              (when (boundp 'disable-theme-functions)
+                (remove-hook 'disable-theme-functions theme-listener)))))
+         (unmount-cb (when (functionp on-unmount)
+                       (lambda () (funcall on-unmount cleanup))))
          (view (etaf-view
                 (etaf-ext--manager-app
                  :theme-ref theme-ref :tick-ref tick-ref
                  :filter-ref filter-ref :query-ref query-ref
                  :selected-ref selected-ref :pane-ref pane-ref
                  :viewport-ref viewport-ref :target-ref target-ref
-                 :popup-p popup-p :on-close on-close))))
+                 :popup-p popup-p :on-close on-close
+                 :on-unmount unmount-cb))))
     (add-hook 'etaf-ext-change-functions change-listener)
     (when (boundp 'enable-theme-functions)
       (add-hook 'enable-theme-functions theme-listener))
@@ -606,22 +621,39 @@ per-page Pure Mode, attach/detach and per-app policies apply to that page."
                     (etaf-app-close buf-ref)))))
          (theme-ref (plist-get sess :theme-ref))
          (viewport-ref (plist-get sess :viewport-ref))
-         (cleanup (plist-get sess :cleanup)))
-    (setq buf-ref
-          (etaf-app-open
-           etaf-ext--manage-buffer-name
-           (plist-get sess :view)
-           :mode-line t
-           :meta '(:app etaf-ext-manager :kind tool :title "ETAF 扩展中心")
-           :background (lambda () (plist-get (etaf-value theme-ref) :ext-canvas))
-           :foreground (lambda () (plist-get (etaf-value theme-ref) :ext-fg))
-           :on-fit (lambda (win)
-                     (when (window-live-p win)
-                       (let ((vp (etaf-ext--ui-viewport-metrics win)))
-                         (unless (equal vp (etaf-value viewport-ref))
-                           (etaf-set-value viewport-ref vp)))))
-           :on-close cleanup))
-    buf-ref))
+         (cleanup (plist-get sess :cleanup))
+         (refit-timers nil)
+         (timers-before (copy-sequence timer-list))
+         (opened nil))
+    (unwind-protect
+        (progn
+          (setq buf-ref
+                (etaf-app-open
+                 etaf-ext--manage-buffer-name
+                 (plist-get sess :view)
+                 :mode-line t
+                 :meta '(:app etaf-ext-manager :kind tool :title "ETAF 扩展中心")
+                 :background (lambda ()
+                               (plist-get (etaf-value theme-ref) :ext-canvas))
+                 :foreground (lambda ()
+                               (plist-get (etaf-value theme-ref) :ext-fg))
+                 :on-fit (lambda (win)
+                           (when (window-live-p win)
+                             (let ((vp (etaf-ext--ui-viewport-metrics win)))
+                               (unless (equal vp (etaf-value viewport-ref))
+                                 (etaf-set-value viewport-ref vp)))))
+                 :on-close (lambda ()
+                             (etaf-ext--ui-cancel-timers refit-timers)
+                             (setq refit-timers nil)
+                             (funcall cleanup))))
+          (setq refit-timers
+                (cl-set-difference timer-list timers-before :test #'eq)
+                opened t)
+          buf-ref)
+      (unless opened
+        (etaf-ext--ui-cancel-timers
+         (cl-set-difference timer-list timers-before :test #'eq))
+        (funcall cleanup)))))
 
 (defun etaf-ext--manage-popup-close ()
   "Close the floating Extension Manager posframe if open."
@@ -637,6 +669,12 @@ per-page Pure Mode, attach/detach and per-app policies apply to that page."
         (condition-case nil
             (etaf-posframe-hide panel)
           (etaf-runtime-error nil))))))
+
+(defun etaf-ext--manage-popup-on-unmount (cleanup)
+  "Handle external posframe dismissal by clearing popup state and hooks."
+  (when (eq (plist-get etaf-ext--manage-popup-state :cleanup) cleanup)
+    (setq etaf-ext--manage-popup-state nil))
+  (funcall cleanup))
 
 (defun etaf-ext-manage-popup (&optional target-runtime)
   "Toggle the interactive ETAF Extension Manager in a centered floating posframe.
@@ -660,19 +698,30 @@ is unavailable."
                (eff-h (max 20 (floor (* ph 0.84))))
                (sess (etaf-ext--ui-make-session
                       target-runtime (list pw ph eff-h) t
-                      #'etaf-ext--manage-popup-close))
-               (panel (etaf-posframe-show
-                       (plist-get sess :view)
-                       :key 'etaf-ext-manage-popup
-                       :title "ETAF 扩展中心"
-                       :at 'frame-center
-                       :width pw :height ph
-                       :draggable t :resizable t
-                       :focusable t :focus-on-open t
-                       :theme 'auto)))
-          (setq etaf-ext--manage-popup-state
-                (list :panel panel :cleanup (plist-get sess :cleanup)))
-          panel)))))
+                      #'etaf-ext--manage-popup-close
+                      #'etaf-ext--manage-popup-on-unmount))
+               (cleanup (plist-get sess :cleanup))
+               (opened nil)
+               (panel nil))
+          (unwind-protect
+              (progn
+                (setq panel (etaf-posframe-show
+                             (plist-get sess :view)
+                             :key 'etaf-ext-manage-popup
+                             :title "ETAF 扩展中心"
+                             :at 'frame-center
+                             :width pw :height ph
+                             :draggable t :resizable t
+                             :focusable t :focus-on-open t
+                             :on-escape (lambda (_p)
+                                          (etaf-ext--manage-popup-close))
+                             :theme 'auto)
+                      etaf-ext--manage-popup-state
+                      (list :panel panel :cleanup cleanup)
+                      opened t)
+                panel)
+            (unless opened
+              (funcall cleanup))))))))
 
 (setq etaf-ext--open-manager-fn #'etaf-ext-manage
       etaf-ext--open-manager-popup-fn #'etaf-ext-manage-popup)

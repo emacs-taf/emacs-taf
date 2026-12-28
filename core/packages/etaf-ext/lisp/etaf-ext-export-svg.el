@@ -378,6 +378,7 @@ STYLE supplies foreground fallback; RCTX holds page/theme render context."
   (let ((disp (plist-get run :display)))
     (when-let* ((pair (etaf-ext-export--image-bytes disp)))
       (let* ((ih (plist-get run :h))
+             (slice-px (plist-get run :slice-px))
              (img-ascent (plist-get disp :ascent))
              (ascent-ratio (/ (plist-get rctx :base-ascent)
                               (max 1.0 (plist-get rctx :base-lh))))
@@ -390,15 +391,39 @@ STYLE supplies foreground fallback; RCTX holds page/theme render context."
                              (- (+ ly (* lh ascent-ratio))
                                 (* ih (/ (float img-ascent) 100.0))))))
                   (t ly)))
-             (seq (1+ (plist-get rctx :svg-seq))))
+             (seq (1+ (plist-get rctx :svg-seq)))
+             (sub-slice-p
+              (and slice-px
+                   (let ((sx (nth 0 slice-px)) (sy (nth 1 slice-px))
+                         (sw (nth 2 slice-px)) (sh (nth 3 slice-px))
+                         (fw (nth 4 slice-px)) (fh (nth 5 slice-px)))
+                     (and (> fw 0.0) (> fh 0.0)
+                          (or (> sx 0.5) (> sy 0.5)
+                              (< sw (- fw 0.5)) (< sh (- fh 0.5))))))))
         (plist-put rctx :svg-seq seq)
-        (if (eq (car pair) 'svg)
-            (etaf-ext-export--embed-inline-svg
-             (cdr pair) rx iy rw ih
-             (format "p%d_i%d_" (plist-get rctx :page-idx) seq)
-             (plist-get rctx :theme) (plist-get rctx :orig-bg)
-             (plist-get style :fg))
-          (etaf-ext-export--embed-raster (car pair) (cdr pair) rx iy rw ih))))))
+        (if sub-slice-p
+            (let* ((sx (nth 0 slice-px)) (sy (nth 1 slice-px))
+                   (sw (nth 2 slice-px)) (sh (nth 3 slice-px))
+                   (fw (nth 4 slice-px)) (fh (nth 5 slice-px))
+                   (inner
+                    (if (eq (car pair) 'svg)
+                        (etaf-ext-export--embed-inline-svg
+                         (cdr pair) 0.0 0.0 fw fh
+                         (format "p%d_i%d_" (plist-get rctx :page-idx) seq)
+                         (plist-get rctx :theme) (plist-get rctx :orig-bg)
+                         (plist-get style :fg))
+                      (etaf-ext-export--embed-raster
+                       (car pair) (cdr pair) 0.0 0.0 fw fh))))
+              (format "<svg x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\" viewBox=\"%.2f %.2f %.2f %.2f\" preserveAspectRatio=\"none\" overflow=\"hidden\">%s</svg>"
+                      rx iy rw ih sx sy sw sh inner))
+          (if (eq (car pair) 'svg)
+              (etaf-ext-export--embed-inline-svg
+               (cdr pair) rx iy rw ih
+               (format "p%d_i%d_" (plist-get rctx :page-idx) seq)
+               (plist-get rctx :theme) (plist-get rctx :orig-bg)
+               (plist-get style :fg))
+            (etaf-ext-export--embed-raster
+             (car pair) (cdr pair) rx iy rw ih)))))))
 
 (defun etaf-ext-export--emit-text-run (run rx ly lh style rctx)
   "Emit `<text>' SVG fragment for text RUN at (RX, LY, LH) using STYLE and RCTX."
@@ -491,7 +516,8 @@ STYLE supplies foreground fallback; RCTX holds page/theme render context."
             (push (if (eq (plist-get img :type) 'svg)
                       (etaf-ext-export--embed-inline-svg
                        (plist-get img :bytes) rx ry rw ih
-                       (format "p%d_m%d_" page-idx seq) theme orig-bg)
+                       (format "p%d_m%d_" page-idx seq) theme orig-bg
+                       (plist-get rctx :canvas-fg))
                     (etaf-ext-export--embed-raster
                      (plist-get img :type) (plist-get img :bytes) rx ry rw ih))
                   img-elems)))))
@@ -520,6 +546,7 @@ TOTAL-PAGES and PAGE-NUMBERS control the optional centered page footer."
          (rctx (list :min-x (plist-get snapshot :min-x)
                      :content-w content-w
                      :canvas-bg canvas-bg
+                     :canvas-fg canvas-fg
                      :orig-bg (plist-get snapshot :orig-bg)
                      :theme (plist-get snapshot :theme)
                      :base-lh (plist-get metrics :lh)

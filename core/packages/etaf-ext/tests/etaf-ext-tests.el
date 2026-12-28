@@ -249,11 +249,22 @@
                                  (list (etaf-node 'text nil '("Primary content paragraph."))))
                       '(:viewport-width 480 :viewport-height 20
                                         :meta (:app iso-app :kind document))))
-            (let* ((c1 (etaf-ext-attach 'test-healthy rt))
-                   (c2 (etaf-ext-attach 'test-flaky rt))
-                   (t1 (etaf-ext-tree c1))
-                   (t2 (etaf-ext-tree c2)))
-              (should (eq t1 t2)))
+            (let* ((tree-calls 0)
+                   (orig-host-tree (symbol-function 'etaf-runtime-host-tree)))
+              (cl-letf (((symbol-function 'etaf-runtime-host-tree)
+                         (lambda (&rest args)
+                           (cl-incf tree-calls)
+                           (apply orig-host-tree args))))
+                (let* ((c1 (etaf-ext-attach 'test-healthy rt))
+                       (c2 (etaf-ext-attach 'test-flaky rt))
+                       (t1 (etaf-ext-tree c1))
+                       (t2 (etaf-ext-tree c2)))
+                  (should (equal t1 t2))
+                  (should-not (eq t1 t2))
+                  (should (<= tree-calls 1))
+                  ;; Mutating t1 must not corrupt cached tree seen by t2.
+                  (setcar t1 'mutated)
+                  (should (equal (etaf-ext-tree c2) t2)))))
             (should (string-search "[HEALTHY-NOTE]" (etaf-ext-test--buf-text rt)))
             (dotimes (_ 3)
               (etaf-ext-run-command 'test-flaky 'boom rt))
@@ -483,9 +494,14 @@
                           :fn (lambda (_ctx) (push 'printing-skip hits)))
                     (list 'hints-like
                           :subkey "f"
+                          :suggested-key "C-c C-y"
+                          :label "Safe Key"
+                          :fn (lambda (_ctx) (push 'hints-like hits)))
+                    (list 'global-mf
+                          :subkey "w"
                           :suggested-key "M-f"
-                          :label "Safe M-f"
-                          :fn (lambda (_ctx) (push 'hints-like hits)))))
+                          :label "Global M-f Conflict"
+                          :fn (lambda (_ctx) (push 'global-mf hits)))))
             (etaf-ext-define test-key-b
               :name "Key Ext B"
               :activation 'on-command
@@ -495,8 +511,8 @@
               :commands
               (list (list 'dup-sugg
                           :subkey "b"
-                          :suggested-key "M-f"
-                          :label "Lower Priority M-f"
+                          :suggested-key "C-c C-y"
+                          :label "Lower Priority Key"
                           :fn (lambda (_ctx) (push 'dup-sugg hits)))))
             (setq rt (etaf-ext-test--mount
                       buf
@@ -504,12 +520,13 @@
                                  (list (etaf-node 'text nil '("Key firewall test."))))
                       '(:viewport-width 400 :viewport-height 14
                                         :meta (:app key-app :kind document))))
-            ;; Verify global-prefix collision, printing-char guard, and sibling priority.
+            ;; Verify global-prefix collision, global-key (M-f), printing-char guard, and sibling priority.
             (let* ((bs-a (etaf-ext-command-bindings rt 'test-key-a))
                    (bs-b (etaf-ext-command-bindings rt 'test-key-b))
                    (r-pfx (cl-find 'conflict-pfx bs-a :key (lambda (r) (plist-get r :cmd-id))))
                    (r-prt (cl-find 'printing-skip bs-a :key (lambda (r) (plist-get r :cmd-id))))
                    (r-mf  (cl-find 'hints-like bs-a :key (lambda (r) (plist-get r :cmd-id))))
+                   (r-gmf (cl-find 'global-mf bs-a :key (lambda (r) (plist-get r :cmd-id))))
                    (r-dup (cl-find 'dup-sugg bs-b :key (lambda (r) (plist-get r :cmd-id)))))
               (should (eq (plist-get r-pfx :status) 'conflict))
               (should (eq (plist-get (plist-get r-pfx :conflict) :kind) 'global-prefix))
@@ -517,27 +534,27 @@
               (should (equal (plist-get r-pfx :dispatch-key) "C-c C-e x p"))
               (should (eq (plist-get r-prt :status) 'conflict))
               (should (eq (plist-get (plist-get r-prt :conflict) :kind) 'printing-key))
+              (should (eq (plist-get r-gmf :status) 'conflict))
+              (should (eq (plist-get (plist-get r-gmf :conflict) :kind) 'global-key))
               (should (eq (plist-get r-mf :status) 'active))
-              (should (equal (plist-get r-mf :effective-key) "M-f"))
-              ;; Higher-priority ext A wins M-f; lower-priority ext B is skipped cleanly.
+              (should (equal (plist-get r-mf :effective-key) "C-c C-y"))
+              ;; Higher-priority ext A wins C-c C-y; lower-priority ext B is skipped cleanly.
               (should (eq (plist-get r-dup :status) 'conflict))
               (should (eq (plist-get (plist-get r-dup :conflict) :kind) 'extension))
               ;; Both extensions asked for :prefix-hint "x"; B gets a distinct fallback letter.
               (should (equal (plist-get r-pfx :prefix-key) "x"))
               (should-not (equal (plist-get r-dup :prefix-key) "x")))
-            ;; User custom M-f in global-map blocks suggested M-f too.
-            (define-key global-map (kbd "M-f") #'forward-sexp)
-            (let* ((conflict (etaf-ext-check-key-conflict "M-f" rt 'test-key-a 'hints-like)))
+            ;; Standard Emacs global-map M-f conflicts under safe policy (no hardcoded exemption).
+            (let* ((conflict (etaf-ext-check-key-conflict "M-f" rt 'test-key-a 'global-mf)))
               (should conflict)
               (should (eq (plist-get conflict :kind) 'global-key)))
-            (define-key global-map (kbd "M-f") saved-mf)
             ;; Unified two-step prefix dispatch executes without any hardcoded C-c <letter>.
             (save-window-excursion
               (set-window-buffer (selected-window) buf)
               (with-current-buffer buf
                 (execute-kbd-macro (kbd "C-c C-e x p"))))
             (should (equal hits '(conflict-pfx)))
-            ;; Persisted user overrides: reserved key rejected, :unbound suppresses M-f,
+            ;; Persisted user overrides: reserved key rejected, :unbound suppresses C-c C-y,
             ;; explicit user key takes precedence over higher-priority suggested key.
             (should-error (etaf-ext-set-key 'test-key-a 'hints-like "?") :type 'etaf-ext-error)
             (etaf-ext-set-key 'test-key-a 'hints-like :unbound)
@@ -548,9 +565,9 @@
                                    :key (lambda (r) (plist-get r :cmd-id)))))
               (should (eq (plist-get r-mf :status) 'unbound))
               (should-not (plist-get r-mf :effective-key))
-              ;; Once A releases M-f, B's suggested M-f automatically activates.
+              ;; Once A releases C-c C-y, B's suggested C-c C-y automatically activates.
               (should (eq (plist-get r-dup :status) 'active))
-              (should (equal (plist-get r-dup :effective-key) "M-f")))
+              (should (equal (plist-get r-dup :effective-key) "C-c C-y")))
             (etaf-ext-set-key 'test-key-a 'conflict-pfx "C-c C-u")
             (should (equal (etaf-ext-key-override 'test-key-a 'conflict-pfx) "C-c C-u"))
             (save-window-excursion
@@ -561,7 +578,14 @@
             (etaf-ext-reset-key 'test-key-a 'conflict-pfx)
             (etaf-ext-reset-key 'test-key-a 'hints-like)
             (should-not (etaf-ext-key-override 'test-key-a 'conflict-pfx))
-            ;; Policy `prefix-only' suppresses suggested M-f while keeping `C-c C-e'.
+            ;; Disabling A immediately unblocks B's C-c C-y on mounted Runtime.
+            (etaf-ext-disable 'test-key-a)
+            (let* ((r-dup (cl-find 'dup-sugg (etaf-ext-command-bindings rt 'test-key-b)
+                                   :key (lambda (r) (plist-get r :cmd-id)))))
+              (should (eq (plist-get r-dup :status) 'active))
+              (should (equal (plist-get r-dup :effective-key) "C-c C-y")))
+            (etaf-ext-enable 'test-key-a)
+            ;; Policy `prefix-only' suppresses suggested C-c C-y while keeping `C-c C-e'.
             (let ((etaf-ext-keybinding-policy 'prefix-only))
               (etaf-ext-sync rt)
               (let* ((r-mf (cl-find 'hints-like (etaf-ext-command-bindings rt 'test-key-a)
@@ -574,7 +598,7 @@
               (cl-letf (((symbol-function 'completing-read)
                          (lambda (_prompt collection &rest _)
                            (setq offered (all-completions "" collection))
-                           (cl-find-if (lambda (s) (string-match-p "Safe M-f" s)) offered))))
+                           (cl-find-if (lambda (s) (string-match-p "Safe Key" s)) offered))))
                 (etaf-palette rt))
               (should (cl-some (lambda (s) (string-prefix-p "[扩展] " s)) offered))
               (should (eq (car hits) 'hints-like))))
@@ -630,6 +654,146 @@
         (etaf-notify-clear)
         (when (and rt (etaf-runtime-mounted-p rt)) (etaf-unmount rt))
         (when (buffer-live-p buf) (kill-buffer buf))))))
+
+;;;; 8. Lifecycle hardening: re-entrancy, per-phase breaker, policy & explicit keys
+
+(ert-deftest etaf-ext-reentrant-detach-per-phase-breaker-and-reregister ()
+  (etaf-ext-test--with-env _db
+    (let* ((buf (generate-new-buffer " *etaf-ext-harden*"))
+           (buf2 (generate-new-buffer " *etaf-ext-harden-2*"))
+           (val-ref (etaf-ref 0))
+           (detach-calls 0)
+           (attach-version 0)
+           (rt nil)
+           (rt2 nil))
+      (unwind-protect
+          (progn
+            ;; System namespace ID is reserved.
+            (should-error (etaf-ext-register 'etaf-ext--system :name "evil")
+                          :type 'etaf-ext-error)
+            ;; Detach error tripping circuit breaker must NOT double-call on-detach.
+            (let ((etaf-ext-circuit-breaker-threshold 1))
+              (etaf-ext-define test-reent-detach
+                :activation 'on-command
+                :on-detach (lambda (_ctx)
+                             (cl-incf detach-calls)
+                             (error "detach boom")))
+              (setq rt (etaf-ext-test--mount
+                        buf
+                        (etaf-view (text (expr (format "v=%d" (etaf-value val-ref)))))
+                        '(:viewport-width 320 :viewport-height 12
+                                          :meta (:app harden-app :kind document))))
+              (should (etaf-ext-attach 'test-reent-detach rt))
+              (etaf-ext-detach 'test-reent-detach rt)
+              (should (= detach-calls 1))
+              (should (etaf-ext-suspended-p 'test-reent-detach)))
+            ;; Failing on-attach detaches cleanly and returns nil.
+            (etaf-ext-define test-fail-attach
+              :activation 'on-command
+              :on-attach (lambda (_ctx) (error "attach failed")))
+            (should-not (etaf-ext-attach 'test-fail-attach rt))
+            (should-not (etaf-ext-context 'test-fail-attach rt))
+            (should (= (length (etaf-ext-errors 'test-fail-attach)) 1))
+            ;; Per-phase consecutive failure tracking: unrelated command success
+            ;; must not reset commit failure streak.
+            (etaf-ext-define test-phase-cb
+              :activation 'on-command
+              :debounce 0
+              :on-commit (lambda (_ctx) (error "commit boom"))
+              :commands (list (list 'ok :label "OK" :fn (lambda (_ctx) 'ok))))
+            (should (etaf-ext-attach 'test-phase-cb rt))
+            (dotimes (i 3)
+              (etaf-set-value val-ref (1+ i))
+              (unless (etaf-ext-suspended-p 'test-phase-cb)
+                (etaf-ext-run-command 'test-phase-cb 'ok rt)))
+            (should (etaf-ext-suspended-p 'test-phase-cb))
+            ;; Predicate & badge errors recorded in diagnostics.
+            (let ((etaf-ext-circuit-breaker-threshold 10))
+              (etaf-ext-define test-diag-ext
+                :activation 'on-command
+                :matches (list :apps t
+                               :predicate (lambda (&rest _) (error "pred fail")))
+                :badge (lambda (_ctx) (error "badge fail")))
+              (should-not (etaf-ext-match-p 'test-diag-ext rt))
+              (should (cl-some (lambda (e) (eq (plist-get e :phase) 'predicate))
+                               (etaf-ext-errors 'test-diag-ext)))
+              (should (etaf-ext-attach 'test-diag-ext rt))
+              (should (cl-some (lambda (e) (eq (plist-get e :phase) 'badge))
+                               (etaf-ext-errors 'test-diag-ext))))
+            ;; Re-registering refreshes active context with updated callbacks & perms.
+            (etaf-ext-define test-rereg
+              :activation 'on-match
+              :matches '(:apps (harden-app))
+              :permissions '()
+              :on-attach (lambda (_ctx) (setq attach-version 1)))
+            (should (= attach-version 1))
+            (should-error (etaf-ext-tree (etaf-ext-context 'test-rereg rt))
+                          :type 'etaf-ext-permission-error)
+            (etaf-ext-define test-rereg
+              :activation 'on-match
+              :matches '(:apps (harden-app))
+              :permissions '(read-tree)
+              :on-attach (lambda (_ctx) (setq attach-version 2)))
+            (should (= attach-version 2))
+            (should (etaf-ext-tree (etaf-ext-context 'test-rereg rt)))
+            ;; Enforce per-app deny & pure mode in open-popup and run-command,
+            ;; and keep popups isolated across two runtimes.
+            (etaf-ext-define test-pop-iso
+              :activation 'on-command
+              :permissions '(popup keys)
+              :commands (list (list 'ping :label "Ping" :fn (lambda (_ctx) 'ok)))
+              :popup (lambda (_ctx) (etaf-node 'text nil '("Popup Body"))))
+            (setq rt2 (etaf-ext-test--mount
+                       buf2 (etaf-node 'text nil '("Second RT"))
+                       '(:viewport-width 320 :viewport-height 12
+                                         :meta (:app harden-app-2 :kind document))))
+            (let ((p1 (etaf-ext-open-popup 'test-pop-iso rt))
+                  (p2 (etaf-ext-open-popup 'test-pop-iso rt2)))
+              (should (buffer-live-p p1))
+              (should (buffer-live-p p2))
+              (should-not (eq p1 p2))
+              (etaf-ext-hide-popup (etaf-ext-context 'test-pop-iso rt))
+              (should-not (buffer-live-p p1))
+              (should (buffer-live-p p2))
+              (etaf-ext-hide-popup (etaf-ext-context 'test-pop-iso rt2)))
+            (etaf-ext-set-app-policy 'test-pop-iso 'harden-app 'deny)
+            (should-error (etaf-ext-run-command 'test-pop-iso 'ping rt) :type 'user-error)
+            (should-error (etaf-ext-open-popup 'test-pop-iso rt) :type 'user-error)
+            (etaf-ext-set-app-policy 'test-pop-iso 'harden-app nil)
+            ;; Explicit attach syncs keys & palette even when global etaf-ext-mode is nil.
+            (etaf-ext-mode -1)
+            (let ((ran nil))
+              (etaf-ext-define test-explicit-keys
+                :activation 'on-command
+                :permissions '(keys)
+                :commands (list (list 'go :subkey "g" :suggested-key "C-c C-y"
+                                      :label "Explicit Go"
+                                      :fn (lambda (_ctx) (setq ran t)))))
+              (should (etaf-ext-attach 'test-explicit-keys rt))
+              (let* ((hdata (etaf-help-data rt))
+                     (ext-group (cl-find 'extension (plist-get hdata :groups)
+                                         :key (lambda (g) (plist-get g :kind)))))
+                (should ext-group)
+                (should (cl-some (lambda (e) (equal (plist-get e :key) "C-c C-y"))
+                                 (plist-get ext-group :entries))))
+              (save-window-excursion
+                (set-window-buffer (selected-window) buf)
+                (with-current-buffer buf
+                  (execute-kbd-macro (kbd "C-c C-y"))))
+              (should ran)
+              (etaf-ext-detach 'test-explicit-keys rt)
+              (let* ((hdata (etaf-help-data rt))
+                     (ext-group (cl-find 'extension (plist-get hdata :groups)
+                                         :key (lambda (g) (plist-get g :kind)))))
+                (should-not ext-group))))
+        (dolist (id '(test-reent-detach test-fail-attach test-phase-cb
+                                        test-diag-ext test-rereg test-pop-iso
+                                        test-explicit-keys))
+          (etaf-ext-unregister id))
+        (when (and rt (etaf-runtime-mounted-p rt)) (etaf-unmount rt))
+        (when (and rt2 (etaf-runtime-mounted-p rt2)) (etaf-unmount rt2))
+        (when (buffer-live-p buf) (kill-buffer buf))
+        (when (buffer-live-p buf2) (kill-buffer buf2))))))
 
 (provide 'etaf-ext-tests)
 ;;; etaf-ext-tests.el ends here

@@ -251,49 +251,124 @@ least 4.5:1 WCAG AA contrast over BG-LIGHT."
       (etaf-ext-export--remap-bg-light raw canvas-hex))
      (t raw))))
 
+(defconst etaf-ext-export--svg-color-re
+  (concat
+   "\\b\\(fill\\|stroke\\|color\\)\\([ \t]*[:=][ \t]*[\"']?\\)"
+   "\\(#[0-9a-fA-F]\\{6\\}\\b\\|#[0-9a-fA-F]\\{3\\}\\b"
+   "\\|rgb([ \t]*[0-9]+[ \t]*,[ \t]*[0-9]+[ \t]*,[ \t]*[0-9]+[ \t]*)"
+   "\\|\\(?:white\\|black\\|gray\\|grey\\|silver\\|lightgray\\|lightgrey"
+   "\\|darkgray\\|darkgrey\\|dimgray\\|dimgrey\\|gainsboro\\|whitesmoke\\)\\b\\)")
+  "Regexp matching SVG color attributes and CSS declarations.")
+
+(defun etaf-ext-export--remap-svg-fragment (fragment canvas-hex)
+  "Remap color attributes or CSS rules inside SVG FRAGMENT against CANVAS-HEX."
+  (let ((case-fold-search t))
+    (replace-regexp-in-string
+     etaf-ext-export--svg-color-re
+     (lambda (match)
+       (let* ((prop (downcase (match-string 1 match)))
+              (sep (match-string 2 match))
+              (tok (match-string 3 match))
+              (mapped (save-match-data
+                        (etaf-ext-export--remap-svg-token prop tok canvas-hex))))
+         (concat prop sep (or mapped tok))))
+     fragment t t)))
+
+(defun etaf-ext-export--svg-style-open-p (tag)
+  "Return non-nil when TAG is a non-self-closing opening `<style>' tag."
+  (let ((case-fold-search t))
+    (and (string-match-p "\\`<style\\(?:[ \t\n\r>]\\)" tag)
+         (not (string-suffix-p "/>" tag)))))
+
+(defun etaf-ext-export--remap-svg-style-body (svg-text pos canvas-hex)
+  "Remap CSS inside a `<style>' block in SVG-TEXT from POS.
+Return `(NEXT-POS . FRAGMENTS)' where FRAGMENTS are pushed in order."
+  (let* ((case-fold-search t)
+         (close (string-match "</style[ \t\n\r]*>" svg-text pos)))
+    (if (null close)
+        (cons (length svg-text)
+              (list (etaf-ext-export--remap-svg-fragment
+                     (substring svg-text pos) canvas-hex)))
+      (let ((cend (match-end 0)))
+        (cons cend
+              (list (etaf-ext-export--remap-svg-fragment
+                     (substring svg-text pos close) canvas-hex)
+                    (substring svg-text close cend)))))))
+
+(defun etaf-ext-export--remap-svg-at-lt (svg-text lt canvas-hex)
+  "Process one XML tag/comment/CDATA/style block starting at LT in SVG-TEXT.
+Return `(NEXT-POS . FRAGMENTS)'."
+  (let ((len (length svg-text)))
+    (cond
+     ((string-prefix-p "<!--" (substring svg-text lt (min len (+ lt 4))))
+      (let* ((end (string-search "-->" svg-text (+ lt 4)))
+             (next (if end (+ end 3) len)))
+        (cons next (list (substring svg-text lt next)))))
+     ((string-prefix-p "<![CDATA[" (substring svg-text lt (min len (+ lt 9))))
+      (let* ((end (string-search "]]>" svg-text (+ lt 9)))
+             (next (if end (+ end 3) len)))
+        (cons next (list (substring svg-text lt next)))))
+     (t
+      (let ((gt (string-search ">" svg-text lt)))
+        (if (null gt)
+            (cons len (list (substring svg-text lt)))
+          (let* ((tag (substring svg-text lt (1+ gt)))
+                 (mapped-tag (etaf-ext-export--remap-svg-fragment tag canvas-hex))
+                 (next (1+ gt)))
+            (if (etaf-ext-export--svg-style-open-p tag)
+                (let ((step (etaf-ext-export--remap-svg-style-body
+                             svg-text next canvas-hex)))
+                  (cons (car step) (cons mapped-tag (cdr step))))
+              (cons next (list mapped-tag))))))))))
+
 (defun etaf-ext-export--remap-svg-light (svg-text canvas-hex)
   "Adapt dark-themed colors inside SVG-TEXT for crisp light-paper printing.
-Handles `#rrggbb', `#rgb', `rgb(r,g,b)' and common CSS neutral color names."
+Remaps XML tag attributes and `<style>' blocks while leaving text node content
+\(such as `<text>...</text>') untouched."
   (if (not (and (stringp svg-text) (etaf-ext-export--dark-p canvas-hex)))
       svg-text
-    (let ((case-fold-search t))
-      (replace-regexp-in-string
-       "\\b\\(fill\\|stroke\\|color\\)\\([ \t]*[:=][ \t]*[\"']?\\)\\(#[0-9a-fA-F]\\{6\\}\\|#[0-9a-fA-F]\\{3\\}\\|rgb([ \t]*[0-9]+[ \t]*,[ \t]*[0-9]+[ \t]*,[ \t]*[0-9]+[ \t]*)\\|white\\|black\\|gray\\|grey\\|silver\\|lightgray\\|lightgrey\\|darkgray\\|darkgrey\\|dimgray\\|dimgrey\\|gainsboro\\|whitesmoke\\)\\b"
-       (lambda (match)
-         (let* ((prop (downcase (match-string 1 match)))
-                (sep (match-string 2 match))
-                (tok (match-string 3 match))
-                (mapped (save-match-data
-                          (etaf-ext-export--remap-svg-token prop tok canvas-hex))))
-           (concat prop sep (or mapped tok))))
-       svg-text t t))))
+    (let ((pos 0) (len (length svg-text)) (parts nil))
+      (while (< pos len)
+        (let ((lt (string-search "<" svg-text pos)))
+          (if (null lt)
+              (progn (push (substring svg-text pos) parts) (setq pos len))
+            (when (> lt pos)
+              (push (substring svg-text pos lt) parts))
+            (let ((step (etaf-ext-export--remap-svg-at-lt
+                         svg-text lt canvas-hex)))
+              (dolist (frag (cdr step)) (push frag parts))
+              (setq pos (car step))))))
+      (apply #'concat (nreverse parts)))))
 
 ;;;; Face Resolution & Theme Mapping
 
-(defun etaf-ext-export--flatten-face (face-spec)
-  "Flatten FACE-SPEC into an ordered list of face attribute plists."
+(defun etaf-ext-export--flatten-face (face-spec &optional frame seen)
+  "Flatten FACE-SPEC on FRAME into an ordered list of face attribute plists.
+SEEN tracks visited face symbols to break `:inherit' cycles."
   (cond
    ((null face-spec) nil)
    ((symbolp face-spec)
-    (when (facep face-spec)
-      (let ((attrs nil)
-            (inh (face-attribute face-spec :inherit nil nil)))
+    (when (and (facep face-spec) (not (memq face-spec seen)))
+      (let ((next-seen (cons face-spec seen))
+            (attrs nil)
+            (inh (face-attribute face-spec :inherit frame nil)))
         (dolist (k '(:foreground :background :weight :slant :height
                                  :underline :overline :strike-through
                                  :box :extend :family))
-          (let ((v (face-attribute face-spec k nil nil)))
+          (let ((v (face-attribute face-spec k frame nil)))
             (unless (eq v 'unspecified)
               (setq attrs (plist-put attrs k v)))))
         (append (and attrs (list attrs))
                 (when (and inh (not (eq inh 'unspecified)))
-                  (etaf-ext-export--flatten-face inh))))))
+                  (etaf-ext-export--flatten-face inh frame next-seen))))))
    ((and (consp face-spec) (keywordp (car face-spec)))
     (let ((inh (plist-get face-spec :inherit)))
       (append (list face-spec)
               (when (and inh (not (eq inh 'unspecified)))
-                (etaf-ext-export--flatten-face inh)))))
+                (etaf-ext-export--flatten-face inh frame seen)))))
    ((listp face-spec)
-    (cl-mapcan #'etaf-ext-export--flatten-face face-spec))
+    (cl-mapcan (lambda (f) (etaf-ext-export--flatten-face f frame seen))
+               face-spec))
    (t nil)))
 
 (defun etaf-ext-export--deco-color (spec eff-fg &optional allow-fg-sym)
@@ -308,13 +383,14 @@ Handles `#rrggbb', `#rgb', `rgb(r,g,b)' and common CSS neutral color names."
         (or (etaf-ext-export--color-hex c) eff-fg))))
    (t nil)))
 
-(defun etaf-ext-export--resolve-face (face-spec canvas-bg canvas-fg base-height)
-  "Resolve FACE-SPEC into a style plist against CANVAS-BG and CANVAS-FG.
+(defun etaf-ext-export--resolve-face (face-spec canvas-bg canvas-fg base-height
+                                                &optional frame)
+  "Resolve FACE-SPEC on FRAME into a style plist against CANVAS-BG/CANVAS-FG.
 BASE-HEIGHT is the default face height in 1/10 pt."
   (let ((fg nil) (bg nil) (weight nil) (slant nil) (scale 1.0) (height-seen nil)
-        (underline nil) (overline nil) (strike nil) (box nil) (extend nil)
-        (family nil))
-    (dolist (pl (etaf-ext-export--flatten-face face-spec))
+        (underline nil) (overline nil) (strike nil) (box nil)
+        (extend nil) (extend-seen nil) (family nil))
+    (dolist (pl (etaf-ext-export--flatten-face face-spec frame))
       (when (and (null fg) (plist-member pl :foreground))
         (setq fg (etaf-ext-export--color-hex (plist-get pl :foreground))))
       (when (and (null bg) (plist-member pl :background))
@@ -344,8 +420,11 @@ BASE-HEIGHT is the default face height in 1/10 pt."
       (when (and (null box) (plist-member pl :box))
         (let ((bx (plist-get pl :box)))
           (unless (or (null bx) (eq bx 'unspecified)) (setq box bx))))
-      (when (and (null extend) (plist-member pl :extend))
-        (setq extend t))
+      (when (and (not extend-seen) (plist-member pl :extend))
+        (let ((ex (plist-get pl :extend)))
+          (unless (eq ex 'unspecified)
+            (setq extend (and ex t)
+                  extend-seen t))))
       (when (and (null family) (stringp (plist-get pl :family)))
         (setq family (plist-get pl :family))))
     (let* ((eff-fg (or fg canvas-fg))

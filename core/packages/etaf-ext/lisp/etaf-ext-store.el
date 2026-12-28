@@ -49,13 +49,17 @@
 (defvar etaf-ext--store-loaded nil
   "Non-nil once persisted enable/policy state has been loaded for current file.")
 
+(defvar etaf-ext--store-loaded-source :unloaded
+  "Canonical storage path (or nil) for which policy state was last loaded.")
+
 (defun etaf-ext--store-close ()
   "Close the open `etaf-db' handle if any and reset loaded flag."
   (when etaf-ext--store-db
     (etaf-db-close etaf-ext--store-db)
     (setq etaf-ext--store-db nil
           etaf-ext--store-db-file nil))
-  (setq etaf-ext--store-loaded nil))
+  (setq etaf-ext--store-loaded nil
+        etaf-ext--store-loaded-source :unloaded))
 
 (defun etaf-ext--store-ensure-db ()
   "Return an open `etaf-db' v2 handle for `etaf-ext-storage-file', or nil."
@@ -123,12 +127,20 @@
          (ks (etaf-ext--store-key-string key))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (etaf-db-upsert
-         db 'ext_kv
-         (list :ext-id ns
-               :k ks
-               :v (etaf-ext--store-encode value)
-               :updated-at (truncate (float-time))))
+        (condition-case err
+            (etaf-db-upsert
+             db 'ext_kv
+             (list :ext-id ns
+                   :k ks
+                   :v (etaf-ext--store-encode value)
+                   :updated-at (truncate (float-time))))
+          ((etaf-db-error file-error)
+           (display-warning
+            'etaf-ext
+            (format "Storage write failed (%s/%s): %s"
+                    ns ks (error-message-string err))
+            :warning)
+           (puthash (cons ns ks) (copy-tree value) etaf-ext--store-mem)))
       (puthash (cons ns ks) (copy-tree value) etaf-ext--store-mem))
     value))
 
@@ -138,10 +150,20 @@
          (ks (etaf-ext--store-key-string key))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (let ((changes (etaf-db-delete
-                        db 'ext_kv
-                        :where (list 'and (list '= :ext-id ns) (list '= :k ks)))))
-          (and (integerp changes) (> changes 0)))
+        (condition-case err
+            (let ((changes (etaf-db-delete
+                            db 'ext_kv
+                            :where (list 'and (list '= :ext-id ns)
+                                         (list '= :k ks)))))
+              (and (integerp changes) (> changes 0)))
+          ((etaf-db-error file-error)
+           (display-warning
+            'etaf-ext
+            (format "Storage delete failed (%s/%s): %s"
+                    ns ks (error-message-string err))
+            :warning)
+           (remhash (cons ns ks) etaf-ext--store-mem)
+           nil))
       (let ((had (not (eq (gethash (cons ns ks) etaf-ext--store-mem
                                    'etaf-ext--missing)
                           'etaf-ext--missing))))
@@ -175,31 +197,33 @@
   (let ((path (and (stringp etaf-ext-storage-file)
                    (expand-file-name etaf-ext-storage-file))))
     (when (and etaf-ext--store-db (not (equal path etaf-ext--store-db-file)))
-      (etaf-ext--store-close)))
-  (unless etaf-ext--store-loaded
-    (setq etaf-ext--store-loaded t)
-    (clrhash etaf-ext--disabled-set)
-    (clrhash etaf-ext--app-policies)
-    (clrhash etaf-ext--key-overrides)
-    (let ((disabled (etaf-ext--kv-get 'etaf-ext--system "disabled" nil))
-          (policies (etaf-ext--kv-get 'etaf-ext--system "app-policies" nil))
-          (keybinds (etaf-ext--kv-get 'etaf-ext--system "keybindings" nil)))
-      (when (proper-list-p disabled)
-        (dolist (id disabled)
-          (when (symbolp id) (puthash id t etaf-ext--disabled-set))))
-      (when (proper-list-p policies)
-        (dolist (entry policies)
-          (when (and (consp entry) (consp (car entry))
-                     (memq (cdr entry) '(allow deny)))
-            (puthash (car entry) (cdr entry) etaf-ext--app-policies))))
-      (when (proper-list-p keybinds)
-        (dolist (entry keybinds)
-          (when (and (consp entry) (consp (car entry))
-                     (symbolp (caar entry)) (symbolp (cdar entry))
-                     (or (eq (cdr entry) :unbound)
-                         (and (stringp (cdr entry))
-                              (not (string-empty-p (cdr entry))))))
-            (puthash (car entry) (cdr entry) etaf-ext--key-overrides)))))))
+      (etaf-ext--store-close))
+    (unless (and etaf-ext--store-loaded
+                 (equal path etaf-ext--store-loaded-source))
+      (setq etaf-ext--store-loaded t
+            etaf-ext--store-loaded-source path)
+      (clrhash etaf-ext--disabled-set)
+      (clrhash etaf-ext--app-policies)
+      (clrhash etaf-ext--key-overrides)
+      (let ((disabled (etaf-ext--kv-get 'etaf-ext--system "disabled" nil))
+            (policies (etaf-ext--kv-get 'etaf-ext--system "app-policies" nil))
+            (keybinds (etaf-ext--kv-get 'etaf-ext--system "keybindings" nil)))
+        (when (proper-list-p disabled)
+          (dolist (id disabled)
+            (when (symbolp id) (puthash id t etaf-ext--disabled-set))))
+        (when (proper-list-p policies)
+          (dolist (entry policies)
+            (when (and (consp entry) (consp (car entry))
+                       (memq (cdr entry) '(allow deny)))
+              (puthash (car entry) (cdr entry) etaf-ext--app-policies))))
+        (when (proper-list-p keybinds)
+          (dolist (entry keybinds)
+            (when (and (consp entry) (consp (car entry))
+                       (symbolp (caar entry)) (symbolp (cdar entry))
+                       (or (eq (cdr entry) :unbound)
+                           (and (stringp (cdr entry))
+                                (not (string-empty-p (cdr entry))))))
+              (puthash (car entry) (cdr entry) etaf-ext--key-overrides))))))))
 
 (defun etaf-ext--policy-save ()
   "Persist disabled set, per-app policies and user key overrides."

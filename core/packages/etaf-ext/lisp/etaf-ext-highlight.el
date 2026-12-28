@@ -30,6 +30,10 @@
     (pink   . "浅绯"))
   "Human-readable Chinese labels for highlight colors.")
 
+(defvar etaf-ext-highlight--applied-hosts
+  (make-hash-table :test #'eq :weakness 'key)
+  "Weak map from `etaf-ext-context' to list of Host IDs currently decorated.")
+
 (defun etaf-ext-highlight--page-key (ctx)
   "Return stable persistence key for CTX's current Runtime page."
   (let* ((meta (etaf-ext-ctx-meta ctx))
@@ -175,15 +179,17 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
              note-entries))))
 
 (defun etaf-ext-highlight--apply-all (ctx &optional entries)
-  "Reconcile all persisted highlights for CTX onto the live ETAF page."
+  "Reconcile all persisted highlights for CTX atomically onto the live page."
   (let* ((list-entries (or entries (etaf-ext-highlight--load-entries ctx)))
          (theme (etaf-ext-theme))
          (tree (etaf-ext-tree ctx))
          (texts (etaf-ext-highlight--collect-texts tree))
          (span-map (make-hash-table :test #'eql))
-         (note-map (make-hash-table :test #'eql)))
+         (note-map (make-hash-table :test #'eql))
+         (prev-hids (gethash ctx etaf-ext-highlight--applied-hosts))
+         (new-hids nil)
+         (updates nil))
     (etaf-ext-ctx-set-state ctx list-entries)
-    (etaf-ext-clear-presentations ctx)
     (dolist (entry list-entries)
       (when-let* ((resolved (etaf-ext-highlight--resolve-entry entry texts)))
         (let* ((hid (nth 0 resolved))
@@ -193,24 +199,29 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                (note (plist-get entry :note))
                (face (etaf-ext-highlight--face col theme)))
           (push (cons (cons beg end) face) (gethash hid span-map))
+          (unless (memq hid new-hids) (push hid new-hids))
           (when (and (stringp note) (not (string-empty-p note)))
             (push entry (gethash hid note-map))))))
-    (let (dec-updates comp-updates)
-      (maphash (lambda (hid spans)
-                 (push (cons hid (list :spans (nreverse spans))) dec-updates))
-               span-map)
-      (maphash (lambda (hid notes)
-                 (push (cons hid
-                             (list :mode 'companion-after
-                                   :view (etaf-ext-highlight--note-card
-                                          ctx (nreverse notes) theme)))
-                       comp-updates))
-               note-map)
-      (when dec-updates
-        (etaf-ext-decorate ctx (nreverse dec-updates)))
-      (when comp-updates
-        (etaf-ext-companion ctx (nreverse comp-updates)))
-      (length list-entries))))
+    (dolist (hid prev-hids)
+      (push (cons hid nil) updates))
+    (maphash (lambda (hid spans)
+               (push (cons hid (list :mode 'decorate :spans (nreverse spans)))
+                     updates))
+             span-map)
+    (maphash (lambda (hid notes)
+               (push (cons hid
+                           (list :mode 'companion-after
+                                 :view (etaf-ext-highlight--note-card
+                                        ctx (nreverse notes) theme)))
+                     updates))
+             note-map)
+    (if new-hids
+        (puthash ctx new-hids etaf-ext-highlight--applied-hosts)
+      (remhash ctx etaf-ext-highlight--applied-hosts))
+    (when updates
+      (etaf-batch
+       (etaf-ext-present ctx (nreverse updates))))
+    (length list-entries)))
 
 (defun etaf-ext-highlight--add-record (ctx host-id beg end color note)
   "Insert and persist a highlight record on CTX, returning the created plist."
@@ -272,14 +283,22 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                 (read-string "批注内容: "))))
     (etaf-ext-highlight--cmd-add ctx 'yellow note)))
 
+(defun etaf-ext-highlight--live-host-id (entry texts)
+  "Return live re-anchored Host ID for ENTRY in TEXTS, falling back to saved ID."
+  (or (car (etaf-ext-highlight--resolve-entry entry texts))
+      (plist-get entry :host-id)))
+
 (defun etaf-ext-highlight--cmd-remove (ctx)
   "Remove highlights attached to the text Host at point on CTX."
   (let* ((info (etaf-ext-host-text-at-point ctx))
          (hid (plist-get info :host-id))
          (entries (etaf-ext-highlight--load-entries ctx))
+         (texts (and hid (etaf-ext-highlight--collect-texts (etaf-ext-tree ctx))))
          (next (if hid
-                   (cl-remove-if (lambda (e) (eql (plist-get e :host-id) hid))
-                                 entries)
+                   (cl-remove-if
+                    (lambda (e)
+                      (eql (etaf-ext-highlight--live-host-id e texts) hid))
+                    entries)
                  (butlast entries))))
     (etaf-ext-highlight--save-entries ctx next)
     (etaf-ext-highlight--apply-all ctx next)
@@ -287,14 +306,20 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                      :detail (format "剩余 %d 条高亮" (length next)))
     next))
 
-(defun etaf-ext-highlight--scroll-to-host (ctx hid)
-  "Scroll CTX's Runtime to host HID, notifying if the host is gone."
-  (condition-case err
-      (etaf-ext-scroll-to ctx hid 'center)
-    (etaf-ext-error
-     (etaf-ext-notify ctx "划词高亮"
-                      :detail (error-message-string err)
-                      :variant 'warning))))
+(defun etaf-ext-highlight--scroll-to-entry (ctx entry)
+  "Scroll CTX's Runtime to ENTRY's live re-anchored Host, notifying if gone."
+  (let* ((texts (etaf-ext-highlight--collect-texts (etaf-ext-tree ctx)))
+         (hid (etaf-ext-highlight--live-host-id entry texts)))
+    (if (not (integerp hid))
+        (etaf-ext-notify ctx "划词高亮"
+                         :detail "未在当前页面找到对应段落"
+                         :variant 'warning)
+      (condition-case err
+          (etaf-ext-scroll-to ctx hid 'center)
+        (etaf-ext-error
+         (etaf-ext-notify ctx "划词高亮"
+                          :detail (error-message-string err)
+                          :variant 'warning))))))
 
 (defun etaf-ext-highlight--popup-item (ctx entry theme)
   "Build one highlight item card View for ENTRY inside the list popup."
@@ -303,7 +328,6 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
          (panel (plist-get theme :ext-panel))
          (border (plist-get theme :ext-border))
          (hl-id (plist-get entry :id))
-         (hid (plist-get entry :host-id))
          (col (or (plist-get entry :color) 'yellow))
          (accent (etaf-ext-highlight--accent-hex col theme))
          (anchor (truncate-string-to-width
@@ -314,7 +338,7 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                     :label "定位" :variant 'ghost :pointer 'hand
                     :padding '((lh 0) (ch 0))
                     :on-press (lambda ()
-                                (etaf-ext-highlight--scroll-to-host ctx hid)))))
+                                (etaf-ext-highlight--scroll-to-entry ctx entry)))))
          (del-btn (etaf-view
                    (etaf-ui-button
                     :label "删除" :variant 'ghost :pointer 'hand
@@ -383,7 +407,8 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
 
 (defun etaf-ext-highlight--badge (ctx)
   "Return compact mode-line badge when CTX's page has saved highlights."
-  (let ((n (length (etaf-ext-ctx-state ctx))))
+  (let* ((st (etaf-ext-ctx-state ctx))
+         (n (if (proper-list-p st) (length st) 0)))
     (when (> n 0)
       (list :text (format "标%d" n) :variant 'info))))
 
@@ -459,10 +484,11 @@ Span [BEG, END) is highlighted with COLOR and optional NOTE."
                            :fn etaf-ext-highlight--cmd-list))
     :popup #'etaf-ext-highlight--popup-view
     :badge #'etaf-ext-highlight--badge
-    :on-attach #'etaf-ext-highlight--apply-all
+    :on-attach (lambda (ctx) (etaf-ext-highlight--apply-all ctx) nil)
     :on-commit #'etaf-ext-highlight--apply-all
     :on-meta (lambda (ctx _meta) (etaf-ext-highlight--apply-all ctx))
-    :on-theme #'etaf-ext-highlight--apply-all))
+    :on-theme #'etaf-ext-highlight--apply-all
+    :on-detach (lambda (ctx) (remhash ctx etaf-ext-highlight--applied-hosts))))
 
 (etaf-ext-highlight-register)
 

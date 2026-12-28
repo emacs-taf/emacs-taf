@@ -90,7 +90,12 @@
             (should (= (length (etaf-ext-highlight-entries rt2)) 1))
             (should (string-search "核心特性记录"
                                    (etaf-ext-highlight-test--buf-text rt2)))
-            (etaf-ext-highlight-remove (plist-get rec :id) rt2)
+            ;; Remove highlight at point after remount with shifted Host IDs.
+            (with-current-buffer buf2
+              (goto-char (point-min))
+              (should (search-forward "declarative" nil t))
+              (goto-char (match-beginning 0))
+              (etaf-ext-highlight-remove nil rt2))
             (should (null (etaf-ext-highlight-entries rt2)))
             (should-not (string-search "核心特性记录"
                                        (etaf-ext-highlight-test--buf-text rt2)))))

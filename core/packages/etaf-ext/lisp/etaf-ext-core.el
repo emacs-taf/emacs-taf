@@ -54,6 +54,12 @@ When nil or when native SQLite is unavailable, falls back to in-memory storage."
   :type 'boolean
   :group 'etaf-ext)
 
+(defcustom etaf-ext-notify-function nil
+  "Optional sink called with `(TITLE &rest ARGS)' by `etaf-ext-notify'.
+When nil (default), falls back to `message'."
+  :type '(choice (const :tag "Use message" nil) function)
+  :group 'etaf-ext)
+
 (defcustom etaf-ext-key-prefix "C-c C-e"
   "Unified prefix key inside ETAF Runtimes opening the extension dispatcher.
 Follows Emacs's `C-c C-<letter>' mode/framework namespace instead of claiming
@@ -120,13 +126,20 @@ binding (commands remain reachable via `etaf-palette',
 (defvar etaf-ext--open-manager-popup-fn nil
   "Callback `(RUNTIME)' registered by `etaf-ext-ui' to open the Manager popup.")
 
+(defvar etaf-ext--safe-call-fn nil
+  "Callback `(EXT-ID PHASE FN &rest ARGS)' registered by `etaf-ext-runtime'.")
+
 (defun etaf-ext--emit-change (event &optional ext-id)
   "Notify `etaf-ext-change-functions' with EVENT and EXT-ID safely."
   (dolist (fn (copy-sequence etaf-ext-change-functions))
     (when (functionp fn)
-      (condition-case nil
+      (condition-case err
           (funcall fn event ext-id)
-        (error nil)))))
+        (error
+         (display-warning
+          'etaf-ext
+          (format "Change hook error (%s): %s" event (error-message-string err))
+          :warning))))))
 
 (defun etaf-ext--validate-permissions (perms)
   "Validate PERMS list against `etaf-ext-known-permissions'."
@@ -140,11 +153,9 @@ binding (commands remain reachable via `etaf-palette',
 (defun etaf-ext--normalize-single-key (raw label)
   "Validate RAW as a single-event `kbd' string for LABEL and normalize it."
   (when raw
-    (unless (and (stringp raw) (not (string-empty-p raw)))
+    (unless (and (stringp raw) (not (string-empty-p raw)) (key-valid-p raw))
       (signal 'etaf-ext-error (list (format "Invalid %s" label) raw)))
-    (let ((ev (condition-case nil
-                  (vconcat (kbd raw))
-                (error nil))))
+    (let ((ev (vconcat (key-parse raw))))
       (unless (and (vectorp ev) (= (length ev) 1))
         (signal 'etaf-ext-error
                 (list (format "%s must be a single key event" label) raw)))
@@ -153,12 +164,12 @@ binding (commands remain reachable via `etaf-palette',
 (defun etaf-ext--normalize-key-seq (raw label)
   "Validate RAW as a non-empty `kbd' string or key vector for LABEL."
   (when raw
-    (unless (or (and (stringp raw) (not (string-empty-p raw)))
-                (and (vectorp raw) (> (length raw) 0)))
-      (signal 'etaf-ext-error (list (format "Invalid %s" label) raw)))
-    (let ((ev (condition-case nil
-                  (vconcat (if (stringp raw) (kbd raw) raw))
-                (error nil))))
+    (let ((ev (cond
+               ((and (stringp raw) (not (string-empty-p raw)) (key-valid-p raw))
+                (vconcat (key-parse raw)))
+               ((and (vectorp raw) (> (length raw) 0))
+                (vconcat raw))
+               (t nil))))
       (unless (and (vectorp ev) (> (length ev) 0))
         (signal 'etaf-ext-error (list (format "Invalid %s" label) raw)))
       (key-description ev))))
@@ -267,6 +278,9 @@ Supported keys:
   :on-detach    Optional lifecycle callbacks receiving `(ctx ...)'."
   (unless (and (symbolp id) id)
     (signal 'etaf-ext-error (list "Extension ID must be a non-nil symbol" id)))
+  (when (eq id 'etaf-ext--system)
+    (signal 'etaf-ext-error
+            (list "Extension ID `etaf-ext--system' is reserved" id)))
   (unless (and (proper-list-p spec) (zerop (% (length spec) 2)))
     (signal 'etaf-ext-error (list "Extension spec must be a keyword plist" id)))
   (let ((allowed '(:name :version :description :icon :tone :prefix-hint
@@ -397,14 +411,94 @@ Supported keys:
            (or (null buf-re)
                (and (stringp bname) (string-match-p buf-re bname)))
            (or (null pred)
-               (condition-case nil
-                   (funcall pred runtime meta buf)
-                 (error nil)))
+               (if (functionp etaf-ext--safe-call-fn)
+                   (funcall etaf-ext--safe-call-fn
+                            (etaf-ext--spec-id spec) 'predicate pred
+                            runtime meta buf)
+                 (condition-case err
+                     (funcall pred runtime meta buf)
+                   (error
+                    (display-warning
+                     'etaf-ext
+                     (format "Predicate error (%s): %s"
+                             (etaf-ext--spec-id spec) (error-message-string err))
+                     :warning)
+                    nil))))
            t))))
 
 (defun etaf-ext-match-p (id runtime)
   "Return non-nil when registered extension ID matches mounted RUNTIME."
   (etaf-ext--spec-matches-runtime-p (etaf-ext--get-spec id) runtime))
+
+;;;; Theme derivation & posframe readiness
+
+(defun etaf-ext-theme (&optional frame)
+  "Build an `etaf-theme-tokens' plist derived from Emacs FRAME's palette.
+Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
+  (let* ((p (etaf-host-theme-palette :mode 'auto :frame frame))
+         (dark (plist-get p :dark-p))
+         (raw-bg (plist-get p :surface-0))
+         (fg (plist-get p :ink-1))
+         (canvas (if dark raw-bg (plist-get p :surface-1)))
+         (surface (if dark (plist-get p :surface-1) raw-bg))
+         (surface2 (plist-get p :surface-2))
+         (border (plist-get p :border))
+         (border-soft (plist-get p :border-subtle))
+         (accent (plist-get p :accent))
+         (accent-fill (if dark (etaf-color-mix accent canvas 0.54) accent))
+         (accent-fg (if (>= (etaf-color-contrast "#F8FAFC" accent-fill) 4.5)
+                        "#F8FAFC"
+                      "#0F172A"))
+         (kbd-bg (if dark (etaf-color-mix surface canvas 0.45) surface2))
+         (ext-tokens
+          (list :ext-mode (plist-get p :mode)
+                :ext-bg raw-bg
+                :ext-canvas canvas
+                :ext-fg fg
+                :ext-panel surface
+                :ext-surface surface
+                :ext-surface2 surface2
+                :ext-track surface2
+                :ext-selected (plist-get p :select)
+                :ext-selected-border (plist-get p :accent-border)
+                :ext-hover (plist-get p :hover)
+                :ext-border border
+                :ext-border-soft border-soft
+                :ext-muted (plist-get p :ink-2)
+                :ext-dim (plist-get p :ink-3)
+                :ext-accent accent
+                :ext-accent-fill accent-fill
+                :ext-accent-fg accent-fg
+                :ext-accent-soft (plist-get p :accent-soft)
+                :ext-accent-border (plist-get p :accent-border)
+                :ext-success (plist-get p :ok)
+                :ext-success-soft (plist-get p :ok-soft)
+                :ext-success-border (plist-get p :ok-border)
+                :ext-warning (plist-get p :warn)
+                :ext-warning-soft (plist-get p :warn-soft)
+                :ext-warning-border (plist-get p :warn-border)
+                :ext-danger (plist-get p :danger)
+                :ext-danger-soft (plist-get p :danger-soft)
+                :ext-danger-border (plist-get p :danger-border)
+                :ext-kbd-bg kbd-bg
+                :ext-kbd-border border-soft)))
+    (etaf-host-theme-tokens
+     :palette (append (list :surface-0 canvas :surface-1 surface
+                            :track surface2 :accent-fg accent-fg)
+                      p)
+     :overrides ext-tokens)))
+
+(etaf-define-component etaf-ext--themed-root (&key theme render)
+  "Root wrapper providing THEME tokens for fallback popup and manager buffers."
+  :setup (progn (etaf-theme-provide theme) nil)
+  :render (etaf-view (expr (if (functionp render) (funcall render) render))))
+
+(defun etaf-ext--posframe-ready-p (&optional frame)
+  "Return non-nil when `etaf-posframe' can render child-frame popups on FRAME."
+  (and etaf-ext-use-posframe
+       (display-graphic-p frame)
+       (and (require 'etaf nil t) (require 'posframe nil t))
+       (fboundp 'etaf-posframe-show)))
 
 (provide 'etaf-ext-core)
 ;;; etaf-ext-core.el ends here

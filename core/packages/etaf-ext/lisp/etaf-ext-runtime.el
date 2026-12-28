@@ -23,12 +23,7 @@
 
 (declare-function etaf-posframe-show "etaf" (view &rest options))
 (declare-function etaf-posframe-hide "etaf" (&optional panel))
-
-(defcustom etaf-ext-notify-function nil
-  "Optional sink called with `(TITLE &rest ARGS)' by `etaf-ext-notify'.
-When nil (default), falls back to `message'."
-  :type '(choice (const :tag "Use message" nil) function)
-  :group 'etaf-ext)
+(declare-function etaf-posframe-live-p "etaf" (panel))
 
 ;;;; Context record & runtime tables
 
@@ -36,6 +31,7 @@ When nil (default), falls back to `message'."
   "Live attachment handle handed to one extension on one mounted Runtime."
   id spec runtime state active-p
   (trigger 'manual) (activity-key (make-symbol "etaf-ext-activity"))
+  (popup-key (make-symbol "etaf-ext-popup"))
   commit-timer scroll-timer
   popup-panel popup-buffer)
 
@@ -60,8 +56,8 @@ When nil (default), falls back to `message'."
 (defvar etaf-ext--errors (make-hash-table :test #'eq)
   "Hash map from extension ID to list of recent error plists.")
 
-(defvar etaf-ext--consecutive-errors (make-hash-table :test #'eq)
-  "Hash map from extension ID to consecutive failure count.")
+(defvar etaf-ext--consecutive-errors (make-hash-table :test #'equal)
+  "Hash map from `(EXT-ID . PHASE)' to consecutive failure count.")
 
 (defvar etaf-ext--suspended (make-hash-table :test #'eq)
   "Hash set of extension IDs suspended by the circuit breaker.")
@@ -116,7 +112,8 @@ When nil (default), falls back to `message'."
                  (badges nil))
             (dolist (ctx active-ctxs)
               (when-let* ((fn (etaf-ext--spec-badge (etaf-ext-context-spec ctx))))
-                (when-let* ((res (condition-case nil (funcall fn ctx) (error nil)))
+                (when-let* ((res (etaf-ext--safe-call
+                                  (etaf-ext-context-id ctx) 'badge fn ctx))
                             (txt (and (listp res) (plist-get res :text)))
                             ((and (stringp txt) (not (string-empty-p txt)))))
                   (push txt badges))))
@@ -142,6 +139,14 @@ When nil (default), falls back to `message'."
 
 ;;;; Error isolation & circuit breaker
 
+(defun etaf-ext--clear-consecutive-errors (ext-id)
+  "Remove all per-phase consecutive error counts for EXT-ID."
+  (let (drop)
+    (maphash (lambda (k _v)
+               (when (eq (car-safe k) ext-id) (push k drop)))
+             etaf-ext--consecutive-errors)
+    (dolist (k drop) (remhash k etaf-ext--consecutive-errors))))
+
 (defun etaf-ext--record-error (ext-id phase err)
   "Record ERR during PHASE for EXT-ID and trip circuit breaker if needed."
   (let* ((msg (condition-case nil
@@ -153,9 +158,10 @@ When nil (default), falls back to `message'."
          (existing (gethash ext-id etaf-ext--errors))
          (trimmed (cons entry (cl-subseq existing 0 (min (length existing)
                                                          (max 0 (1- etaf-ext-max-error-log))))))
-         (streak (1+ (or (gethash ext-id etaf-ext--consecutive-errors) 0))))
+         (streak-key (cons ext-id phase))
+         (streak (1+ (or (gethash streak-key etaf-ext--consecutive-errors) 0))))
     (puthash ext-id trimmed etaf-ext--errors)
-    (puthash ext-id streak etaf-ext--consecutive-errors)
+    (puthash streak-key streak etaf-ext--consecutive-errors)
     (when (and (> etaf-ext-circuit-breaker-threshold 0)
                (>= streak etaf-ext-circuit-breaker-threshold)
                (not (gethash ext-id etaf-ext--suspended)))
@@ -182,11 +188,13 @@ When nil (default), falls back to `message'."
   "Invoke FN with ARGS under error isolation for EXT-ID during PHASE."
   (condition-case err
       (let ((res (apply fn args)))
-        (puthash ext-id 0 etaf-ext--consecutive-errors)
+        (remhash (cons ext-id phase) etaf-ext--consecutive-errors)
         res)
     (error
      (etaf-ext--record-error ext-id phase err)
      nil)))
+
+(setq etaf-ext--safe-call-fn #'etaf-ext--safe-call)
 
 (defun etaf-ext-errors (id)
   "Return detached list of recent error plists recorded for extension ID."
@@ -197,7 +205,7 @@ When nil (default), falls back to `message'."
   "Clear recorded errors and consecutive failure count for extension ID."
   (etaf-ext--get-spec id)
   (remhash id etaf-ext--errors)
-  (puthash id 0 etaf-ext--consecutive-errors)
+  (etaf-ext--clear-consecutive-errors id)
   (etaf-ext--emit-change 'errors-cleared id)
   t)
 
@@ -211,18 +219,25 @@ When nil (default), falls back to `message'."
   (etaf-ext--get-spec id)
   (remhash id etaf-ext--suspended)
   (remhash id etaf-ext--errors)
-  (puthash id 0 etaf-ext--consecutive-errors)
+  (etaf-ext--clear-consecutive-errors id)
   (when (etaf-ext-enabled-p id)
     (etaf-ext--sync-ext-on-all id))
+  (dolist (rt (etaf-runtime-list))
+    (etaf-ext--update-indicator rt))
   (etaf-ext--emit-change 'reset id)
   t)
 
 ;;;; Permission & liveness guards
 
-(defun etaf-ext--check-ctx (ctx perm)
-  "Ensure CTX is a live extension context and holds PERM (when non-nil)."
+(defun etaf-ext--require-ctx (ctx)
+  "Ensure CTX is an `etaf-ext-context' handle and return it."
   (unless (etaf-ext-context-p ctx)
     (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
+  ctx)
+
+(defun etaf-ext--check-ctx (ctx perm)
+  "Ensure CTX is a live extension context and holds PERM (when non-nil)."
+  (etaf-ext--require-ctx ctx)
   (unless (and (etaf-ext-context-active-p ctx)
                (etaf-runtime-mounted-p (etaf-ext-context-runtime ctx)))
     (signal 'etaf-ext-error
@@ -240,27 +255,19 @@ When nil (default), falls back to `message'."
 
 (defun etaf-ext-ctx-id (ctx)
   "Return extension ID symbol of CTX."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (etaf-ext-context-id ctx))
+  (etaf-ext-context-id (etaf-ext--require-ctx ctx)))
 
 (defun etaf-ext-ctx-runtime (ctx)
   "Return mounted `etaf-runtime' associated with CTX."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (etaf-ext-context-runtime ctx))
+  (etaf-ext-context-runtime (etaf-ext--require-ctx ctx)))
 
 (defun etaf-ext-ctx-state (ctx)
   "Return per-Runtime session state stored on CTX."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (etaf-ext-context-state ctx))
+  (etaf-ext-context-state (etaf-ext--require-ctx ctx)))
 
 (defun etaf-ext-ctx-set-state (ctx value)
   "Store per-Runtime session state VALUE on CTX and return VALUE."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (setf (etaf-ext-context-state ctx) value))
+  (setf (etaf-ext-context-state (etaf-ext--require-ctx ctx)) value))
 
 (defun etaf-ext-ctx-meta (ctx)
   "Return detached Runtime metadata plist for CTX."
@@ -269,31 +276,28 @@ When nil (default), falls back to `message'."
 
 (defun etaf-ext-ctx-trigger (ctx)
   "Return attach trigger (`auto', `manual', `command' or `popup') for CTX."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (etaf-ext-context-trigger ctx))
+  (etaf-ext-context-trigger (etaf-ext--require-ctx ctx)))
 
 (defun etaf-ext-refresh-badge (ctx)
   "Refresh the compact mode-line extension badge for CTX's Runtime."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
-  (let ((rt (etaf-ext-context-runtime ctx)))
+  (let ((rt (etaf-ext-context-runtime (etaf-ext--require-ctx ctx))))
     (when (and rt (etaf-runtime-mounted-p rt))
       (etaf-ext--update-indicator rt))
     t))
 
 (defun etaf-ext-tree (ctx)
-  "Return read-only Host tree for CTX's Runtime (shared within commit revision).
+  "Return read-only Host tree for CTX's Runtime (cached within commit revision).
 Requires `read-tree' permission."
   (etaf-ext--check-ctx ctx 'read-tree)
   (let* ((rt (etaf-ext-context-runtime ctx))
          (rev (etaf-runtime-revision rt))
-         (cached (gethash rt etaf-ext--tree-cache)))
-    (if (and cached (eql (car cached) rev))
-        (cdr cached)
-      (let ((tree (etaf-runtime-host-tree rt)))
-        (puthash rt (cons rev tree) etaf-ext--tree-cache)
-        tree))))
+         (cached (gethash rt etaf-ext--tree-cache))
+         (tree (if (and cached (eql (car cached) rev))
+                   (cdr cached)
+                 (let ((fresh (etaf-runtime-host-tree rt)))
+                   (puthash rt (cons rev fresh) etaf-ext--tree-cache)
+                   fresh))))
+    (copy-tree tree)))
 
 (defun etaf-ext-geometries (ctx host-ids)
   "Return live geometry and visibility alist for HOST-IDS in CTX's Runtime.
@@ -325,72 +329,51 @@ Requires `inspect' permission."
   (etaf-ext--check-ctx ctx 'inspect)
   (etaf-runtime-commit-summary (etaf-ext-context-runtime ctx)))
 
-(defun etaf-ext-decorate (ctx updates)
-  "Apply decoration UPDATES `(HOST-ID . (:spans ... :face ...))' owned by CTX.
-Requires `decorate' permission."
-  (etaf-ext--check-ctx ctx 'decorate)
+(defun etaf-ext--apply-mode-updates (ctx perm updates build-spec)
+  "Apply presentation UPDATES under PERM for CTX using BUILD-SPEC `(VAL PRIO)'."
+  (etaf-ext--check-ctx ctx perm)
   (let* ((rt (etaf-ext-context-runtime ctx))
          (id (etaf-ext-context-id ctx))
          (prio (etaf-ext--spec-priority (etaf-ext-context-spec ctx)))
-         (specs
-          (mapcar (lambda (entry)
-                    (let ((hid (car entry))
-                          (val (cdr entry)))
-                      (cons hid
-                            (if (null val)
-                                (list :mode 'decorate :spans nil :face nil)
-                              (append (list :mode 'decorate)
-                                      (unless (plist-member val :priority)
-                                        (list :priority prio))
-                                      val)))))
-                  updates)))
+         (specs (mapcar (lambda (entry)
+                          (cons (car entry) (funcall build-spec (cdr entry) prio)))
+                        updates)))
     (prog1 (etaf-runtime-set-host-presentations rt id specs)
       (etaf-ext--update-indicator rt))))
+
+(defun etaf-ext-decorate (ctx updates)
+  "Apply decoration UPDATES `(HOST-ID . (:spans ... :face ...))' owned by CTX.
+Requires `decorate' permission."
+  (etaf-ext--apply-mode-updates
+   ctx 'decorate updates
+   (lambda (val prio)
+     (if (null val)
+         (list :mode 'decorate :spans nil :face nil)
+       (append (list :mode 'decorate)
+               (unless (plist-member val :priority) (list :priority prio))
+               val)))))
 
 (defun etaf-ext-companion (ctx updates)
   "Apply companion UPDATES `(HOST-ID . (:mode ... :view ...))' owned by CTX.
 `:mode' defaults to `companion-after'.  Requires `companion' permission."
-  (etaf-ext--check-ctx ctx 'companion)
-  (let* ((rt (etaf-ext-context-runtime ctx))
-         (id (etaf-ext-context-id ctx))
-         (prio (etaf-ext--spec-priority (etaf-ext-context-spec ctx)))
-         (specs
-          (mapcar (lambda (entry)
-                    (let ((hid (car entry))
-                          (val (cdr entry)))
-                      (cons hid
-                            (if (null val)
-                                nil
-                              (append (unless (plist-member val :mode)
-                                        (list :mode 'companion-after))
-                                      (unless (plist-member val :priority)
-                                        (list :priority prio))
-                                      val)))))
-                  updates)))
-    (prog1 (etaf-runtime-set-host-presentations rt id specs)
-      (etaf-ext--update-indicator rt))))
+  (etaf-ext--apply-mode-updates
+   ctx 'companion updates
+   (lambda (val prio)
+     (when val
+       (append (unless (plist-member val :mode) (list :mode 'companion-after))
+               (unless (plist-member val :priority) (list :priority prio))
+               val)))))
 
 (defun etaf-ext-override (ctx updates)
   "Apply override UPDATES `(HOST-ID . (:text ... | :view ...))' owned by CTX.
 Requires `override' permission."
-  (etaf-ext--check-ctx ctx 'override)
-  (let* ((rt (etaf-ext-context-runtime ctx))
-         (id (etaf-ext-context-id ctx))
-         (prio (etaf-ext--spec-priority (etaf-ext-context-spec ctx)))
-         (specs
-          (mapcar (lambda (entry)
-                    (let ((hid (car entry))
-                          (val (cdr entry)))
-                      (cons hid
-                            (if (null val)
-                                nil
-                              (append (list :mode 'override)
-                                      (unless (plist-member val :priority)
-                                        (list :priority prio))
-                                      val)))))
-                  updates)))
-    (prog1 (etaf-runtime-set-host-presentations rt id specs)
-      (etaf-ext--update-indicator rt))))
+  (etaf-ext--apply-mode-updates
+   ctx 'override updates
+   (lambda (val prio)
+     (when val
+       (append (list :mode 'override)
+               (unless (plist-member val :priority) (list :priority prio))
+               val)))))
 
 (defun etaf-ext-present (ctx updates)
   "Apply mixed Host presentation UPDATES atomically in one flush for CTX.
@@ -498,92 +481,25 @@ Requires `storage' permission."
   (etaf-ext--check-ctx ctx 'storage)
   (etaf-ext--kv-keys (etaf-ext-context-id ctx)))
 
-(defun etaf-ext-theme (&optional frame)
-  "Build an `etaf-theme-tokens' plist derived from Emacs FRAME's palette.
-Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
-  (let* ((p (etaf-host-theme-palette :mode 'auto :frame frame))
-         (dark (plist-get p :dark-p))
-         (raw-bg (plist-get p :surface-0))
-         (fg (plist-get p :ink-1))
-         ;; Three-tier calm elevation: canvas < surface (cards) < surface2 (inset strips).
-         (canvas (if dark raw-bg (plist-get p :surface-1)))
-         (surface (if dark (plist-get p :surface-1) raw-bg))
-         (surface2 (plist-get p :surface-2))
-         (border (plist-get p :border))
-         (border-soft (plist-get p :border-subtle))
-         (accent (plist-get p :accent))
-         ;; Deep composed fill for primary CTA in dark mode instead of electric pastel.
-         (accent-fill (if dark (etaf-color-mix accent canvas 0.54) accent))
-         (accent-fg (if (>= (etaf-color-contrast "#F8FAFC" accent-fill) 4.5)
-                        "#F8FAFC"
-                      "#0F172A"))
-         (kbd-bg (if dark (etaf-color-mix surface canvas 0.45) surface2))
-         (ext-tokens
-          (list :ext-mode (plist-get p :mode)
-                :ext-bg raw-bg
-                :ext-canvas canvas
-                :ext-fg fg
-                :ext-panel surface
-                :ext-surface surface
-                :ext-surface2 surface2
-                :ext-track surface2
-                :ext-selected (plist-get p :select)
-                :ext-selected-border (plist-get p :accent-border)
-                :ext-hover (plist-get p :hover)
-                :ext-border border
-                :ext-border-soft border-soft
-                :ext-muted (plist-get p :ink-2)
-                :ext-dim (plist-get p :ink-3)
-                :ext-accent accent
-                :ext-accent-fill accent-fill
-                :ext-accent-fg accent-fg
-                :ext-accent-soft (plist-get p :accent-soft)
-                :ext-accent-border (plist-get p :accent-border)
-                :ext-success (plist-get p :ok)
-                :ext-success-soft (plist-get p :ok-soft)
-                :ext-success-border (plist-get p :ok-border)
-                :ext-warning (plist-get p :warn)
-                :ext-warning-soft (plist-get p :warn-soft)
-                :ext-warning-border (plist-get p :warn-border)
-                :ext-danger (plist-get p :danger)
-                :ext-danger-soft (plist-get p :danger-soft)
-                :ext-danger-border (plist-get p :danger-border)
-                :ext-kbd-bg kbd-bg
-                :ext-kbd-border border-soft)))
-    (etaf-host-theme-tokens
-     :palette (append (list :surface-0 canvas :surface-1 surface
-                            :track surface2 :accent-fg accent-fg)
-                      p)
-     :overrides ext-tokens)))
-
-(etaf-define-component etaf-ext--themed-root (&key theme render)
-  "Root wrapper providing THEME tokens for fallback popup and manager buffers."
-  :setup (progn (etaf-theme-provide theme) nil)
-  :render (etaf-view (expr (if (functionp render) (funcall render) render))))
-
-(defun etaf-ext--posframe-ready-p ()
-  "Return non-nil when `etaf-posframe' can render child-frame popups."
-  (and etaf-ext-use-posframe
-       (display-graphic-p)
-       (and (require 'etaf nil t) (require 'posframe nil t))
-       (fboundp 'etaf-posframe-show)))
-
 (defun etaf-ext-hide-popup (ctx)
   "Hide any floating popup currently owned by CTX."
-  (unless (etaf-ext-context-p ctx)
-    (signal 'etaf-ext-error (list "Expected an etaf-ext-context" ctx)))
+  (etaf-ext--require-ctx ctx)
   (when-let* ((panel (etaf-ext-context-popup-panel ctx)))
     (setf (etaf-ext-context-popup-panel ctx) nil)
-    (when (fboundp 'etaf-posframe-hide)
-      (ignore-errors (etaf-posframe-hide panel))))
+    (when (and (fboundp 'etaf-posframe-live-p) (etaf-posframe-live-p panel)
+               (fboundp 'etaf-posframe-hide))
+      (condition-case nil (etaf-posframe-hide panel)
+        (etaf-runtime-error nil))))
   (when-let* ((pbuf (etaf-ext-context-popup-buffer ctx)))
     (setf (etaf-ext-context-popup-buffer ctx) nil)
     (when (buffer-live-p pbuf)
-      (when-let* ((win (get-buffer-window pbuf t)))
-        (ignore-errors (delete-window win)))
-      (when-let* ((prt (etaf-runtime-for-buffer pbuf)))
-        (ignore-errors (etaf-unmount prt)))
-      (ignore-errors (kill-buffer pbuf))))
+      (when-let* ((win (get-buffer-window pbuf t))
+                  ((and (window-live-p win) (eq (window-deletable-p win) t))))
+        (delete-window win))
+      (when-let* ((prt (etaf-runtime-for-buffer pbuf))
+                  ((etaf-runtime-mounted-p prt)))
+        (etaf-unmount prt))
+      (when (buffer-live-p pbuf) (kill-buffer pbuf))))
   t)
 
 (defun etaf-ext-show-popup (ctx view &rest options)
@@ -596,6 +512,8 @@ side window otherwise.  Requires `popup' permission."
   (let* ((id (etaf-ext-context-id ctx))
          (rt (etaf-ext-context-runtime ctx))
          (buf (etaf-runtime-buffer rt))
+         (win (and (buffer-live-p buf) (get-buffer-window buf t)))
+         (frame (and win (window-live-p win) (window-frame win)))
          (title (or (plist-get options :title)
                     (etaf-ext--spec-name (etaf-ext-context-spec ctx))))
          (width (or (plist-get options :width) 52))
@@ -605,11 +523,11 @@ side window otherwise.  Requires `popup' permission."
                         (and (plist-get options :focusable) t)
                       t))
          (focus-on-open (and (plist-get options :focus-on-open) t)))
-    (if (and (buffer-live-p buf) (etaf-ext--posframe-ready-p))
+    (if (and (buffer-live-p buf) (etaf-ext--posframe-ready-p frame))
         (with-current-buffer buf
           (let ((panel (etaf-posframe-show
                         view
-                        :key (intern (format "etaf-ext-popup:%s" id))
+                        :key (etaf-ext-context-popup-key ctx)
                         :title title
                         :width width
                         :height height
@@ -620,8 +538,8 @@ side window otherwise.  Requires `popup' permission."
                         :theme 'auto)))
             (setf (etaf-ext-context-popup-panel ctx) panel)
             panel))
-      (let* ((pbuf (get-buffer-create (format " *ETAF Ext: %s*" id)))
-             (theme (etaf-ext-theme))
+      (let* ((pbuf (generate-new-buffer (format " *ETAF Ext: %s*" id)))
+             (theme (etaf-ext-theme frame))
              (wrapped (etaf-view
                        (etaf-ext--themed-root :theme theme :render view))))
         (etaf-mount pbuf wrapped (list :viewport-width (* width 8)
@@ -666,7 +584,13 @@ Requires `notify' permission."
         (group (plist-get args :group))
         (actions (plist-get args :actions)))
     (if (and (functionp etaf-ext-notify-function) (not noninteractive))
-        (ignore-errors (apply etaf-ext-notify-function title args))
+        (condition-case err
+            (apply etaf-ext-notify-function title args)
+          (error
+           (display-warning 'etaf-ext
+                            (format "Notify sink failed: %s"
+                                    (error-message-string err))
+                            :warning)))
       (etaf-notify title
                    :app (etaf-ext-context-id ctx)
                    :detail detail
@@ -784,13 +708,20 @@ Return the live `etaf-ext-context', or nil if suspended/failed."
             (etaf-ext--install-keys spec rt)
             (when (etaf-ext--spec-on-scroll spec)
               (etaf-ext--ensure-scroll-observer rt))
-            (when-let* ((on-attach (etaf-ext--spec-on-attach spec)))
-              (let ((res (etaf-ext--safe-call id 'attach on-attach ctx)))
-                (when (and res (null (etaf-ext-context-state ctx)))
-                  (setf (etaf-ext-context-state ctx) res))))
-            (etaf-ext--update-indicator rt)
-            (etaf-ext--emit-change 'attached id)
-            (and (etaf-ext-context-active-p ctx) ctx))))))
+            (let ((attach-ok t))
+              (when-let* ((on-attach (etaf-ext--spec-on-attach spec)))
+                (condition-case err
+                    (let ((res (funcall on-attach ctx)))
+                      (remhash (cons id 'attach) etaf-ext--consecutive-errors)
+                      (when (and res (null (etaf-ext-context-state ctx)))
+                        (setf (etaf-ext-context-state ctx) res)))
+                  (error (setq attach-ok nil)
+                         (etaf-ext--record-error id 'attach err))))
+              (if (not attach-ok)
+                  (progn (etaf-ext-detach id rt) nil)
+                (etaf-ext--update-indicator rt)
+                (etaf-ext--emit-change 'attached id)
+                (and (etaf-ext-context-active-p ctx) ctx))))))))
 
 (defun etaf-ext-detach (id &optional runtime)
   "Detach extension ID from RUNTIME, wiping all presentations, overlays and keys.
@@ -800,34 +731,47 @@ Return non-nil when an attachment or key layer was removed."
          (ctx (and rt (etaf-ext--find-ctx rt id)))
          (removed nil))
     (when ctx
-      (etaf-ext--cancel-ctx-timers ctx)
-      (when (etaf-ext-context-active-p ctx)
-        (when-let* ((on-detach (etaf-ext--spec-on-detach (etaf-ext-context-spec ctx))))
-          (condition-case err
-              (funcall on-detach ctx)
-            (error (etaf-ext--record-error id 'detach err))))
-        (setf (etaf-ext-context-active-p ctx) nil))
-      (etaf-ext-clear-activity ctx)
-      (etaf-ext-hide-popup ctx)
-      (let ((rest (assq-delete-all id (gethash rt etaf-ext--attachments))))
-        (if rest
-            (puthash rt rest etaf-ext--attachments)
-          (remhash rt etaf-ext--attachments)))
-      (etaf-ext--maybe-remove-scroll-observer rt)
-      (setq removed t))
+      (let ((was-active (etaf-ext-context-active-p ctx)))
+        (etaf-ext--cancel-ctx-timers ctx)
+        (setf (etaf-ext-context-active-p ctx) nil)
+        (let ((rest (assq-delete-all id (gethash rt etaf-ext--attachments))))
+          (if rest
+              (puthash rt rest etaf-ext--attachments)
+            (remhash rt etaf-ext--attachments)))
+        (etaf-ext--maybe-remove-scroll-observer rt)
+        (when was-active
+          (when-let* ((on-detach (etaf-ext--spec-on-detach
+                                  (etaf-ext-context-spec ctx))))
+            (condition-case err
+                (funcall on-detach ctx)
+              (error (etaf-ext--record-error id 'detach err)))))
+        (etaf-ext-clear-activity ctx)
+        (etaf-ext-hide-popup ctx)
+        (setq removed t)))
     (when (and rt (etaf-runtime-mounted-p rt))
       (when (> (etaf-runtime-clear-presentations rt id) 0) (setq removed t))
       (when (> (etaf-runtime-clear-overlay rt id) 0) (setq removed t))
       (when (> (etaf-runtime-clear-key-layer rt id) 0) (setq removed t))
+      (etaf-ext--install-keys nil rt)
       (etaf-ext--update-indicator rt))
     (when removed
       (etaf-ext--emit-change 'detached id))
     removed))
 
+(defun etaf-ext--safe-detach (id rt)
+  "Detach ID from RT while reporting unexpected errors instead of aborting."
+  (condition-case err
+      (etaf-ext-detach id rt)
+    (error
+     (display-warning 'etaf-ext
+                      (format "Detach failed (%s): %s"
+                              id (error-message-string err))
+                      :warning))))
+
 (defun etaf-ext--detach-from-all (id)
   "Detach extension ID from every live mounted Runtime."
   (dolist (rt (etaf-runtime-list))
-    (ignore-errors (etaf-ext-detach id rt))))
+    (etaf-ext--safe-detach id rt)))
 
 (defun etaf-ext--sync-runtime (runtime)
   "Reconcile all registered extensions against mounted RUNTIME."
@@ -880,11 +824,18 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
   (etaf-ext--emit-change 'enabled id)
   t)
 
+(defun etaf-ext--sync-all-keys ()
+  "Reconcile extension key layers across all mounted Runtimes."
+  (when (functionp etaf-ext--sync-keys-fn)
+    (dolist (rt (etaf-runtime-list))
+      (funcall etaf-ext--sync-keys-fn rt))))
+
 (defun etaf-ext-disable (id)
   "Globally disable extension ID and cleanly detach it from all Runtimes."
   (etaf-ext--get-spec id)
   (etaf-ext--policy-set-enabled id nil)
   (etaf-ext--detach-from-all id)
+  (etaf-ext--sync-all-keys)
   (etaf-ext--emit-change 'disabled id)
   t)
 
@@ -902,11 +853,29 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
     (etaf-ext--detach-from-all id)
     (remhash id etaf-ext--registry)
     (remhash id etaf-ext--errors)
-    (remhash id etaf-ext--consecutive-errors)
+    (etaf-ext--clear-consecutive-errors id)
     (remhash id etaf-ext--suspended)
     (etaf-ext--rebuild-order)
+    (etaf-ext--sync-all-keys)
+    (dolist (rt (etaf-runtime-list))
+      (etaf-ext--update-indicator rt))
     (etaf-ext--emit-change 'unregistered id)
     t))
+
+(defun etaf-ext--assert-invocable (id spec rt)
+  "Verify extension ID with SPEC may be invoked on mounted RT."
+  (when (gethash rt etaf-ext--pure-runtimes)
+    (user-error "当前页面处于纯净模式，请先退出纯净模式"))
+  (unless (etaf-ext-enabled-p id)
+    (user-error "扩展 %s 已禁用" (etaf-ext--spec-name spec)))
+  (when (gethash id etaf-ext--suspended)
+    (user-error "扩展 %s 因连续报错已暂停，请在扩展管理中重置"
+                (etaf-ext--spec-name spec)))
+  (let* ((app (plist-get (etaf-runtime-meta rt) :app))
+         (app-pol (and app (etaf-ext-app-policy id app))))
+    (when (eq app-pol 'deny)
+      (user-error "扩展 %s 在当前应用 %s 中已被禁止运行"
+                  (etaf-ext--spec-name spec) app))))
 
 (defun etaf-ext-run-command (id cmd-id &optional runtime)
   "Execute extension ID's command CMD-ID on RUNTIME (lazy-attaching if needed)."
@@ -918,12 +887,7 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
       (signal 'etaf-ext-error (list "Unknown extension command" id cmd-id)))
     (unless (and rt (etaf-runtime-mounted-p rt))
       (signal 'etaf-ext-error (list "No mounted ETAF Runtime in current buffer")))
-    (when (gethash rt etaf-ext--pure-runtimes)
-      (user-error "当前页面处于纯净模式，请先退出纯净模式"))
-    (unless (etaf-ext-enabled-p id)
-      (user-error "扩展 %s 已禁用" (etaf-ext--spec-name spec)))
-    (when (gethash id etaf-ext--suspended)
-      (user-error "扩展 %s 因连续报错已暂停，请在扩展管理中重置" (etaf-ext--spec-name spec)))
+    (etaf-ext--assert-invocable id spec rt)
     (let* ((etaf-ext--attach-trigger 'command)
            (ctx (etaf-ext-attach id rt)))
       (when ctx
@@ -939,6 +903,7 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
       (signal 'etaf-ext-error (list "Extension has no :popup handler" id)))
     (unless (and rt (etaf-runtime-mounted-p rt))
       (signal 'etaf-ext-error (list "No mounted ETAF Runtime available")))
+    (etaf-ext--assert-invocable id spec rt)
     (let* ((etaf-ext--attach-trigger 'popup)
            (ctx (etaf-ext-attach id rt)))
       (when ctx
@@ -984,7 +949,7 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
           nil)
       (puthash rt t etaf-ext--pure-runtimes)
       (dolist (id (copy-sequence etaf-ext--order))
-        (ignore-errors (etaf-ext-detach id rt)))
+        (etaf-ext--safe-detach id rt))
       (when (functionp etaf-ext--clear-dispatch-keys-fn)
         (funcall etaf-ext--clear-dispatch-keys-fn rt))
       (etaf-ext--update-indicator rt)
@@ -1078,26 +1043,30 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
   "Cleanly detach all extensions when RUNTIME begins unmounting."
   (remhash runtime etaf-ext--tree-cache)
   (remhash runtime etaf-ext--pure-runtimes)
-  (when-let* ((sfn (gethash runtime etaf-ext--scroll-observers)))
-    (remhash runtime etaf-ext--scroll-observers)
-    (let ((buf (etaf-runtime-buffer runtime)))
-      (when (buffer-live-p buf)
-        (with-current-buffer buf
-          (remove-hook 'window-scroll-functions sfn t)))))
+  (let ((sfn (gethash runtime etaf-ext--scroll-observers))
+        (buf (etaf-runtime-buffer runtime)))
+    (when sfn (remhash runtime etaf-ext--scroll-observers))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (when sfn (remove-hook 'window-scroll-functions sfn t))
+        (setq etaf-ext--mode-line-active nil
+              etaf-ext--mode-line-label "")
+        (force-mode-line-update))))
   (when-let* ((alist (copy-sequence (gethash runtime etaf-ext--attachments))))
+    (remhash runtime etaf-ext--attachments)
     (dolist (pair alist)
       (let* ((id (car pair))
-             (ctx (cdr pair)))
+             (ctx (cdr pair))
+             (was-active (etaf-ext-context-active-p ctx)))
         (etaf-ext--cancel-ctx-timers ctx)
-        (when (etaf-ext-context-active-p ctx)
+        (setf (etaf-ext-context-active-p ctx) nil)
+        (when was-active
           (when-let* ((fn (etaf-ext--spec-on-detach (etaf-ext-context-spec ctx))))
             (condition-case err
                 (funcall fn ctx)
-              (error (etaf-ext--record-error id 'detach err))))
-          (setf (etaf-ext-context-active-p ctx) nil))
+              (error (etaf-ext--record-error id 'detach err)))))
         (etaf-ext-clear-activity ctx)
-      (etaf-ext-hide-popup ctx)))
-    (remhash runtime etaf-ext--attachments)))
+        (etaf-ext-hide-popup ctx)))))
 
 (defun etaf-ext--dispatch-theme-change ()
   "Notify all attached extensions that Emacs's active theme changed."
@@ -1152,12 +1121,32 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
       (setq etaf-ext--theme-timer nil))
     (setq etaf-ext--hooks-installed nil)))
 
+(defun etaf-ext--reattach-allowed-p (ext-id spec rt trig)
+  "Return non-nil when re-registered EXT-ID (SPEC) should re-attach on RT."
+  (if (eq trig 'auto)
+      (and (bound-and-true-p etaf-ext-mode)
+           (etaf-ext--allowed-on-runtime-p spec rt)
+           (etaf-ext--should-auto-attach-p spec rt))
+    (let ((app (plist-get (etaf-runtime-meta rt) :app)))
+      (and (etaf-ext-enabled-p ext-id)
+           (not (gethash ext-id etaf-ext--suspended))
+           (not (gethash rt etaf-ext--pure-runtimes))
+           (not (eq (and app (etaf-ext-app-policy ext-id app)) 'deny))))))
+
 (defun etaf-ext--on-registry-change (event ext-id)
-  "Auto-sync newly registered EXT-ID while `etaf-ext-mode' is active."
-  (when (and (eq event 'registered)
-             ext-id
-             (bound-and-true-p etaf-ext-mode))
-    (etaf-ext--sync-ext-on-all ext-id)))
+  "Refresh live contexts and auto-sync EXT-ID on registration changes."
+  (when-let* (((and (eq event 'registered) ext-id))
+              (spec (gethash ext-id etaf-ext--registry)))
+    (dolist (rt (etaf-runtime-list))
+      (when-let* ((ctx (etaf-ext--find-ctx rt ext-id))
+                  ((etaf-ext-context-active-p ctx)))
+        (let ((trig (etaf-ext-context-trigger ctx)))
+          (etaf-ext--safe-detach ext-id rt)
+          (when (etaf-ext--reattach-allowed-p ext-id spec rt trig)
+            (let ((etaf-ext--attach-trigger trig))
+              (etaf-ext-attach ext-id rt))))))
+    (when (bound-and-true-p etaf-ext-mode)
+      (etaf-ext--sync-ext-on-all ext-id))))
 
 (add-hook 'etaf-ext-change-functions #'etaf-ext--on-registry-change)
 
@@ -1173,10 +1162,10 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
           (etaf-ext--sync-runtime rt)))
     (setq etaf-ext--explicitly-disabled t)
     (dolist (rt (etaf-runtime-list))
-      (when (functionp etaf-ext--clear-dispatch-keys-fn)
-        (funcall etaf-ext--clear-dispatch-keys-fn rt))
       (dolist (id (copy-sequence etaf-ext--order))
-        (ignore-errors (etaf-ext-detach id rt))))
+        (etaf-ext--safe-detach id rt))
+      (when (functionp etaf-ext--clear-dispatch-keys-fn)
+        (funcall etaf-ext--clear-dispatch-keys-fn rt)))
     (etaf-ext--remove-hooks)))
 
 (provide 'etaf-ext-runtime)

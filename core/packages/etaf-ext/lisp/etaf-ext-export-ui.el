@@ -288,16 +288,28 @@
 (defun etaf-ext-export--cmd-pdf (ctx)
   "Prompt for destination path and export CTX's Runtime as PDF."
   (let* ((rt (etaf-ext-ctx-runtime ctx))
+         (prefs (etaf-ext-export--load-prefs ctx))
          (dest (etaf-ext-export--prompt-output-path rt "pdf"))
-         (res (etaf-ext-export-pdf dest :runtime rt)))
+         (res (etaf-ext-export-pdf dest
+                                   :runtime rt
+                                   :page-mode (plist-get prefs :page-mode)
+                                   :theme (plist-get prefs :theme)
+                                   :page-numbers (plist-get prefs :page-numbers)
+                                   :margin (plist-get prefs :margin))))
     (etaf-ext-export--notify-exported ctx res)
     res))
 
 (defun etaf-ext-export--cmd-svg (ctx)
   "Prompt for destination path and export CTX's Runtime as SVG."
   (let* ((rt (etaf-ext-ctx-runtime ctx))
+         (prefs (etaf-ext-export--load-prefs ctx))
          (dest (etaf-ext-export--prompt-output-path rt "svg"))
-         (res (etaf-ext-export-svg dest :runtime rt)))
+         (res (etaf-ext-export-svg dest
+                                   :runtime rt
+                                   :page-mode (plist-get prefs :page-mode)
+                                   :theme (plist-get prefs :theme)
+                                   :page-numbers (plist-get prefs :page-numbers)
+                                   :margin (plist-get prefs :margin))))
     (etaf-ext-export--notify-exported ctx res)
     res))
 

@@ -178,9 +178,7 @@ ALLOW-PREFIXES is a list of prefix vectors permitted to be prefix keymaps
 (defun etaf-ext--check-global-conflict (ev)
   "Return conflict plist when EV collides with `global-map', or nil."
   (let* ((allow-pfx '([?\C-c] [27]))
-         (ignore-cmds (if (equal ev [?\M-f])
-                          '(undefined self-insert-command forward-word)
-                        '(undefined self-insert-command)))
+         (ignore-cmds '(undefined self-insert-command))
          (d (etaf-ext--keymap-conflict-detail global-map ev allow-pfx ignore-cmds)))
     (when d
       (let* ((rel (plist-get d :relation))
@@ -313,13 +311,28 @@ Return nil when conflict-free, or a plist `(:kind :key :owner :reason)'."
 
 ;;;; Unified two-pass binding resolver
 
+(defun etaf-ext--runtime-has-attached-p (runtime)
+  "Return non-nil when RUNTIME has at least one active attached extension."
+  (and runtime (etaf-runtime-mounted-p runtime)
+       (cl-some (lambda (pair) (etaf-ext-context-active-p (cdr pair)))
+                (gethash runtime etaf-ext--attachments))
+       t))
+
 (defun etaf-ext--runtime-eligible-ext-ids (runtime)
   "Return ordered extension IDs eligible for key resolution on RUNTIME."
   (if (and runtime (etaf-runtime-mounted-p runtime))
       (cl-remove-if-not
        (lambda (id)
          (when-let* ((spec (gethash id etaf-ext--registry)))
-           (etaf-ext--allowed-on-runtime-p spec runtime)))
+           (if (bound-and-true-p etaf-ext-mode)
+               (etaf-ext--allowed-on-runtime-p spec runtime)
+             (let* ((ctx (etaf-ext--find-ctx runtime id))
+                    (app (plist-get (etaf-runtime-meta runtime) :app)))
+               (and ctx (etaf-ext-context-active-p ctx)
+                    (etaf-ext-enabled-p id)
+                    (not (gethash id etaf-ext--suspended))
+                    (not (gethash runtime etaf-ext--pure-runtimes))
+                    (not (eq (and app (etaf-ext-app-policy id app)) 'deny)))))))
        etaf-ext--order)
     (copy-sequence etaf-ext--order)))
 
@@ -472,6 +485,7 @@ Return plist `(:prefix-status PLIST :ext-prefixes ALIST :bindings LIST)'."
      ordered-keys records live-rt prefix-key prefix-ev claimed)
     (list :prefix-status pst
           :ext-prefixes ext-prefixes
+          :eligible-ids eligible-ids
           :bindings (mapcar (lambda (k) (gethash k records)) ordered-keys))))
 
 (defun etaf-ext-command-bindings (&optional runtime ext-id)
@@ -510,7 +524,8 @@ Return plist `(:prefix-status PLIST :ext-prefixes ALIST :bindings LIST)'."
   "Reconcile unified prefix and all per-extension key layers on mounted RUNTIME."
   (when (and runtime (etaf-runtime-mounted-p runtime))
     (if (or (gethash runtime etaf-ext--pure-runtimes)
-            (not (bound-and-true-p etaf-ext-mode)))
+            (and (not (bound-and-true-p etaf-ext-mode))
+                 (not (etaf-ext--runtime-has-attached-p runtime))))
         (progn
           (etaf-ext--clear-dispatch-key-layer runtime)
           (dolist (id etaf-ext--order)
@@ -518,6 +533,7 @@ Return plist `(:prefix-status PLIST :ext-prefixes ALIST :bindings LIST)'."
       (let* ((resolved (etaf-ext--resolve-all runtime))
              (pst (plist-get resolved :prefix-status))
              (ext-prefixes (plist-get resolved :ext-prefixes))
+             (eligible-ids (plist-get resolved :eligible-ids))
              (bindings (plist-get resolved :bindings))
              (by-ext (make-hash-table :test #'eq)))
         (if (and (eq (plist-get pst :status) 'active) ext-prefixes)
@@ -545,7 +561,7 @@ Return plist `(:prefix-status PLIST :ext-prefixes ALIST :bindings LIST)'."
         (dolist (id etaf-ext--order)
           (let ((spec (gethash id etaf-ext--registry))
                 (entries (nreverse (gethash id by-ext))))
-            (if (and spec entries (etaf-ext--allowed-on-runtime-p spec runtime))
+            (if (and spec entries (memq id eligible-ids))
                 (etaf-ext--safe-set-key-layer
                  runtime id entries
                  (etaf-ext--spec-name spec)
@@ -830,7 +846,8 @@ Return plist `(:prefix-status PLIST :ext-prefixes ALIST :bindings LIST)'."
 
 (defun etaf-ext--palette-provider (runtime)
   "Supply available ETAF extension commands for RUNTIME to `etaf-palette'."
-  (when (and (bound-and-true-p etaf-ext-mode)
+  (when (and (or (bound-and-true-p etaf-ext-mode)
+                 (etaf-ext--runtime-has-attached-p runtime))
              runtime
              (etaf-runtime-mounted-p runtime)
              (not (gethash runtime etaf-ext--pure-runtimes)))

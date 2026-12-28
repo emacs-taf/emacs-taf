@@ -151,8 +151,8 @@ Optional FONT-OVERRIDE replaces the inherited font stack."
       (when (and type-ok src-ok)
         (image-size desc t frame)))))
 
-(defun etaf-ext-export--resolve-image-size (disp cw lh frame pixel-metrics)
-  "Resolve rendered `(WIDTH . HEIGHT)' floats for image DISP.
+(defun etaf-ext-export--resolve-image-geometry (disp cw lh frame pixel-metrics)
+  "Resolve rendered size and pixel slice geometry plist for image DISP.
 CW and LH are cell dimensions; FRAME and PIXEL-METRICS select native lookup."
   (let* ((desc (plist-get disp :descriptor))
          (slice (plist-get disp :slice))
@@ -184,22 +184,36 @@ CW and LH are cell dimensions; FRAME and PIXEL-METRICS select native lookup."
           (when (numberp prop-w) (setq full-w (float prop-w)))
           (when (numberp prop-h) (setq full-h (float prop-h)))))))
     (if slice
-        (let* ((sw-raw (nth 2 slice))
+        (let* ((sx-raw (nth 0 slice))
+               (sy-raw (nth 1 slice))
+               (sw-raw (nth 2 slice))
                (sh-raw (nth 3 slice))
-               (sw (cond
-                    ((and (floatp sw-raw) (<= sw-raw 1.0) full-w)
-                     (* sw-raw full-w))
-                    ((and (numberp sw-raw) (> sw-raw 0)) (float sw-raw))
-                    (full-w full-w)
-                    (t cw)))
-               (sh (cond
-                    ((and (floatp sh-raw) (<= sh-raw 1.0) full-h)
-                     (* sh-raw full-h))
-                    ((and (numberp sh-raw) (> sh-raw 0)) (float sh-raw))
-                    (full-h full-h)
-                    (t lh))))
-          (cons sw sh))
-      (cons (or full-w cw) (or full-h lh)))))
+               (frac-x (and (floatp sw-raw) (<= 0.0 sw-raw 1.0) full-w))
+               (frac-y (and (floatp sh-raw) (<= 0.0 sh-raw 1.0) full-h))
+               (sw (cond (frac-x (* sw-raw full-w))
+                         ((and (numberp sw-raw) (> sw-raw 0)) (float sw-raw))
+                         (full-w full-w)
+                         (t cw)))
+               (sh (cond (frac-y (* sh-raw full-h))
+                         ((and (numberp sh-raw) (> sh-raw 0)) (float sh-raw))
+                         (full-h full-h)
+                         (t lh)))
+               (sx (cond ((and (floatp sx-raw) (<= 0.0 sx-raw 1.0) full-w
+                               (or frac-x (> sx-raw 0.0)))
+                          (* sx-raw full-w))
+                         ((numberp sx-raw) (float sx-raw))
+                         (t 0.0)))
+               (sy (cond ((and (floatp sy-raw) (<= 0.0 sy-raw 1.0) full-h
+                               (or frac-y (> sy-raw 0.0)))
+                          (* sy-raw full-h))
+                         ((numberp sy-raw) (float sy-raw))
+                         (t 0.0))))
+          (list :w sw :h sh
+                :full-w (or full-w sw) :full-h (or full-h sh)
+                :slice-px (list sx sy sw sh (or full-w sw) (or full-h sh))))
+      (list :w (or full-w cw) :h (or full-h lh)
+            :full-w (or full-w cw) :full-h (or full-h lh)
+            :slice-px nil))))
 
 (defun etaf-ext-export--expand-tabs (text start-col tw)
   "Expand literal tab characters in TEXT using tab width TW from START-COL."
@@ -217,15 +231,12 @@ CW and LH are cell dimensions; FRAME and PIXEL-METRICS select native lookup."
                     (setq col (+ col (max 0 (char-width ch))))))
       (apply #'concat (nreverse out)))))
 
-(defun etaf-ext-export--next-run-end (pos end disp-prop)
-  "Return end offset of the visual run starting at POS within END.
-DISP-PROP is the `display' text property at POS."
-  (if disp-prop
-      (min end (or (next-single-property-change pos 'display nil end) end))
-    (let ((n-disp (or (next-single-property-change pos 'display nil end) end))
-          (n-face (or (next-single-property-change pos 'face nil end) end))
-          (n-inv  (or (next-single-property-change pos 'invisible nil end) end)))
-      (min end n-disp n-face n-inv))))
+(defun etaf-ext-export--next-run-end (pos end _disp-prop)
+  "Return end offset of the visual run starting at POS within END."
+  (let ((n-disp (or (next-single-property-change pos 'display nil end) end))
+        (n-face (or (next-single-property-change pos 'face nil end) end))
+        (n-inv  (or (next-single-property-change pos 'invisible nil end) end)))
+    (min end n-disp n-face n-inv)))
 
 ;;;; Snapshot Construction & Multi-Row Image Stitching
 
@@ -268,11 +279,14 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
          (list :run (when (> w 0.0) (list :kind 'space :x x :w w :style style))
                :w w :ink nil :scale 1.0 :img-h 0.0)))
       ('image
-       (let* ((sz (etaf-ext-export--resolve-image-size
-                   disp cw lh frame pixel-metrics))
-              (sw (car sz))
-              (sh (cdr sz)))
+       (let* ((geom (etaf-ext-export--resolve-image-geometry
+                     disp cw lh frame pixel-metrics))
+              (sw (plist-get geom :w))
+              (sh (plist-get geom :h)))
          (list :run (list :kind 'image :x x :w sw :h sh
+                          :full-w (plist-get geom :full-w)
+                          :full-h (plist-get geom :full-h)
+                          :slice-px (plist-get geom :slice-px)
                           :row row-idx :style style :display disp)
                :w sw :ink t :scale 1.0 :img-h sh)))
       (_
@@ -320,6 +334,7 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
         (base-h (plist-get ctx :base-height))
         (orig-bg (plist-get ctx :orig-bg))
         (orig-fg (plist-get ctx :orig-fg))
+        (frame (plist-get ctx :frame))
         (theme (plist-get ctx :theme)))
     (while (< pos end)
       (let* ((disp-prop (get-text-property pos 'display))
@@ -332,7 +347,7 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
                               (etaf-ext-export--box-rule-text-p
                                (buffer-substring-no-properties pos next))))
                  (raw-style (etaf-ext-export--resolve-face
-                             face-prop orig-bg orig-fg base-h))
+                             face-prop orig-bg orig-fg base-h frame))
                  (style (etaf-ext-export--apply-theme-to-style
                          raw-style theme orig-bg rule-p))
                  (step (etaf-ext-export--capture-run
@@ -350,7 +365,7 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
     (when (< end (point-max))
       (let* ((nl-face (get-text-property end 'face))
              (raw (and nl-face (etaf-ext-export--resolve-face
-                                nl-face orig-bg orig-fg base-h))))
+                                nl-face orig-bg orig-fg base-h frame))))
         (when (and raw (plist-get raw :extend))
           (setq line-extend (etaf-ext-export--apply-theme-to-style
                              raw theme orig-bg)))))
@@ -362,14 +377,30 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
             :max-scale max-scale :has-ink has-ink
             :extend line-extend :runs (nreverse runs)))))
 
-(defun etaf-ext-export--find-stitch-match (active desc row-idx x sw sy)
-  "Find matching open stitch entry in ACTIVE for DESC at (ROW-IDX X SW SY)."
+(defun etaf-ext-export--image-identity-key (disp)
+  "Return a stable identity key for image display plist DISP.
+Matches descriptors sharing `:data' or `:file' and dimensions even when
+`ebox-image--slice-with-ascent' copies the outer cons for `:ascent'."
+  (let ((data (plist-get disp :data))
+        (file (plist-get disp :file))
+        (type (plist-get disp :type))
+        (w (plist-get disp :img-w))
+        (h (plist-get disp :img-h))
+        (sc (plist-get disp :scale)))
+    (cond
+     ((stringp data) (list 'data type data w h sc))
+     ((stringp file) (list 'file type file w h sc))
+     (t (list 'desc (plist-get disp :descriptor))))))
+
+(defun etaf-ext-export--find-stitch-match (active id-key row-idx x sx sw sy)
+  "Find matching open stitch entry in ACTIVE for ID-KEY at (ROW-IDX X SX SW SY)."
   (cl-find-if
    (lambda (entry)
      (let ((rec (cdr entry)))
-       (and (eq (car entry) desc)
+       (and (equal (car entry) id-key)
             (= (plist-get rec :last-row) (1- row-idx))
             (<= (abs (- (plist-get rec :x) x)) 1.5)
+            (<= (abs (- (plist-get rec :sx) sx)) 1.5)
             (<= (abs (- (plist-get rec :w) sw)) 1.5)
             (<= (abs (- (plist-get rec :sy-end) sy)) 2.5))))
    active))
@@ -398,7 +429,7 @@ Return plist `(:run RUN-OR-NIL :w W :ink BOOL :scale SC :img-h H)'."
     (nreverse blocks)))
 
 (defun etaf-ext-export--stitch-images (lines)
-  "Stitch consecutive vertical slices sharing one image descriptor across LINES.
+  "Stitch consecutive vertical slices sharing one image source across LINES.
 Marks stitched slice runs with `:stitched t' and returns unified image blocks."
   (let ((active nil)
         (finished nil)
@@ -411,15 +442,16 @@ Marks stitched slice runs with `:stitched t' and returns unified image blocks."
         (dolist (run (plist-get line :runs))
           (when (eq (plist-get run :kind) 'image)
             (let* ((disp (plist-get run :display))
-                   (desc (plist-get disp :descriptor))
-                   (slice (plist-get disp :slice))
-                   (sx (float (or (nth 0 slice) 0.0)))
-                   (sy (float (or (nth 1 slice) 0.0)))
+                   (id-key (etaf-ext-export--image-identity-key disp))
+                   (slice-px (plist-get run :slice-px))
+                   (sx (float (or (nth 0 slice-px) 0.0)))
+                   (sy (float (or (nth 1 slice-px) 0.0)))
                    (sw (plist-get run :w))
                    (sh (plist-get run :h))
                    (x (plist-get run :x))
-                   (match (etaf-ext-export--find-stitch-match
-                           active desc row-idx x sw sy)))
+                   (match (and slice-px
+                               (etaf-ext-export--find-stitch-match
+                                active id-key row-idx x sx sw sy))))
               (if match
                   (let ((rec (cdr match)))
                     (plist-put rec :last-row row-idx)
@@ -427,19 +459,19 @@ Marks stitched slice runs with `:stitched t' and returns unified image blocks."
                     (plist-put rec :y-end (+ row-y (min sh row-h)))
                     (plist-put rec :runs (cons run (plist-get rec :runs)))
                     (push match seen-this-row))
-                (let* ((img-h (float (or (plist-get disp :img-h) sh)))
-                       (inset-y (if (and slice (= sy 0.0) (< sh row-h))
+                (let* ((img-h (float (or (plist-get run :full-h) sh)))
+                       (inset-y (if (and slice-px (= sy 0.0) (< sh row-h))
                                     (- row-h sh)
                                   0.0))
                        (rec (list :id (cl-incf next-id)
-                                  :descriptor desc :display disp
+                                  :display disp
                                   :x x :y (+ row-y inset-y)
                                   :y-end (+ row-y inset-y sh)
                                   :w sw :img-h img-h :sx sx
                                   :sy-start sy :sy-end (+ sy sh)
                                   :start-row row-idx :last-row row-idx
                                   :runs (list run)))
-                       (entry (cons desc rec)))
+                       (entry (cons id-key rec)))
                   (push entry active)
                   (push entry seen-this-row))))))
         (let ((still nil))

@@ -504,5 +504,76 @@
       (when (buffer-live-p plain) (kill-buffer plain))
       (ignore-errors (delete-directory tmp t)))))
 
+(ert-deftest etaf-ext-export-fractional-slices-copied-cons-extend-nil-and-svg-remap ()
+  (let* ((buf (generate-new-buffer " *etaf-ext-export-edge*"))
+         (tmp (make-temp-file "etaf-ext-export-edge-" t))
+         (rt nil)
+         (svg-doc
+          (concat "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\" viewBox=\"0 0 120 80\">"
+                  "<style>.box { stroke: rgb(255, 255, 255); }</style>"
+                  "<rect class=\"box\" width=\"120\" height=\"80\" fill=\"rgb(255, 255, 255)\"/>"
+                  "<text x=\"10\" y=\"40\" fill=\"white\">keep fill: white and rgb(255, 255, 255) literal</text>"
+                  "</svg>"))
+         (desc-a (list 'image :type 'svg :data svg-doc :width 120 :height 80 :ascent 80))
+         (desc-b (list 'image :type 'svg :data svg-doc :width 120 :height 80 :ascent 90)))
+    (unwind-protect
+        (let ((orig-face-attr (symbol-function 'face-attribute)))
+          (cl-letf (((symbol-function 'face-attribute)
+                     (lambda (face attr &optional frame inherit)
+                       (if (and (eq face 'bold) (eq attr :inherit))
+                           'bold
+                         (funcall orig-face-attr face attr frame inherit)))))
+            (etaf-mount
+             buf
+             (etaf-node 'column '(:width (ch 50) :background-color "#191a1c")
+                        (list (etaf-node 'text '(:color "#e6edf3") '("edge"))))
+             '(:viewport-width 420 :viewport-height 20
+                               :meta (:app export-demo :kind document :title "Edge")))
+            (setq rt (etaf-runtime-for-buffer buf))
+            (with-current-buffer buf
+              (let ((inhibit-read-only t))
+                (erase-buffer)
+                ;; 1. Fractional slices with distinct outer cons (:ascent 80 vs 90) stitch into 1 image.
+                (insert (propertize " " 'display (list '(slice 0.0 0.0 1.0 0.25) desc-a)) "\n")
+                (insert (propertize " " 'display (list '(slice 0.0 0.25 1.0 0.25) desc-b)) "\n")
+                (insert (propertize " " 'display (list '(slice 0.0 0.50 1.0 0.25) desc-a)) "\n")
+                (insert (propertize " " 'display (list '(slice 0.0 0.75 1.0 0.25) desc-b)) "\n")
+                ;; 2. Unstitched partial slice preserves crop via nested viewBox.
+                (insert (propertize " " 'display (list '(slice 0 20 120 20) desc-a)) "\n")
+                ;; 3. Explicit :extend nil must NOT emit extended background rect.
+                (insert (propertize "no-ext" 'face '(:background "#ff00ff" :extend nil)) "\n")
+                ;; 4. Cyclic :inherit face must terminate cleanly.
+                (insert (propertize "cyclic" 'face 'bold) "\n")
+                ;; 5. Face/invisible transitions inside (raise ...) display prop.
+                (insert (propertize (concat (propertize "VIS" 'face '(:foreground "#ff1122"))
+                                            (propertize "HID" 'invisible t)
+                                            (propertize "END" 'face '(:foreground "#22cc44")))
+                                    'display '(raise 0.1))
+                        "\n")))
+            (let* ((svg-out (expand-file-name "edge-light.svg" tmp))
+                   (res (etaf-ext-export-svg svg-out :runtime rt
+                                             :page-mode 'single :theme 'light))
+                   (svg-text (etaf-ext-export-test--read-file (plist-get res :file))))
+              (should (= (plist-get res :images) 1))
+              ;; Unstitched partial slice cropped to y=20..40.
+              (should (string-match-p "viewBox=\"0\\.00 20\\.00 120\\.00 20\\.00\"" svg-text))
+              ;; rgb(255, 255, 255) in attribute and <style> was remapped.
+              (should-not (string-match-p "fill=\"rgb(255, 255, 255)\"" svg-text))
+              (should-not (string-match-p "stroke: rgb(255, 255, 255)" svg-text))
+              ;; Literal text content inside <text>...</text> was NOT mutated.
+              (should (string-search "keep fill: white and rgb(255, 255, 255) literal" svg-text))
+              ;; Stitched SVG gets canvas fallback color attribute.
+              (should (string-match-p "<svg[^>]*color=\"#[0-9a-f]\\{6\\}\"" svg-text))
+              ;; Face & invisible transitions inside (raise 0.1) respected.
+              (should (string-search ">VIS</text>" svg-text))
+              (should-not (string-search "HID" svg-text))
+              (should (string-search ">END</text>" svg-text))
+              ;; :extend nil did not produce a wide magenta background extending across page.
+              (should-not (string-match-p "<rect[^>]*width=\"[1-9][0-9][0-9]\\.[0-9]+\"[^>]*fill=\"#ff00ff\""
+                                          svg-text)))))
+      (when (and rt (etaf-runtime-mounted-p rt)) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf))
+      (ignore-errors (delete-directory tmp t)))))
+
 (provide 'etaf-ext-export-tests)
 ;;; etaf-ext-export-tests.el ends here
