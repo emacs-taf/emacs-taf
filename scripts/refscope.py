@@ -181,13 +181,13 @@ class Impact(NamedTuple):
 def plan_scope(graph, changed_paths):
     """Group the affected units by level for a set of changed files.
 
-    L1 and L2 for a unit that changed or that references a changed symbol,
-    because either can alter behavior its tests observe. L1 only for a unit
-    that merely requires a changed unit: its .elc may be stale, its behavior
-    cannot be.
+    L1 and L2 for a unit that changed, for any consumer referencing a changed
+    symbol, and for consumers of a unit whose internal implementation changed
+    (because private helpers back the unit's public API). L1 only for a unit
+    that merely requires a changed unit without referencing its symbols.
     """
     changed = {Path(path).resolve() for path in changed_paths}
-    impacts, touched, symbols = {}, set(), set()
+    impacts, touched, symbols, internal_changed = {}, set(), set(), set()
 
     for name, unit in graph.units.items():
         hit = [file for file in unit.files if file.resolve() in changed]
@@ -196,7 +196,10 @@ def plan_scope(graph, changed_paths):
         touched.add(name)
         impacts[name] = Impact(name, LEVELS, ('changed',))
         for file in hit:
-            symbols.update(graph.by_file.get(file.resolve(), ()))
+            file_syms = graph.by_file.get(file.resolve(), ())
+            symbols.update(file_syms)
+            if any(sym not in unit.public for sym in file_syms):
+                internal_changed.add(name)
 
     for symbol in sorted(symbols):
         provider = graph.owners.get(symbol)
@@ -206,6 +209,11 @@ def plan_scope(graph, changed_paths):
             if name == provider:
                 continue
             _add_consumer(impacts, name, f'uses {symbol}')
+
+    for provider in sorted(internal_changed):
+        for consumer in sorted(scope_for_package(graph, provider)):
+            if consumer not in impacts:
+                _add_consumer(impacts, consumer, f'uses {provider} (internal)')
 
     return _add_transitive(graph, impacts, touched)
 

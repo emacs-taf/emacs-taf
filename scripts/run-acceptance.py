@@ -6,7 +6,14 @@ that respects print-level/print-length and a hard byte cap, and runs of one
 checkout are serialized through an advisory lock.
 """
 import argparse
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 import hashlib
 import json
 import os
@@ -38,6 +45,17 @@ def prelude(level, length, cap):
     ])
 
 
+def _try_lock(handle):
+    if fcntl is not None:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    elif msvcrt is not None:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise BlockingIOError from exc
+
+
 def acquire_lock(root, wait):
     """Take the per-checkout acceptance lock; report the holder and exit 75 when busy."""
     digest = hashlib.sha1(str(root).encode()).hexdigest()[:16]
@@ -47,7 +65,7 @@ def acquire_lock(root, wait):
     waiting = False
     while True:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _try_lock(handle)
             break
         except BlockingIOError:
             handle.seek(0)
@@ -66,7 +84,7 @@ def acquire_lock(root, wait):
     return handle
 
 
-def command(root, emacs, level, length, cap):
+def command(root, emacs, level, length, cap, runner_file=None):
     manifest, files, names = workspace_layout.load_acceptance_manifest(root)
     args = [emacs, '-Q', '--batch']
     monorepo = workspace_layout.container_root(root)
@@ -86,8 +104,37 @@ def command(root, emacs, level, length, cap):
     for file in files:args += ['-l', str(root / file)]
     # ert-get-test fails if any named scenario disappears; no regex can pass with zero cases.
     symbols = ' '.join(names)
-    args += ['--eval', f"(progn (mapc #'ert-get-test '({symbols})) (ert-run-tests-batch-and-exit '(member {symbols})))"]
+    if runner_file is not None:
+        # Store only the symbol list in the loaded file so tests execute with
+        # `load-in-progress' / `load-file-name' nil, while keeping CLI args short
+        # enough for Windows CreateProcess's 32 KiB limit.
+        Path(runner_file).write_text(
+            f";;; -*- lexical-binding: t; -*-\n(defvar etaf-acceptance--names '({symbols}))\n",
+            encoding='utf-8',
+        )
+        args += [
+            '-l', str(runner_file),
+            '--eval',
+            "(progn (mapc #'ert-get-test etaf-acceptance--names)"
+            " (ert-run-tests-batch-and-exit (cons 'member etaf-acceptance--names)))",
+        ]
+    else:
+        args += ['--eval', f"(progn (mapc #'ert-get-test '({symbols})) (ert-run-tests-batch-and-exit '(member {symbols})))"]
     return args
+
+
+def _subprocess_env():
+    env = os.environ.copy()
+    if sys.platform == 'win32' and 'EMACSLOADPATH' in env:
+        raw = env['EMACSLOADPATH']
+        if ';' not in raw and ':' in raw:
+            parts = []
+            for item in raw.split(':'):
+                if len(item) >= 3 and item[0] == '/' and item[1].isalpha() and item[2] == '/':
+                    item = f'{item[1].upper()}:{item[2:]}'
+                parts.append(item)
+            env['EMACSLOADPATH'] = ';'.join(parts)
+    return env
 
 
 def main():
@@ -103,9 +150,19 @@ def main():
         parser.error('print level, print length and byte cap must be positive; --wait must not be negative')
     root = args.root.resolve()
     hold = acquire_lock(root, args.wait)
+    runner_fd, runner_path = tempfile.mkstemp(prefix='etaf-acceptance-run-', suffix='.el')
+    os.close(runner_fd)
     try:
-        return subprocess.call(command(root, args.emacs, args.print_level, args.print_length, args.max_condition_bytes), cwd=root)
+        return subprocess.call(
+            command(root, args.emacs, args.print_level, args.print_length, args.max_condition_bytes, runner_path),
+            cwd=root,
+            env=_subprocess_env(),
+        )
     finally:
+        try:
+            os.unlink(runner_path)
+        except OSError:
+            pass
         hold.close()
 
 

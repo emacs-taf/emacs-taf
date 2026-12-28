@@ -132,6 +132,16 @@ class PlanningTests(Fixture):
         self.assertIn('3 unit(s)', result.stdout)
         self.assertIn('2 need tests, 1 need a compile', result.stdout)
 
+    def test_plan_for_internal_lisp_change_tests_public_api_consumers(self):
+        self.package('base', extra=[('lisp/base-core.el', '(defun base--helper () t)\n')])
+        self.package('user', requires=['base'], body='(defun user-go () (base-open))')
+        self.package('peer', requires=['base'])
+        result = self.cli('plan', '--changed', str(self.root / 'base' / 'lisp' / 'base-core.el'))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('uses base (internal)', result.stdout)
+        self.assertIn('transitive: base', result.stdout)
+        self.assertIn('2 need tests, 1 need a compile', result.stdout)
+
     def test_plan_for_a_symbol_names_the_provider_and_each_user(self):
         self.package('base')
         self.package('user', body='(defun user-go () (base-open))')

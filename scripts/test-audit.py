@@ -153,9 +153,7 @@ def run_leaks(pkg_root: Path, emacs: str, timeout: int, strict_caches: bool, ext
     proc_ignore: list[str] = []
     timer_ignore = [r"\`undo-auto--boundary-timer\'"]
     if not strict_caches:
-        # Process-wide intentional singletons shared across tests (mode highlight buffers,
-        # QuickJS native wakeup pipe).
-        buf_ignore.append(r"\` \*etaf-ui-md-hl-")
+        # Process-wide intentional singletons shared across tests (QuickJS native wakeup pipe).
         proc_ignore.append(r"\`etaf-doc-typeset-native\'")
     buf_ignore.extend(extra_buf_ignore)
     proc_ignore.extend(extra_proc_ignore)

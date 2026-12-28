@@ -43,3 +43,11 @@ jobs:
           fi
       - name: Verify public entry bindings and signatures
         run: make api-check
+      - name: Verify core pure-function audit and zero resource leaks
+        run: |
+          if [ -f workspace.json ] && [ -d core/packages ]; then
+            make declare-audit
+            for pkg in core/packages/ecss core/packages/ekp core/packages/ebox core/packages/etaf core/packages/etaf-ui core/packages/etaf-doc core/packages/etaf-ext core/packages/etaf-media core/packages/etaf-gamekit core/packages/etaf-install devtools/etaf-devtools; do
+              python3 scripts/test-audit.py leaks --root "$pkg"
+            done
+          fi
