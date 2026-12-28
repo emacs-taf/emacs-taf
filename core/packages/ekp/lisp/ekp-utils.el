@@ -343,7 +343,7 @@ permissions, not by merging boxes."
 (declare-function ekp-c-version "ext:ekp")
 (declare-function ekp-c-thread-count "ext:ekp")
 
-(defconst ekp-c-module-required-version "1.6"
+(defconst ekp-c-module-required-version "1.7"
   "Minimum C module version compatible with this Elisp code.")
 
 (defun ekp--module-reload (module)

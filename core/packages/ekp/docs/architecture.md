@@ -345,7 +345,7 @@ the one authoritative width.
   (position × line-count) DP and bypass C.  Indents render as leading
   `ekp-glue' spacers.
 
-C module 1.6: `ekp-c-break-with-arrays' takes 15 args
+C module 1.7: `ekp-c-break-with-arrays' takes 15 args
 (…, forbidden-positions, tail-protrudes, hyphen-protrude,
 first-line-width); batch vectors have 15 elements;
 `ekp-c-set-penalties' takes 4–8.  Policy compilation feeds the existing
@@ -368,7 +368,7 @@ engines never disagree.
 
 ## 7. C Module Integration
 
-The C module (`native/`, version 1.6) runs only stage ④.  Elisp remains
+The C module (`native/`, version 1.7) runs only stage ④.  Elisp remains
 the source of truth for all font-dependent data.
 
 - `ekp-c-break-with-arrays` (15 args): the para's prefix arrays, glue
@@ -452,7 +452,7 @@ dictionaries/   Hyphenation resources and legal notices
 
 ## Native module
 
-C implementation of the Knuth-Plass DP for emacs-kp (module version 1.6).
+C implementation of the Knuth-Plass DP for emacs-kp (module version 1.7).
 
 The division of labor: **Elisp owns all font-dependent data**
 (tokenization, pixel measurement, glue values, prefix sums); the C
@@ -513,7 +513,7 @@ metacharacters in the checkout path are not interpreted.
 
 ```elisp
 (ekp-c-init)             ; init global state
-(ekp-c-version)          ; => "1.6" — checked by ekp-c-module-load
+(ekp-c-version)          ; => "1.7" — checked by ekp-c-module-load
 (ekp-c-thread-count)     ; worker count (created lazily on first batch)
 (ekp-c-cleanup)
 

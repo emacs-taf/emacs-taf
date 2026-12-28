@@ -289,7 +289,7 @@ idle formatter。point 移动本身严格零副作用;之后若在别处发生�
   `ekp-parshape` 和 `ekp-looseness` 才需要(位置×行数)DP 并旁路 C。
   缩进渲染为行首 `ekp-glue` 垫片。
 
-C 模块 1.6:`ekp-c-break-with-arrays` 15 参(…、forbidden-positions、
+C 模块 1.7:`ekp-c-break-with-arrays` 15 参(…、forbidden-positions、
 tail-protrudes、hyphen-protrude、first-line-width);batch 向量 15 元;
 `ekp-c-set-penalties` 4–8 参。policy 编译只进入现有断词位置与禁断
 向量;没有新的架构决策时,不得增加第 16 个 C 参数或 batch 字段。
@@ -306,7 +306,7 @@ tail-protrudes、hyphen-protrude、first-line-width);batch 向量 15 元;
 
 ## 7. C 模块集成
 
-C 模块(`native/`,版本 1.6)只执行阶段 ④。所有字体相关数据以 Elisp
+C 模块(`native/`,版本 1.7)只执行阶段 ④。所有字体相关数据以 Elisp
 为唯一事实来源。
 
 - `ekp-c-break-with-arrays`(15 参数):para 的前缀数组、glue 数组、
@@ -376,7 +376,7 @@ dictionaries/   断词资源与许可说明
 
 ## 原生模块
 
-`emacs-kp` 的 Knuth-Plass DP 原生 C 实现（模块版本 1.6）。
+`emacs-kp` 的 Knuth-Plass DP 原生 C 实现（模块版本 1.7）。
 
 职责划分：**Elisp 负责全部与字体相关的数据**（分词、像素测量、glue 参数、前缀和）；C 模块只跑 O(n²) 动态规划。两套引擎因此保持逐字节一致的输出，同时把热点循环放到原生层。
 
@@ -418,7 +418,7 @@ make info              # 打印所选 profile 与最终编译参数
 
 ```elisp
 (ekp-c-init)             ; 初始化全局状态
-(ekp-c-version)          ; => "1.6"，由 ekp-c-module-load 校验
+(ekp-c-version)          ; => "1.7"，由 ekp-c-module-load 校验
 (ekp-c-thread-count)     ; 工作线程数（首次 batch 时惰性创建）
 (ekp-c-cleanup)
 

@@ -58,7 +58,7 @@ cd native && make PROFILE=portable # 默认;产出 ekp.dylib/.so/.dll
 ```
 
 ```elisp
-(ekp-c-module-load)     ; 显示 "ekp-c module loaded (version 1.6, N threads)"
+(ekp-c-module-load)     ; 显示 "ekp-c module loaded (version 1.7, N threads)"
 (ekp-c-module-build)    ; 选择 portable/native/debug/sanitize
 ```
 

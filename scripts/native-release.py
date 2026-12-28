@@ -72,14 +72,21 @@ PLATFORM_SUFFIX = {
 NATIVE_PACKAGES = {
     "etaf-doc": {
         "module": "etaf-doc-typeset-native",
-        "version": "1",
+        "version": "2",
         "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux, GDI on Windows).",
-        "min_package_version": "0.1.0",
+        "min_package_version": "0.1.7",
         "used_by": ("etaf-doc", "etaf-md", "etaf-org", "etaf-web"),
-        "version_summary": "Portable CoreText (macOS), dlopen-Pango (Linux) and Win32 GDI (Windows) builds.",
-        "released": "2026-11-25T13:42:04Z",
+        "version_summary": "Hardened QuickJS worker threading, SVG DOM sanitizer bridge, and CoreText/dlopen-Pango/Win32 GDI builds.",
+        "released": "2026-12-28T15:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
-        "versions": {},
+        "versions": {
+            "1": {
+                "status": "archived",
+                "max_package_version": "0.1.6",
+                "summary": "Portable CoreText (macOS), dlopen-Pango (Linux) and Win32 GDI (Windows) builds.",
+                "released": "2026-11-25T13:42:04Z",
+            },
+        },
         "libraries": {},
         "smoke": (
             '(progn '
@@ -92,14 +99,20 @@ NATIVE_PACKAGES = {
     },
     "etaf-media": {
         "module": "etaf-video-mpv",
-        "version": "3",
-        "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, Linux X11/Wayland EGL).",
-        "min_package_version": "0.1.4",
+        "version": "4",
+        "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, egfx-hosted Linux Vulkan/software-fallback).",
+        "min_package_version": "0.1.8",
         "used_by": ("etaf-video-player", "etaf-bili", "etaf-youtube", "etaf-telega", "etaf-md", "etaf-org"),
-        "version_summary": "ABI v3 egfx video provider with single-pass double-buffered macOS IOSurface CALayer, Windows D3D11/DXGI flip-model, and Linux EGL.",
-        "released": "2026-12-03T00:00:00Z",
+        "version_summary": "Aligned egfx ABI 3 surface state on Windows D3D11, hardened IOSurface triple-buffer and worker concurrency.",
+        "released": "2026-12-28T15:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
         "versions": {
+            "3": {
+                "status": "archived",
+                "max_package_version": "0.1.7",
+                "summary": "ABI v3 egfx video provider with single-pass double-buffered macOS IOSurface CALayer, Windows D3D11/DXGI flip-model, and Linux EGL.",
+                "released": "2026-12-03T00:00:00Z",
+            },
             "2": {
                 "status": "archived",
                 "max_package_version": "0.1.3",
@@ -131,19 +144,26 @@ NATIVE_PACKAGES = {
     },
     "ekp": {
         "module": "ekp",
-        "version": "1.6",
+        "version": "1.7",
         "description": "Multi-threaded C Knuth-Plass paragraph line-breaking engine for high-throughput layout.",
-        "min_package_version": "1.0.5",
+        "min_package_version": "1.0.14",
         "used_by": ("ekp",),
-        "version_summary": "Portable multi-threaded C engine across macOS, Linux and Windows.",
-        "released": "2026-11-25T13:42:04Z",
+        "version_summary": "Aligned native DP demerit clamping, input validation and thread pool lifecycle across macOS, Linux and Windows.",
+        "released": "2026-12-28T15:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
-        "versions": {},
+        "versions": {
+            "1.6": {
+                "status": "archived",
+                "max_package_version": "1.0.13",
+                "summary": "Portable multi-threaded C engine across macOS, Linux and Windows.",
+                "released": "2026-11-25T13:42:04Z",
+            },
+        },
         "libraries": {},
         "smoke": (
             '(progn '
             '(ekp-c-init) '
-            '(when (version< (ekp-c-version) "1.6") '
+            '(when (version< (ekp-c-version) "1.7") '
             '  (error "ekp-c-version too old: %s" (ekp-c-version))))'
         ),
     },
@@ -856,11 +876,16 @@ def assemble_manifests(input_dir: Path, *, write_packages: bool = False,
         spec = NATIVE_PACKAGES[pkg]
         manifest_path = workspace_layout.package_path(ROOT, pkg) / "native" / "manifest.json"
         existing_platforms: dict[str, dict] = {}
+        inherited_libs: dict[str, list[dict]] = {}
         if not replace and manifest_path.is_file():
             old = json.loads(manifest_path.read_text(encoding="utf-8"))
             for mod in old.get("modules", ()):
-                if mod.get("name") == spec["module"] and mod.get("version") == spec["version"]:
-                    existing_platforms = {k: dict(v) for k, v in (mod.get("platforms") or {}).items()}
+                if mod.get("name") == spec["module"]:
+                    for plat_k, plat_v in (mod.get("platforms") or {}).items():
+                        if isinstance(plat_v, dict) and "libraries" in plat_v:
+                            inherited_libs[plat_k] = plat_v["libraries"]
+                    if mod.get("version") == spec["version"]:
+                        existing_platforms = {k: dict(v) for k, v in (mod.get("platforms") or {}).items()}
         module_items = [r for r in items if r.get("kind", "module") == "module"]
         lib_items = [r for r in items if r.get("kind") == "library"]
         for rec in module_items:
@@ -873,8 +898,11 @@ def assemble_manifests(input_dir: Path, *, write_packages: bool = False,
                 "sha256": rec["sha256"],
                 "size": rec["size"],
             }
-            if not replace and prev and "libraries" in prev:
-                entry["libraries"] = prev["libraries"]
+            if not replace:
+                if prev and "libraries" in prev:
+                    entry["libraries"] = prev["libraries"]
+                elif rec["platform"] in inherited_libs:
+                    entry["libraries"] = inherited_libs[rec["platform"]]
             existing_platforms[rec["platform"]] = entry
         libs_by_plat: dict[str, dict[str, dict]] = {}
         for rec in lib_items:

@@ -75,7 +75,9 @@ class NativeReleaseTests(unittest.TestCase):
             inp = base / "input"
             payload = b"native-binary-payload-bytes"
             sha = hashlib.sha256(payload).hexdigest()
-            rel = "etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib"
+            ver = NATIVE.NATIVE_PACKAGES["etaf-doc"]["version"]
+            fname = f"etaf-doc-typeset-native-v{ver}-darwin-arm64.dylib"
+            rel = f"etaf-doc/{ver}/{fname}"
             binary = inp / rel
             binary.parent.mkdir(parents=True)
             binary.write_bytes(payload)
@@ -84,9 +86,9 @@ class NativeReleaseTests(unittest.TestCase):
             (records / "etaf-doc-darwin-arm64.json").write_text(json.dumps({
                 "package": "etaf-doc",
                 "module": "etaf-doc-typeset-native",
-                "version": "1",
+                "version": ver,
                 "platform": "darwin-arm64",
-                "file": "etaf-doc-typeset-native-v1-darwin-arm64.dylib",
+                "file": fname,
                 "path": rel,
                 "sha256": sha,
                 "size": len(payload),
@@ -188,14 +190,25 @@ class NativeReleaseTests(unittest.TestCase):
                     "sha256": "4" * 64,
                     "size": 73048,
                 },
+                {
+                    "package": "etaf-media",
+                    "module": "etaf-video-mpv",
+                    "version": "4",
+                    "platform": "darwin-arm64",
+                    "path": "etaf-media/4/etaf-video-mpv-v4-darwin-arm64.dylib",
+                    "sha256": "5" * 64,
+                    "size": 91976,
+                },
             ],
         }
         enriched = NATIVE.enrich_index_manifest(legacy)
         self.assertEqual([], NATIVE.validate_index_manifest(enriched, allow_missing=True))
         mod = enriched["modules"]["etaf-video-mpv"]
-        self.assertEqual("3", mod["current_version"])
-        self.assertEqual("current", mod["versions"]["3"]["status"])
-        self.assertEqual("0.1.4", mod["versions"]["3"]["min_package_version"])
+        self.assertEqual("4", mod["current_version"])
+        self.assertEqual("current", mod["versions"]["4"]["status"])
+        self.assertEqual("0.1.8", mod["versions"]["4"]["min_package_version"])
+        self.assertEqual("archived", mod["versions"]["3"]["status"])
+        self.assertEqual("0.1.7", mod["versions"]["3"]["max_package_version"])
         self.assertEqual("archived", mod["versions"]["2"]["status"])
         self.assertEqual("0.1.3", mod["versions"]["2"]["max_package_version"])
         self.assertEqual("archived", mod["versions"]["1"]["status"])

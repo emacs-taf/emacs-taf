@@ -30,7 +30,7 @@
   (ekp-c-test--ensure-loaded)
   (skip-unless (fboundp 'ekp-c-version))
   (should (stringp (ekp-c-version)))
-  (should-not (version< (ekp-c-version) "1.6"))
+  (should-not (version< (ekp-c-version) "1.7"))
   (should (integerp (ekp-c-thread-count)))
   (should (> (ekp-c-thread-count) 0))
   (should (equal (ekp-c-break-batch []) [])))

@@ -28,7 +28,7 @@
 (declare-function etaf-doc--native-shutdown "ext:etaf-doc-typeset-native" ())
 (declare-function etaf-doc--native-info "ext:etaf-doc-typeset-native" ())
 
-(defconst etaf-doc-typeset--native-version "1"
+(defconst etaf-doc-typeset--native-version "2"
   "Native dynamic module ABI/content version expected by this Elisp layer.")
 
 (defconst etaf-doc-typeset--default-scale 2

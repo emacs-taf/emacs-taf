@@ -58,7 +58,7 @@ cd native && make PROFILE=portable # default; produces ekp.dylib/.so/.dll
 ```
 
 ```elisp
-(ekp-c-module-load)     ; prints "ekp-c module loaded (version 1.6, N threads)"
+(ekp-c-module-load)     ; prints "ekp-c module loaded (version 1.7, N threads)"
 (ekp-c-module-build)    ; prompts for portable/native/debug/sanitize
 ```
 

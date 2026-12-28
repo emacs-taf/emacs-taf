@@ -28,7 +28,7 @@
 
 /* Version */
 #define EKP_VERSION_MAJOR 1
-#define EKP_VERSION_MINOR 6
+#define EKP_VERSION_MINOR 7
 
 /* Limits */
 #define EKP_THREAD_POOL_MAX 64
