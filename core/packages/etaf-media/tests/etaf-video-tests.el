@@ -1610,5 +1610,150 @@ overlay overwrites cells of its canvas."
       (etaf-video-tests--cleanup name)
       (delete-directory dir t))))
 
+(ert-deftest etaf-video-tests-probe-distinguishes-audio-only-and-attached-pic ()
+  "`etaf-video-source-info' distinguishes coverless audio, album-art audio and video."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((dir (make-temp-file "etaf-video-audio-probe-" t))
+         (pure-probe (expand-file-name "pure-audio-probe.sh" dir))
+         (pic-probe (expand-file-name "pic-audio-probe.sh" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file pure-probe
+            (insert "#!/bin/sh\n"
+                    "printf 'codec_type=audio\\nr_frame_rate=0/0\\n"
+                    "DISPOSITION:attached_pic=0\\nduration=18.5\\n'\n"))
+          (set-file-modes pure-probe #o755)
+          (with-temp-file pic-probe
+            (insert "#!/bin/sh\n"
+                    "printf 'codec_type=audio\\nr_frame_rate=0/0\\n"
+                    "DISPOSITION:attached_pic=0\\n"
+                    "codec_type=video\\nwidth=500\\nheight=500\\n"
+                    "r_frame_rate=90000/1\\nDISPOSITION:attached_pic=1\\n"
+                    "duration=24.0\\n'\n"))
+          (set-file-modes pic-probe #o755)
+          (let ((etaf-video-ffprobe-program pure-probe))
+            (let ((info (etaf-video-source-info etaf-video-tests--input)))
+              (should (plist-get info :audio))
+              (should (plist-get info :audio-only))
+              (should-not (plist-get info :attached-pic))))
+          (let ((etaf-video-ffprobe-program pic-probe))
+            (let ((info (etaf-video-source-info etaf-video-tests--input)))
+              (should (plist-get info :audio))
+              (should (plist-get info :attached-pic))
+              (should-not (plist-get info :audio-only))
+              (should (= 500 (plist-get info :width)))
+              (should (= 500 (plist-get info :height)))
+              (should-not (= 90000 (plist-get info :fps))))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-video-tests-ffmpeg-audio-only-and-attached-pic-playback ()
+  "ffmpeg engine plays `:audio-only' without spawning ffmpeg and holds `:attached-pic' past frame 1."
+  (let ((name-pure " *etaf-video-pure-audio*")
+        (name-pic " *etaf-video-pic-audio*")
+        (log (etaf-video-tests--log)))
+    (unwind-protect
+        (etaf-video-tests--with-fixture
+            log '("FAKE_FFMPEG_FRAMES=1" "FAKE_FFMPEG_INTERVAL=0.01")
+          ;; 1. Coverless `:audio-only' spawns zero ffmpeg video pipes and clears `:buffering'.
+          (let* ((pure-src (list :kind 'file
+                                 :file etaf-video-tests--input
+                                 :target etaf-video-tests--input
+                                 :duration 0.35 :audio t :audio-only t))
+                 (h1 (etaf-video-tests--mount
+                      name-pure (list :src pure-src :mode 'ascii
+                                      :columns 8 :rows 2
+                                      :audio nil :autoplay t))))
+            (should (etaf-video-tests--wait
+                     (lambda ()
+                       (let ((st (etaf-video-state h1)))
+                         (and (plist-get st :playing)
+                              (not (plist-get st :buffering))
+                              (> (plist-get st :position) 0.05))))
+                     3))
+            (should-not (etaf-video-tests--runs log))
+            (should (etaf-video-tests--wait
+                     (lambda () (plist-get (etaf-video-state h1) :ended))
+                     3)))
+          ;; 2. `:attached-pic' presents the 1 cover frame and stays playing until duration!
+          (let* ((pic-src (list :kind 'file
+                                :file etaf-video-tests--input
+                                :target etaf-video-tests--input
+                                :width 64 :height 64 :duration 0.45
+                                :audio t :attached-pic t))
+                 (h2 (etaf-video-tests--mount
+                      name-pic (list :src pic-src :mode 'ascii
+                                     :columns 8 :rows 2
+                                     :audio nil :autoplay t))))
+            (should (etaf-video-tests--wait
+                     (lambda () (>= (etaf-video-tests--presented h2) 1))
+                     3))
+            ;; Even though FAKE_FFMPEG_FRAMES=1 exited immediately, playback continues!
+            (sleep-for 0.08)
+            (let ((st (etaf-video-state h2)))
+              (should (plist-get st :playing))
+              (should-not (plist-get st :ended))
+              (should-not (plist-get st :buffering)))
+            (should (etaf-video-tests--wait
+                     (lambda () (plist-get (etaf-video-state h2) :ended))
+                     3))))
+      (etaf-video-tests--cleanup name-pure)
+      (etaf-video-tests--cleanup name-pic)
+      (ignore-errors (delete-file log)))))
+
+(ert-deftest etaf-video-tests-mpv-exact-seek-and-audio-only-buffering ()
+  "libmpv seeks with `absolute+exact' and clears `:buffering' on pure-audio tracks."
+  (when (and (etaf-video-mpv-available-p) (executable-find "ffmpeg"))
+    (let* ((name-aud " *etaf-video-mpv-audio*")
+           (name-vid " *etaf-video-mpv-exact*")
+           (mp3 (make-temp-file "etaf-mpv-aud-" nil ".mp3"))
+           (mp4 (make-temp-file "etaf-mpv-exact-" nil ".mp4")))
+      (unwind-protect
+          (progn
+            (when (zerop (call-process "ffmpeg" nil nil nil
+                                       "-y" "-loglevel" "error"
+                                       "-f" "lavfi"
+                                       "-i" "sine=frequency=440:duration=1.2"
+                                       "-vn" mp3))
+              (let* ((etaf-video-engine 'mpv)
+                     (h (etaf-video-tests--mount
+                         name-aud (list :src mp3 :mode 'ascii
+                                        :columns 8 :rows 2
+                                        :audio nil :autoplay t))))
+                (should (etaf-video-tests--wait
+                         (lambda ()
+                           (let ((st (etaf-video-state h)))
+                             (and (eq 'mpv (plist-get st :engine))
+                                  (plist-get st :playing)
+                                  (not (plist-get st :buffering))
+                                  (> (plist-get st :position) 0.05))))
+                         5))
+                (etaf-video-pause h)))
+            ;; Video with single keyframe at t=0 (`-g 300`): exact 1.2s seek must land ~1.2s,
+            ;; not snap back to keyframe 0.0s.
+            (when (zerop (call-process "ffmpeg" nil nil nil
+                                       "-y" "-loglevel" "error"
+                                       "-f" "lavfi"
+                                       "-i" "testsrc2=size=160x90:rate=15:duration=3"
+                                       "-c:v" "libx264" "-g" "300"
+                                       "-pix_fmt" "yuv420p" mp4))
+              (let* ((etaf-video-engine 'mpv)
+                     (h (etaf-video-tests--mount
+                         name-vid (list :src mp4 :mode 'ascii
+                                        :columns 16 :rows 6
+                                        :audio nil :autoplay nil))))
+                (should (etaf-video-tests--wait
+                         (lambda () (>= (etaf-video-tests--presented h) 1))
+                         5))
+                (etaf-video-seek h 1.2)
+                (should (etaf-video-tests--wait
+                         (lambda ()
+                           (let ((pos (plist-get (etaf-video-state h) :position)))
+                             (and (numberp pos) (>= pos 1.05) (<= pos 1.45))))
+                         5)))))
+        (etaf-video-tests--cleanup name-aud)
+        (etaf-video-tests--cleanup name-vid)
+        (ignore-errors (delete-file mp3))
+        (ignore-errors (delete-file mp4))))))
+
 (provide 'etaf-video-tests)
 ;;; etaf-video-tests.el ends here

@@ -408,7 +408,7 @@ previously playing standalone audio."
          (when (and playing (etaf-media-audio--player-ended player))
            (setf (etaf-media-audio--player-ended player) nil
                  (etaf-media-audio--player-position player) 0.0)
-           (etaf-video-mpv--native-command ctx '("seek" "0" "absolute")))
+           (etaf-video-mpv--native-command ctx '("seek" "0" "absolute+exact")))
          (setf (etaf-media-audio--player-playing player) (and playing t))
          (etaf-video-mpv--native-set-property ctx "pause" (not playing))
          t))
@@ -442,7 +442,7 @@ previously playing standalone audio."
         ('mpv
          (when-let* ((ctx (etaf-media-audio--player-ctx player)))
            (etaf-video-mpv--native-command
-            ctx (list "seek" (format "%.3f" target) "absolute"))
+            ctx (list "seek" (format "%.3f" target) "absolute+exact"))
            t))
         ('ffplay
          (if (etaf-media-audio--player-playing player)

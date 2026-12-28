@@ -63,7 +63,7 @@
   "A live libmpv playback session."
   ctx gpu spec format width height display-fps speed audio loop
   timer playing ended buffering error received presented dropped
-  on-frame on-state visible-p last-pos last-dur file-loaded
+  on-frame on-state visible-p last-pos last-dur file-loaded has-video
   async-p ring-prefix sync-ring-prefix sync-ring-slot sync-ring-seq
   last-prop-check next-tick gpu-p gpu-sync-fn gpu-snapshot-seq
   gpu-redraw-timer)
@@ -97,6 +97,9 @@ in favor of integer SIMD `libswscale' to avoid CPU spikes."
                     (cons "sws-allow-zimg" "no")
                     (cons "sws-scaler" "fast-bilinear")
                     (cons "sws-fast" "yes"))))
+    (when (plist-get spec :audio-only)
+      (push (cons "vid" "no") opts)
+      (push (cons "audio-display" "no") opts))
     (when (and (numberp start) (> start 0))
       (push (cons "start" (format "%.3f" start)) opts))
     (when (or (eq (plist-get spec :kind) 'url)
@@ -178,6 +181,13 @@ and headers containing `,' are never split."
                 (_ (etaf-video-mpv--native-render-raw ctx w h 'gray)))))
         (etaf-video-mpv--deliver-frame session frame)))))
 
+(defun etaf-video-mpv--refresh-has-video (session ctx)
+  "Update SESSION's `has-video' flag from SPEC and CTX's live `vid' property."
+  (let ((vid (and ctx (etaf-video-mpv--native-get-property ctx "vid" 'string))))
+    (setf (etaf-video-mpv--session-has-video session)
+          (and (not (plist-get (etaf-video-mpv--session-spec session) :audio-only))
+               (not (member vid '("no" "false")))))))
+
 (defun etaf-video-mpv--drain-events (session &optional force-props)
   "Process pending libmpv events and EOF/buffering transitions on SESSION.
 When FORCE-PROPS is nil, throttle synchronous `eof-reached' and
@@ -193,8 +203,12 @@ repeated cross-thread libmpv lock acquisitions."
            (setf (etaf-video-mpv--session-file-loaded session) t
                  (etaf-video-mpv--session-ended session) nil
                  (etaf-video-mpv--session-error session) nil)
+           (etaf-video-mpv--refresh-has-video session ctx)
            (when-let* ((dur (etaf-video-mpv--native-get-property ctx "duration" 'float)))
              (setf (etaf-video-mpv--session-last-dur session) dur))
+           (setq changed t))
+          ('video-reconfig
+           (etaf-video-mpv--refresh-has-video session ctx)
            (setq changed t))
           ('end-file
            (pcase (plist-get ev :reason)
@@ -211,7 +225,8 @@ repeated cross-thread libmpv lock acquisitions."
                     (etaf-video-mpv--session-buffering session) nil)
               (setq changed t))))
           ('playback-restart
-           (when (> (etaf-video-mpv--session-presented session) 0)
+           (when (or (not (etaf-video-mpv--session-has-video session))
+                     (> (etaf-video-mpv--session-presented session) 0))
              (setf (etaf-video-mpv--session-buffering session) nil))
            (setq changed t))))
       (let ((now (float-time))
@@ -234,7 +249,8 @@ repeated cross-thread libmpv lock acquisitions."
                    (awaiting-first
                     (and (not ended) (not err)
                          (or (not loaded)
-                             (zerop (etaf-video-mpv--session-presented session)))))
+                             (and (etaf-video-mpv--session-has-video session)
+                                  (zerop (etaf-video-mpv--session-presented session))))))
                    (effective-buf
                     (and (not ended) (not err)
                          (or awaiting-first
@@ -327,7 +343,9 @@ repeated cross-thread libmpv lock acquisitions."
              (visible (or (null vis-fn) (funcall vis-fn)))
              (presented nil))
         (etaf-video-mpv--drain-events session)
-        (when (and visible (etaf-video-mpv--session-ctx session))
+        (when (and visible
+                   (etaf-video-mpv--session-has-video session)
+                   (etaf-video-mpv--session-ctx session))
           (if (etaf-video-mpv--session-async-p session)
               (when-let* ((frame (etaf-video-mpv--native-async-take ctx)))
                 (setq presented t)
@@ -340,6 +358,9 @@ repeated cross-thread libmpv lock acquisitions."
                  (rate (max 1 (or (etaf-video-mpv--session-display-fps session) 24)))
                  (delay
                   (cond
+                   ((not (etaf-video-mpv--session-has-video session))
+                    (setf (etaf-video-mpv--session-next-tick session) nil)
+                    0.15)
                    ((not visible)
                     (setf (etaf-video-mpv--session-next-tick session) nil)
                     0.20)
@@ -371,7 +392,10 @@ repeated cross-thread libmpv lock acquisitions."
   (let* ((target (or (plist-get spec :target)
                      (plist-get spec :file)
                      (plist-get spec :url)))
-         (want-gpu (and (eq format 'gpu) (etaf-video-mpv--gpu-available-p)))
+         (audio-only-p (and (plist-get spec :audio-only) t))
+         (want-gpu (and (not audio-only-p)
+                        (eq format 'gpu)
+                        (etaf-video-mpv--gpu-available-p)))
          (gpu-p nil)
          (gpu (when want-gpu
                 (etaf-video-mpv--gpu-create
@@ -405,7 +429,7 @@ repeated cross-thread libmpv lock acquisitions."
            (async-p nil)
            (ring-prefix nil)
            (sync-prefix nil))
-      (when (and (not gpu-p) (eq eff-format 'tiff-file))
+      (when (and (not gpu-p) (not audio-only-p) (eq eff-format 'tiff-file))
         (let ((prefix (expand-file-name
                        (format "etaf-mpv-%d-%d"
                                (emacs-pid)
@@ -432,6 +456,7 @@ repeated cross-thread libmpv lock acquisitions."
                       :loop (and loop t)
                       :playing (and playing t)
                       :buffering (and playing t)
+                      :has-video (not audio-only-p)
                       :received 0 :presented 0 :dropped 0
                       :on-frame on-frame :on-state on-state
                       :visible-p visible-p
@@ -498,7 +523,7 @@ repeated cross-thread libmpv lock acquisitions."
   "Start or resume libmpv SESSION."
   (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
     (when (etaf-video-mpv--session-ended session)
-      (etaf-video-mpv--native-command ctx '("seek" "0" "absolute"))
+      (etaf-video-mpv--native-command ctx '("seek" "0" "absolute+exact"))
       (setf (etaf-video-mpv--session-ended session) nil
             (etaf-video-mpv--session-last-pos session) 0.0))
     (etaf-video-mpv--native-set-property ctx "pause" nil)
@@ -552,7 +577,8 @@ repeated cross-thread libmpv lock acquisitions."
                                 (min (float seconds) dur)
                               (float seconds)))))
       (if (etaf-video-mpv--session-file-loaded session)
-          (etaf-video-mpv--native-command ctx (list "seek" (format "%.3f" target) "absolute"))
+          (etaf-video-mpv--native-command
+           ctx (list "seek" (format "%.3f" target) "absolute+exact"))
         (etaf-video-mpv--native-set-property ctx "start" (format "%.3f" target)))
       (setf (etaf-video-mpv--session-last-pos session) target
             (etaf-video-mpv--session-ended session) nil)

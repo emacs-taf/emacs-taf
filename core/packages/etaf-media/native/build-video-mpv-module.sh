@@ -38,9 +38,8 @@ case "$(uname -s)" in
     ;;
   MINGW*|CYGWIN*|MSYS*)
     extension=dll
-    extra_flags="-ld3d11 -ldxgi"
     if [ "${PORTABLE:-0}" = "1" ]; then
-      extra_flags="-static-libgcc $extra_flags"
+      extra_flags="-static-libgcc"
     fi
     ;;
   Linux)

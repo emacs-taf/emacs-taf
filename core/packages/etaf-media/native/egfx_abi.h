@@ -59,12 +59,14 @@ typedef enum {
 typedef enum {
 	EGFX_POINTER_PASS_THROUGH = 0,
 	EGFX_POINTER_HOVER        = 1,
-	EGFX_POINTER_CAPTURE      = 2
+	EGFX_POINTER_CAPTURE      = 2,
+	EGFX_POINTER_LOCK         = 3 /* Hidden cursor + relative (dx, dy) for 3D/FPS */
 } egfx_pointer_mode_t;
 
 typedef enum {
 	EGFX_KEYBOARD_EMACS = 0, /* Keyboard always stays in Emacs keymap */
-	EGFX_KEYBOARD_RAW   = 1  /* Raw physical key-down/key-up for games */
+	EGFX_KEYBOARD_RAW   = 1, /* Raw physical key-down/key-up for games */
+	EGFX_KEYBOARD_IME   = 2  /* Native OS IME (NSTextInputClient) + terminal keys */
 } egfx_keyboard_mode_t;
 
 typedef enum {
@@ -74,15 +76,159 @@ typedef enum {
 } egfx_pacing_t;
 
 typedef enum {
-	EGFX_EV_POINTER_MOVE  = 1,
-	EGFX_EV_POINTER_DOWN  = 2,
-	EGFX_EV_POINTER_UP    = 3,
-	EGFX_EV_WHEEL         = 4,
-	EGFX_EV_PINCH         = 5,
-	EGFX_EV_KEY_DOWN      = 6,
-	EGFX_EV_KEY_UP        = 7,
-	EGFX_EV_POINTER_LEAVE = 8
+	EGFX_FIT_FILL    = 0, /* Stretch to fill surface (default) */
+	EGFX_FIT_CONTAIN = 1, /* Preserve aspect ratio with background bars */
+	EGFX_FIT_INTEGER = 2  /* Largest integer scale centered, fallback contain */
+} egfx_fit_mode_t;
+
+typedef enum {
+	EGFX_FILTER_LINEAR  = 0, /* Smooth bilinear (default) */
+	EGFX_FILTER_NEAREST = 1  /* Crisp nearest-neighbor for pixel art */
+} egfx_filter_mode_t;
+
+typedef enum {
+	EGFX_EV_POINTER_MOVE         = 1,
+	EGFX_EV_POINTER_DOWN         = 2,
+	EGFX_EV_POINTER_UP           = 3,
+	EGFX_EV_WHEEL                = 4,
+	EGFX_EV_PINCH                = 5,
+	EGFX_EV_KEY_DOWN             = 6,
+	EGFX_EV_KEY_UP               = 7,
+	EGFX_EV_POINTER_LEAVE        = 8,
+	EGFX_EV_FOCUS_IN             = 9,
+	EGFX_EV_FOCUS_OUT            = 10,
+	EGFX_EV_GAMEPAD_CONNECTED    = 11,
+	EGFX_EV_GAMEPAD_DISCONNECTED = 12,
+	EGFX_EV_GAMEPAD_BUTTON_DOWN  = 13,
+	EGFX_EV_GAMEPAD_BUTTON_UP    = 14,
+	EGFX_EV_GAMEPAD_AXIS         = 15,
+	EGFX_EV_TEXT_INPUT           = 16,
+	EGFX_EV_IME_PREEDIT          = 17
 } egfx_event_type_t;
+
+/* Canonical cross-platform gamepad buttons (Standard Gamepad / SDL layout).
+   Delivered in `egfx_input_event_t.code' with `clicks = pad_id (0..3)'. */
+typedef enum {
+	EGFX_GP_BTN_SOUTH      = 0,  /* Xbox A / PS Cross / Nintendo B */
+	EGFX_GP_BTN_EAST       = 1,  /* Xbox B / PS Circle / Nintendo A */
+	EGFX_GP_BTN_WEST       = 2,  /* Xbox X / PS Square / Nintendo Y */
+	EGFX_GP_BTN_NORTH      = 3,  /* Xbox Y / PS Triangle / Nintendo X */
+	EGFX_GP_BTN_L1         = 4,  /* Left Shoulder */
+	EGFX_GP_BTN_R1         = 5,  /* Right Shoulder */
+	EGFX_GP_BTN_L2         = 6,  /* Left Trigger (digital) */
+	EGFX_GP_BTN_R2         = 7,  /* Right Trigger (digital) */
+	EGFX_GP_BTN_SELECT     = 8,  /* Back / Share / Minus */
+	EGFX_GP_BTN_START      = 9,  /* Start / Options / Plus */
+	EGFX_GP_BTN_L3         = 10, /* Left Stick press */
+	EGFX_GP_BTN_R3         = 11, /* Right Stick press */
+	EGFX_GP_BTN_DPAD_UP    = 12,
+	EGFX_GP_BTN_DPAD_DOWN  = 13,
+	EGFX_GP_BTN_DPAD_LEFT  = 14,
+	EGFX_GP_BTN_DPAD_RIGHT = 15,
+	EGFX_GP_BTN_HOME       = 16, /* Guide / PS / Home */
+	EGFX_GP_BTN_COUNT      = 17
+} egfx_gamepad_button_t;
+
+/* Canonical cross-platform gamepad axes.
+   Delivered in `egfx_input_event_t.code' with `clicks = pad_id (0..3)' and
+   normalized value in `egfx_input_event_t.x' (sticks -1..+1, triggers 0..+1). */
+typedef enum {
+	EGFX_GP_AXIS_LEFT_X  = 0, /* -1.0 (left) .. +1.0 (right) */
+	EGFX_GP_AXIS_LEFT_Y  = 1, /* -1.0 (up)   .. +1.0 (down) */
+	EGFX_GP_AXIS_RIGHT_X = 2, /* -1.0 (left) .. +1.0 (right) */
+	EGFX_GP_AXIS_RIGHT_Y = 3, /* -1.0 (up)   .. +1.0 (down) */
+	EGFX_GP_AXIS_L2      = 4, /*  0.0        .. +1.0 */
+	EGFX_GP_AXIS_R2      = 5, /*  0.0        .. +1.0 */
+	EGFX_GP_AXIS_COUNT   = 6
+} egfx_gamepad_axis_t;
+
+/* Canonical cross-platform physical key codes (USB HID Usage Page 0x07).
+   Delivered in `egfx_input_event_t.code' for KEY_DOWN and KEY_UP on all OSes. */
+typedef enum {
+	EGFX_KEY_UNKNOWN    = 0,
+	EGFX_KEY_A          = 4,
+	EGFX_KEY_B          = 5,
+	EGFX_KEY_C          = 6,
+	EGFX_KEY_D          = 7,
+	EGFX_KEY_E          = 8,
+	EGFX_KEY_F          = 9,
+	EGFX_KEY_G          = 10,
+	EGFX_KEY_H          = 11,
+	EGFX_KEY_I          = 12,
+	EGFX_KEY_J          = 13,
+	EGFX_KEY_K          = 14,
+	EGFX_KEY_L          = 15,
+	EGFX_KEY_M          = 16,
+	EGFX_KEY_N          = 17,
+	EGFX_KEY_O          = 18,
+	EGFX_KEY_P          = 19,
+	EGFX_KEY_Q          = 20,
+	EGFX_KEY_R          = 21,
+	EGFX_KEY_S          = 22,
+	EGFX_KEY_T          = 23,
+	EGFX_KEY_U          = 24,
+	EGFX_KEY_V          = 25,
+	EGFX_KEY_W          = 26,
+	EGFX_KEY_X          = 27,
+	EGFX_KEY_Y          = 28,
+	EGFX_KEY_Z          = 29,
+	EGFX_KEY_1          = 30,
+	EGFX_KEY_2          = 31,
+	EGFX_KEY_3          = 32,
+	EGFX_KEY_4          = 33,
+	EGFX_KEY_5          = 34,
+	EGFX_KEY_6          = 35,
+	EGFX_KEY_7          = 36,
+	EGFX_KEY_8          = 37,
+	EGFX_KEY_9          = 38,
+	EGFX_KEY_0          = 39,
+	EGFX_KEY_ENTER      = 40,
+	EGFX_KEY_ESCAPE     = 41,
+	EGFX_KEY_BACKSPACE  = 42,
+	EGFX_KEY_TAB        = 43,
+	EGFX_KEY_SPACE      = 44,
+	EGFX_KEY_MINUS      = 45,
+	EGFX_KEY_EQUAL      = 46,
+	EGFX_KEY_LBRACKET   = 47,
+	EGFX_KEY_RBRACKET   = 48,
+	EGFX_KEY_BACKSLASH  = 49,
+	EGFX_KEY_SEMICOLON  = 51,
+	EGFX_KEY_APOSTROPHE = 52,
+	EGFX_KEY_GRAVE      = 53,
+	EGFX_KEY_COMMA      = 54,
+	EGFX_KEY_PERIOD     = 55,
+	EGFX_KEY_SLASH      = 56,
+	EGFX_KEY_F1         = 58,
+	EGFX_KEY_F2         = 59,
+	EGFX_KEY_F3         = 60,
+	EGFX_KEY_F4         = 61,
+	EGFX_KEY_F5         = 62,
+	EGFX_KEY_F6         = 63,
+	EGFX_KEY_F7         = 64,
+	EGFX_KEY_F8         = 65,
+	EGFX_KEY_F9         = 66,
+	EGFX_KEY_F10        = 67,
+	EGFX_KEY_F11        = 68,
+	EGFX_KEY_F12        = 69,
+	EGFX_KEY_INSERT     = 73,
+	EGFX_KEY_HOME       = 74,
+	EGFX_KEY_PAGEUP     = 75,
+	EGFX_KEY_DELETE     = 76,
+	EGFX_KEY_END        = 77,
+	EGFX_KEY_PAGEDOWN   = 78,
+	EGFX_KEY_RIGHT      = 79,
+	EGFX_KEY_LEFT       = 80,
+	EGFX_KEY_DOWN       = 81,
+	EGFX_KEY_UP         = 82,
+	EGFX_KEY_LCTRL      = 224,
+	EGFX_KEY_LSHIFT     = 225,
+	EGFX_KEY_LALT       = 226,
+	EGFX_KEY_LSUPER     = 227,
+	EGFX_KEY_RCTRL      = 228,
+	EGFX_KEY_RSHIFT     = 229,
+	EGFX_KEY_RALT       = 230,
+	EGFX_KEY_RSUPER     = 231
+} egfx_key_t;
 
 typedef enum {
 	EGFX_PHASE_NONE    = 0,
@@ -184,6 +330,8 @@ typedef struct {
 	int phys_w;
 	int phys_h;
 	bool transparent;
+	egfx_fit_mode_t fit_mode;
+	egfx_filter_mode_t filter_mode;
 } egfx_surface_state_t;
 
 typedef struct egfx_surface egfx_surface_t;
@@ -235,25 +383,6 @@ struct egfx_provider_vtable {
 	             const egfx_val_t *args, size_t nargs,
 	             egfx_val_t *out_result, char *err_buf, size_t err_cap);
 };
-
-/* Cross-process triple-buffered shared memory frame ring header (64 bytes). */
-#define EGFX_SHM_MAGIC 0x58464745u /* "EGFX" little-endian */
-#define EGFX_SHM_VERSION 1u
-#define EGFX_SHM_MAX_SLOTS 3
-
-typedef struct {
-	uint32_t magic;
-	uint32_t version;
-	uint32_t width;
-	uint32_t height;
-	uint32_t stride;
-	uint32_t format;          /* egfx_pixel_format_t */
-	uint32_t slots;           /* 2 or 3 */
-	uint32_t active_slot;     /* index of latest completed slot */
-	uint64_t write_seq;       /* monotonic frame sequence number */
-	uint32_t slot_offsets[4]; /* byte offset of each slot from base */
-	uint32_t reserved[2];
-} egfx_shm_header_t;
 
 #ifdef __cplusplus
 }

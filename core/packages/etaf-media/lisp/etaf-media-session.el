@@ -42,6 +42,14 @@ emit no stats never stall tests beyond this window.")
   audio-start-wall audio-stats-seen audio-clock-first audio-clock-val
   audio-clock-wall first-frame-shown last-presented-pts)
 
+(defun etaf-video--session-audio-only-p (session)
+  "Return non-nil when SESSION's source has no video frames to decode."
+  (and (plist-get (etaf-video--session-spec session) :audio-only) t))
+
+(defun etaf-video--session-attached-pic-p (session)
+  "Return non-nil when SESSION's video stream is a single static cover picture."
+  (and (plist-get (etaf-video--session-spec session) :attached-pic) t))
+
 (defun etaf-video--session-output-fps (session)
   "Return the constant frame rate used by SESSION's video decoder."
   (let* ((display (float (max 1 (or (etaf-video--session-display-fps session) 30))))
@@ -189,7 +197,8 @@ The clock freezes here: a later producer starts again from the saved base."
       (if (and (etaf-video--session-loop session)
                (etaf-video--session-playing session)
                (null err)
-               (> (or (etaf-video--session-presented session) 0) 0))
+               (or (etaf-video--session-audio-only-p session)
+                   (> (or (etaf-video--session-presented session) 0) 0)))
           ;; Seamless loop restart from 0 keeping audio/video synchronized.
           (progn
             (etaf-video--session-stop-source session)
@@ -200,9 +209,13 @@ The clock freezes here: a later producer starts again from the saved base."
                   (etaf-video--session-buffering session) nil
                   (etaf-video--session-ended session) nil
                   (etaf-video--session-finished session) nil)
-            (etaf-video--session-spawn session 0)
+            (unless (etaf-video--session-audio-only-p session)
+              (etaf-video--session-spawn session 0))
             (when (etaf-video--session-audio session)
               (etaf-video--session-start-audio session 0))
+            (when (and (etaf-video--session-audio-only-p session)
+                       (not (process-live-p (etaf-video--session-audio-process session))))
+              (setf (etaf-video--session-play-start session) (float-time)))
             (etaf-video--session-start-timer session)
             (etaf-video--session-notify session))
         (setf (etaf-video--session-ended session) t
@@ -219,12 +232,69 @@ The clock freezes here: a later producer starts again from the saved base."
         (etaf-video--session-stop-audio session)
         (etaf-video--session-notify session)))))
 
+(defun etaf-video--session-tick-audio-tail (session now)
+  "Advance clock and natural EOF on SESSION when no video frames remain."
+  (let* ((was-buffering (etaf-video--session-buffering session))
+         (audio-proc (etaf-video--session-audio-process session))
+         (audio-live (and audio-proc (process-live-p audio-proc)))
+         (audio-clk (etaf-video--session-audio-live-clock session now))
+         (waiting-audio (and (null audio-clk)
+                             (etaf-video--session-waiting-audio-p session now)))
+         (duration (plist-get (etaf-video--session-spec session) :duration)))
+    (unless waiting-audio
+      (when (null (etaf-video--session-play-start session))
+        (setf (etaf-video--session-play-start session) now)
+        (when audio-clk
+          (setf (etaf-video--session-base session) audio-clk)))
+      (when was-buffering
+        (setf (etaf-video--session-buffering session) nil)
+        (etaf-video--session-notify session)))
+    (cond
+     ((and audio-proc (not audio-live))
+      (etaf-video--session-reset-audio-clock session)
+      (setf (etaf-video--session-audio-process session) nil)
+      (when (and (numberp duration) (> duration 0))
+        (setf (etaf-video--session-base session) duration
+              (etaf-video--session-play-start session) nil))
+      (etaf-video--session-finish session))
+     ((and (null audio-proc)
+           (numberp duration) (> duration 0)
+           (>= (etaf-video-session-position session) duration))
+      (setf (etaf-video--session-base session) duration
+            (etaf-video--session-play-start session) nil)
+      (etaf-video--session-finish session)))))
+
+(defun etaf-video--session-tick-finalize (session source)
+  "Handle producer EOF or attached-pic pipe retirement at the end of a tick."
+  (when (and (or (etaf-video--session-ended session)
+                 (and source (etaf-video--source-ended source)))
+             (or (null source)
+                 (not (etaf-video--source-has-frames-p source))))
+    (if (and source
+             (not (etaf-video--session-ended session))
+             (etaf-video--session-playing session)
+             (etaf-video--session-attached-pic-p session)
+             (null (etaf-video--source-error-text source)))
+        (progn
+          (etaf-video--source-close source)
+          (setf (etaf-video--session-source session) nil)
+          (when (etaf-video--session-buffering session)
+            (setf (etaf-video--session-buffering session) nil)
+            (etaf-video--session-notify session)))
+      (etaf-video--session-finish session))))
+
 (defun etaf-video--session-tick (session)
   "One display tick: present the frame locked to the master clock."
   (let ((source (etaf-video--session-source session))
         (now (float-time))
         (delivered nil))
     (cond
+     ;; 0. Pure-audio or post-cover-frame audio playback with no active video pipe.
+     ((and (null source)
+           (etaf-video--session-playing session)
+           (or (etaf-video--session-audio-only-p session)
+               (etaf-video--session-attached-pic-p session)))
+      (etaf-video--session-tick-audio-tail session now))
      ;; 1. Single-frame step while paused: pop one frame immediately.
      ((and source (etaf-video--session-stepping session))
       (let ((frame (cdr (etaf-video--source-pop source))))
@@ -314,11 +384,7 @@ The clock freezes here: a later producer starts again from the saved base."
                     (etaf-video--session-start-audio session resume-pos))
                   (etaf-video--session-notify session)))))))))))
     (ignore delivered)
-    (when (and (or (etaf-video--session-ended session)
-                   (and source (etaf-video--source-ended source)))
-               (or (null source)
-                   (not (etaf-video--source-has-frames-p source))))
-      (etaf-video--session-finish session))))
+    (etaf-video--session-tick-finalize session source)))
 
 (defun etaf-video--session-start-timer (session)
   "Start SESSION's display timer when it is not running.
@@ -334,24 +400,34 @@ without extra work on ticks where no new frame is due."
   "Start (or resume) SESSION: producer, audio and display timer in lockstep.
 Launching ffmpeg and ffplay simultaneously halves cold-start latency and lets
 CoreAudio's live clock gate Frame 1 with zero startup offset."
-  (let ((target (etaf-video--session-base session)))
-    (unless (etaf-video--session-source session)
+  (let ((target (etaf-video--session-base session))
+        (audio-only (etaf-video--session-audio-only-p session)))
+    (setf (etaf-video--session-ended session) nil
+          (etaf-video--session-finished session) nil)
+    (when (and (not audio-only) (null (etaf-video--session-source session)))
       (etaf-video--session-spawn session target))
     (etaf-video--session-start-timer session)
     (setf (etaf-video--session-playing session) t
           (etaf-video--session-stepping session) nil
           (etaf-video--session-play-start session) nil
           (etaf-video--session-last-frame-time session) nil
-          (etaf-video--session-buffering session) t
+          (etaf-video--session-buffering session) (not audio-only)
           (etaf-video--session-error session) nil)
     (when (etaf-video--session-audio session)
       (etaf-video--session-start-audio session target))
+    (when audio-only
+      (if (process-live-p (etaf-video--session-audio-process session))
+          (setf (etaf-video--session-buffering session) t)
+        (setf (etaf-video--session-play-start session) (float-time)
+              (etaf-video--session-buffering session) nil)))
     (etaf-video--session-notify session)
     t))
 
 (defun etaf-video-session-pause (session)
   "Pause SESSION: release the producer and the audio sidecar."
-  (setf (etaf-video--session-playing session) nil
+  (setf (etaf-video--session-base session) (etaf-video-session-position session)
+        (etaf-video--session-play-start session) nil
+        (etaf-video--session-playing session) nil
         (etaf-video--session-stepping session) nil
         (etaf-video--session-buffering session) nil)
   (etaf-video--session-stop-source session)
@@ -371,7 +447,8 @@ CoreAudio's live clock gate Frame 1 with zero startup offset."
   "Pause SESSION and present exactly one more frame."
   (when (etaf-video--session-playing session)
     (etaf-video-session-pause session))
-  (unless (etaf-video--session-ended session)
+  (unless (or (etaf-video--session-ended session)
+              (etaf-video--session-audio-only-p session))
     (unless (etaf-video--session-source session)
       (etaf-video--session-spawn session))
     (setf (etaf-video--session-stepping session) t)
@@ -383,7 +460,8 @@ CoreAudio's live clock gate Frame 1 with zero startup offset."
   "Move SESSION to SECONDS and restart video and audio together there."
   (let* ((duration (plist-get (etaf-video--session-spec session) :duration))
          (target (max 0 (if duration (min seconds duration) seconds)))
-         (playing (etaf-video--session-playing session)))
+         (playing (etaf-video--session-playing session))
+         (audio-only (etaf-video--session-audio-only-p session)))
     (setf (etaf-video--session-base session) target)
     (if playing
         (progn
@@ -392,28 +470,40 @@ CoreAudio's live clock gate Frame 1 with zero startup offset."
           (setf (etaf-video--session-base session) target
                 (etaf-video--session-play-start session) nil
                 (etaf-video--session-last-frame-time session) nil
-                (etaf-video--session-buffering session) t
+                (etaf-video--session-buffering session) (not audio-only)
+                (etaf-video--session-ended session) nil
+                (etaf-video--session-finished session) nil
                 (etaf-video--session-error session) nil)
-          (etaf-video--session-spawn session target)
+          (unless audio-only
+            (etaf-video--session-spawn session target))
           (when (etaf-video--session-audio session)
             (etaf-video--session-start-audio session target))
+          (when audio-only
+            (if (process-live-p (etaf-video--session-audio-process session))
+                (setf (etaf-video--session-buffering session) t)
+              (setf (etaf-video--session-play-start session) (float-time)
+                    (etaf-video--session-buffering session) nil)))
           (etaf-video--session-start-timer session)
           (etaf-video--session-notify session))
       (etaf-video--session-stop-source session)
       (etaf-video--session-stop-audio session)
       (setf (etaf-video--session-base session) target
+            (etaf-video--session-play-start session) nil
             (etaf-video--session-buffering session) nil
             (etaf-video--session-ended session) nil
             (etaf-video--session-finished session) nil)
-      ;; A paused canvas shows the frame at the new position.
-      (etaf-video-session-step session)))
+      (if audio-only
+          (etaf-video--session-notify session)
+        ;; A paused canvas shows the frame at the new position.
+        (etaf-video-session-step session))))
   t)
 
 (defun etaf-video-session-set-speed (session speed)
   "Set SESSION's playback rate to SPEED, a positive number."
   (unless (and (numberp speed) (> speed 0))
     (user-error "Playback speed must be a positive number: %S" speed))
-  (let ((position (etaf-video-session-position session)))
+  (let ((position (etaf-video-session-position session))
+        (audio-only (etaf-video--session-audio-only-p session)))
     (setf (etaf-video--session-speed session) speed)
     (if (etaf-video--session-playing session)
         (progn
@@ -422,10 +512,16 @@ CoreAudio's live clock gate Frame 1 with zero startup offset."
           (setf (etaf-video--session-base session) position
                 (etaf-video--session-play-start session) nil
                 (etaf-video--session-last-frame-time session) nil
-                (etaf-video--session-buffering session) t)
-          (etaf-video--session-spawn session position)
+                (etaf-video--session-buffering session) (not audio-only))
+          (unless audio-only
+            (etaf-video--session-spawn session position))
           (when (etaf-video--session-audio session)
             (etaf-video--session-start-audio session position))
+          (when audio-only
+            (if (process-live-p (etaf-video--session-audio-process session))
+                (setf (etaf-video--session-buffering session) t)
+              (setf (etaf-video--session-play-start session) (float-time)
+                    (etaf-video--session-buffering session) nil)))
           (etaf-video--session-notify session))
       (etaf-video--session-notify session)))
   t)

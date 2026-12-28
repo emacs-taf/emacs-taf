@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'ebox)
 (require 'etaf)
+(require 'etaf-media-probe)
 (require 'etaf-media-mpv)
 (require 'etaf-media-session)
 (require 'etaf-media-source)
@@ -255,6 +256,19 @@ GPU occlusion checks can detect any in-buffer overlay covering the canvas."
         'ascii
       mode)))
 
+(defun etaf-video--source-audio-file-p (src)
+  "Return non-nil when SRC designates a pure-audio or album-art audio file."
+  (or (and (consp src)
+           (or (plist-get src :audio-only)
+               (plist-get src :attached-pic)))
+      (let* ((target (cond ((stringp src) src)
+                           ((consp src) (or (plist-get src :target)
+                                            (plist-get src :file)
+                                            (plist-get src :url)))))
+             (ext (and (stringp target)
+                       (etaf-media--source-extension target))))
+        (and ext (member ext etaf-media-audio-extensions) t))))
+
 (defun etaf-video--instance-gpu-p (instance)
   "Return non-nil when INSTANCE can use the native hardware GPU video layer."
   (let* ((applied (etaf-video--instance-applied instance))
@@ -264,6 +278,7 @@ GPU occlusion checks can detect any in-buffer overlay covering the canvas."
                      (and (consp src) (or (eq (car src) :demo)
                                           (plist-get src :demo))))))
     (and (not demo-p)
+         (not (etaf-video--source-audio-file-p src))
          (not (eq etaf-video-engine 'ffmpeg))
          (eq (etaf-video--instance-effective-mode instance) 'image)
          (etaf-video--instance-graphic-p instance)
@@ -286,16 +301,18 @@ GPU occlusion checks can detect any in-buffer overlay covering the canvas."
          (kind (and (consp src) (plist-get src :kind)))
          (demo-p (or (null src) (eq kind 'demo)
                      (and (consp src) (or (eq (car src) :demo) (plist-get src :demo)))))
+         (audio-only (and (consp src) (plist-get src :audio-only)))
          (mode (etaf-video--instance-effective-mode instance)))
     (pcase etaf-video-engine
       ('ffmpeg 'ffmpeg)
       ('mpv (if demo-p 'ffmpeg 'mpv))
       (_ (if (and (not demo-p)
-                  (eq mode 'image)
-                  (etaf-video--instance-graphic-p instance)
-                  (or (etaf-video--instance-gpu-p instance)
-                      (image-type-available-p 'tiff)
-                      (image-type-available-p 'pbm))
+                  (or audio-only
+                      (and (eq mode 'image)
+                           (etaf-video--instance-graphic-p instance)
+                           (or (etaf-video--instance-gpu-p instance)
+                               (image-type-available-p 'tiff)
+                               (image-type-available-p 'pbm))))
                   (etaf-video-mpv-available-p))
              'mpv
            'ffmpeg)))))

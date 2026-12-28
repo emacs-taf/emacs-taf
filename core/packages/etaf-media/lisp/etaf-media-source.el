@@ -116,10 +116,8 @@ which ffmpeg also uses for HTTPS when no HTTPS-specific proxy is set."
 
 (defun etaf-video--parse-probe-lines (lines)
   "Parse `ffprobe -of default=nw=1' output LINES into a metadata plist."
-  (let ((section nil)
-        (width nil)
-        (height nil)
-        (rate nil)
+  (let ((streams nil)
+        (cur nil)
         (duration nil)
         (audio nil))
     (dolist (line lines)
@@ -128,46 +126,82 @@ which ffmpeg also uses for HTTPS when no HTTPS-specific proxy is set."
               (v (match-string 2 line)))
           (cond
            ((equal k "codec_type")
-            (setq section v)
+            (if (and cur (plist-get cur :type))
+                (progn
+                  (push cur streams)
+                  (setq cur (list :type v)))
+              (setq cur (plist-put (or cur nil) :type v)))
             (when (equal v "audio")
               (setq audio t)))
            ((equal k "index")
-            (when (equal section "audio")
+            (when (equal (plist-get cur :type) "audio")
               (setq audio t)))
+           ((equal k "DISPOSITION:attached_pic")
+            (when (equal v "1")
+              (setq cur (plist-put (or cur nil) :attached-pic t))))
            ((equal k "duration")
             (when (and (null duration)
                        (string-match-p "\\`[0-9.]+\\'" v))
               (let ((n (string-to-number v)))
                 (when (> n 0) (setq duration n)))))
-           ((and (or (null section) (equal section "video"))
-                 (equal k "width") (null width))
+           ((and (or (null (plist-get cur :type))
+                     (equal (plist-get cur :type) "video"))
+                 (equal k "width")
+                 (null (plist-get cur :width)))
             (when (string-match-p "\\`[0-9.]+\\'" v)
               (let ((n (string-to-number v)))
-                (when (> n 0) (setq width n)))))
-           ((and (or (null section) (equal section "video"))
-                 (equal k "height") (null height))
+                (when (> n 0)
+                  (setq cur (plist-put (or cur nil) :width n))))))
+           ((and (or (null (plist-get cur :type))
+                     (equal (plist-get cur :type) "video"))
+                 (equal k "height")
+                 (null (plist-get cur :height)))
             (when (string-match-p "\\`[0-9.]+\\'" v)
               (let ((n (string-to-number v)))
-                (when (> n 0) (setq height n)))))
-           ((and (or (null section) (equal section "video"))
-                 (equal k "r_frame_rate") (null rate))
+                (when (> n 0)
+                  (setq cur (plist-put (or cur nil) :height n))))))
+           ((and (or (null (plist-get cur :type))
+                     (equal (plist-get cur :type) "video"))
+                 (equal k "r_frame_rate")
+                 (null (plist-get cur :rate)))
             (when (string-match "\\`\\([0-9.]+\\)/\\([0-9.]+\\)\\'" v)
               (let ((frames (string-to-number (match-string 1 v)))
                     (seconds (string-to-number (match-string 2 v))))
                 (when (and (> frames 0) (> seconds 0))
-                  (setq rate (/ frames seconds))))))))))
-    (list :width width
-          :height height
-          :duration duration
-          :fps rate
-          :audio (and audio t))))
+                  (setq cur (plist-put (or cur nil)
+                                       :rate (/ frames seconds)))))))))))
+    (when cur
+      (unless (plist-get cur :type)
+        (when (or (plist-get cur :width) (plist-get cur :height))
+          (setq cur (plist-put cur :type "video"))))
+      (push cur streams))
+    (setq streams (nreverse streams))
+    (let* ((dyn-video (cl-find-if (lambda (s)
+                                    (and (equal (plist-get s :type) "video")
+                                         (not (plist-get s :attached-pic))))
+                                  streams))
+           (pic-video (cl-find-if (lambda (s)
+                                    (and (equal (plist-get s :type) "video")
+                                         (plist-get s :attached-pic)))
+                                  streams))
+           (chosen (or dyn-video pic-video))
+           (audio-only (and audio (null dyn-video) (null pic-video) t))
+           (attached-pic (and (null dyn-video) pic-video t)))
+      (append (list :width (plist-get chosen :width)
+                    :height (plist-get chosen :height)
+                    :duration duration
+                    :fps (and dyn-video (plist-get dyn-video :rate))
+                    :audio (and audio t))
+              (when audio-only (list :audio-only t))
+              (when attached-pic (list :attached-pic t))))))
 
 (defun etaf-video--probe (target &optional headers proxy)
   "Return TARGET's metadata plist from a single ffprobe invocation, or nil.
 TARGET is a local file name or an HTTP(S) URL.  HEADERS and PROXY are the
 network options `etaf-video--http-arguments' builds; they apply when TARGET
 is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
-`:audio', each nil when the source does not report it."
+`:audio' (plus `:audio-only' or `:attached-pic' for audio files), each nil
+when the source does not report it."
   (when-let* ((program (executable-find etaf-video-ffprobe-program)))
     (let* ((input (append (if (etaf-video--url-p target)
                               (etaf-video--http-arguments headers proxy)
@@ -177,7 +211,7 @@ is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
                    program
                    (append '("-v" "error"
                              "-show_entries"
-                             "stream=codec_type,width,height,r_frame_rate:format=duration"
+                             "stream=codec_type,width,height,r_frame_rate:stream_disposition=attached_pic:format=duration"
                              "-of" "default=nw=1")
                            input))))
       (etaf-video--parse-probe-lines lines))))
@@ -186,6 +220,76 @@ is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
   "Return non-nil when SOURCE is an HTTP or HTTPS URL string."
   (and (stringp source)
        (string-match-p "\\`https?://[^[:space:]]+\\'" source)))
+
+(defun etaf-video--build-probed-spec
+    (source kind file url audio-url headers proxy skip-remote-probe)
+  "Probe (when needed) and assemble normalized spec plist for SOURCE."
+  (let* ((probe (and (or (eq kind 'file)
+                         (and (eq kind 'url) (not skip-remote-probe)))
+                     (etaf-video--probe (or file url)
+                                        (and (eq kind 'url) headers)
+                                        (and (eq kind 'url) proxy))))
+         (url-ext (and (eq kind 'url) (stringp url)
+                       (file-name-extension (car (split-string url "[?#]")))))
+         (audio-only
+          (cond
+           ((and (consp source) (plist-member source :audio-only))
+            (and (plist-get source :audio-only) t))
+           ((and probe (plist-get probe :audio-only)) t)
+           ((and (eq kind 'url) skip-remote-probe url-ext
+                 (not (and (consp source)
+                           (or (plist-get source :width)
+                               (plist-get source :height))))
+                 (member (downcase url-ext)
+                         '("mp3" "wav" "ogg" "opus" "flac" "m4a" "aac")))
+            t)))
+         (attached-pic
+          (and (not audio-only)
+               (if (and (consp source) (plist-member source :attached-pic))
+                   (and (plist-get source :attached-pic) t)
+                 (and probe (plist-get probe :attached-pic) t))))
+         (width (or (and (memq kind '(file url)) (plist-get probe :width))
+                    (and (consp source) (plist-get source :width))
+                    (if (and (eq kind 'url) skip-remote-probe) 1280 640)))
+         (height (or (and (memq kind '(file url)) (plist-get probe :height))
+                     (and (consp source) (plist-get source :height))
+                     (if (and (eq kind 'url) skip-remote-probe) 720 360)))
+         (duration (or (and (memq kind '(file url)) (plist-get probe :duration))
+                       (and (consp source) (plist-get source :duration))
+                       (and (eq kind 'demo) 30)))
+         (fps (or (and (memq kind '(file url)) (plist-get probe :fps))
+                  (and (consp source) (plist-get source :fps))
+                  (and (eq kind 'demo) 30)
+                  (if (and (eq kind 'url) skip-remote-probe) 30 25)))
+         (audio (if (eq kind 'demo)
+                    nil
+                  (or audio-url
+                      audio-only
+                      (and probe (plist-get probe :audio))
+                      (and (consp source) (plist-get source :audio))
+                      (and (eq kind 'url) skip-remote-probe)))))
+    (append
+     (list :kind kind
+           :file file
+           :url url
+           :target (or file url)
+           :audio-url audio-url
+           :audio-target (or audio-url file url)
+           :headers headers
+           :proxy proxy
+           :width width
+           :height height
+           :duration duration
+           :fps fps
+           :audio (and audio t))
+     (when audio-only
+       (list :audio-only t))
+     (when attached-pic
+       (list :attached-pic t))
+     (when (and (consp source)
+                (numberp (plist-get source :start))
+                (>= (plist-get source :start) 0))
+       (list :start (plist-get source :start))))))
 
 (cl-defun etaf-video--normalize-source (source &optional skip-remote-probe)
   "Return SOURCE as a normalized plist, or signal `user-error'.
@@ -272,51 +376,16 @@ the source reports an audio stream; a present `:audio-url' implies one)."
                :duration (plist-get source :duration)
                :fps (plist-get source :fps)
                :audio (and (or (plist-get source :audio) audio-url) t))
+         (when (plist-get source :audio-only)
+           (list :audio-only t))
+         (when (and (not (plist-get source :audio-only))
+                    (plist-get source :attached-pic))
+           (list :attached-pic t))
          (when (and (numberp (plist-get source :start))
                     (>= (plist-get source :start) 0))
            (list :start (plist-get source :start))))
-      (let* ((probe (and (or (eq kind 'file)
-                             (and (eq kind 'url) (not skip-remote-probe)))
-                         (etaf-video--probe (or file url)
-                                            (and (eq kind 'url) headers)
-                                            (and (eq kind 'url) proxy))))
-             (width (or (and (memq kind '(file url)) (plist-get probe :width))
-                        (plist-get source :width)
-                        (if (and (eq kind 'url) skip-remote-probe) 1280 640)))
-             (height (or (and (memq kind '(file url)) (plist-get probe :height))
-                         (plist-get source :height)
-                         (if (and (eq kind 'url) skip-remote-probe) 720 360)))
-             (duration (or (and (memq kind '(file url)) (plist-get probe :duration))
-                           (plist-get source :duration)
-                           (and (eq kind 'demo) 30)))
-             (fps (or (and (memq kind '(file url)) (plist-get probe :fps))
-                      (plist-get source :fps)
-                      (and (eq kind 'demo) 30)
-                      (if (and (eq kind 'url) skip-remote-probe) 30 25)))
-             (audio (if (eq kind 'demo)
-                        nil
-                      (or audio-url
-                          (and probe (plist-get probe :audio))
-                          (plist-get source :audio)
-                          (and (eq kind 'url) skip-remote-probe)))))
-        (append
-         (list :kind kind
-               :file file
-               :url url
-               :target (or file url)
-               :audio-url audio-url
-               :audio-target (or audio-url file url)
-               :headers headers
-               :proxy proxy
-               :width width
-               :height height
-               :duration duration
-               :fps fps
-               :audio (and audio t))
-         (when (and (consp source)
-                    (numberp (plist-get source :start))
-                    (>= (plist-get source :start) 0))
-           (list :start (plist-get source :start))))))))
+      (etaf-video--build-probed-spec
+       source kind file url audio-url headers proxy skip-remote-probe))))
 
 ;;;###autoload
 (defun etaf-video-source-info (source)

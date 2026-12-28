@@ -113,8 +113,6 @@ typedef enum {
 	ETAF_MPV_RP_SW_FORMAT             = 18,
 	ETAF_MPV_RP_SW_STRIDE             = 19,
 	ETAF_MPV_RP_SW_POINTER            = 20,
-	ETAF_MPV_RP_D3D11_INIT_PARAMS     = 21,
-	ETAF_MPV_RP_D3D11_FBO             = 22,
 } etaf_mpv_render_param_type;
 
 typedef struct {
@@ -128,14 +126,6 @@ typedef struct {
 	int h;
 	int internal_format;
 } etaf_mpv_opengl_fbo;
-
-typedef struct {
-	void *device;
-} etaf_mpv_d3d11_init_params;
-
-typedef struct {
-	void *tex;
-} etaf_mpv_d3d11_fbo;
 
 typedef struct {
 	etaf_mpv_render_param_type type;
