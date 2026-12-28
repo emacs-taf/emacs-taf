@@ -1334,7 +1334,7 @@ relative default when given a prefix argument (`C-u')."
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((editing (etaf-text-input-active-p runtime)))
                   (should-not editing))
-                (should (string-match-p "快捷键 · 只读"
+                (should (string-match-p "关闭帮助"
                                         (buffer-substring-no-properties (point-min) (point-max))))
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((state (etaf-md-state session))

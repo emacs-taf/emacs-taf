@@ -96,7 +96,7 @@ or a scroll command slides the sidebar and the list along with the article."
                   (should (equal windows (window-list)))
                   (should (equal (plist-get star :label) "收藏／取消收藏"))
                   (should (equal (plist-get page-up :label) "阅读上一页"))
-                  (should (string-match-p "快捷键 · 只读"
+                  (should (string-match-p "关闭帮助"
                                           (buffer-substring-no-properties (point-min) (point-max)))))
                 (execute-kbd-macro (kbd "/"))
                 (execute-kbd-macro "?")
@@ -105,7 +105,7 @@ or a scroll command slides the sidebar and the list along with the article."
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((editing (etaf-text-input-active-p runtime)))
                   (should-not editing))
-                (should (string-match-p "快捷键 · 只读"
+                (should (string-match-p "关闭帮助"
                                         (buffer-substring-no-properties (point-min) (point-max))))
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((restored (equal focus (etaf-focused-host-ref runtime)))

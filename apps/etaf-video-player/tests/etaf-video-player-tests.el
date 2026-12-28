@@ -1178,14 +1178,14 @@ not cover the decode-to-image path."
                   (execute-kbd-macro (kbd "<escape>"))
                   (let ((editing (etaf-text-input-active-p runtime)))
                     (should-not editing))
-                  (should (string-match-p "快捷键 · 只读"
+                  (should (string-match-p "关闭帮助"
                                           (buffer-substring-no-properties (point-min) (point-max))))
                   (execute-kbd-macro (kbd "<escape>"))
                   (let ((playing (plist-get (etaf-video-player-state) :playing))
                         (text (buffer-substring-no-properties (point-min) (point-max))))
                     (should-not playing)
                     (should (string-match-p ": 命令" text))
-                    (should-not (string-match-p "快捷键 · 只读" text)))))))
+                    (should-not (string-match-p "关闭帮助" text)))))))
         (etaf-video-player-tests--cleanup)
         (delete-file log)))))
 

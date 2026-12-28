@@ -1040,7 +1040,7 @@ the pipes before reading them.  A crash without JSON keeps the exit status."
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((editing (etaf-text-input-active-p runtime)))
                   (should-not editing))
-                (should (string-match-p "快捷键 · 只读"
+                (should (string-match-p "关闭帮助"
                                         (buffer-substring-no-properties (point-min) (point-max))))
                 (execute-kbd-macro (kbd "<escape>"))
                 (let ((restored (equal focus (etaf-focused-host-ref runtime)))
