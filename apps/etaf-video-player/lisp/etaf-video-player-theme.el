@@ -10,6 +10,21 @@
   "Native video player built with ETAF and Ebox."
   :group 'multimedia)
 
+(defcustom etaf-video-player-seek-step 5
+  "Default number of seconds moved by `etaf-video-player-forward' and `backward'."
+  :type 'number
+  :group 'etaf-video-player)
+
+(defcustom etaf-video-player-seek-fine-step 1
+  "Default number of seconds moved by fine seek commands (`M-j' and `M-l')."
+  :type 'number
+  :group 'etaf-video-player)
+
+(defcustom etaf-video-player-seek-long-step 30
+  "Default number of seconds moved by long seek commands (`C-b' and `C-f')."
+  :type 'number
+  :group 'etaf-video-player)
+
 (defun etaf-video-player--derive (p)
   "Derive video-player stage roles (`:stage', `:accent-text') from palette P."
   (let ((bg (plist-get p :surface-0))

@@ -9,8 +9,8 @@
 | `etaf-video-player-app` | single-source reactive player state, Welcome mode, buffer-local Finder DND, `.m3u`/directory expansion, drawer layout policy, `libmpv` property/command bridge (tracks, dual subtitles, audio delay, rotation/mirror/deinterlace/color EQ, native A-B loop, `screenshot-to-file`), chapters/bookmarks/history actions, deterministic stage fitting, shell assembly, dirty-checked retained status updates, root keys and public commands |
 | `etaf-video-player-views` | layout breakpoints and pure shell Components (Welcome / Continue Watching launcher, elevated header, collapsible left Media drawer with Queue/Chapters/Bookmarks/History leaf tabs, collapsible right Studio drawer with Playback/Tracks/Video/Media Info leaf tabs, three-zone transport dock with leaf controls, context footer) |
 | `etaf-video-player-theme` | Obsidian Cinema (dark) and Alabaster Studio (light) surface/semantic palettes and their ETAF UI token projection |
-| `etaf-video-player-media` | non-blocking `ffprobe -of json` stream/chapter telemetry with target caching, multi-language sibling subtitle discovery and byte/bitrate formatters |
-| `etaf-video-player-subtitle` | SubRip/WebVTT parsing and O(log n) overlapping-aware cue lookup for the `ffmpeg` fallback subtitle strip |
+| `etaf-video-player-media` | `etaf-video-player-media-extensions`, non-blocking `ffprobe -of json` stream/tag/chapter telemetry with target caching, album cover art resolution/extraction, sibling subtitle/lyric discovery and byte/bitrate formatters |
+| `etaf-video-player-subtitle` | SubRip (`.srt`), WebVTT (`.vtt`) and LRC (`.lrc`) parsing, O(log n) overlapping-aware cue lookup and sentence-level cue seek targets |
 | `etaf-video-player-history` | `etaf-db` SQLite store (`playback_history` and `bookmarks` tables) with expanded-path caching; every operation fails open |
 
 The root entry re-exports the supported subset and implements `etaf-video-player-doctor`; everything unlisted is internal.

@@ -69,6 +69,9 @@
                     (equal probed-target
                            (etaf-video-player--spec-target (etaf-video-player--spec player))))
            (etaf-set-value (etaf-video-player--player-media-ref player) info)
+           (when (and (plist-get info :audio-only)
+                      (not (etaf-video-player--player-explicit-grid player)))
+             (etaf-video-player--sync-layout player))
            (etaf-video-player--player-render player)))))))
 
 (defun etaf-video-player--toggle-playback-for (player)

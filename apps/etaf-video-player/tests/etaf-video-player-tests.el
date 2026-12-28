@@ -1608,5 +1608,149 @@ configured program variables."
           (etaf-video-player-close)))
     (etaf-video-player-tests--cleanup)))
 
+(defvar etaf-video-player-tests--lower-leader-alist nil
+  "Simulated lower emulation keymap alist (such as `evil-mode-map-alist').")
+
+(ert-deftest etaf-video-player-tests-seek-steps-lrc-cue-replay-and-keymap-fallthrough ()
+  "Custom seek steps, fine seek, `.lrc' lyrics, sentence replay and `SPC' Evil fallthrough work."
+  (etaf-video-player-tests--cleanup)
+  (let* ((log (etaf-video-player-tests--log))
+         (dir (make-temp-file "etaf-video-player-listen-" t))
+         (mp3 (expand-file-name "01-lesson.mp3" dir))
+         (flac (expand-file-name "02-dialogue.flac" dir))
+         (lrc (expand-file-name "01-lesson.lrc" dir))
+         (etaf-video-player-seek-step 3)
+         (etaf-video-player-seek-fine-step 1.5)
+         (etaf-video-player-seek-long-step 12))
+    (unwind-protect
+        (progn
+          (write-region "" nil mp3)
+          (write-region "" nil flac)
+          (with-temp-file lrc
+            (insert "[ti:Listening Drill]\n"
+                    "[offset:0]\n"
+                    "[00:02.00]First sentence here\n"
+                    "[00:06.50][00:18.00]Repeated chorus phrase\n"
+                    "[00:10.00]\n"
+                    "[00:12.00]Third sentence after pause\n"))
+          ;; 1. Pure LRC parsing handles multi-tag lines and blank break markers.
+          (let ((cues (etaf-video-player-subtitle-parse lrc)))
+            (should (= 4 (length cues)))
+            (should (equal "First sentence here"
+                           (etaf-video-player-subtitle-text-at cues 3.0)))
+            (should (equal "Repeated chorus phrase"
+                           (etaf-video-player-subtitle-text-at cues 7.0)))
+            ;; Blank [00:10.00] ends the previous lyric during the 10..12s break.
+            (should-not (etaf-video-player-subtitle-text-at cues 11.0))
+            (should (equal "Third sentence after pause"
+                           (etaf-video-player-subtitle-text-at cues 13.0)))
+            (should (equal "Repeated chorus phrase"
+                           (etaf-video-player-subtitle-text-at cues 19.0))))
+          ;; 2. Directory scan picks up `.mp3' and `.flac' via `etaf-video-player-media-extensions',
+          ;;    renders the Now Playing audio stage (including cover art on pixel displays)
+          ;;    + `.lrc' caption, and runs fine/cue seeks.
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert (base64-decode-string
+                     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="))
+            (write-region (point-min) (point-max)
+                          (expand-file-name "cover.png" dir) nil 'silent))
+          (etaf-video-player-tests--with-fixture
+           log (list "FAKE_FFMPEG_FRAMES=400" "FAKE_FFMPEG_INTERVAL=0.02"
+                     "FAKE_FFPROBE_DURATION=40.0" "FAKE_FFPROBE_AUDIO_ONLY=1"
+                     "FAKE_FFPROBE_TAG_TITLE=Morning Listening"
+                     "FAKE_FFPROBE_TAG_ARTIST=ETAF Studio"
+                     "FAKE_FFPROBE_TAG_ALBUM=Daily Drill")
+           (cl-letf (((symbol-function 'etaf-display-capabilities)
+                      (lambda (&rest _)
+                        '(:tier graphic :graphic t :pixels t
+                          :cell-width 8 :cell-height 16 :ascent 82))))
+           (let ((buf (etaf-video-player-open
+                       (list :file dir :columns 76 :rows 16 :audio nil))))
+             (should (= 2 (plist-get (etaf-video-player-tests--state) :queue-length)))
+             (should (equal "01-lesson.mp3"
+                            (plist-get (etaf-video-player-tests--state) :title)))
+             (should (equal lrc (plist-get (etaf-video-player-tests--state)
+                                           :subtitle-file)))
+             (should (plist-get (etaf-video-player-tests--state) :subtitle-on))
+             ;; Pure audio must never spawn an ffmpeg video decoder pipe or stick on buffering,
+             ;; and the Now Playing card must render ID3 tags + cover art without renderer errors.
+             (should (etaf-video-player-tests--wait
+                      (lambda ()
+                        (let ((st (etaf-video-player-tests--state)))
+                          (and (plist-get st :playing)
+                               (not (plist-get st :buffering))
+                               (with-current-buffer buf
+                                 (string-match-p "Morning Listening"
+                                                 (buffer-substring-no-properties
+                                                  (point-min) (point-max)))))))
+                      3))
+             (should-not (etaf-video-player-tests--runs log))
+             (with-current-buffer buf
+               ;; `k' pauses and resumes on `etaf-video-player-map'.
+               (execute-kbd-macro (kbd "k"))
+               (should-not (plist-get (etaf-video-player-tests--state) :playing))
+               ;; Custom `etaf-video-player-seek-step' (3s), fine step (1.5s),
+               ;; long step (12s), and explicit numeric argument (2s).
+               (etaf-video-player-seek 0)
+               (execute-kbd-macro (kbd "l"))
+               (should (= 3.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "M-l"))
+               (should (= 4.5 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "M-j"))
+               (should (= 3.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (etaf-video-player-backward 2)
+               (should (= 1.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "C-f"))
+               (should (= 13.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "C-b"))
+               (should (= 1.0 (plist-get (etaf-video-player-tests--state) :position)))
+               ;; Sentence-level cue navigation (`M-.' next, `M-k' replay, `M-,' previous).
+               (execute-kbd-macro (kbd "M-."))
+               (should (= 2.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (should (string-match-p "First sentence here"
+                                       (buffer-substring-no-properties
+                                        (point-min) (point-max))))
+               (etaf-video-player-seek 8.2)
+               (execute-kbd-macro (kbd "M-k"))
+               (should (= 6.5 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "M-."))
+               (should (= 12.0 (plist-get (etaf-video-player-tests--state) :position)))
+               (execute-kbd-macro (kbd "M-,"))
+               (should (= 6.5 (plist-get (etaf-video-player-tests--state) :position)))
+               ;; Static `etaf-video-player-map' unsetting `SPC' falls through to lower
+               ;; Evil-style leader prefix maps while `k' keeps toggling playback.
+               (let* ((leader-hits 0)
+                      (leader-cmd (make-symbol "evil-leader-cmd"))
+                      (leader-map (let ((m (make-sparse-keymap)))
+                                    (fset leader-cmd
+                                          (lambda () (interactive) (cl-incf leader-hits)))
+                                    (define-key m (kbd "f") leader-cmd)
+                                    m))
+                      (evil-map (let ((m (make-sparse-keymap)))
+                                  (define-key m (kbd "SPC") leader-map)
+                                  m))
+                      (etaf-video-player-tests--lower-leader-alist
+                       (list (cons t evil-map)))
+                      (emulation-mode-map-alists
+                       (append (remq 'etaf-video-player-tests--lower-leader-alist
+                                     emulation-mode-map-alists)
+                               (list 'etaf-video-player-tests--lower-leader-alist))))
+                 (unwind-protect
+                     (progn
+                       (keymap-unset etaf-video-player-map "SPC" t)
+                       (should (keymapp (key-binding (kbd "SPC") t)))
+                       (should (eq (key-binding (kbd "SPC f") t) leader-cmd))
+                       (call-interactively (key-binding (kbd "SPC f") t))
+                       (should (= 1 leader-hits))
+                       (should (eq (key-binding (kbd "k") t)
+                                   #'etaf-video-player-toggle-playback)))
+                   (keymap-set etaf-video-player-map "SPC"
+                               #'etaf-video-player-toggle-playback))))
+             (etaf-video-player-close)))))
+      (ignore-errors (delete-file log))
+      (ignore-errors (delete-directory dir t))
+      (etaf-video-player-tests--cleanup))))
+
 (provide 'etaf-video-player-tests)
 ;;; etaf-video-player-tests.el ends here

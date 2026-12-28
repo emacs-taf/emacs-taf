@@ -26,44 +26,54 @@
 (require 'etaf-video-player-commands)
 (require 'etaf-video-player-pip)
 
-(defconst etaf-video-player--bindings
-  '(("SPC" etaf-video-player-toggle-playback "播放／暂停")
-    ("j" etaf-video-player--backward-command "后退 5 秒")
-    ("l" etaf-video-player--forward-command "快进 5 秒")
-    ("C-b" etaf-video-player--backward-long-command "后退 30 秒")
-    ("C-f" etaf-video-player--forward-long-command "快进 30 秒")
-    ("0" etaf-video-player--restart-command "从头播放")
-    ("," etaf-video-player-step-back "逐帧后退")
-    ("." etaf-video-player-step "逐帧前进")
-    ("n" etaf-video-player-step "逐帧前进")
-    ("+" etaf-video-player--speed-up-command "提高播放速度")
-    ("=" etaf-video-player--speed-up-command "提高播放速度")
-    ("-" etaf-video-player--speed-down-command "降低播放速度")
-    ("DEL" etaf-video-player--speed-reset-command "恢复原速 1x")
-    ("[" etaf-video-player--volume-down-command "降低音量")
-    ("]" etaf-video-player--volume-up-command "提高音量")
-    ("m" etaf-video-player--toggle-audio-command "静音开关")
-    ("a" etaf-video-player--toggle-audio-command "静音开关")
-    ("f" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
-    ("F" etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
-    ("W" etaf-video-player-toggle-theater "切换剧场模式")
-    ("v" etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
-    ("p" etaf-video-player-toggle-media-panel "开关左侧媒体栏")
-    ("i" etaf-video-player-toggle-inspector "开关右侧控制/轨道/画面栏")
-    (">" etaf-video-player-next "下一个视频")
-    ("<" etaf-video-player-previous "上一个视频")
-    ("K" etaf-video-player-move-up "队列中上移当前项")
-    ("J" etaf-video-player-move-down "队列中下移当前项")
-    ("c" etaf-video-player--subtitle-toggle-command "开关 / 加载字幕")
-    ("z" etaf-video-player--subtitle-earlier-command "字幕提前 0.5 秒")
-    ("x" etaf-video-player--subtitle-later-command "字幕延迟 0.5 秒")
-    ("o" etaf-video-player-open-file "打开视频 / 目录 / .m3u")
-    ("u" etaf-video-player-open-url "打开视频网址")
-    ("C" etaf-video-player-cycle-render-mode "切换渲染方式")
-    ("d" etaf-video-player-demo "播放测试画面")
-    (:theme etaf-video-player--toggle-theme "切换深浅主题")
-    (:close etaf-video-player-close "关闭播放器"))
-  "Root keys of the player, as (KEY COMMAND LABEL).")
+(defvar etaf-video-player-map (make-sparse-keymap)
+  "Root static keymap for `etaf-video-player' buffers.")
+
+(etaf-define-keymap etaf-video-player-map
+  "Root static keymap for `etaf-video-player' buffers."
+  :group "视频播放器"
+  ("SPC" #'etaf-video-player-toggle-playback "播放／暂停")
+  ("k" #'etaf-video-player-toggle-playback "播放／暂停")
+  ("j" #'etaf-video-player-backward "快退")
+  ("l" #'etaf-video-player-forward "快进")
+  ("M-j" #'etaf-video-player-backward-fine "精细快退")
+  ("M-l" #'etaf-video-player-forward-fine "精细快进")
+  ("C-b" #'etaf-video-player-backward-long "大幅快退")
+  ("C-f" #'etaf-video-player-forward-long "大幅快进")
+  ("0" #'etaf-video-player-restart "从头播放")
+  ("," #'etaf-video-player-step-back "逐帧后退")
+  ("." #'etaf-video-player-step "逐帧前进")
+  ("n" #'etaf-video-player-step "逐帧前进")
+  ("M-," #'etaf-video-player-previous-subtitle "上一句字幕／歌词")
+  ("M-k" #'etaf-video-player-replay-subtitle "复读当前句字幕／歌词")
+  ("M-." #'etaf-video-player-next-subtitle "下一句字幕／歌词")
+  ("+" #'etaf-video-player-speed-up "提高播放速度")
+  ("=" #'etaf-video-player-speed-up "提高播放速度")
+  ("-" #'etaf-video-player-speed-down "降低播放速度")
+  ("DEL" #'etaf-video-player-speed-reset "恢复原速 1x")
+  ("[" #'etaf-video-player-volume-down "降低音量")
+  ("]" #'etaf-video-player-volume-up "提高音量")
+  ("m" #'etaf-video-player-toggle-mute "静音开关")
+  ("a" #'etaf-video-player-toggle-mute "静音开关")
+  ("f" #'etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
+  ("F" #'etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
+  ("W" #'etaf-video-player-toggle-theater "切换剧场模式")
+  ("v" #'etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
+  ("p" #'etaf-video-player-toggle-media-panel "开关左侧媒体栏")
+  ("i" #'etaf-video-player-toggle-inspector "开关右侧控制/轨道/画面栏")
+  (">" #'etaf-video-player-next "下一条媒体")
+  ("<" #'etaf-video-player-previous "上一条媒体")
+  ("K" #'etaf-video-player-move-up "队列中上移当前项")
+  ("J" #'etaf-video-player-move-down "队列中下移当前项")
+  ("c" #'etaf-video-player-toggle-subtitle "开关 / 加载字幕或歌词")
+  ("z" #'etaf-video-player-subtitle-earlier "字幕提前 0.5 秒")
+  ("x" #'etaf-video-player-subtitle-later "字幕延迟 0.5 秒")
+  ("o" #'etaf-video-player-open-file "打开媒体 / 目录 / .m3u")
+  ("u" #'etaf-video-player-open-url "打开媒体网址")
+  ("C" #'etaf-video-player-cycle-render-mode "切换渲染方式")
+  ("d" #'etaf-video-player-demo "播放测试画面")
+  (:theme #'etaf-video-player-toggle-theme "切换深浅主题")
+  (:close #'etaf-video-player-close "关闭播放器"))
 
 (defun etaf-video-player--palette-provider (runtime)
   "Contribute secondary player actions to `etaf-palette' for RUNTIME."
@@ -74,6 +84,9 @@
                    (etaf-video-player--buffer-player)))
         (list
          (list "跳转到指定时间 / 百分比" "video" #'etaf-video-player-goto-time)
+         (list "复读当前句字幕 / 歌词" "video" #'etaf-video-player-replay-subtitle)
+         (list "上一句字幕 / 歌词" "video" #'etaf-video-player-previous-subtitle)
+         (list "下一句字幕 / 歌词" "video" #'etaf-video-player-next-subtitle)
          (list "切换音频轨道" "video" #'etaf-video-player-cycle-audio-track)
          (list "切换字幕轨道" "video" #'etaf-video-player-cycle-subtitle-track)
          (list "旋转画面 90°" "video" #'etaf-video-player-rotate)
@@ -152,7 +165,7 @@
       :on-clear-history (lambda ()
                           (etaf-video-player-history-clear)
                           (etaf-set-value (etaf-video-player--player-history-ref player) nil))
-      :on-toggle-theme (lambda () (etaf-video-player--toggle-theme))
+      :on-toggle-theme #'etaf-video-player-toggle-theme
       :on-help (lambda () (call-interactively #'etaf-help))))))
 
 (defun etaf-video-player--shell-geometry (player viewport-width viewport-rows)
@@ -174,8 +187,15 @@
          (vp-cols (plist-get budget :cols))
          (stage-left-ch (plist-get budget :stage-left-ch))
          (stage-right-ch (plist-get budget :stage-right-ch))
+         (audio-p (etaf-video-player--spec-audio-p spec))
          (caption-row (and subtitle-on
-                           (not (eq (etaf-video-player--engine player) 'mpv))))
+                           (or audio-p
+                               (not (eq (etaf-video-player--engine player) 'mpv)))))
+         (stage-cols (max 1 (/ (plist-get budget :stage-width-px) (car cell))))
+         (usable-body-rows (if (and caption-row
+                                    (>= body-rows (if audio-p 2 3)))
+                               (1- body-rows)
+                             body-rows))
          (auto-grid (if (and (> viewport-width 0) (> viewport-rows 0))
                         (etaf-video-player--fit-grid
                          spec mode (plist-get budget :stage-width-px)
@@ -204,6 +224,7 @@
           :sidebar (plist-get budget :sidebar) :details (plist-get budget :details)
           :can-sidebar (plist-get budget :can-sidebar) :can-aside (plist-get budget :can-aside)
           :tier (plist-get budget :tier) :caption-row caption-row
+          :audio-p audio-p :stage-cols stage-cols :usable-body-rows usable-body-rows
           :columns columns :canvas-rows canvas-rows
           :stage-left-px (car stage-origin) :stage-top-rows (cdr stage-origin)
           :stage-left (list 'ch stage-left-ch)
@@ -214,7 +235,9 @@
                                                        etaf-video-player--gutter-cols))))
           :transport-top transport-top :dur-str dur-str
           :footer-top (+ transport-top etaf-video-player--bar-rows)
-          :subtitle-top (min (+ (cdr stage-origin) canvas-rows) body-rows)
+          :subtitle-top (if audio-p
+                            (min (+ 1 usable-body-rows) body-rows)
+                          (min (+ (cdr stage-origin) canvas-rows) body-rows))
           :cinema-time (cond ((>= vp-cols 52) (format "%s / %s" clk dur-str))
                              ((>= vp-cols 30) clk) (t "")))))
 
@@ -327,7 +350,7 @@
                                    (when (etaf-video-player--mpv-p player)
                                      (etaf-video-set-property (etaf-video-player--active-handle player) "audio-delay" 0.0))
                                    (etaf-video-player--flash player "音频延迟已重置"))
-           :on-toggle-sub #'etaf-video-player--subtitle-toggle-command
+           :on-toggle-sub #'etaf-video-player-toggle-subtitle
            :on-select-sub #'etaf-video-player-set-subtitle-track
            :on-select-secondary-sub #'etaf-video-player-set-secondary-subtitle
            :on-load-sub (lambda () (call-interactively #'etaf-video-player-subtitle-load))
@@ -379,7 +402,7 @@
                                (etaf-video-player-set-volume
                                 (max 0 (min 100 (+ (etaf-video-player--volume player) d)))))
                :on-cycle-speed #'etaf-video-player-cycle-speed
-               :on-toggle-sub #'etaf-video-player--subtitle-toggle-command)
+               :on-toggle-sub #'etaf-video-player-toggle-subtitle)
          nil)
       (etaf-node
        'etaf-video-player--view-transport
@@ -398,8 +421,8 @@
              :ab-ref (etaf-video-player--player-ab-ref player)
              :on-toggle #'etaf-video-player-toggle-playback
              :on-previous #'etaf-video-player-previous :on-next #'etaf-video-player-next
-             :on-forward (lambda () (etaf-video-player--player-seek-relative player 5))
-             :on-backward (lambda () (etaf-video-player--player-seek-relative player -5))
+             :on-forward #'etaf-video-player-forward
+             :on-backward #'etaf-video-player-backward
              :on-step #'etaf-video-player-step
              :on-toggle-remaining (lambda ()
                                     (setf (etaf-video-player--player-show-remaining player)
@@ -407,7 +430,7 @@
                                     (etaf-video-player--player-render player))
              :on-bookmark (lambda () (call-interactively #'etaf-video-player-add-bookmark))
              :on-ab-cycle (lambda () (etaf-video-player--ab-cycle-button player))
-             :on-toggle-sub #'etaf-video-player--subtitle-toggle-command
+             :on-toggle-sub #'etaf-video-player-toggle-subtitle
              :on-screenshot #'etaf-video-player-save-screenshot
              :on-cycle-speed #'etaf-video-player-cycle-speed
              :on-toggle-loop #'etaf-video-player-toggle-loop
@@ -476,7 +499,7 @@
            :on-toggle-fullscreen #'etaf-video-player-toggle-fullscreen
            :on-toggle-pip #'etaf-video-player-toggle-pip
            :on-open-file (lambda () (call-interactively #'etaf-video-player-open-file))
-           :on-toggle-theme #'etaf-video-player--toggle-theme
+           :on-toggle-theme #'etaf-video-player-toggle-theme
            :on-help (lambda () (call-interactively #'etaf-help)))
      nil)))
 
@@ -526,8 +549,12 @@
            (etaf-video :if (not pip-active) :position 'absolute :ref 'video-canvas
                        :left (list 'px (plist-get g :stage-left-px))
                        :top (list 'lh (plist-get g :stage-top-rows))
-                       :src spec :mode (plist-get g :mode)
-                       :columns (plist-get g :columns) :rows (plist-get g :canvas-rows)
+                       :src (if (plist-get g :audio-p)
+                                (plist-put (copy-sequence spec) :audio-only t)
+                              spec)
+                       :mode (plist-get g :mode)
+                       :columns (if (plist-get g :audio-p) 1 (plist-get g :columns))
+                       :rows (if (plist-get g :audio-p) 1 (plist-get g :canvas-rows))
                        :speed (etaf-video-player--player-speed-ref player)
                        :audio (etaf-video-player--player-audio-ref player)
                        :volume (etaf-video-player--player-volume-ref player)
@@ -535,6 +562,17 @@
                        :display-fps etaf-video-player-display-fps :autoplay t
                        :handle (etaf-video-player--player-handle player)
                        :on-press #'etaf-video-player-toggle-playback)
+           (etaf-video-player--view-audio-stage
+            :if (and (not pip-active) (plist-get g :audio-p))
+            :position 'absolute :left (plist-get g :stage-left) :top '(lh 1)
+            :width (plist-get g :stage-width)
+            :height (list 'lh (plist-get g :usable-body-rows))
+            :title (etaf-video-player--title spec)
+            :source (etaf-video-player--source-label spec)
+            :media-ref (etaf-video-player--player-media-ref player)
+            :stage-cols (plist-get g :stage-cols)
+            :stage-rows (plist-get g :usable-body-rows)
+            :on-toggle #'etaf-video-player-toggle-playback)
            (box :if (plist-get g :caption-row) :position 'absolute :z-index 2
                 :left (plist-get g :stage-left) :top (list 'lh (plist-get g :subtitle-top))
                 :width (plist-get g :stage-width) :height '(lh 1)
@@ -561,7 +599,7 @@
 (defun etaf-video-player--view (player)
   "Return the mountable View of PLAYER."
   (etaf-view (etaf-video-player--shell :player player
-                                       :keys etaf-video-player--bindings)))
+                                       :keymap 'etaf-video-player-map)))
 
 (defun etaf-video-player--mount-buffer (player)
   "Mount PLAYER into `etaf-video-player--buffer-name' with DnD and hooks."

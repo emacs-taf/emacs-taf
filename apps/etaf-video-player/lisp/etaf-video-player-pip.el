@@ -24,10 +24,10 @@
 
 ;;;###autoload
 (defun etaf-video-player-subtitle-load (file)
-  "Load external subtitle FILE (.srt, .vtt, .ass, .ssa) into the player."
+  "Load external subtitle or lyric FILE (.srt, .vtt, .lrc, .ass, .ssa)."
   (interactive
    (list (read-file-name
-          "字幕文件: "
+          "字幕或歌词文件: "
           (let* ((player (etaf-video-player--buffer-player))
                  (spec (and player (not (etaf-video-player--player-welcome player))
                             (etaf-video-player--spec player))))
@@ -35,15 +35,22 @@
                 (file-name-directory (plist-get spec :file))
               default-directory)))))
   (let* ((player (etaf-video-player--current))
-         (expanded (expand-file-name file)))
-    (if (etaf-video-player--mpv-p player)
-        (progn
+         (expanded (expand-file-name file))
+         (audio-p (etaf-video-player--spec-audio-p
+                   (etaf-video-player--spec player)
+                   (etaf-value (etaf-video-player--player-media-ref player)))))
+    (if (and (etaf-video-player--mpv-p player) (not audio-p))
+        (let ((parsed (condition-case _err
+                          (etaf-video-player-subtitle-parse expanded)
+                        (etaf-video-player-subtitle-error nil))))
           (unless (file-readable-p expanded)
             (signal 'etaf-video-player-subtitle-error
                     (list (format "Subtitle file is not readable: %s" expanded))))
           (let ((h (etaf-video-player--active-handle player)))
             (etaf-video-command h "sub-add" expanded "select")
             (etaf-video-set-property h "sub-visibility" t))
+          (setf (etaf-video-player--player-subtitle-vec player)
+                (and parsed (> (length parsed) 0) (vconcat parsed)))
           (etaf-batch
             (etaf-set-value (etaf-video-player--player-subtitle-file-ref player) expanded)
             (etaf-set-value (etaf-video-player--player-subtitle-on-ref player) t))
@@ -51,13 +58,12 @@
           (etaf-video-player--player-render player)
           (etaf-video-player--flash player "字幕已加载：%s" (file-name-nondirectory expanded))
           (message "字幕已加载：%s" (file-name-nondirectory expanded))
-          (condition-case _err
-              (etaf-video-player-subtitle-parse expanded)
-            (etaf-video-player-subtitle-error nil)))
+          parsed)
       (let ((cues (etaf-video-player-subtitle-parse expanded)))
         (etaf-video-player--player-set-subtitle player cues expanded)
         (unless (etaf-video-player--player-explicit-grid player)
           (etaf-video-player--sync-layout player))
+        (etaf-video-player--player-render player)
         (etaf-video-player--flash player "字幕已加载：%s（%d 条）"
                                   (file-name-nondirectory expanded) (length cues))
         (message "字幕已加载：%s（%d 条）" (file-name-nondirectory expanded) (length cues))
@@ -66,8 +72,11 @@
 (defun etaf-video-player--subtitle-shift (delta)
   "Shift subtitle timing by DELTA seconds for the current player."
   (let* ((player (etaf-video-player--current))
+         (audio-p (etaf-video-player--spec-audio-p
+                   (etaf-video-player--spec player)
+                   (etaf-value (etaf-video-player--player-media-ref player))))
          (next (+ (etaf-video-player--subtitle-offset player) delta)))
-    (if (etaf-video-player--mpv-p player)
+    (if (and (etaf-video-player--mpv-p player) (not audio-p))
         (progn
           (etaf-set-value (etaf-video-player--player-subtitle-offset-ref player) next)
           (etaf-video-set-property (etaf-video-player--active-handle player)
@@ -77,21 +86,28 @@
       (unless (etaf-video-player--player-subtitle-vec player)
         (user-error "No subtitle track is loaded"))
       (etaf-set-value (etaf-video-player--player-subtitle-offset-ref player) next)
+      (etaf-video-player--player-render player)
       (etaf-video-player--flash player "字幕偏移：%+.1f 秒" next)
       (message "字幕偏移：%+.1f 秒" next))))
 
-(defun etaf-video-player--subtitle-earlier-command ()
-  "Advance subtitles by 0.5 seconds."
+(defun etaf-video-player-subtitle-earlier ()
+  "Advance subtitles or lyrics by 0.5 seconds."
+  (interactive)
   (etaf-video-player--subtitle-shift etaf-video-player--subtitle-offset-step))
 
-(defun etaf-video-player--subtitle-later-command ()
-  "Delay subtitles by 0.5 seconds."
+(defun etaf-video-player-subtitle-later ()
+  "Delay subtitles or lyrics by 0.5 seconds."
+  (interactive)
   (etaf-video-player--subtitle-shift (- etaf-video-player--subtitle-offset-step)))
 
-(defun etaf-video-player--subtitle-toggle-command ()
-  "Toggle subtitles for the current player."
-  (let ((player (etaf-video-player--current)))
-    (if (etaf-video-player--mpv-p player)
+(defun etaf-video-player-toggle-subtitle ()
+  "Toggle subtitles or lyrics on the current player, or load a file."
+  (interactive)
+  (let* ((player (etaf-video-player--current))
+         (audio-p (etaf-video-player--spec-audio-p
+                   (etaf-video-player--spec player)
+                   (etaf-value (etaf-video-player--player-media-ref player)))))
+    (if (and (etaf-video-player--mpv-p player) (not audio-p))
         (let ((stracks (cl-remove-if-not (lambda (x) (eq (plist-get x :type) 'sub))
                                          (etaf-value (etaf-video-player--player-tracks-ref player))))
               (h (etaf-video-player--active-handle player)))
@@ -112,6 +128,7 @@
               (setf (etaf-video-player--player-subtitle-text player) nil)
               (unless (etaf-video-player--player-explicit-grid player)
                 (etaf-video-player--sync-layout player))
+              (etaf-video-player--player-render player)
               (if next
                   (progn
                     (etaf-video-player--flash player "字幕已开启：%s" (file-name-nondirectory file))
@@ -227,15 +244,21 @@
     (etaf-media-watch-keys
      watch
      :on-prev on-prev :on-next on-next
-     :on-cc (lambda () (etaf-video-player--in-buffer player #'etaf-video-player--subtitle-toggle-command))
+     :on-cc (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-toggle-subtitle))
      :on-close on-close
      :extra
      (append
       (etaf-media-pip-standard-keys
        :on-toggle on-toggle :on-close on-close
        :on-restore on-restore :on-mute on-mute)
-      (list (list "b" (lambda () (etaf-video-player--player-seek-relative player -5)) "快退 5 秒")
-            (list "f" (lambda () (etaf-video-player--player-seek-relative player 5)) "快进 5 秒")
+      (list (list "b" (lambda ()
+                        (etaf-video-player--player-seek-relative
+                         player (- etaf-video-player-seek-step)))
+                  (format "快退 %g 秒" etaf-video-player-seek-step))
+            (list "f" (lambda ()
+                        (etaf-video-player--player-seek-relative
+                         player etaf-video-player-seek-step))
+                  (format "快进 %g 秒" etaf-video-player-seek-step))
             (list "a" on-mute "静音")
             (list "s" (lambda () (etaf-pip-cycle-size etaf-video-player--pip-id)) "切换窗口大小")
             (list "p" (lambda () (etaf-pip-cycle-corner etaf-video-player--pip-id)) "换角停靠")
@@ -255,7 +278,10 @@
          (rows (plist-get bounds :rows)) (cw (plist-get bounds :cell-w))
          (spec (etaf-value (etaf-video-player--player-spec-ref player)))
          (sub-on (and (etaf-value (etaf-video-player--player-subtitle-on-ref player)) t))
-         (caption-row (and sub-on (not (etaf-video-player--mpv-p player)) (>= rows 9)))
+         (audio-p (etaf-video-player--spec-audio-p
+                   spec (etaf-value (etaf-video-player--player-media-ref player))))
+         (pip-src (if audio-p (plist-put (copy-sequence spec) :audio-only t) spec))
+         (caption-row (and sub-on (or audio-p (not (etaf-video-player--mpv-p player))) (>= rows 9)))
          (vrows (max 2 (- rows (if caption-row 1 0) (if (>= rows 8) 3 2))))
          (clk (or (etaf-video-player--player-clock-text player) "00:00"))
          (dur-str (or (etaf-video-player--player-duration-text player) "00:00"))
@@ -265,7 +291,7 @@
          (stage-node
           (etaf-node
            'etaf-media-watch-stage
-           (list :watch watch :src spec
+           (list :watch watch :src pip-src
                  :mode (etaf-value (etaf-video-player--player-mode-ref player))
                  :handle (etaf-video-player--player-pip-handle player)
                  :aspect (etaf-video-player--aspect
@@ -310,7 +336,7 @@
           :on-seek (lambda (pct) (etaf-video-player--player-seek-percent player pct))
           :on-prev (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-previous))
           :on-next (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-next))
-          :on-toggle-sub (lambda () (etaf-video-player--in-buffer player #'etaf-video-player--subtitle-toggle-command))))))))
+          :on-toggle-sub (lambda () (etaf-video-player--in-buffer player #'etaf-video-player-toggle-subtitle))))))))
 
 (defun etaf-video-player-toggle-pip ()
   "Toggle floating adaptive Picture-in-Picture via `etaf-media-watch-toggle-pip'."

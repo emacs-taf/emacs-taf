@@ -19,6 +19,14 @@
 (require 'etaf-media)
 (require 'etaf-video-player-subtitle)
 
+(defcustom etaf-video-player-media-extensions
+  (delete-dups
+   (copy-sequence
+    (append etaf-media-video-extensions '("ts") etaf-media-audio-extensions)))
+  "File extensions recognized when opening directories or discovering siblings."
+  :type '(repeat string)
+  :group 'etaf-video-player)
+
 (defconst etaf-video-player--media-cache-limit 256
   "Maximum probed media metadata entries retained in memory.")
 
@@ -122,6 +130,25 @@
             ((member "mp4" parts) "MP4")
             (t (upcase (car parts)))))))
 
+(defun etaf-video-player-media--tag (tags &rest names)
+  "Look up the first non-empty tag matching NAMES (case-insensitively) in TAGS."
+  (when (listp tags)
+    (catch 'hit
+      (dolist (want names)
+        (let ((low (downcase want)))
+          (dolist (pair tags)
+            (when (and (consp pair)
+                       (string= (downcase (format "%s" (car pair))) low)
+                       (stringp (cdr pair)))
+              (let ((trimmed (string-trim (cdr pair))))
+                (unless (string-empty-p trimmed)
+                  (throw 'hit trimmed)))))))
+      nil)))
+
+(defun etaf-video-player-media--attached-pic-p (stream)
+  "Return non-nil when ffprobe video STREAM is a static attached picture."
+  (eql (alist-get 'attached_pic (alist-get 'disposition stream)) 1))
+
 (defun etaf-video-player-media--parse-json (raw &optional target)
   "Parse ffprobe JSON output RAW into a normalized media metadata plist."
   (let* ((json-object-type 'alist)
@@ -133,8 +160,20 @@
     (when (listp data)
       (let* ((fmt (alist-get 'format data))
              (streams (alist-get 'streams data))
-             (vstream (cl-find-if (lambda (s) (equal (alist-get 'codec_type s) "video")) streams))
+             (vstream (cl-find-if (lambda (s)
+                                    (and (equal (alist-get 'codec_type s) "video")
+                                         (not (etaf-video-player-media--attached-pic-p s))))
+                                  streams))
+             (picstream (cl-find-if (lambda (s)
+                                      (and (equal (alist-get 'codec_type s) "video")
+                                           (etaf-video-player-media--attached-pic-p s)))
+                                    streams))
              (astream (cl-find-if (lambda (s) (equal (alist-get 'codec_type s) "audio")) streams))
+             (audio-only (and astream (null vstream) t))
+             (all-tags (append (alist-get 'tags fmt) (alist-get 'tags astream)))
+             (tag-title (etaf-video-player-media--tag all-tags "title"))
+             (artist (etaf-video-player-media--tag all-tags "artist" "album_artist" "author"))
+             (album (etaf-video-player-media--tag all-tags "album"))
              (vcodec (alist-get 'codec_name vstream))
              (vprofile (alist-get 'profile vstream))
              (width (etaf-video-player-media--number (alist-get 'width vstream)))
@@ -163,7 +202,12 @@
                                        (format "第 %d 章" (1+ idx)))
                        collect (list :index idx :title (string-trim title)
                                      :start (float start) :end (float end)))))
-        (list :video-codec (etaf-video-player-media--pretty-codec vcodec)
+        (list :audio-only audio-only
+              :has-cover-stream (and picstream t)
+              :tag-title tag-title
+              :artist artist
+              :album album
+              :video-codec (etaf-video-player-media--pretty-codec vcodec)
               :video-profile (and (stringp vprofile) vprofile)
               :width width :height height
               :aspect-label (etaf-video-player-media--aspect-label width height)
@@ -184,6 +228,66 @@
 (defun etaf-video-player-media-cached (target)
   "Return cached detailed media info for TARGET, or nil."
   (etaf-video-player-media--cache-get target))
+
+(defun etaf-video-player-media--sibling-cover (target)
+  "Return readable sibling album-art image file beside local audio TARGET, or nil."
+  (when (and (stringp target)
+             (not (string-match-p "\\`https?://" target))
+             (file-readable-p target))
+    (let* ((dir (file-name-directory target))
+           (stem (file-name-base target))
+           (names (list (concat stem ".jpg") (concat stem ".jpeg") (concat stem ".png")
+                        "cover.jpg" "cover.jpeg" "cover.png"
+                        "folder.jpg" "front.jpg")))
+      (when (and dir (file-directory-p dir))
+        (cl-some (lambda (name)
+                   (let ((cand (expand-file-name name dir)))
+                     (and (file-regular-p cand) (file-readable-p cand) cand)))
+                 names)))))
+
+(defun etaf-video-player-media--extract-cover-async (target info callback)
+  "Resolve or asynchronously extract album cover art for audio TARGET into INFO."
+  (let* ((sibling (etaf-video-player-media--sibling-cover target))
+         (attrs (and (null sibling)
+                     (plist-get info :has-cover-stream)
+                     (stringp target)
+                     (not (string-match-p "\\`https?://" target))
+                     (file-attributes target)))
+         (cache-jpg
+          (and attrs
+               (expand-file-name
+                (format "etaf-vp-cover-%s.jpg"
+                        (sha1 (format "%s:%S" target
+                                      (file-attribute-modification-time attrs))))
+                temporary-file-directory)))
+         (existing (or sibling
+                       (and cache-jpg
+                            (file-readable-p cache-jpg)
+                            (> (or (file-attribute-size (file-attributes cache-jpg)) 0) 0)
+                            cache-jpg))))
+    (cond
+     (existing
+      (let ((enriched (plist-put (copy-sequence info) :cover existing)))
+        (etaf-video-player-media--cache-put target enriched)
+        (funcall callback target enriched)))
+     ((and cache-jpg (executable-find etaf-video-ffmpeg-program))
+      (funcall callback target info)
+      (etaf-process-run
+       (list (executable-find etaf-video-ffmpeg-program)
+             "-hide_banner" "-loglevel" "error" "-y"
+             "-i" target "-an" "-c:v" "mjpeg" "-frames:v" "1" cache-jpg)
+       :name "etaf-video-player-cover"
+       :callback
+       (lambda (res)
+         (when (and (eq (plist-get res :status) 'exit)
+                    (eql (plist-get res :exit) 0)
+                    (file-readable-p cache-jpg)
+                    (> (or (file-attribute-size (file-attributes cache-jpg)) 0) 0))
+           (let ((enriched (plist-put (copy-sequence info) :cover cache-jpg)))
+             (etaf-video-player-media--cache-put target enriched)
+             (funcall callback target enriched))))))
+     (t
+      (funcall callback target info)))))
 
 (defun etaf-video-player-media-probe-async (spec http-args callback)
   "Asynchronously probe detailed metadata and chapters for SPEC.
@@ -214,9 +318,12 @@ when cached).  Demo sources and missing `ffprobe' call CALLBACK with nil."
                                 (eql (plist-get result :exit) 0)
                                 (stringp (plist-get result :output)))
                        (etaf-video-player-media--parse-json (plist-get result :output) target))))
-           (when info
-             (etaf-video-player-media--cache-put target info))
-           (funcall callback target info))))))))
+           (if (null info)
+               (funcall callback target nil)
+             (etaf-video-player-media--cache-put target info)
+             (if (plist-get info :audio-only)
+                 (etaf-video-player-media--extract-cover-async target info callback)
+               (funcall callback target info))))))))))
 
 (defun etaf-video-player-media-chapter-at (chapters position)
   "Return the chapter plist covering POSITION seconds in CHAPTERS, or nil."

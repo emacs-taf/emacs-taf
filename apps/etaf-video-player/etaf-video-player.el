@@ -90,6 +90,36 @@
 ;; Function: etaf-video-player-seek (seconds)
 ;; Move the current player to SECONDS.
 ;;
+;; Function: etaf-video-player-forward (&optional seconds)
+;; Seek forward by SECONDS (or `etaf-video-player-seek-step').
+;;
+;; Function: etaf-video-player-backward (&optional seconds)
+;; Seek backward by SECONDS (or `etaf-video-player-seek-step').
+;;
+;; Function: etaf-video-player-forward-fine (&optional seconds)
+;; Seek forward by fine step SECONDS (or `etaf-video-player-seek-fine-step').
+;;
+;; Function: etaf-video-player-backward-fine (&optional seconds)
+;; Seek backward by fine step SECONDS (or `etaf-video-player-seek-fine-step').
+;;
+;; Function: etaf-video-player-forward-long (&optional seconds)
+;; Seek forward by long step SECONDS (or `etaf-video-player-seek-long-step').
+;;
+;; Function: etaf-video-player-backward-long (&optional seconds)
+;; Seek backward by long step SECONDS (or `etaf-video-player-seek-long-step').
+;;
+;; Function: etaf-video-player-restart ()
+;; Restart the current media item from position zero.
+;;
+;; Function: etaf-video-player-previous-subtitle ()
+;; Seek to the start of the previous subtitle or lyric line.
+;;
+;; Function: etaf-video-player-replay-subtitle ()
+;; Seek back to the start of the current (or most recent) subtitle line.
+;;
+;; Function: etaf-video-player-next-subtitle ()
+;; Seek to the start of the next subtitle or lyric line.
+;;
 ;; Function: etaf-video-player-goto-time (time)
 ;; Seek the current player to TIME (`SS', `MM:SS', `H:MM:SS', `50%' or `+15').
 ;;
@@ -132,6 +162,15 @@
 ;;
 ;; Function: etaf-video-player-cycle-subtitle-track ()
 ;; Cycle through available embedded or external subtitle tracks.
+;;
+;; Function: etaf-video-player-toggle-subtitle ()
+;; Toggle subtitles or lyrics on the current player, or prompt to load a file.
+;;
+;; Function: etaf-video-player-subtitle-earlier ()
+;; Shift subtitle or lyric timing 0.5 seconds earlier.
+;;
+;; Function: etaf-video-player-subtitle-later ()
+;; Shift subtitle or lyric timing 0.5 seconds later.
 ;;
 ;; Function: etaf-video-player-rotate (&optional degrees)
 ;; Rotate video to DEGREES or cycle 0 -> 90 -> 180 -> 270 -> 0 on libmpv.
@@ -201,6 +240,27 @@
 ;;;###autoload (autoload 'etaf-video-player-cycle-speed "etaf-video-player" nil t)
 ;; Cycle the current player through the supported playback rates.
 ;;
+;; Function: etaf-video-player-speed-up ()
+;; Raise the playback rate to the next supported value.
+;;
+;; Function: etaf-video-player-speed-down ()
+;; Lower the playback rate to the next supported value.
+;;
+;; Function: etaf-video-player-speed-reset ()
+;; Reset the playback rate to 1x.
+;;
+;; Function: etaf-video-player-volume-up ()
+;; Raise the audio volume by one step, capped at 100.
+;;
+;; Function: etaf-video-player-volume-down ()
+;; Lower the audio volume by one step, capped at 0.
+;;
+;; Function: etaf-video-player-toggle-mute ()
+;; Toggle the current player's audio mute state.
+;;
+;; Function: etaf-video-player-toggle-theme ()
+;; Switch the player between dark and light appearances.
+;;
 ;; Function: etaf-video-player-subtitle-parse (file)
 ;; Parse FILE into a sorted list of cues.
 ;;
@@ -255,6 +315,27 @@
 ;; `:ab-loop', `:theater', `:media-panel', `:inspector', `:chapters',
 ;; `:bookmarks', `:tracks', `:rotate', `:aspect', `:subtitle-file',
 ;; `:subtitle-on', `:buffering', `:error' and `:ended'.
+;;
+;; Variable: etaf-video-player-map
+;; Root static keymap (`etaf-define-keymap') for `etaf-video-player' buffers.
+;; Customize bindings directly with `keymap-set' / `keymap-unset' or via
+;; `etaf-key-app-overrides'.
+;;
+;; Variable: etaf-video-player-media-extensions
+;; File extensions recognized as playable video or audio media when opening
+;; directories or discovering sibling files.
+;;
+;; Variable: etaf-video-player-seek-step
+;; Default number of seconds moved by `etaf-video-player-forward' and
+;; `etaf-video-player-backward' (`j' / `l', default 5).
+;;
+;; Variable: etaf-video-player-seek-fine-step
+;; Default number of seconds moved by `etaf-video-player-forward-fine' and
+;; `etaf-video-player-backward-fine' (`M-j' / `M-l', default 1).
+;;
+;; Variable: etaf-video-player-seek-long-step
+;; Default number of seconds moved by `etaf-video-player-forward-long' and
+;; `etaf-video-player-backward-long' (`C-b' / `C-f', default 30).
 ;;
 ;; Variable: etaf-video-player-default-layout
 ;; Initial drawer layout: `auto' (theater for single video, media panel for
@@ -359,7 +440,9 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :feature 'etaf-video-player
     :open 'etaf-video-player-open
     :doctor 'etaf-video-player-doctor
-    :file-extensions '("mp4" "mkv" "webm" "mov" "avi" "m3u" "m3u8")
+    :file-extensions (delete-dups
+                      (append (copy-sequence etaf-video-player-media-extensions)
+                              '("m3u" "m3u8")))
     :hosts '(buffer)))
 
 (provide 'etaf-video-player)

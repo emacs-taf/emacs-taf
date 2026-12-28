@@ -273,7 +273,11 @@
       (etaf-set-value (etaf-video-player--player-chapters-ref player) chapters))
     (unless (equal hwdec (etaf-value (etaf-video-player--player-hwdec-ref player)))
       (etaf-set-value (etaf-video-player--player-hwdec-ref player) hwdec))
-    (unless (eq sub-active (etaf-video-player--subtitle-on player))
+    (unless (or (and (etaf-video-player--spec-audio-p
+                      (etaf-video-player--spec player)
+                      (etaf-value (etaf-video-player--player-media-ref player)))
+                     (etaf-video-player--player-subtitle-vec player))
+                (eq sub-active (etaf-video-player--subtitle-on player)))
       (etaf-set-value (etaf-video-player--player-subtitle-on-ref player) sub-active))))
 
 (defun etaf-video-player--sync-mpv-vf (player)

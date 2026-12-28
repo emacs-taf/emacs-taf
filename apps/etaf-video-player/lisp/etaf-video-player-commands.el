@@ -440,12 +440,12 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
   t)
 
 (defun etaf-video-player-enqueue-siblings ()
-  "Add all sibling video files from the active video's directory to the queue."
+  "Add all sibling media files from the active item's directory to the queue."
   (interactive)
   (let* ((player (etaf-video-player--current))
          (file (etaf-video-player--player-source-file player)))
     (unless file
-      (user-error "Sibling discovery requires a local video file"))
+      (user-error "Sibling discovery requires a local media file"))
     (let* ((dir (file-name-directory file))
            (existing (mapcar (lambda (it) (plist-get it :file))
                              (etaf-video-player--queue player)))
@@ -453,12 +453,12 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
                                    (etaf-video-player--directory-videos dir)))
            (added (mapcar #'etaf-video-player--prepare-source siblings)))
       (if (null added)
-          (etaf-video-player--flash player "同目录视频已全部在队列中")
+          (etaf-video-player--flash player "同目录媒体已全部在队列中")
         (etaf-set-value (etaf-video-player--player-queue-ref player)
                         (append (etaf-video-player--queue player) added))
         (when (etaf-video-player--shuffle player)
           (etaf-video-player--rebuild-shuffle player t))
-        (etaf-video-player--flash player "已加入同目录 %d 个视频" (length added)))
+        (etaf-video-player--flash player "已加入同目录 %d 个媒体" (length added)))
       (length added))))
 
 (defun etaf-video-player-sort-queue ()
@@ -604,31 +604,112 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
               :buffering (and (plist-get state :buffering) t)
               :error (plist-get state :error) :ended (plist-get state :ended))))))
 
-(defun etaf-video-player--forward-command ()
-  "Seek five seconds forward."
-  (etaf-video-player--player-seek-relative (etaf-video-player--current) 5))
+(defun etaf-video-player--resolve-seek-step (seconds default-step)
+  "Resolve optional prefix/numeric SECONDS against DEFAULT-STEP."
+  (let ((step (if seconds
+                  (if (numberp seconds) seconds (prefix-numeric-value seconds))
+                default-step)))
+    (unless (numberp step)
+      (user-error "Seek step must be a number in seconds: %S" step))
+    (float step)))
 
-(defun etaf-video-player--backward-command ()
-  "Seek five seconds backward."
-  (etaf-video-player--player-seek-relative (etaf-video-player--current) -5))
+(defun etaf-video-player-forward (&optional seconds)
+  "Seek forward by SECONDS (or `etaf-video-player-seek-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-step)))
 
-(defun etaf-video-player--forward-long-command ()
-  "Seek thirty seconds forward."
-  (etaf-video-player--player-seek-relative (etaf-video-player--current) 30))
+(defun etaf-video-player-backward (&optional seconds)
+  "Seek backward by SECONDS (or `etaf-video-player-seek-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (- (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-step))))
 
-(defun etaf-video-player--backward-long-command ()
-  "Seek thirty seconds backward."
-  (etaf-video-player--player-seek-relative (etaf-video-player--current) -30))
+(defun etaf-video-player-forward-fine (&optional seconds)
+  "Seek forward by fine step SECONDS (or `etaf-video-player-seek-fine-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-fine-step)))
 
-(defun etaf-video-player--restart-command ()
-  "Restart the current video from position zero."
+(defun etaf-video-player-backward-fine (&optional seconds)
+  "Seek backward by fine step SECONDS (or `etaf-video-player-seek-fine-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (- (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-fine-step))))
+
+(defun etaf-video-player-forward-long (&optional seconds)
+  "Seek forward by long step SECONDS (or `etaf-video-player-seek-long-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-long-step)))
+
+(defun etaf-video-player-backward-long (&optional seconds)
+  "Seek backward by long step SECONDS (or `etaf-video-player-seek-long-step')."
+  (interactive "P")
+  (etaf-video-player--player-seek-relative
+   (etaf-video-player--current)
+   (- (etaf-video-player--resolve-seek-step seconds etaf-video-player-seek-long-step))))
+
+(defun etaf-video-player-restart ()
+  "Restart the current media item from position zero."
+  (interactive)
   (etaf-video-player-seek 0))
+
+(defun etaf-video-player--step-subtitle-cue (step)
+  "Jump to subtitle or lyric cue at STEP (`-1' prev, `0' replay, `1' next)."
+  (let* ((player (etaf-video-player--current))
+         (vec (etaf-video-player--player-subtitle-vec player)))
+    (cond
+     ((and vec (> (length vec) 0))
+      (let* ((pos (or (plist-get (etaf-video-player--state player) :position) 0.0))
+             (off (etaf-video-player--subtitle-offset player))
+             (hit (etaf-video-player-subtitle--cue-step vec (+ pos off) step))
+             (target (max 0.0 (- (car hit) off))))
+        (etaf-video-player-seek target)
+        (etaf-video-player--flash player "%s · %s"
+                                  (etaf-video-player--clock target)
+                                  (cdr hit))
+        target))
+     ((and (etaf-video-player--mpv-p player)
+           (cl-some (lambda (tr) (eq (plist-get tr :type) 'sub))
+                    (etaf-value (etaf-video-player--player-tracks-ref player))))
+      (etaf-video-command (etaf-video-player--active-handle player)
+                          "sub-seek" (number-to-string step))
+      (etaf-video-player--player-render player)
+      (etaf-video-player--flash player
+                                (pcase step
+                                  (-1 "已跳至上一句字幕")
+                                  (1 "已跳至下一句字幕")
+                                  (_ "已重放当前句字幕")))
+      t)
+     (t
+      (user-error "No subtitle or lyric track is loaded")))))
+
+(defun etaf-video-player-previous-subtitle ()
+  "Seek to the start of the previous subtitle or lyric line."
+  (interactive)
+  (etaf-video-player--step-subtitle-cue -1))
+
+(defun etaf-video-player-replay-subtitle ()
+  "Seek back to the start of the current (or most recent) subtitle line."
+  (interactive)
+  (etaf-video-player--step-subtitle-cue 0))
+
+(defun etaf-video-player-next-subtitle ()
+  "Seek to the start of the next subtitle or lyric line."
+  (interactive)
+  (etaf-video-player--step-subtitle-cue 1))
 
 (defun etaf-video-player--direction (direction)
   "Seek the media with DIRECTION and return the result symbol."
   (pcase direction
-    ('left (etaf-video-player--backward-command) 'handled)
-    ('right (etaf-video-player--forward-command) 'handled)
+    ('left (etaf-video-player-backward) 'handled)
+    ('right (etaf-video-player-forward) 'handled)
     (_ 'release)))
 
 (defun etaf-video-player-cycle-speed ()
@@ -639,22 +720,25 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
     (etaf-video-player--player-render player))
   t)
 
-(defun etaf-video-player--speed-up-command ()
+(defun etaf-video-player-speed-up ()
   "Raise the playback rate to the next supported value."
+  (interactive)
   (let ((player (etaf-video-player--current)))
     (etaf-media-watch-set-speed (etaf-video-player--player-watch player) 'up)
     (etaf-video-player--player-render player))
   t)
 
-(defun etaf-video-player--speed-down-command ()
+(defun etaf-video-player-speed-down ()
   "Lower the playback rate to the next supported value."
+  (interactive)
   (let ((player (etaf-video-player--current)))
     (etaf-media-watch-set-speed (etaf-video-player--player-watch player) 'down)
     (etaf-video-player--player-render player))
   t)
 
-(defun etaf-video-player--speed-reset-command ()
+(defun etaf-video-player-speed-reset ()
   "Reset the playback rate to 1x."
+  (interactive)
   (etaf-video-player-set-speed 1))
 
 (defun etaf-video-player--step-volume (delta)
@@ -662,19 +746,27 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
   (let ((vol (etaf-video-player--volume (etaf-video-player--current))))
     (etaf-video-player-set-volume (max 0 (min 100 (+ vol delta))))))
 
-(defun etaf-video-player--volume-up-command ()
+(defun etaf-video-player-volume-up ()
   "Raise the audio volume by one step, capped at 100."
+  (interactive)
   (etaf-video-player--step-volume etaf-video-player--volume-step))
 
-(defun etaf-video-player--volume-down-command ()
+(defun etaf-video-player-volume-down ()
   "Lower the audio volume by one step, capped at 0."
+  (interactive)
   (etaf-video-player--step-volume (- etaf-video-player--volume-step)))
 
-(defun etaf-video-player--toggle-audio-command ()
-  "Toggle the current player's audio output via `etaf-media-watch-toggle-mute'."
+(defun etaf-video-player-toggle-mute ()
+  "Toggle the current player's audio mute state."
+  (interactive)
   (let ((player (etaf-video-player--current)))
     (etaf-media-watch-toggle-mute (etaf-video-player--player-watch player))
     (etaf-video-player--player-render player)))
+
+(defun etaf-video-player-toggle-theme ()
+  "Toggle the player between dark and light appearances."
+  (interactive)
+  (etaf-video-player--toggle-theme))
 
 (provide 'etaf-video-player-commands)
 ;;; etaf-video-player-commands.el ends here

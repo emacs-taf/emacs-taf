@@ -4,9 +4,9 @@
 
 `M-x etaf-video-player-open` with no argument opens the Welcome / Continue Watching launcher screen inside `*Video Player*` without prompting or spawning any background decoder. From the Welcome screen you can click recent watch-history cards to resume where you left off, remove individual records, open a local video, folder or `.m3u`/`.m3u8` playlist (`o`), open an HTTP(S) or `yt-dlp` URL (`u`), switch dark/light appearance (`T`), or explicitly launch the generated 30-second test pattern (`d` or `M-x etaf-video-player-demo`).
 
-Drag-and-drop works on both the Welcome screen and active playback: dropping a video file, directory or `.m3u`/`.m3u8` playlist from Finder or your OS file manager opens it immediately; dropping a `.srt`, `.vtt`, `.ass` or `.ssa` file while playing attaches that subtitle track directly.
+Drag-and-drop works on both the Welcome screen and active playback: dropping a video or audio file, directory or `.m3u`/`.m3u8` playlist from Finder or your OS file manager opens it immediately; dropping a `.srt`, `.vtt`, `.lrc`, `.ass` or `.ssa` file while playing attaches that subtitle or lyric track directly.
 
-To name a source up front, `etaf-video-player-open-file` plays a local file, expands a directory of videos into a sorted playlist, or parses a `.m3u`/`.m3u8` playlist (preserving `#EXTINF` titles and resolving relative paths). `etaf-video-player-open-url` (`u`) plays an HTTP(S) stream (and web video URLs when `libmpv` and `yt-dlp` are installed). All entry points reuse `*Video Player*`, saving the previous video's position and closing its session before opening the new source. `etaf-video-player-close` (`q`) and killing the buffer both save the position, cancel timers, destroy the native session and unmount the ETAF Runtime.
+To name a source up front, `etaf-video-player-open-file` plays a local video or audio file, expands a directory of media files (`etaf-video-player-media-extensions`) into a sorted playlist, or parses a `.m3u`/`.m3u8` playlist (preserving `#EXTINF` titles and resolving relative paths). `etaf-video-player-open-url` (`u`) plays an HTTP(S) stream (and web video URLs when `libmpv` and `yt-dlp` are installed). All entry points reuse `*Video Player*`, saving the previous item's position and closing its session before opening the new source. `etaf-video-player-close` (`q`) and killing the buffer both save the position, cancel timers, destroy the native session and unmount the ETAF Runtime. Audio-only tracks (`.mp3`, `.flac`, `.m4a`, `.wav`, `.ogg`, `.opus`, `.aac`) display a Now Playing stage card with album cover art, ID3 title/artist/album tags, codec/sample-rate/bitrate metadata and synchronized `.lrc`/`.srt` lyrics.
 
 The player buffer hides its cursor and preserves Emacs's mode line and frame background so split windows and other buffers keep their own theme.
 
@@ -33,7 +33,7 @@ The right Studio drawer (`i`) provides four leaf tabs:
 
 ## Transport, precision seeking and A-B loop
 
-`SPC` (or clicking the video) pauses and resumes. `.` and `n` step one frame forward; `,` steps one frame backward (true frame-step-back on `libmpv`, -0.04 s fallback on `ffmpeg`). `j`/`l` seek ±5 s, `C-b`/`C-f` seek ±30 s, `0` restarts from zero. `+` and `-` step through `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `2x` and `3x`, while `DEL` resets to `1x`. Secondary actions (goto time, copy timestamp, A-B loop, bookmarks, chapters, tracks, rotate, loop/shuffle, fit, screenshot) stay reachable via the unified command palette (`:`) and interactive commands. `etaf-video-player-toggle-stop-after-current` halts playback automatically when the current item finishes even when playlist looping is enabled.
+`SPC`, `k`, or clicking the stage pauses and resumes. `.` and `n` step one frame forward; `,` steps one frame backward (true frame-step-back on `libmpv`). `j`/`l` seek by `etaf-video-player-seek-step` (default ±5 s, or numeric prefix argument `SECONDS`), `M-j`/`M-l` seek by `etaf-video-player-seek-fine-step` (default ±1 s, exact timestamp seek on `libmpv`), `C-b`/`C-f` seek by `etaf-video-player-seek-long-step` (default ±30 s), and `0` restarts from zero. For language-learning and lyric listening, `M-,`, `M-k` and `M-.` (`etaf-video-player-previous-subtitle`, `etaf-video-player-replay-subtitle`, `etaf-video-player-next-subtitle`) jump to the previous, current or next subtitle/lyric line. `+` and `-` step through `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `2x` and `3x`, while `DEL` resets to `1x`. Secondary actions (goto time, subtitle replay, copy timestamp, A-B loop, bookmarks, chapters, tracks, rotate, loop/shuffle, fit, screenshot) stay reachable via the unified command palette (`:`) and interactive commands. `etaf-video-player-toggle-stop-after-current` halts playback automatically when the current item finishes even when playlist looping is enabled.
 
 ## Playlists, chapters, bookmarks and history
 
@@ -41,9 +41,9 @@ The right Studio drawer (`i`) provides four leaf tabs:
 
 Local playback positions and timestamp bookmarks persist in one `etaf-db` SQLite database (`~/.emacs.d/etaf-video-player/history.sqlite3` by default; `etaf-video-player-history-file` repoints it). Positions save periodically and on close; reopening resumes automatically when past five seconds and not within ten seconds of the end. The database fails open if SQLite is unavailable.
 
-## Subtitles and screenshots
+## Subtitles, lyrics and screenshots
 
-On `libmpv`, embedded soft subtitles (ASS/SSA/SRT/PGS/VobSub) and external `.srt`/`.vtt`/`.ass`/`.ssa` files (auto-discovered beside local videos, loaded via `etaf-video-player-subtitle-load`, or dropped into the window) render natively onto the video frame via `libass` with full font styling, delay (`z`/`x`), font scaling and bilingual secondary subtitles (`etaf-video-player-set-secondary-subtitle`). Because captions render inside the frame, no duplicate text strip is added below the stage. On the `ffmpeg` fallback backend, sibling `.srt` and `.vtt` tracks parse into timed cues (`etaf-video-player-subtitle-parse`, `etaf-video-player-subtitle-text-at`) and display on one reserved bottom stage row.
+On `libmpv`, embedded soft subtitles (ASS/SSA/SRT/PGS/VobSub) and external `.srt`/`.vtt`/`.ass`/`.ssa` files (auto-discovered beside local videos, loaded via `etaf-video-player-subtitle-load`, or dropped into the window) render natively onto the video frame via `libass` with full font styling, delay (`z`/`x`), font scaling and bilingual secondary subtitles (`etaf-video-player-set-secondary-subtitle`). Because captions render inside the video frame, no duplicate text strip is added below video stages. On audio-only tracks (both `libmpv` and `ffmpeg`) and on the `ffmpeg` fallback backend, sibling `.srt`, `.vtt` and `.lrc` lyric files parse into timed cues (`etaf-video-player-subtitle-parse`, `etaf-video-player-subtitle-text-at`) and display on one reserved bottom stage row beneath the Now Playing card or video canvas.
 
 `S` (`etaf-video-player-save-screenshot`) writes `<video>-YYYYMMDD-HHMMSS.png` beside local videos (or in the temporary directory for streams) using `libmpv`'s `screenshot-to-file` (preserving rendered subtitles) or a background `ffmpeg` decode on fallback.
 
@@ -53,13 +53,17 @@ On `libmpv`, embedded soft subtitles (ASS/SSA/SRT/PGS/VobSub) and external `.srt
 
 ## Keys
 
+All root player bindings live on the public static keymap `etaf-video-player-map` (`etaf-define-keymap`). Customize or unbind keys with standard `keymap-set` / `keymap-unset` (for example `(keymap-unset etaf-video-player-map "SPC" t)` so Evil's `SPC` leader key passes straight through while `k` toggles playback) or `etaf-key-app-overrides`.
+
 | Key | Action |
 | --- | --- |
-| `SPC` | play or pause |
-| `j`, `l` | -5 s / +5 s |
-| `C-b`, `C-f` | -30 s / +30 s |
+| `SPC`, `k` | play or pause |
+| `j`, `l` | seek backward / forward by `etaf-video-player-seek-step` (default ±5 s, accepts prefix arg) |
+| `M-j`, `M-l` | fine seek backward / forward by `etaf-video-player-seek-fine-step` (default ±1 s) |
+| `C-b`, `C-f` | long seek backward / forward by `etaf-video-player-seek-long-step` (default ±30 s) |
 | `0` | restart from the beginning |
 | `,`, `.`, `n` | frame-step backward / forward |
+| `M-,`, `M-k`, `M-.` | previous / replay current / next subtitle or lyric line |
 | `+`, `-`, `=`, `DEL` | raise / lower / reset (`1x`) playback rate (`0.5x` – `3x`) |
 | `[`, `]` | volume down / up |
 | `m`, `a` | toggle mute / sound |
@@ -97,14 +101,21 @@ Every playback control signals `user-error` outside a player buffer or while on 
 
 | Variable | Meaning |
 | --- | --- |
+| `etaf-video-player-map` | public static root keymap (`etaf-define-keymap`) for player buffers |
+| `etaf-video-player-media-extensions` | video and audio file extensions collected when opening directories or siblings |
+| `etaf-video-player-seek-step` | seconds moved by `j` / `l` (`etaf-video-player-backward` / `forward`), default 5 |
+| `etaf-video-player-seek-fine-step` | seconds moved by `M-j` / `M-l` (`etaf-video-player-backward-fine` / `forward-fine`), default 1 |
+| `etaf-video-player-seek-long-step` | seconds moved by `C-b` / `C-f` (`etaf-video-player-backward-long` / `forward-long`), default 30 |
 | `etaf-video-player-default-layout` | opening drawer policy: `auto` (default), `theater`, `media` or `studio` |
 | `etaf-video-player-audio` | play sound for new players, default t |
 | `etaf-video-player-volume` | initial volume for new players, 0 to 100 |
 | `etaf-video-player-device-pixel-ratio` | image device pixel ratio; nil derives it from the frame |
 | `etaf-video-player-grid-presets` | character to canvas width, used by `M-1`–`M-4` |
 | `etaf-video-player-display-fps` | presentation cap for new players, default 24 |
+| `etaf-video-player-render-style` | default render mode for new players: `image` (default), `ascii` or `color` |
+| `etaf-video-player-color-columns` | column cap applied while render mode is `color`, default 32 |
 | `etaf-video-player-theme` | `(:family cinema :appearance dark)` (default, Cinema Obsidian), `light`, `inherit` or any `etaf-ui` theme family; `T` switches live |
-| `etaf-video-player-subtitle-extensions` | file suffixes probed beside a local video |
+| `etaf-video-player-subtitle-extensions` | subtitle and `.lrc` lyric file suffixes probed beside local media |
 | `etaf-video-player-history-file` | SQLite database for watch history and bookmarks; nil uses user Emacs directory |
 | `etaf-video-engine` | backend selector: `auto` (default, prefers `libmpv`), `mpv` or `ffmpeg` (`etaf-media`) |
 | `etaf-video-mpv-library` | optional explicit path to `libmpv` shared library (`etaf-media`) |

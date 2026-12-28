@@ -132,6 +132,21 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
 ;;; Welcome / Continue Watching Home Stage (when opened with no source)
 ;;; ---------------------------------------------------------------------------
 
+(etaf-define-component etaf-video-player--view-welcome-tips ()
+  "Render the quick-start shortcut tips block on the Welcome card."
+  :view
+  (flex :flex-direction 'column :flex-shrink 0
+    (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
+      (text "快捷上手"))
+    (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
+      (text "• 拖放：支持直接把视频、音频、文件夹、.m3u 列表或 .srt/.lrc 字幕拖入此窗口"))
+    (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
+      (text (expr (format "• 播放：SPC/k 暂停 · j/l ±%gs · M-j/M-l ±%gs · M-,/M-k/M-. 按句复读"
+                          etaf-video-player-seek-step
+                          etaf-video-player-seek-fine-step))))
+    (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
+      (text "• 视图：p 媒体栏 · i 控制栏 · W 剧场 · f/F 全屏 · v 画中画 · : 命令面板"))))
+
 (etaf-define-component etaf-video-player--view-welcome
     (&key mpv-available history-ref viewport-width viewport-rows
           on-open-file on-open-url on-demo on-open-history
@@ -270,15 +285,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                     :color (etaf-video-player-color :dim)
                  (text "暂无观看记录 · 直接拖放 Finder 中的视频/文件夹到此窗口，或按 o 打开")))
              (etaf-ui-divider)
-             (flex :flex-direction 'column :flex-shrink 0
-               (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
-                 (text "快捷上手"))
-               (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
-                 (text "• 拖放：支持直接把视频、文件夹、.m3u 列表或 .srt/.ass 字幕拖入此窗口"))
-               (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
-                 (text "• 播放：SPC 暂停 · j/l ±5s · ,/. 逐帧回退/前进 · m 静音 · c 字幕"))
-               (box :height '(lh 1) :overflow 'hidden :color (etaf-video-player-color :dim)
-                 (text "• 视图：p 媒体栏 · i 控制栏 · W 剧场 · f/F 全屏 · v 画中画 · : 命令面板"))))))
+             (etaf-video-player--view-welcome-tips))))
        (flex :height '(lh 1) :flex-shrink 0 :align-items 'center
              :justify-content 'space-between :gap '((lh 0) (ch 2)) :padding '((lh 0) (ch 2))
              :background-color (etaf-video-player-color :bg)
@@ -296,18 +303,30 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
 
 (etaf-define-component etaf-video-player--view-header-spec
     (&key media-ref spec)
-  "Render concise media spec badges (resolution/fps + codec) in a leaf scope."
+  "Render concise media spec labels (resolution/fps or audio format)."
   :render
   (let* ((info (etaf-video-player--view-value media-ref))
-         (height (or (plist-get info :height) (plist-get spec :height)))
-         (fps (or (plist-get info :fps) (plist-get spec :fps)))
-         (codec (plist-get info :video-codec))
+         (audio-p (or (plist-get info :audio-only)
+                      (plist-get spec :audio-only)
+                      (plist-get spec :attached-pic)))
+         (height (and (not audio-p)
+                      (or (plist-get info :height) (plist-get spec :height))))
+         (fps (and (not audio-p)
+                   (or (plist-get info :fps) (plist-get spec :fps))))
+         (codec (if audio-p
+                    (plist-get info :audio-codec)
+                  (plist-get info :video-codec)))
+         (arate (and audio-p (plist-get info :audio-sample-rate)))
          (res-tag (cond ((and (numberp height) (>= height 2000)) "4K")
                         ((and (numberp height) (>= height 1400)) "2K")
                         ((and (numberp height) (>= height 1000)) "1080p")
                         ((and (numberp height) (>= height 700)) "720p")
                         ((and (numberp height) (> height 0)) (format "%dp" (round height)))))
-         (spec-text (cond ((and res-tag (numberp fps) (> fps 0))
+         (spec-text (cond (audio-p
+                           (if (and (numberp arate) (> arate 0))
+                               (format "%.1f kHz" (/ (float arate) 1000.0))
+                             "音频"))
+                          ((and res-tag (numberp fps) (> fps 0))
                            (format "%s · %d fps" res-tag (round fps)))
                           (res-tag res-tag))))
     (etaf-view
@@ -315,14 +334,95 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
            :align-items 'center :gap '((lh 0) (ch 1))
        (box :if spec-text :height '(lh 1) :flex-shrink 0
             :padding '((lh 0) (ch 1))
-            :background-color (etaf-video-player-color :panel3)
             :color (etaf-video-player-color :muted)
          (text (expr spec-text)))
        (box :if codec :height '(lh 1) :flex-shrink 0
             :padding '((lh 0) (ch 1))
-            :background-color (etaf-video-player-color :panel3)
             :color (etaf-video-player-color :muted)
          (text (expr codec)))))))
+
+(etaf-define-component etaf-video-player--view-audio-stage
+    (&key title source media-ref stage-cols stage-rows
+          position left top width height on-toggle)
+  "Render the responsive Now Playing stage card for audio-only tracks."
+  :render
+  (let* ((info (etaf-video-player--view-value media-ref))
+         (display-title (or (plist-get info :tag-title) title "音频曲目"))
+         (artist (plist-get info :artist))
+         (album (plist-get info :album))
+         (sub-line (cond ((and artist album) (format "%s · %s" artist album))
+                         (artist artist)
+                         (album album)
+                         (t (or source "本地音频"))))
+         (acodec (or (plist-get info :audio-codec)
+                     (plist-get info :format-name)))
+         (arate (plist-get info :audio-sample-rate))
+         (abr (or (plist-get info :audio-bitrate) (plist-get info :bitrate)))
+         (spec-parts
+          (delq nil
+                (list acodec
+                      (and (numberp arate) (> arate 0)
+                           (format "%.1f kHz" (/ (float arate) 1000.0)))
+                      (and (numberp abr) (> abr 0)
+                           (etaf-video-player-media-format-bitrate abr)))))
+         (spec-line (if spec-parts
+                        (mapconcat #'identity spec-parts " · ")
+                      "本地音频流"))
+         (cover (plist-get info :cover))
+         (caps (etaf-display-capabilities))
+         (pixels (plist-get caps :pixels))
+         (cell-w (max 1 (or (plist-get caps :cell-width) 8)))
+         (cell-h (max 1 (or (plist-get caps :cell-height) 16)))
+         (show-cover (and pixels
+                          (or (and (stringp cover) (file-readable-p cover))
+                              (and (consp cover) (eq (car cover) 'image)))
+                          (>= stage-rows 10) (>= stage-cols 44)))
+         (art-rows (min 8 (max 5 (- stage-rows 4))))
+         (art-cols (max 6 (round (/ (* (float art-rows) cell-h) cell-w))))
+         (card-cols (min 66 (max 24 (- stage-cols 4))))
+         (short (< stage-rows 6)))
+    (etaf-view
+     (flex :position (or position 'absolute)
+           :left (or left '(ch 0)) :top (or top '(lh 1))
+           :width (or width 'stretch) :height (or height (list 'lh stage-rows))
+           :z-index 1 :overflow 'hidden
+           :align-items 'center :justify-content 'center
+           :background-color (etaf-video-player-color :stage)
+           :on-press on-toggle
+       (flex :if short :flex-direction 'column :width (list 'ch card-cols)
+             :align-items 'center :overflow 'hidden
+         (box :height '(lh 1) :width 'stretch :text-align 'center
+              :overflow 'hidden :font-weight 'bold
+              :color (etaf-video-player-color :ink)
+           (text (expr display-title)))
+         (box :if (>= stage-rows 3) :height '(lh 1) :width 'stretch
+              :text-align 'center :overflow 'hidden
+              :color (etaf-video-player-color :muted)
+           (text (expr sub-line))))
+       (flex :if (not short) :width (list 'ch card-cols)
+             :align-items 'center :gap '((lh 0) (ch 3))
+             :padding '((lh 1) (ch 3))
+             :background-color (etaf-video-player-color :surface)
+             :border (etaf-video-player--border (etaf-video-player-color :line))
+         (box :if show-cover :width (list 'ch art-cols)
+              :height (list 'lh art-rows) :flex-shrink 0 :overflow 'hidden
+           (image :src cover :columns art-cols :rows art-rows))
+         (flex :flex-direction 'column :flex-grow 1 :min-width '(ch 0)
+               :gap '((lh 0) (ch 0)) :overflow 'hidden
+           (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
+             (etaf-ui-icon :if (not show-cover) :name 'music :set 'svg
+                           :size 0.9 :min-width 2
+                           :color (etaf-video-player-color :accent))
+             (box :height '(lh 1) :flex-grow 1 :min-width '(ch 0)
+                  :overflow 'hidden :font-weight 'bold
+                  :color (etaf-video-player-color :ink)
+               (text (expr display-title))))
+           (box :height '(lh 1) :overflow 'hidden
+                :color (etaf-video-player-color :muted)
+             (text (expr sub-line)))
+           (box :height '(lh 1) :overflow 'hidden
+                :color (etaf-video-player-color :dim)
+             (text (expr spec-line)))))))))
 
 (etaf-define-component etaf-video-player--view-status-pill
     (&key status-kind-ref status-ref status)
@@ -552,7 +652,8 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
        (etaf-video-player--view-control :icon 'previous :ref 'video-previous
          :help "上一条 (<)" :on-press on-previous)
        (etaf-video-player--view-control :icon 'chevron-left :ref 'video-backward
-         :help "后退 5 秒 (M-b)" :on-press on-backward)
+         :help (format "后退 %g 秒 (j)" etaf-video-player-seek-step)
+         :on-press on-backward)
        (flex :width '(ch 3) :height '(lh 1) :align-items 'center :justify-content 'center
              :background-color (etaf-video-player-color :accent)
          (etaf-ui-toggle-icon :value playing :off 'play :on 'pause :set 'svg :size 0.9
@@ -560,9 +661,10 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                               :color (etaf-video-player-color :accent-fg)
                               :on-color (etaf-video-player-color :accent-fg)
                               :ref 'video-play
-                              :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle))
+                              :help-echo "播放 / 暂停 (SPC / k)" :on-press on-toggle))
        (etaf-video-player--view-control :icon 'chevron-right :ref 'video-forward
-         :help "前进 5 秒 (f)" :on-press on-forward)
+         :help (format "前进 %g 秒 (l)" etaf-video-player-seek-step)
+         :on-press on-forward)
        (etaf-video-player--view-control :icon 'next :ref 'video-next
          :help "下一条 (>)" :on-press on-next)
        (etaf-video-player--pill :if wide :ref 'video-step :label "逐帧" :tone 'surface

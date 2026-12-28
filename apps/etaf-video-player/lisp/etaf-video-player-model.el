@@ -55,13 +55,11 @@
 (defconst etaf-video-player--history-interval 5)
 (defconst etaf-video-player--volume-step 10)
 (defconst etaf-video-player--subtitle-offset-step 0.5)
-(defconst etaf-video-player--video-extensions
-  '("mp4" "mkv" "webm" "mov" "avi" "m4v" "flv" "ts" "ogv" "wmv" "mpg" "mpeg")
-  "File extensions collected when opening a directory as a playlist.")
 (defconst etaf-video-player--m3u-extensions '("m3u" "m3u8")
   "Playlist file extensions expanded by the player.")
-(defconst etaf-video-player--sub-drop-extensions '("srt" "vtt" "ass" "ssa" "sub")
-  "Subtitle file extensions accepted on drag-and-drop.")
+(defconst etaf-video-player--sub-drop-extensions
+  '("srt" "vtt" "lrc" "ass" "ssa" "sub")
+  "Subtitle and lyric file extensions accepted on drag-and-drop.")
 
 (defcustom etaf-video-player-default-layout 'auto
   "Initial drawer layout when opening a video source.
@@ -226,12 +224,26 @@ Unless ALLOW-WELCOME is non-nil, signal on the Welcome screen."
   "Return non-nil when VALUE is an HTTP(S) URL string."
   (and (stringp value) (string-match-p "\\`https?://[^[:space:]]+\\'" value)))
 
+(defun etaf-video-player--spec-audio-p (spec &optional info)
+  "Return non-nil when SPEC (or probed INFO) designates an audio-only item."
+  (and spec
+       (or (plist-get spec :audio-only)
+           (plist-get spec :attached-pic)
+           (and info (plist-get info :audio-only))
+           (let* ((target (or (plist-get spec :file) (plist-get spec :url)))
+                  (clean (and (stringp target) (car (split-string target "[?#]"))))
+                  (ext (and clean (file-name-extension clean))))
+             (and ext (member (downcase ext) etaf-media-audio-extensions))))
+       t))
+
 (defun etaf-video-player--video-file-p (path)
-  "Return non-nil when PATH is a readable file with a video extension."
+  "Return non-nil when PATH is a readable file with a supported media suffix."
   (and (file-regular-p path)
        (file-readable-p path)
        (let ((ext (file-name-extension path)))
-         (and ext (member (downcase ext) etaf-video-player--video-extensions)))))
+         (and ext
+              (member (downcase ext)
+                      (mapcar #'downcase etaf-video-player-media-extensions))))))
 
 (defun etaf-video-player--m3u-file-p (path)
   "Return non-nil when PATH is a readable local .m3u/.m3u8 playlist."
@@ -282,7 +294,7 @@ Unless ALLOW-WELCOME is non-nil, signal on the Welcome screen."
                 #'etaf-video-player--video-file-p
                 (directory-files (expand-file-name directory) t "\\`[^.]"))))
     (unless files
-      (user-error "No video files found in directory: %s" directory))
+      (user-error "No media files found in directory: %s" directory))
     (sort files #'string-lessp)))
 
 (defun etaf-video-player--expand-sources (sources)
@@ -420,7 +432,10 @@ Unless ALLOW-WELCOME is non-nil, signal on the Welcome screen."
 (defun etaf-video-player--caption-row-p (player)
   "Return non-nil when PLAYER reserves a bottom stage row for text captions."
   (and (etaf-video-player--subtitle-on player)
-       (not (etaf-video-player--mpv-p player))))
+       (or (etaf-video-player--spec-audio-p
+            (etaf-video-player--spec player)
+            (etaf-value (etaf-video-player--player-media-ref player)))
+           (not (etaf-video-player--mpv-p player)))))
 
 (defun etaf-video-player--status-kind (state)
   "Return semantic status symbol for STATE."
