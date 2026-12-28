@@ -244,6 +244,16 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
         (concat (substring raw 0 (max 1 (1- limit))) "…")
       raw)))
 
+(defun etaf-devtools--format-edit-value (value)
+  "Return an untruncated readable Lisp literal string for editing VALUE."
+  (let ((print-circle nil)
+        (print-length nil)
+        (print-level nil)
+        (print-escape-newlines t))
+    (condition-case nil
+        (substring-no-properties (prin1-to-string value))
+      (error (etaf-devtools--safe-print value 1000)))))
+
 (defun etaf-devtools--truncate (text max-cols)
   "Truncate single-line TEXT to fit MAX-COLS display columns with ellipsis."
   (let ((s (if (stringp text) (substring-no-properties text) (format "%s" text))))
@@ -277,15 +287,44 @@ symbol/list literals.  Signals `etaf-devtools-error' on syntax errors."
        (signal 'etaf-devtools-error
                (list (format "Invalid Lisp value: %s" (error-message-string err))))))))
 
+(defun etaf-devtools--resolve-source-file (file)
+  "Resolve compiled or compressed FILE (`.elc', `.eln', `.el.gz') to source."
+  (when (and (stringp file) (not (string-empty-p file)))
+    (let ((candidates
+           (cond
+            ((string-suffix-p ".elc" file)
+             (let ((base (substring file 0 -4)))
+               (list (concat base ".el") (concat base ".el.gz") file)))
+            ((string-suffix-p ".eln" file)
+             (let* ((stem (replace-regexp-in-string
+                           "\\(?:-[0-9a-f]\\{8,\\}\\)+\\'" ""
+                           (file-name-base file)))
+                    (loc (and (not (string-empty-p stem))
+                              (locate-library stem))))
+               (when loc
+                 (if (string-suffix-p ".elc" loc)
+                     (let ((base (substring loc 0 -4)))
+                       (list (concat base ".el") (concat base ".el.gz") loc))
+                   (list loc (concat loc ".gz"))))))
+            ((string-suffix-p ".el.gz" file)
+             (list (substring file 0 -3) file))
+            (t
+             (list file (concat file ".gz"))))))
+      (cl-find-if (lambda (p) (and (stringp p) (file-readable-p p)))
+                  candidates))))
+
 (defun etaf-devtools--jump-to-component (name source-file)
   "Jump to `(etaf-define-component NAME ...)' in SOURCE-FILE."
-  (let* ((file (or source-file
-                   (let ((def-sym (intern-soft (format "%s--etaf-component-definition" name))))
-                     (and def-sym (symbol-file def-sym 'defvar)))))
-         (el-file (and file
-                       (if (string-suffix-p ".elc" file)
-                           (concat (substring file 0 -4) ".el")
-                         file))))
+  (let* ((def-sym (intern-soft (format "%s--etaf-component-definition" name)))
+         (raw-file (or source-file
+                       (and def-sym (symbol-file def-sym 'defvar))
+                       (and (fboundp 'find-lisp-object-file-name)
+                            def-sym
+                            (let ((f (find-lisp-object-file-name
+                                      def-sym 'defvar)))
+                              (and (stringp f) f)))
+                       (symbol-file name 'defun)))
+         (el-file (etaf-devtools--resolve-source-file raw-file)))
     (unless (and el-file (file-readable-p el-file))
       (user-error "Cannot locate source file for Component `%s'" name))
     (let ((buf (find-file-noselect el-file)))

@@ -68,6 +68,12 @@
       (select-window win))
     win))
 
+(defun etaf-devtools--cancel-timers (timers)
+  "Cancel each still-scheduled timer in TIMERS."
+  (dolist (tm timers)
+    (when (and (timerp tm) (memq tm timer-list))
+      (cancel-timer tm))))
+
 (defun etaf-devtools--mount-docked (session side)
   "Mount SESSION into a docked Emacs side window on SIDE (`right' or `bottom')."
   (etaf-devtools--close-host-only)
@@ -78,35 +84,57 @@
          (params (if (eq side 'bottom)
                      `((side . bottom) (slot . 0) (window-height . ,bh))
                    `((side . right) (slot . 0) (window-width . ,rw))))
-         (buf (etaf-app-open
-               etaf-devtools--buffer-name
-               (etaf-devtools--root-view session)
-               :state session
-               :mode-line t
-               :display (lambda (b)
-                          (etaf-devtools--display-docked-buffer b params))
-               :on-close (lambda ()
-                           (when (and (not etaf-devtools--remounting)
-                                      (eq etaf-devtools--active-session session))
-                             (setq etaf-devtools--active-session nil)
-                             (etaf-devtools--session-dispose session))))))
-    (etaf-devtools--register-own-buffer buf)
-    (let ((win (get-buffer-window buf t))
-          (rt (etaf-runtime-for-buffer buf)))
-      (when (and (window-live-p win) rt (etaf-runtime-mounted-p rt))
-        (etaf-refit rt win)))
-    buf))
+         (refit-timers nil)
+         (timers-before (copy-sequence timer-list))
+         (opened nil)
+         (buf nil))
+    (unwind-protect
+        (progn
+          (setq buf
+                (etaf-app-open
+                 etaf-devtools--buffer-name
+                 (etaf-devtools--root-view session)
+                 :state session
+                 :mode-line t
+                 :display (lambda (b)
+                            (etaf-devtools--display-docked-buffer b params))
+                 :on-close (lambda ()
+                             (etaf-devtools--cancel-timers refit-timers)
+                             (setq refit-timers nil)
+                             (when (and (not etaf-devtools--remounting)
+                                        (eq etaf-devtools--active-session session))
+                               (setq etaf-devtools--active-session nil)
+                               (etaf-devtools--session-dispose session)))))
+          (setq refit-timers
+                (cl-set-difference timer-list timers-before :test #'eq)
+                opened t)
+          (etaf-devtools--register-own-buffer buf)
+          (let ((win (get-buffer-window buf t))
+                (rt (etaf-runtime-for-buffer buf)))
+            (when (and (window-live-p win) rt (etaf-runtime-mounted-p rt))
+              (etaf-refit rt win)))
+          buf)
+      (unless opened
+        (etaf-devtools--cancel-timers
+         (cl-set-difference timer-list timers-before :test #'eq))))))
 
 (defun etaf-devtools--mount-posframe (session)
   "Mount SESSION into a draggable floating `etaf-posframe' panel."
-  (if (not (etaf-devtools--posframe-ready-p))
+  (if (not (etaf-devtools--posframe-ready-p (selected-frame)))
       (progn
         (etaf-set-value (etaf-devtools-session-dock-ref session) 'right)
         (etaf-devtools--mount-docked session 'right))
     (etaf-devtools--close-host-only)
     (let* ((etaf-devtools--creating-own-surface t)
+           (on-unmount
+            (lambda ()
+              (when (and (not etaf-devtools--remounting)
+                         (eq etaf-devtools--active-session session))
+                (setq etaf-devtools--active-session nil
+                      etaf-devtools--active-posframe nil)
+                (etaf-devtools--session-dispose session))))
            (panel (etaf-posframe-show
-                   (etaf-devtools--root-view session)
+                   (etaf-devtools--root-view session on-unmount)
                    :key 'etaf-devtools
                    :title "ETAF DevTools"
                    :at 'frame-center
@@ -127,14 +155,51 @@
         (etaf-devtools--register-own-buffer pbuf))
       panel)))
 
+(defun etaf-devtools--inspect-for-session (session &optional runtime)
+  "Run Element Picker bound specifically to SESSION on RUNTIME."
+  (let ((rt (or (and runtime (etaf-runtime-mounted-p runtime) runtime)
+                (and (etaf-devtools-session-alive-p session)
+                     (etaf-value (etaf-devtools-session-target-ref session)))
+                (etaf-devtools--resolve-command-target runtime))))
+    (unless (and rt (etaf-runtime-mounted-p rt))
+      (user-error "没有已挂载的 ETAF 应用可供拾取"))
+    (etaf-devtools--picker-start
+     session rt
+     (lambda (picked-rt host-id)
+       (when (etaf-devtools-session-alive-p session)
+         (etaf-devtools--session-set-target session picked-rt t)
+         (etaf-set-value (etaf-devtools-session-tab-ref session) 'tree)
+         (etaf-devtools--session-select-node session 'host host-id t t)
+         (when (eq session etaf-devtools--active-session)
+           (when-let* ((buf (get-buffer etaf-devtools--buffer-name))
+                       (win (get-buffer-window buf t)))
+             (select-window win))))))))
+
+(defun etaf-devtools--toggle-dock-for-session (session)
+  "Toggle dock placement for SESSION without clobbering unrelated sessions."
+  (if (eq session etaf-devtools--active-session)
+      (etaf-devtools-toggle-dock)
+    (let* ((cur (etaf-value (etaf-devtools-session-dock-ref session)))
+           (next (pcase cur
+                   ('right 'bottom)
+                   ('bottom (if (etaf-devtools--posframe-ready-p
+                                 (selected-frame))
+                                'posframe 'right))
+                   (_ 'right))))
+      (etaf-set-value (etaf-devtools-session-dock-ref session) next)
+      next)))
+
 (defun etaf-devtools--bind-ui-callbacks (session)
-  "Attach UI callbacks (`on-inspect', `on-toggle-dock') to SESSION."
+  "Attach session-scoped UI callbacks (`on-inspect', `on-toggle-dock')."
   (when (etaf-devtools-session-p session)
     (unless (etaf-devtools-session-on-inspect session)
-      (setf (etaf-devtools-session-on-inspect session) #'etaf-devtools-inspect))
+      (setf (etaf-devtools-session-on-inspect session)
+            (lambda (&optional rt)
+              (etaf-devtools--inspect-for-session session rt))))
     (unless (etaf-devtools-session-on-toggle-dock session)
       (setf (etaf-devtools-session-on-toggle-dock session)
-            #'etaf-devtools-toggle-dock)))
+            (lambda ()
+              (etaf-devtools--toggle-dock-for-session session)))))
   session)
 
 (defun etaf-devtools--mount-session (session)
@@ -200,10 +265,22 @@ Intended for embedding or `etaf-posframe-register-app'."
               (if-let* ((buf (get-buffer etaf-devtools--buffer-name))
                         (win (get-buffer-window buf t)))
                   (select-window win)
-                (etaf-devtools--mount-session session)))))
-      (setq session (etaf-devtools--session-create rt etaf-devtools-default-dock)
-            etaf-devtools--active-session session)
-      (etaf-devtools--mount-session session))
+                (etaf-devtools--mount-session session))))
+          (when (etaf-devtools-session-dirty-p session)
+            (etaf-devtools--refresh-target session t)))
+      (let ((created (etaf-devtools--session-create
+                      rt etaf-devtools-default-dock))
+            (mounted nil))
+        (setq session created
+              etaf-devtools--active-session created)
+        (unwind-protect
+            (progn
+              (etaf-devtools--mount-session created)
+              (setq mounted t))
+          (unless mounted
+            (when (eq etaf-devtools--active-session created)
+              (setq etaf-devtools--active-session nil))
+            (etaf-devtools--session-dispose created)))))
     session))
 
 ;;;###autoload
@@ -253,15 +330,7 @@ Intended for embedding or `etaf-posframe-register-app'."
                              etaf-devtools--active-session)
                             etaf-devtools--active-session)
                        (etaf-devtools-open rt))))
-      (etaf-devtools--picker-start
-       session rt
-       (lambda (picked-rt host-id)
-         (etaf-devtools--session-set-target session picked-rt t)
-         (etaf-set-value (etaf-devtools-session-tab-ref session) 'tree)
-         (etaf-devtools--session-select-node session 'host host-id t t)
-         (when-let* ((buf (get-buffer etaf-devtools--buffer-name))
-                     (win (get-buffer-window buf t)))
-           (select-window win)))))))
+      (etaf-devtools--inspect-for-session session rt))))
 
 ;;;###autoload
 (defun etaf-devtools-highlight-updates (&optional arg runtime)
@@ -289,22 +358,30 @@ With positive ARG enable, non-positive disable, nil toggle."
 
 ;;;###autoload
 (defun etaf-devtools-doctor ()
-  "Report runtime prerequisites and optional capabilities for `etaf-devtools'."
-  (let ((has-posframe (and (require 'etaf nil t)
-                           (require 'posframe nil t)
-                           (fboundp 'etaf-posframe-show))))
-    (list :required
-          (list (list :name "ETAF Runtime introspection"
-                      :ok (and (fboundp 'etaf-runtime-inspect-tree)
-                               (fboundp 'etaf-runtime-inspect-host)
-                               t)
-                      :detail "etaf >= 0.3.6 with etaf-inspect"))
-          :optional
-          (list (list :name "Floating panels (etaf-posframe)"
-                      :ok (and has-posframe t)
-                      :detail (if has-posframe
-                                  "posframe ready for floating mode & picker badges"
-                                "Install `etaf-posframe' for floating panel mode"))))))
+  "Report runtime prerequisites and optional capabilities for `etaf-devtools'.
+Returns a plist matching `etaf-install-doctor' with 3-tuple `(LABEL OK REMEDY)'
+entries under `:required' and `:optional'."
+  (let* ((introspect-ok (and (fboundp 'etaf-runtime-inspect-tree)
+                             (fboundp 'etaf-runtime-inspect-host)
+                             t))
+         (has-posframe (and (require 'etaf nil t)
+                            (require 'posframe nil t)
+                            (fboundp 'etaf-posframe-show)
+                            t))
+         (required
+          (list (list "ETAF Runtime introspection"
+                      introspect-ok
+                      "Upgrade `etaf' to 0.3.6 or newer with `etaf-inspect' support.")))
+         (optional
+          (list (list "Floating panels (etaf-posframe)"
+                      has-posframe
+                      (if has-posframe
+                          "posframe ready for floating mode & picker badges"
+                        "Install optional `posframe' package for floating panel mode.")))))
+    (list :package 'etaf-devtools
+          :ready (cl-every #'cadr required)
+          :required required
+          :optional optional)))
 
 (provide 'etaf-devtools-ui)
 ;;; etaf-devtools-ui.el ends here

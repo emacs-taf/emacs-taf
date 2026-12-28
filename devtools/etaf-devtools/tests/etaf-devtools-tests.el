@@ -196,9 +196,16 @@
           (kill-buffer target-buf)
           (sleep-for 0.08)
           (let ((doc (etaf-devtools-doctor)))
+            (should (eq (plist-get doc :package) 'etaf-devtools))
+            (should (plist-get doc :ready))
             (should (plist-get doc :required))
-            (should (cl-every (lambda (c) (plist-get c :ok))
-                              (plist-get doc :required)))))
+            (dolist (entry (append (plist-get doc :required)
+                                   (plist-get doc :optional)))
+              (should (= (length entry) 3))
+              (should (stringp (nth 0 entry)))
+              (should (booleanp (nth 1 entry)))
+              (should (stringp (nth 2 entry))))
+            (should (cl-every #'cadr (plist-get doc :required)))))
       (etaf-devtools-dispose session)
       (when (buffer-live-p host-buf)
         (let ((hrt (etaf-runtime-for-buffer host-buf)))
@@ -266,6 +273,179 @@
                 (should (< mounted-after 60)))))
         (etaf-devtools-close)
         (etaf-dt-test--cleanup-target target-rt)))))
+
+(etaf-define-component etaf-dt-test-longref-widget ()
+  :bindings ((long-str (etaf-ref (make-string 110 ?x) :name 'long-str)))
+  :view (box :id "contrast-card" :background-color "#101010"
+             :padding '((lh 0) (ch 1))
+             (text :id "contrast-txt" :color "#ffffff"
+                   (expr (etaf-value long-str)))))
+
+(ert-deftest etaf-devtools-viewport-revert-picker-unmount-and-isolation ()
+  "Verify QA viewport revert, picker unmount safety, hidden-skip, and overlay scope."
+  (let* ((etaf-devtools-use-posframe nil)
+         (rt1 (etaf-dt-test--mount-target " *dt-iso-1*"))
+         (buf1 (etaf-runtime-buffer rt1))
+         (buf2 (generate-new-buffer " *dt-iso-2*"))
+         (rt2 nil)
+         (standalone nil)
+         (host-buf (generate-new-buffer " *dt-iso-standalone*")))
+    (etaf-mount buf2 (etaf-view (etaf-dt-test-longref-widget))
+                '(:viewport-width 420 :viewport-height 24))
+    (setq rt2 (etaf-runtime-for-buffer buf2))
+    (unwind-protect
+        (progn
+          ;; 1. Simulated QA viewport reverts cleanly when DevTools closes.
+          (etaf-devtools-open rt1)
+          (let ((dt-buf (get-buffer "*etaf-devtools*")))
+            (with-current-buffer dt-buf
+              (execute-kbd-macro "W"))
+            (should (= (car (etaf-runtime-viewport rt1)) 1280))
+            ;; Standalone session dispose must NOT wipe active session's overlays.
+            (with-current-buffer dt-buf
+              (execute-kbd-macro "v"))
+            (should (> (etaf-dt-test--count-dt-overlays buf1) 0))
+            (setq standalone (etaf-devtools-create rt2))
+            (etaf-mount host-buf (etaf-devtools-view standalone)
+                        '(:viewport-width 680 :viewport-height 24))
+            (etaf-devtools-dispose standalone)
+            (setq standalone nil)
+            (should (> (etaf-dt-test--count-dt-overlays buf1) 0))
+            ;; 2. Hidden DevTools skips expensive etaf-runtime-inspect-tree on commits.
+            (let ((inspect-calls 0)
+                  (orig-inspect (symbol-function 'etaf-runtime-inspect-tree)))
+              (save-window-excursion
+                (when-let* ((dwin (get-buffer-window dt-buf t)))
+                  (if (eq (window-deletable-p dwin) t)
+                      (delete-window dwin)
+                    (set-window-buffer dwin buf1)))
+                (cl-letf (((symbol-function 'etaf-runtime-inspect-tree)
+                           (lambda (&rest args)
+                             (cl-incf inspect-calls)
+                             (apply orig-inspect args))))
+                  (etaf-dispatch-event rt1 'demo-card 'press)
+                  (sleep-for 0.08)
+                  (should (= inspect-calls 0))))))
+          ;; Closing DevTools reverts simulated QA viewport on rt1.
+          (etaf-devtools-close)
+          (should-not (= (car (etaf-runtime-viewport rt1)) 1280))
+          ;; 3. Picker cancels cleanly if target unmounts mid-pick.
+          (etaf-devtools-inspect rt2)
+          (etaf-unmount rt2)
+          (kill-buffer buf2)
+          (setq rt2 nil)
+          ;; Global transient picker keymap must no longer trap keys.
+          (should-not overriding-terminal-local-map))
+      (when standalone (etaf-devtools-dispose standalone))
+      (etaf-devtools-close)
+      (when (buffer-live-p host-buf)
+        (let ((hrt (etaf-runtime-for-buffer host-buf)))
+          (when (and hrt (etaf-runtime-mounted-p hrt)) (etaf-unmount hrt)))
+        (kill-buffer host-buf))
+      (etaf-dt-test--cleanup-target rt1)
+      (when rt2 (etaf-dt-test--cleanup-target rt2))
+      (when (buffer-live-p buf2) (kill-buffer buf2)))))
+
+(ert-deftest etaf-devtools-wcag-ancestor-bg-and-perf-clear-scoping ()
+  "WCAG contrast walks target ancestor bg; Perf Clear keeps unrelated ops."
+  (let* ((etaf-devtools-use-posframe nil)
+         (buf-a (generate-new-buffer " *dt-wcag-a*"))
+         (buf-b (generate-new-buffer " *dt-perf-b*"))
+         (rt-a nil)
+         (rt-b nil))
+    (etaf-mount buf-a (etaf-view (etaf-dt-test-longref-widget))
+                '(:viewport-width 480 :viewport-height 20))
+    (etaf-mount buf-b (etaf-view (etaf-dt-test-widget :label "Other"))
+                '(:viewport-width 420 :viewport-height 20))
+    (setq rt-a (etaf-runtime-for-buffer buf-a)
+          rt-b (etaf-runtime-for-buffer buf-b))
+    (unwind-protect
+        (progn
+          ;; Record an operation on unrelated rt-b.
+          (etaf-performance-clear)
+          (etaf-performance-start rt-b)
+          (etaf-dispatch-event rt-b 'demo-card 'press)
+          (etaf-performance-stop rt-b)
+          (let ((b-count-before (length (etaf-performance-records))))
+            (should (> b-count-before 0))
+            (etaf-devtools-open rt-a)
+            (let* ((dt-buf (get-buffer "*etaf-devtools*"))
+                   (dt-rt (etaf-runtime-for-buffer dt-buf)))
+              (etaf-runtime-refit dt-rt 960 32)
+              ;; Step down to transparent text node inside #101010 card -> WCAG ~19.1 ✓
+              (with-current-buffer dt-buf
+                (execute-kbd-macro "j")
+                (execute-kbd-macro "j")
+                (execute-kbd-macro "2"))
+              (let ((styles-txt (etaf-dt-test--plain dt-buf)))
+                (should (string-match-p "WCAG 19\\.[0-9] ✓" styles-txt)))
+              ;; Switch to State tab and trigger Edit on 110-char long-str ref ->
+              ;; inline editor must NOT contain truncated `…' and applying keeps full length.
+              (with-current-buffer dt-buf
+                (execute-kbd-macro "3"))
+              (let* ((st-tree (etaf-runtime-inspect-tree dt-rt))
+                     (find-parent-by-text
+                      (lambda (ns target-txt)
+                        (cl-labels
+                            ((walk (nodes parent)
+                               (cl-loop
+                                for n in nodes
+                                for hit = (if (and (eq (plist-get n :kind) 'host)
+                                                   (equal (plist-get n :text-preview)
+                                                          target-txt))
+                                              parent
+                                            (walk (plist-get n :children)
+                                                  (if (eq (plist-get n :kind) 'host)
+                                                      (plist-get n :id)
+                                                    parent)))
+                                when hit return hit)))
+                          (walk ns nil))))
+                     (edit-btn (funcall find-parent-by-text st-tree "\"编辑\"")))
+                (should edit-btn)
+                (etaf-runtime-trigger-host-press dt-rt edit-btn)
+                (let* ((ed-tree (etaf-runtime-inspect-tree dt-rt))
+                       (apply-btn (funcall find-parent-by-text ed-tree "\"应用\"")))
+                  (should apply-btn)
+                  (etaf-runtime-trigger-host-press dt-rt apply-btn)
+                  ;; Applying the untouched draft preserves all 110 characters without `…'.
+                  (should (string-search (make-string 110 ?x)
+                                         (etaf-dt-test--plain buf-a)))))
+              ;; Switch to Perf tab, press Clear button -> unrelated rt-b records survive!
+              (with-current-buffer dt-buf
+                (execute-kbd-macro "4"))
+              (let* ((tree (etaf-runtime-inspect-tree dt-rt))
+                     (clear-id
+                      (cl-labels
+                          ((find-btn (ns)
+                             (cl-loop for n in ns
+                                      for hit = (if (and (eq (plist-get n :kind) 'host)
+                                                         (equal (plist-get n :text-preview)
+                                                                "\"清空\""))
+                                                    (plist-get n :id)
+                                                  (find-btn (plist-get n :children)))
+                                      when hit return hit)))
+                        (find-btn tree))))
+                (when clear-id
+                  (let* ((parent-id
+                          (cl-labels
+                              ((find-p (ns parent)
+                                 (cl-loop for n in ns
+                                          for hit = (if (and (eq (plist-get n :kind) 'host)
+                                                             (eql (plist-get n :id) clear-id))
+                                                        parent
+                                                      (find-p (plist-get n :children)
+                                                              (if (eq (plist-get n :kind) 'host)
+                                                                  (plist-get n :id)
+                                                                parent)))
+                                          when hit return hit)))
+                            (find-p tree nil))))
+                    (when parent-id
+                      (etaf-runtime-trigger-host-press dt-rt parent-id)))))
+              (should (= (length (etaf-performance-records)) b-count-before)))))
+      (etaf-devtools-close)
+      (etaf-performance-clear)
+      (etaf-dt-test--cleanup-target rt-a)
+      (etaf-dt-test--cleanup-target rt-b))))
 
 (provide 'etaf-devtools-tests)
 ;;; etaf-devtools-tests.el ends here

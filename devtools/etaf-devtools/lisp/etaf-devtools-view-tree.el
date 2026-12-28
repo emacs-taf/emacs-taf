@@ -122,61 +122,99 @@
                     (string-match-p pat (downcase ps))))))
         ('host (etaf-devtools--host-matches-query-p node q))))))
 
-(defun etaf-devtools--subtree-matches-p (node query mode)
-  "Return non-nil when NODE or a visible descendant matches QUERY in MODE."
-  (let ((visible (or (eq mode 'full) (eq (plist-get node :kind) 'component))))
-    (or (and visible (etaf-devtools--node-matches-query-p node query))
-        (cl-some (lambda (kid)
-                   (etaf-devtools--subtree-matches-p kid query mode))
-                 (plist-get node :children)))))
+(defun etaf-devtools--has-component-p (nodes)
+  "Return non-nil when NODES contain any Component node.
+Stops at the first Component found so Host spans are visited at most once."
+  (cl-loop for node in nodes
+           when (or (eq (plist-get node :kind) 'component)
+                    (etaf-devtools--has-component-p
+                     (plist-get node :children)))
+           return t))
 
-(defun etaf-devtools--flatten-walk (nodes depth mode expanded query searching acc)
-  "Recursively flatten NODES at DEPTH into ACC (reversed row list)."
-  (dolist (node nodes)
+(defun etaf-devtools--flatten-search-walk (nodes depth mode query acc)
+  "Single-pass O(N) search flatten of NODES at DEPTH onto reversed ACC.
+Return `(ANY-MATCHED-P . NEW-ACC)'."
+  (let ((any-matched nil))
+    (dolist (node nodes)
+      (let* ((kind (plist-get node :kind))
+             (id (plist-get node :id))
+             (kids (plist-get node :children))
+             (show-self (or (eq mode 'full) (eq kind 'component))))
+        (if (not show-self)
+            (let ((sub (etaf-devtools--flatten-search-walk
+                        kids depth mode query acc)))
+              (when (car sub) (setq any-matched t))
+              (setq acc (cdr sub)))
+          (let* ((saved acc)
+                 (self-match (etaf-devtools--node-matches-query-p node query))
+                 (row (list :kind kind :id id :depth depth
+                            :has-children nil :expanded t :node node))
+                 (sub (etaf-devtools--flatten-search-walk
+                       kids (1+ depth) mode query (cons row acc)))
+                 (kid-match (car sub)))
+            (if (or self-match kid-match)
+                (progn
+                  (when kid-match (plist-put row :has-children t))
+                  (setq any-matched t
+                        acc (cdr sub)))
+              (setq acc saved))))))
+    (cons any-matched acc)))
+
+(defun etaf-devtools--flatten-browse-walk (nodes depth mode expanded acc)
+  "Single-pass O(N) non-search flatten of NODES at DEPTH onto reversed ACC."
+  (dolist (node nodes acc)
     (let* ((kind (plist-get node :kind))
            (id (plist-get node :id))
            (kids (plist-get node :children))
            (show-self (or (eq mode 'full) (eq kind 'component))))
       (if (not show-self)
-          (setq acc (etaf-devtools--flatten-walk
-                     kids depth mode expanded query searching acc))
-        (when (or (not searching)
-                  (etaf-devtools--subtree-matches-p node query mode))
-          (let* ((uid (etaf-devtools--node-uid kind id))
-                 (has-kids
-                  (and (if (eq mode 'full)
-                           kids
-                         (cl-some (lambda (k)
-                                    (etaf-devtools--subtree-matches-p
-                                     k "" 'components))
-                                  kids))
-                       t))
-                 (is-exp (or searching
-                             (and (hash-table-p expanded)
-                                  (gethash uid expanded)))))
-            (push (list :kind kind :id id :depth depth
-                        :has-children has-kids :expanded is-exp
-                        :node node)
-                  acc)
-            (when (and has-kids is-exp)
-              (setq acc (etaf-devtools--flatten-walk
-                         kids (1+ depth) mode expanded query searching acc))))))))
-  acc)
+          (setq acc (etaf-devtools--flatten-browse-walk
+                     kids depth mode expanded acc))
+        (let* ((uid (etaf-devtools--node-uid kind id))
+               (has-kids (and (if (eq mode 'full)
+                                  kids
+                                (etaf-devtools--has-component-p kids))
+                              t))
+               (is-exp (and (hash-table-p expanded)
+                            (gethash uid expanded))))
+          (push (list :kind kind :id id :depth depth
+                      :has-children has-kids :expanded is-exp :node node)
+                acc)
+          (when (and has-kids is-exp)
+            (setq acc (etaf-devtools--flatten-browse-walk
+                       kids (1+ depth) mode expanded acc))))))))
 
 (defun etaf-devtools--flatten-tree (tree mode expanded query)
-  "Flatten TREE into display rows for MODE (`full' or `components').
+  "Flatten TREE into display rows in O(N) time for MODE (`full'/`components').
 Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
   (let ((searching (not (string-empty-p (string-trim (or query ""))))))
-    (nreverse (etaf-devtools--flatten-walk
-               tree 0 mode expanded query searching nil))))
+    (nreverse
+     (if searching
+         (cdr (etaf-devtools--flatten-search-walk tree 0 mode query nil))
+       (etaf-devtools--flatten-browse-walk tree 0 mode expanded nil)))))
+
+(defun etaf-devtools--session-flat-rows (session)
+  "Return cached flattened tree rows for SESSION, recomputing on input change."
+  (let* ((tree (etaf-value (etaf-devtools-session-tree-ref session)))
+         (mode (etaf-value (etaf-devtools-session-tree-mode-ref session)))
+         (expanded (etaf-value (etaf-devtools-session-expanded-ref session)))
+         (query (etaf-value (etaf-devtools-session-search-ref session)))
+         (cached (etaf-devtools-session-flat-rows-cache session))
+         (ckey (car cached)))
+    (if (and cached
+             (eq (nth 0 ckey) tree)
+             (eq (nth 1 ckey) mode)
+             (eq (nth 2 ckey) expanded)
+             (equal (nth 3 ckey) query))
+        (cdr cached)
+      (let ((rows (etaf-devtools--flatten-tree tree mode expanded query)))
+        (setf (etaf-devtools-session-flat-rows-cache session)
+              (cons (list tree mode expanded query) rows))
+        rows))))
 
 (defun etaf-devtools--step-selection (session delta)
   "Move selected tree row in SESSION by DELTA (+1 or -1)."
-  (let* ((rows (etaf-devtools--flatten-tree
-                (etaf-value (etaf-devtools-session-tree-ref session))
-                (etaf-value (etaf-devtools-session-tree-mode-ref session))
-                (etaf-value (etaf-devtools-session-expanded-ref session))
-                (etaf-value (etaf-devtools-session-search-ref session))))
+  (let* ((rows (etaf-devtools--session-flat-rows session))
          (sk (etaf-value (etaf-devtools-session-selected-kind-ref session)))
          (sid (etaf-value (etaf-devtools-session-selected-id-ref session))))
     (when rows
@@ -292,9 +330,11 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
            :background-color (if selected
                                  (plist-get pal :select)
                                (plist-get pal :bg))
-           :border-left-width (if selected '(px 3) '(px 0))
-           :border-left-style (if selected 'solid 'none)
-           :border-left-color (plist-get pal :accent)
+           :border-left-width '(px 3)
+           :border-left-style 'solid
+           :border-left-color (if selected
+                                  (plist-get pal :accent)
+                                (plist-get pal :bg))
            :tab-index 0
            :aria-selected selected
            :aria-label (format "%s%s" head meta)
@@ -372,12 +412,10 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
 (defun etaf-devtools--tree-pane-view (session pal layout height-rows pane-cols)
   "Render Tree toolbar + `etaf-ui-virtual-list' node tree (O(viewport) rows)."
   (let* ((mode (etaf-value (etaf-devtools-session-tree-mode-ref session)))
-         (query (etaf-value (etaf-devtools-session-search-ref session)))
          (tree (etaf-value (etaf-devtools-session-tree-ref session)))
-         (expanded (etaf-value (etaf-devtools-session-expanded-ref session)))
          (sel-kind (etaf-value (etaf-devtools-session-selected-kind-ref session)))
          (sel-id (etaf-value (etaf-devtools-session-selected-id-ref session)))
-         (rows (etaf-devtools--flatten-tree tree mode expanded query))
+         (rows (etaf-devtools--session-flat-rows session))
          (sel-key (when (and sel-kind sel-id)
                     (format "%s:%s" sel-kind sel-id)))
          (empty-msg (if tree

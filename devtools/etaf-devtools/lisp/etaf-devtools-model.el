@@ -53,6 +53,10 @@
   window-hook
   on-inspect
   on-toggle-dock
+  host-buffer
+  dirty-p
+  flat-rows-cache
+  perf-cleared-ids
   alive-p)
 
 (defun etaf-devtools--session-inspect (session &optional target)
@@ -148,16 +152,62 @@ Prefers the first Component so Styles and State both populate immediately."
   "Return list of ancestor UIDs from root down to TARGET-KIND/TARGET-ID."
   (etaf-devtools--ancestors-walk tree nil target-kind target-id))
 
+(defun etaf-devtools--session-visible-p (session)
+  "Return non-nil when SESSION's host buffer is visible in a live window."
+  (let* ((hbuf (etaf-devtools-session-host-buffer session))
+         (win (and (buffer-live-p hbuf) (get-buffer-window hbuf t))))
+    (and (window-live-p win)
+         (let ((fr (window-frame win)))
+           (and (frame-live-p fr) (frame-visible-p fr) t)))))
+
+(defun etaf-devtools--target-default-bg (rt)
+  "Return effective default background hex colour of mounted RT's buffer."
+  (let ((buf (and rt (etaf-runtime-buffer rt))))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (let* ((win (get-buffer-window buf t))
+               (fr (if (window-live-p win) (window-frame win) (selected-frame)))
+               (remap (alist-get 'default face-remapping-alist))
+               (remap-bg nil))
+          (when remap
+            (dolist (spec (if (and (listp remap) (keywordp (car remap)))
+                              (list remap)
+                            remap))
+              (when (and (null remap-bg) (listp spec) (keywordp (car spec)))
+                (setq remap-bg
+                      (etaf-devtools--valid-color
+                       (plist-get spec :background))))))
+          (or remap-bg
+              (etaf-devtools--face-color 'default :background fr)))))))
+
+(defun etaf-devtools--resolve-effective-bg (rt tree host-id host-snap)
+  "Resolve opaque background hex for HOST-ID walking ancestors in TREE."
+  (or (etaf-devtools--valid-color
+       (plist-get (plist-get (plist-get host-snap :style) :values)
+                  :background-color))
+      (when (and rt (etaf-runtime-mounted-p rt) tree (integerp host-id))
+        (cl-loop for uid in (nreverse
+                             (copy-sequence
+                              (etaf-devtools--ancestors-of tree 'host host-id)))
+                 when (eq (car uid) 'host)
+                 for anc = (etaf-runtime-inspect-host rt (cdr uid))
+                 for bg = (etaf-devtools--valid-color
+                           (plist-get (plist-get (plist-get anc :style) :values)
+                                      :background-color))
+                 when bg return bg))
+      (etaf-devtools--target-default-bg rt)))
+
 (defun etaf-devtools--refresh-selection-snaps (session &optional highlight)
   "Recompute Host and Component inspection snapshots for SESSION's selection."
   (let ((rt (etaf-value (etaf-devtools-session-target-ref session)))
+        (tree (etaf-value (etaf-devtools-session-tree-ref session)))
         (kind (etaf-value (etaf-devtools-session-selected-kind-ref session)))
         (id (etaf-value (etaf-devtools-session-selected-id-ref session))))
     (if (not (and rt (etaf-runtime-mounted-p rt) (integerp id)))
         (progn
           (etaf-set-value (etaf-devtools-session-host-snap-ref session) nil)
           (etaf-set-value (etaf-devtools-session-comp-snap-ref session) nil)
-          (when highlight (etaf-devtools--overlay-clear-selection)))
+          (when highlight (etaf-devtools--overlay-clear-selection session)))
       (let ((host-snap nil)
             (comp-snap nil)
             (hl-host-id nil))
@@ -174,12 +224,17 @@ Prefers the first Component so Styles and State both populate immediately."
              (when (integerp root-id)
                (setq host-snap (etaf-runtime-inspect-host rt root-id)
                      hl-host-id root-id)))))
+        (when host-snap
+          (let ((eff-bg (etaf-devtools--resolve-effective-bg
+                         rt tree hl-host-id host-snap)))
+            (setq host-snap (plist-put (copy-sequence host-snap)
+                                       :effective-bg eff-bg))))
         (etaf-set-value (etaf-devtools-session-host-snap-ref session) host-snap)
         (etaf-set-value (etaf-devtools-session-comp-snap-ref session) comp-snap)
         (when highlight
           (if hl-host-id
-              (etaf-devtools--overlay-highlight-host rt hl-host-id nil)
-            (etaf-devtools--overlay-clear-selection)))))))
+              (etaf-devtools--overlay-highlight-host rt hl-host-id nil session)
+            (etaf-devtools--overlay-clear-selection session)))))))
 
 (defun etaf-devtools--refresh-focus (session)
   "Refresh focus, regions and key-scope diagnostics snapshot for SESSION."
@@ -194,16 +249,62 @@ Prefers the first Component so Styles and State both populate immediately."
   (let* ((rt (etaf-value (etaf-devtools-session-target-ref session)))
          (buf (and rt (etaf-runtime-buffer rt)))
          (bname (and (buffer-live-p buf) (buffer-name buf)))
+         (cleared (etaf-devtools-session-perf-cleared-ids session))
          (all (etaf-performance-records))
-         (filtered (if (and bname all)
-                       (cl-remove-if-not
+         (by-buf (if (and bname all)
+                     (cl-remove-if-not
+                      (lambda (op)
+                        (equal (etaf-performance-operation-buffer-name op)
+                               bname))
+                      all)
+                   all))
+         (filtered (if (and (hash-table-p cleared)
+                            (> (hash-table-count cleared) 0))
+                       (cl-remove-if
                         (lambda (op)
-                          (equal (etaf-performance-operation-buffer-name op)
-                                 bname))
-                        all)
-                     all)))
+                          (gethash (etaf-performance-operation-id op) cleared))
+                        by-buf)
+                     by-buf)))
     (etaf-set-value (etaf-devtools-session-perf-ops-ref session)
                     (cl-subseq filtered 0 (min 50 (length filtered))))))
+
+(defun etaf-devtools--session-clear-perf (session)
+  "Clear Flush history and hide current performance ops for SESSION only."
+  (let* ((rt (etaf-value (etaf-devtools-session-target-ref session)))
+         (buf (and rt (etaf-runtime-buffer rt)))
+         (bname (and (buffer-live-p buf) (buffer-name buf)))
+         (cleared (or (etaf-devtools-session-perf-cleared-ids session)
+                      (let ((ht (make-hash-table :test #'eql)))
+                        (setf (etaf-devtools-session-perf-cleared-ids session) ht)
+                        ht))))
+    (dolist (op (etaf-performance-records))
+      (when (or (null bname)
+                (equal (etaf-performance-operation-buffer-name op) bname))
+        (puthash (etaf-performance-operation-id op) t cleared)))
+    (etaf-batch
+     (etaf-set-value (etaf-devtools-session-flush-history-ref session) nil)
+     (etaf-set-value (etaf-devtools-session-perf-ops-ref session) nil))))
+
+(defun etaf-devtools--stop-recording-on (rt)
+  "Stop `etaf-performance' recorder on RT when RT is a mounted Runtime."
+  (when (and (recordp rt) (eq (type-of rt) 'etaf-runtime)
+             (etaf-runtime-mounted-p rt))
+    (etaf-performance-stop rt)))
+
+(defun etaf-devtools--revert-simulated-viewport (session &optional runtime)
+  "Revert any simulated QA viewport preset on RUNTIME (or SESSION's target)."
+  (let ((rt (or runtime (etaf-value (etaf-devtools-session-target-ref session))))
+        (preset (etaf-value (etaf-devtools-session-viewport-preset-ref session))))
+    (when (and (not (eq preset 'auto))
+               (recordp rt) (eq (type-of rt) 'etaf-runtime)
+               (etaf-runtime-mounted-p rt))
+      (condition-case err
+          (etaf-runtime-refit rt nil nil)
+        (etaf-runtime-error
+         (display-warning
+          'etaf-devtools
+          (format "Failed to revert viewport: %s" (error-message-string err))
+          :warning))))))
 
 (defun etaf-devtools--clear-session-target (session)
   "Clear inspected tree and snapshots when SESSION has no active target."
@@ -212,7 +313,7 @@ Prefers the first Component so Styles and State both populate immediately."
   (etaf-set-value (etaf-devtools-session-comp-snap-ref session) nil)
   (etaf-set-value (etaf-devtools-session-focus-snap-ref session) nil)
   (etaf-set-value (etaf-devtools-session-highlight-ref session) nil)
-  (etaf-devtools--overlay-clear-selection))
+  (etaf-devtools--overlay-clear-selection session))
 
 (defun etaf-devtools--populate-session-target (session rt highlight)
   "Populate SESSION tree, selection, focus, and perf snapshots from live RT."
@@ -244,11 +345,16 @@ Prefers the first Component so Styles and State both populate immediately."
 (defun etaf-devtools--refresh-target (session &optional highlight)
   "Refresh tree, selection snapshots and active tab diagnostics for SESSION."
   (when (etaf-devtools-session-alive-p session)
+    (setf (etaf-devtools-session-dirty-p session) nil)
     (let* ((candidates (etaf-devtools--candidate-runtimes))
            (cur (etaf-value (etaf-devtools-session-target-ref session)))
            (live (and cur (etaf-runtime-mounted-p cur)
                       (memq cur candidates) cur))
            (rt (or live (car candidates))))
+      (unless (eq rt cur)
+        (when (etaf-value (etaf-devtools-session-recording-ref session))
+          (etaf-devtools--stop-recording-on cur))
+        (etaf-devtools--revert-simulated-viewport session cur))
       (etaf-batch
        (etaf-set-value (etaf-devtools-session-targets-ref session) candidates)
        (unless (eq rt cur)
@@ -257,6 +363,7 @@ Prefers the first Component so Styles and State both populate immediately."
          (etaf-set-value (etaf-devtools-session-selected-id-ref session) nil)
          (etaf-set-value (etaf-devtools-session-edit-binding-ref session) nil)
          (etaf-set-value (etaf-devtools-session-edit-error-ref session) nil)
+         (etaf-set-value (etaf-devtools-session-viewport-preset-ref session) 'auto)
          (etaf-set-value (etaf-devtools-session-recording-ref session) nil))
        (if (not (and rt (etaf-runtime-mounted-p rt)))
            (etaf-devtools--clear-session-target session)
@@ -273,7 +380,9 @@ Prefers the first Component so Styles and State both populate immediately."
            (lambda ()
              (when (etaf-devtools-session-alive-p session)
                (setf (etaf-devtools-session-refresh-timer session) nil)
-               (etaf-devtools--refresh-target session t)))))))
+               (if (etaf-devtools--session-visible-p session)
+                   (etaf-devtools--refresh-target session t)
+                 (setf (etaf-devtools-session-dirty-p session) t))))))))
 
 (defun etaf-devtools--session-select-node
     (session kind id &optional expand-ancestors enter-detail)
@@ -310,7 +419,10 @@ Prefers the first Component so Styles and State both populate immediately."
   "Attach SESSION to RUNTIME and refresh snapshots."
   (when (and runtime (etaf-runtime-mounted-p runtime)
              (not (etaf-devtools--own-runtime-p runtime)))
-    (etaf-devtools--session-stop-recording session)
+    (let ((old-rt (etaf-value (etaf-devtools-session-target-ref session))))
+      (unless (eq old-rt runtime)
+        (etaf-devtools--session-stop-recording session)
+        (etaf-devtools--revert-simulated-viewport session old-rt)))
     (etaf-batch
      (etaf-set-value (etaf-devtools-session-target-ref session) runtime)
      (when pin (etaf-set-value (etaf-devtools-session-pinned-ref session) t))
@@ -509,6 +621,12 @@ Prefers the first Component so Styles and State both populate immediately."
        session 'warn
        (format "rev #%d 触发全量重绘 (%d 行)" rev (plist-get entry :lines))))))
 
+(defun etaf-devtools--maybe-schedule-refresh (session)
+  "Schedule debounced refresh if SESSION is visible, else mark dirty."
+  (if (etaf-devtools--session-visible-p session)
+      (etaf-devtools--schedule-refresh session)
+    (setf (etaf-devtools-session-dirty-p session) t)))
+
 (defun etaf-devtools--handle-runtime-event (session event runtime data)
   "Handle observed target RUNTIME EVENT with DATA for SESSION."
   (when (etaf-devtools-session-alive-p session)
@@ -518,21 +636,21 @@ Prefers the first Component so Styles and State both populate immediately."
          (etaf-devtools--log-push
           session 'info
           (format "挂载 %s" (etaf-devtools--runtime-label runtime)))
-         (etaf-devtools--schedule-refresh session))
+         (etaf-devtools--maybe-schedule-refresh session))
         ('unmount
          (etaf-devtools--log-push
           session 'info
           (format "卸载 %s" (etaf-devtools--runtime-label runtime)))
          (when (eq runtime cur)
-           (etaf-devtools--overlay-clear-selection)
+           (etaf-devtools--overlay-clear-selection session)
            (etaf-set-value (etaf-devtools-session-recording-ref session) nil))
-         (etaf-devtools--schedule-refresh session))
+         (etaf-devtools--maybe-schedule-refresh session))
         ('commit
          (when (eq runtime cur)
            (etaf-devtools--record-flush session runtime data t)
            (when (etaf-value (etaf-devtools-session-recording-ref session))
              (etaf-devtools--refresh-perf session))
-           (etaf-devtools--schedule-refresh session)))
+           (etaf-devtools--maybe-schedule-refresh session)))
         ('flush
          (when (eq runtime cur)
            (let ((head (car (etaf-value
@@ -542,21 +660,24 @@ Prefers the first Component so Styles and State both populate immediately."
                         (not (equal (plist-get data :flush)
                                     (and head (plist-get head :flush-num)))))
                (etaf-devtools--record-flush session runtime data nil)))
-           (etaf-devtools--schedule-refresh session)))))))
+           (etaf-devtools--maybe-schedule-refresh session)))))))
 
 (defun etaf-devtools--handle-window-change (session)
-  "Auto-follow selected ETAF buffer when SESSION is unpinned and not picking."
-  (when (and (etaf-devtools-session-alive-p session)
-             (not (etaf-value (etaf-devtools-session-pinned-ref session)))
-             (not (etaf-value
-                   (etaf-devtools-session-picker-active-ref session))))
-    (let ((rt (etaf-runtime-for-buffer (current-buffer))))
-      (when (and rt
-                 (etaf-runtime-mounted-p rt)
-                 (not (etaf-devtools--own-runtime-p rt))
-                 (not (eq rt (etaf-value
-                              (etaf-devtools-session-target-ref session)))))
-        (etaf-devtools--session-set-target session rt)))))
+  "Auto-follow selected ETAF buffer and flush deferred snapshots when visible."
+  (when (etaf-devtools-session-alive-p session)
+    (when (and (etaf-devtools-session-dirty-p session)
+               (etaf-devtools--session-visible-p session))
+      (etaf-devtools--refresh-target session t))
+    (when (and (not (etaf-value (etaf-devtools-session-pinned-ref session)))
+               (not (etaf-value
+                     (etaf-devtools-session-picker-active-ref session))))
+      (let ((rt (etaf-runtime-for-buffer (current-buffer))))
+        (when (and rt
+                   (etaf-runtime-mounted-p rt)
+                   (not (etaf-devtools--own-runtime-p rt))
+                   (not (eq rt (etaf-value
+                                (etaf-devtools-session-target-ref session)))))
+          (etaf-devtools--session-set-target session rt))))))
 
 (defun etaf-devtools--session-create (&optional initial-target dock)
   "Create and wire a live `etaf-devtools-session' for INITIAL-TARGET."
@@ -598,6 +719,7 @@ Prefers the first Component so Styles and State both populate immediately."
            :logs-ref (etaf-ref nil :name 'dt-logs)
            :viewport-preset-ref (etaf-ref 'auto :name 'dt-vp)
            :status-msg-ref (etaf-ref "" :name 'dt-status)
+           :perf-cleared-ids (make-hash-table :test #'eql)
            :alive-p t))
          (listener (lambda (event runtime data)
                      (etaf-devtools--handle-runtime-event
@@ -621,6 +743,7 @@ Prefers the first Component so Styles and State both populate immediately."
   (when (and session (etaf-devtools-session-alive-p session))
     (setf (etaf-devtools-session-alive-p session) nil)
     (etaf-devtools--session-stop-recording session)
+    (etaf-devtools--revert-simulated-viewport session)
     (when (timerp (etaf-devtools-session-refresh-timer session))
       (cancel-timer (etaf-devtools-session-refresh-timer session)))
     (setf (etaf-devtools-session-refresh-timer session) nil)
@@ -631,7 +754,8 @@ Prefers the first Component so Styles and State both populate immediately."
       (remove-hook 'window-buffer-change-functions whook)
       (remove-hook 'window-selection-change-functions whook)
       (setf (etaf-devtools-session-window-hook session) nil))
-    (etaf-devtools--overlay-clear-selection)))
+    (setf (etaf-devtools-session-flat-rows-cache session) nil)
+    (etaf-devtools--overlay-clear-selection session)))
 
 (provide 'etaf-devtools-model)
 ;;; etaf-devtools-model.el ends here

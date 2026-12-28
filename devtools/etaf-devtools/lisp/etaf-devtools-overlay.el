@@ -33,11 +33,8 @@
   (when (buffer-live-p buffer)
     (puthash buffer t etaf-devtools--own-buffers)))
 
-(defvar etaf-devtools--selection-overlays nil
-  "Active Emacs overlays highlighting the currently inspected Host.")
-
-(defvar etaf-devtools--badge-panel nil
-  "Active floating `etaf-posframe' badge showing inspected Host dimensions.")
+(defvar etaf-devtools--selection-map (make-hash-table :test #'eq)
+  "Map from owner handle to plist `(:overlays LIST :badge PANEL :key SYM)'.")
 
 (defvar etaf-devtools--flash-entries nil
   "List of `(EXPIRE-TIME . OVERLAY)' entries for Highlight Updates.")
@@ -48,26 +45,41 @@
 (defvar etaf-devtools--flash-last-at (make-hash-table :test #'eq :weakness 'key)
   "Last flash timestamp per buffer for high-FPS throttling.")
 
-(defun etaf-devtools--posframe-ready-p ()
-  "Return non-nil when `etaf-posframe' can show a floating badge."
+(defun etaf-devtools--posframe-ready-p (&optional frame)
+  "Return non-nil when `etaf-posframe' can show a floating badge on FRAME."
   (and etaf-devtools-use-posframe
-       (display-graphic-p)
+       (display-graphic-p frame)
        (require 'etaf nil t)
        (require 'posframe nil t)
        (fboundp 'etaf-posframe-show)))
 
-(defun etaf-devtools--overlay-clear-selection ()
-  "Remove all selection highlight overlays and hide any floating badge."
-  (dolist (ov etaf-devtools--selection-overlays)
+(defun etaf-devtools--clear-selection-entry (entry)
+  "Delete overlays and hide any floating badge stored in ENTRY."
+  (dolist (ov (plist-get entry :overlays))
     (when (overlayp ov)
       (delete-overlay ov)))
-  (setq etaf-devtools--selection-overlays nil)
-  (when (and etaf-devtools--badge-panel
-             (fboundp 'etaf-posframe-live-p)
-             (etaf-posframe-live-p etaf-devtools--badge-panel)
-             (fboundp 'etaf-posframe-hide))
-    (etaf-posframe-hide etaf-devtools--badge-panel))
-  (setq etaf-devtools--badge-panel nil))
+  (let ((panel (plist-get entry :badge)))
+    (when (and panel
+               (fboundp 'etaf-posframe-live-p)
+               (etaf-posframe-live-p panel)
+               (fboundp 'etaf-posframe-hide))
+      (etaf-posframe-hide panel))))
+
+(defun etaf-devtools--overlay-clear-selection (&optional owner)
+  "Remove selection overlays and floating badge owned by OWNER (default `default')."
+  (let* ((key (or owner 'default))
+         (entry (gethash key etaf-devtools--selection-map)))
+    (when entry
+      (remhash key etaf-devtools--selection-map)
+      (etaf-devtools--clear-selection-entry entry))))
+
+(defun etaf-devtools--overlay-clear-all-selections ()
+  "Remove selection overlays and badges across every DevTools owner."
+  (let (entries)
+    (maphash (lambda (_k v) (push v entries)) etaf-devtools--selection-map)
+    (clrhash etaf-devtools--selection-map)
+    (dolist (entry entries)
+      (etaf-devtools--clear-selection-entry entry))))
 
 (defun etaf-devtools--badge-view (label size-str pal)
   "Build compact 1-row ETAF View for the floating Host dimension badge."
@@ -78,31 +90,30 @@
         (text :color (plist-get pal :accent) :font-weight 'bold (expr label))
         (text :color (plist-get pal :ok) :font-weight 'bold (expr size-str)))))
 
-(defun etaf-devtools--show-badge (buf label size-str pal)
+(defun etaf-devtools--show-badge (buf label size-str pal &optional badge-key)
   "Display compact floating badge for BUF when graphical posframe is ready."
-  (let ((win (and (buffer-live-p buf) (get-buffer-window buf t))))
-    (when (and (window-live-p win)
-               (frame-live-p (window-frame win))
-               (etaf-devtools--posframe-ready-p))
+  (let* ((win (and (buffer-live-p buf) (get-buffer-window buf t)))
+         (fr (and (window-live-p win) (window-frame win))))
+    (when (and (frame-live-p fr)
+               (etaf-devtools--posframe-ready-p fr))
       (let ((etaf-devtools--creating-own-surface t))
         (with-selected-window win
-          (setq etaf-devtools--badge-panel
-                (etaf-posframe-show
-                 (etaf-devtools--badge-view label size-str pal)
-                 :key 'etaf-devtools-badge
-                 :at 'window-top-right
-                 :width (+ (string-width label) (string-width size-str) 5)
-                 :height 1
-                 :focusable nil
-                 :auto-hide nil
-                 :theme 'auto))
-          (when-let* ((pfr (and etaf-devtools--badge-panel
-                                (fboundp 'etaf-posframe-panel-frame)
-                                (etaf-posframe-panel-frame
-                                 etaf-devtools--badge-panel)))
-                      ((frame-live-p pfr))
-                      (pbuf (window-buffer (frame-root-window pfr))))
-            (etaf-devtools--register-own-buffer pbuf)))))))
+          (let ((panel (etaf-posframe-show
+                        (etaf-devtools--badge-view label size-str pal)
+                        :key (or badge-key 'etaf-devtools-badge)
+                        :at 'window-top-right
+                        :width (+ (string-width label) (string-width size-str) 5)
+                        :height 1
+                        :focusable nil
+                        :auto-hide nil
+                        :theme 'auto)))
+            (when-let* ((pfr (and panel
+                                  (fboundp 'etaf-posframe-panel-frame)
+                                  (etaf-posframe-panel-frame panel)))
+                        ((frame-live-p pfr))
+                        (pbuf (window-buffer (frame-root-window pfr))))
+              (etaf-devtools--register-own-buffer pbuf))
+            panel))))))
 
 (defun etaf-devtools--host-label (info)
   "Format concise selector label for inspected Host INFO."
@@ -157,45 +168,54 @@
             (setq idx (1+ idx))))))
     (nreverse ovs)))
 
-(defun etaf-devtools--overlay-highlight-host (runtime host-id &optional show-badge)
+(defun etaf-devtools--overlay-highlight-host
+    (runtime host-id &optional show-badge owner)
   "Highlight HOST-ID in RUNTIME's buffer using zero-distortion overlays.
-Applies a soft background tint with 1px top/bottom boundary lines on the first
-and last rows.  Auto-de-noises full-viewport root shells by drawing only the
-top/bottom lines.  Returns non-nil when any span was highlighted."
-  (etaf-devtools--overlay-clear-selection)
-  (when (and runtime (etaf-runtime-mounted-p runtime) (integerp host-id))
-    (let* ((buf (etaf-runtime-buffer runtime))
-           (info (etaf-runtime-inspect-host runtime host-id))
-           (spans (plist-get info :row-spans)))
-      (when (and (buffer-live-p buf) spans)
-        (let* ((win (get-buffer-window buf t))
-               (fr (if (window-live-p win) (window-frame win) (selected-frame)))
-               (pal (etaf-devtools--palette fr))
-               (valid-spans (etaf-devtools--valid-row-spans buf spans))
-               (total (length valid-spans))
-               (vp-rows (max 1 (or (and (window-live-p win)
-                                        (window-body-height win))
-                                   (with-current-buffer buf
-                                     (count-lines (point-min) (point-max))))))
-               (full-screen-p (and (>= total 12)
-                                   (>= (* total 100) (* vp-rows 80))))
-               (ovs (etaf-devtools--build-selection-overlays
-                     buf valid-spans
-                     (plist-get pal :highlight-fill)
-                     (plist-get pal :accent)
-                     full-screen-p)))
-          (setq etaf-devtools--selection-overlays ovs)
-          (when (and show-badge ovs)
-            (let* ((geo (plist-get info :geometry))
-                   (size-str (if geo
-                                 (format "%dpx × %dL"
-                                         (or (plist-get geo :width) 0)
-                                         (or (plist-get geo :height) 0))
-                               "")))
-              (etaf-devtools--show-badge
-               buf (etaf-devtools--truncate (etaf-devtools--host-label info) 44)
-               size-str pal)))
-          (and ovs t))))))
+Scoped to OWNER (default `default') so independent sessions never clobber one
+another.  Returns non-nil when any span was highlighted."
+  (let* ((key (or owner 'default))
+         (prev (gethash key etaf-devtools--selection-map))
+         (badge-key (or (plist-get prev :key)
+                        (make-symbol "etaf-devtools-badge"))))
+    (etaf-devtools--overlay-clear-selection key)
+    (when (and runtime (etaf-runtime-mounted-p runtime) (integerp host-id))
+      (let* ((buf (etaf-runtime-buffer runtime))
+             (info (etaf-runtime-inspect-host runtime host-id))
+             (spans (plist-get info :row-spans)))
+        (when (and (buffer-live-p buf) spans)
+          (let* ((win (get-buffer-window buf t))
+                 (fr (if (window-live-p win) (window-frame win) (selected-frame)))
+                 (pal (etaf-devtools--palette fr))
+                 (valid-spans (etaf-devtools--valid-row-spans buf spans))
+                 (total (length valid-spans))
+                 (vp-rows (max 1 (or (and (window-live-p win)
+                                          (window-body-height win))
+                                     (with-current-buffer buf
+                                       (count-lines (point-min) (point-max))))))
+                 (full-screen-p (and (>= total 12)
+                                     (>= (* total 100) (* vp-rows 80))))
+                 (ovs (etaf-devtools--build-selection-overlays
+                       buf valid-spans
+                       (plist-get pal :highlight-fill)
+                       (plist-get pal :accent)
+                       full-screen-p))
+                 (badge
+                  (when (and show-badge ovs)
+                    (let* ((geo (plist-get info :geometry))
+                           (size-str (if geo
+                                         (format "%dpx × %dL"
+                                                 (or (plist-get geo :width) 0)
+                                                 (or (plist-get geo :height) 0))
+                                       "")))
+                      (etaf-devtools--show-badge
+                       buf
+                       (etaf-devtools--truncate
+                        (etaf-devtools--host-label info) 44)
+                       size-str pal badge-key)))))
+            (when (or ovs badge)
+              (puthash key (list :overlays ovs :badge badge :key badge-key)
+                       etaf-devtools--selection-map))
+            (and ovs t)))))))
 
 (defun etaf-devtools--flash-sweep ()
   "Expire finished Highlight Updates overlays and stop timer when empty."
@@ -279,7 +299,7 @@ top/bottom lines.  Returns non-nil when any span was highlighted."
 
 (defun etaf-devtools--overlay-clear-all ()
   "Clear every selection overlay, badge and flash overlay."
-  (etaf-devtools--overlay-clear-selection)
+  (etaf-devtools--overlay-clear-all-selections)
   (etaf-devtools--overlay-clear-flashes))
 
 (provide 'etaf-devtools-overlay)

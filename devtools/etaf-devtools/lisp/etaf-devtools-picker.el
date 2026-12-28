@@ -15,6 +15,7 @@
 (require 'etaf)
 (require 'etaf-devtools-core)
 (require 'etaf-devtools-overlay)
+(require 'etaf-devtools-target)
 (require 'etaf-devtools-model)
 
 (defvar etaf-devtools--picker-state nil
@@ -36,7 +37,7 @@
       (plist-put st :host-id hid)
       (if (integerp hid)
           (progn
-            (etaf-devtools--overlay-highlight-host rt hid t)
+            (etaf-devtools--overlay-highlight-host rt hid t 'picker)
             (when-let* ((info (etaf-runtime-inspect-host rt hid)))
               (let ((geo (plist-get info :geometry)))
                 (message "拾取 [%d/%d]: %s  %s  (点击/RET 确认 · [/] 切层级 · ESC 取消)"
@@ -47,13 +48,20 @@
                                      (or (plist-get geo :width) 0)
                                      (or (plist-get geo :height) 0))
                            "")))))
-        (etaf-devtools--overlay-clear-selection)
+        (etaf-devtools--overlay-clear-selection 'picker)
         (message "拾取: 移动光标到目标元素 (点击/RET 确认 · ESC 取消)")))))
 
 (defun etaf-devtools--picker-stop (&optional keep-highlight)
   "End active Element Picker session cleanly."
   (when-let* ((st etaf-devtools--picker-state))
     (setq etaf-devtools--picker-state nil)
+    (when-let* ((unmount-fn (plist-get st :unmount-fn)))
+      (etaf-devtools--remove-listener unmount-fn))
+    (when-let* ((buf (plist-get st :buffer))
+                (kill-fn (plist-get st :kill-fn)))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (remove-hook 'kill-buffer-hook kill-fn t))))
     (let ((exit-fn (plist-get st :exit-fn)))
       (when (functionp exit-fn)
         (funcall exit-fn)))
@@ -61,7 +69,7 @@
       (when (etaf-devtools-session-alive-p session)
         (etaf-set-value (etaf-devtools-session-picker-active-ref session) nil)))
     (unless keep-highlight
-      (etaf-devtools--overlay-clear-selection))))
+      (etaf-devtools--overlay-clear-selection 'picker))))
 
 (defun etaf-devtools--picker-confirm ()
   "Confirm currently hovered Host in Element Picker."
@@ -70,7 +78,7 @@
           (rt (plist-get st :runtime))
           (hid (plist-get st :host-id))
           (on-pick (plist-get st :on-pick)))
-      (etaf-devtools--picker-stop t)
+      (etaf-devtools--picker-stop nil)
       (when (and hid rt (etaf-runtime-mounted-p rt))
         (if (functionp on-pick)
             (funcall on-pick rt hid)
@@ -106,13 +114,18 @@
   (when-let* ((st etaf-devtools--picker-state)
               (buf (plist-get st :buffer))
               ((buffer-live-p buf)))
-    (with-current-buffer buf
-      (pcase dir
-        ('up (forward-line -1))
-        ('down (forward-line 1))
-        ('left (unless (bobp) (backward-char 1)))
-        ('right (unless (eobp) (forward-char 1))))
-      (etaf-devtools--picker-update-at (point) 0))))
+    (let ((pt nil))
+      (with-current-buffer buf
+        (pcase dir
+          ('up (forward-line -1))
+          ('down (forward-line 1))
+          ('left (unless (bobp) (backward-char 1)))
+          ('right (unless (eobp) (forward-char 1))))
+        (setq pt (point)))
+      (when-let* ((win (get-buffer-window buf t))
+                  ((window-live-p win)))
+        (set-window-point win pt))
+      (etaf-devtools--picker-update-at pt 0))))
 
 (defun etaf-devtools--picker-mouse-click (event)
   "Pick the Host under mouse EVENT in the target buffer."
@@ -169,19 +182,36 @@ ON-PICK, when non-nil, is called with `(RUNTIME HOST-ID)' on confirmation."
       (select-window win))
     (when (and session (etaf-devtools-session-alive-p session))
       (etaf-set-value (etaf-devtools-session-picker-active-ref session) t))
-    (let* ((st (list :session session :runtime runtime :buffer buf
+    (let* ((unmount-fn (lambda (event rt _data)
+                         (when (and (eq event 'unmount) (eq rt runtime))
+                           (etaf-devtools--picker-stop nil))))
+           (kill-fn (lambda () (etaf-devtools--picker-stop nil)))
+           (st (list :session session :runtime runtime :buffer buf
                      :on-pick on-pick :chain nil :index 0
-                     :host-id nil :exit-fn nil))
-           (exit-fn (etaf-transient-begin
-                     (etaf-devtools--picker-keymap)
-                     :keep-pred (lambda () (and etaf-devtools--picker-state t))
-                     :on-exit (lambda ()
-                                (when etaf-devtools--picker-state
-                                  (etaf-devtools--picker-stop nil))))))
-      (plist-put st :exit-fn exit-fn)
+                     :host-id nil :exit-fn nil
+                     :unmount-fn unmount-fn :kill-fn kill-fn)))
       (setq etaf-devtools--picker-state st)
-      (with-current-buffer buf
-        (etaf-devtools--picker-update-at (point) 0))
+      (etaf-devtools--add-listener unmount-fn)
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (add-hook 'kill-buffer-hook kill-fn nil t)))
+      (let ((exit-fn
+             (etaf-transient-begin
+              (etaf-devtools--picker-keymap)
+              :keep-pred (lambda ()
+                           (let* ((cur etaf-devtools--picker-state)
+                                  (crt (and cur (plist-get cur :runtime)))
+                                  (cbuf (and cur (plist-get cur :buffer))))
+                             (and cur crt cbuf
+                                  (buffer-live-p cbuf)
+                                  (etaf-runtime-mounted-p crt))))
+              :on-exit (lambda ()
+                         (when etaf-devtools--picker-state
+                           (etaf-devtools--picker-stop nil))))))
+        (plist-put st :exit-fn exit-fn))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (etaf-devtools--picker-update-at (point) 0)))
       t)))
 
 (provide 'etaf-devtools-picker)

@@ -193,9 +193,9 @@
      (row :padding '((lh 0) (ch 1)) :item-gap '(ch 1)
           :tab-index 0
           :background-color (if sel (plist-get pal :select) (plist-get pal :bg))
-          :border-left-width (if sel '(px 3) '(px 0))
-          :border-left-style (if sel 'solid 'none)
-          :border-left-color (plist-get pal :accent)
+          :border-left-width '(px 3)
+          :border-left-style 'solid
+          :border-left-color (if sel (plist-get pal :accent) (plist-get pal :bg))
           :pointer (unless sel 'hand)
           :hover-style (unless sel
                          (list :background-color (plist-get pal :hover)))
@@ -384,9 +384,11 @@
         :background-color (if sel
                               (plist-get pal :accent-soft)
                             (plist-get pal :bg))
-        :border-bottom-width (if sel '(px 1) '(px 0))
-        :border-bottom-style (if sel 'solid 'none)
-        :border-bottom-color (plist-get pal :accent)
+        :border-bottom-width '(px 1)
+        :border-bottom-style 'solid
+        :border-bottom-color (if sel
+                                 (plist-get pal :accent)
+                               (plist-get pal :bg))
         :flex-shrink 0
         :tab-index 0
         :aria-label label
@@ -499,7 +501,7 @@
             (when (and target (etaf-runtime-mounted-p target) host)
               (etaf-devtools--safe-scroll-host target (plist-get host :ref))
               (etaf-devtools--overlay-highlight-host
-               target (plist-get host :id) t)))
+               target (plist-get host :id) t session)))
      "滚入视口并高亮")
     ("a" ,(lambda ()
             (when (and target (etaf-runtime-mounted-p target) host
@@ -583,7 +585,7 @@
                               session pal (- body-rows 2)))))))
        (etaf-devtools--state-pane-view session pal (- body-rows 2))))
     ('perf
-     (etaf-devtools--perf-pane-view session pal (- body-rows 2)))
+     (etaf-devtools--perf-pane-view session pal (- body-rows 2) cols))
     ('keys
      (etaf-devtools--keys-pane-view session pal (- body-rows 2)))
     ('runtime
@@ -603,13 +605,18 @@
     (etaf-set-value (etaf-devtools-session-narrow-detail-ref session) nil))
    (t nil)))
 
-(etaf-define-component etaf-devtools-root (&key session)
+(etaf-define-component etaf-devtools-root (&key session on-unmount)
   :bindings ((theme-tokens (etaf-computed
                             (lambda ()
                               (ignore
                                (etaf-value etaf-devtools--theme-generation))
                               (etaf-devtools--theme-tokens)))))
-  :setup (etaf-theme-provide theme-tokens)
+  :setup (progn
+           (etaf-theme-provide theme-tokens)
+           (setf (etaf-devtools-session-host-buffer session) (current-buffer))
+           (when (functionp on-unmount)
+             (etaf-on-unmounted on-unmount))
+           nil)
   :view
   (expr
    (let* ((_gen (etaf-value etaf-devtools--theme-generation))
@@ -658,9 +665,9 @@
                              (expr (etaf-devtools--truncate
                                     status (max 24 (- cols 4))))))))))))))
 
-(defun etaf-devtools--root-view (session)
-  "Construct root ETAF View for SESSION."
-  (etaf-view (etaf-devtools-root :session session)))
+(defun etaf-devtools--root-view (session &optional on-unmount)
+  "Construct root ETAF View for SESSION with optional ON-UNMOUNT callback."
+  (etaf-view (etaf-devtools-root :session session :on-unmount on-unmount)))
 
 (provide 'etaf-devtools-view)
 ;;; etaf-devtools-view.el ends here

@@ -202,7 +202,7 @@
                                          contrast (if ok-c "✓" "!"))))))))))))
 
 (defun etaf-devtools--styles-header-bar
-    (rt host hid comp-name comp-file pal)
+    (session rt host hid comp-name comp-file pal)
   "Render breadcrumb and action buttons at top of Styles inspector."
   (etaf-view
    (flex :flex-direction 'row
@@ -230,7 +230,7 @@
                 (lambda ()
                   (when (and rt (etaf-runtime-mounted-p rt))
                     (etaf-devtools--safe-scroll-host rt (plist-get host :ref))
-                    (etaf-devtools--overlay-highlight-host rt hid t)))
+                    (etaf-devtools--overlay-highlight-host rt hid t session)))
                 "滚动并高亮目标 Host"))
          (expr (when (plist-get host :has-press-p)
                  (etaf-devtools--action-btn
@@ -299,7 +299,8 @@
       (let* ((hid (plist-get host :id))
              (style (plist-get host :style))
              (vals (plist-get style :values))
-             (bg-eff (or (plist-get vals :background-color)
+             (bg-eff (or (plist-get host :effective-bg)
+                         (plist-get vals :background-color)
                          (plist-get pal :bg)))
              (rules (plist-get style :matched-rules))
              (metrics (plist-get host :box-metrics))
@@ -309,7 +310,7 @@
         (etaf-view
          (column :width 'stretch :item-gap '(lh 0)
                  (expr (etaf-devtools--styles-header-bar
-                        rt host hid comp-name comp-file pal))
+                        session rt host hid comp-name comp-file pal))
                  (box :width 'stretch
                       :height (list 'lh (max 5 height-rows))
                       :overflow 'scroll
@@ -407,7 +408,7 @@
                   "编辑" pal
                   (lambda ()
                     (etaf-devtools--session-begin-edit-binding
-                     session name preview))
+                     session name (etaf-devtools--format-edit-value val)))
                   "原地修改该 etaf-ref 的值"))))))
 
 (defun etaf-devtools--binding-row-view (session b pal editing-name edit-err)
@@ -446,12 +447,16 @@
              :background-color (if is-editing
                                    (plist-get pal :select)
                                  (plist-get pal :bg))
-             :border-top-width (if is-editing '(px 1) '(px 0))
-             :border-top-style (if is-editing 'solid 'none)
-             :border-top-color (plist-get pal :accent)
-             :border-bottom-width (if is-editing '(px 1) '(px 0))
-             :border-bottom-style (if is-editing 'solid 'none)
-             :border-bottom-color (plist-get pal :accent)
+             :border-top-width '(px 1)
+             :border-top-style 'solid
+             :border-top-color (if is-editing
+                                   (plist-get pal :accent)
+                                 (plist-get pal :bg))
+             :border-bottom-width '(px 1)
+             :border-bottom-style 'solid
+             :border-bottom-color (if is-editing
+                                      (plist-get pal :accent)
+                                    (plist-get pal :bg))
              (flex :flex-direction 'row :width 'stretch
                    :column-gap '(ch 1) :align-items 'center
                    (text :color (plist-get pal :ink) :font-weight 'bold
@@ -622,12 +627,8 @@
          (expr (etaf-devtools--action-btn
                 "清空" pal
                 (lambda ()
-                  (etaf-set-value
-                   (etaf-devtools-session-flush-history-ref session) nil)
-                  (etaf-performance-clear)
-                  (etaf-set-value
-                   (etaf-devtools-session-perf-ops-ref session) nil))
-                "清空当前 Flush 与性能记录"))
+                  (etaf-devtools--session-clear-perf session))
+                "清空当前会话的 Flush 与性能记录"))
          (expr (etaf-devtools--action-btn
                 "复制报告" pal
                 (lambda ()
@@ -708,7 +709,7 @@
             (mapcar (lambda (op) (etaf-devtools--perf-op-row op pal))
                     (cl-subseq ops 0 (min 15 (length ops))))))))
 
-(defun etaf-devtools--perf-pane-view (session pal height-rows)
+(defun etaf-devtools--perf-pane-view (session pal height-rows &optional pane-cols)
   "Render Flush history, Braille trend chart and `etaf-performance' stages."
   (let* ((flushes (etaf-value (etaf-devtools-session-flush-history-ref session)))
          (recording (etaf-value (etaf-devtools-session-recording-ref session)))
@@ -721,7 +722,8 @@
                       (round (* 100.0 (/ (float inc-count) total)))
                     100))
          (series (reverse (mapcar (lambda (f) (or (plist-get f :lines) 0))
-                                  (cl-subseq flushes 0 (min 40 total))))))
+                                  (cl-subseq flushes 0 (min 40 total)))))
+         (chart-w (max 16 (min 72 (- (or pane-cols 50) 6)))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
              (expr (etaf-devtools--perf-toolbar
@@ -739,7 +741,7 @@
                                                    (apply #'max series)
                                                    (car (last series)))
                                     :values series
-                                    :width 44
+                                    :width chart-w
                                     :height 4)))))
                           (expr (when ops
                                   (etaf-devtools--perf-ops-section ops pal)))
