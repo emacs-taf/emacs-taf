@@ -183,14 +183,14 @@ When FROM-QUIT-P is non-nil (`C-g') and no layer is open, run `keyboard-quit'."
       (etaf-dispatch-event rt target 'press))))
 
 (defun etaf--keys-lower-buffer-binding (event)
-  "Return non-nil when a non-global buffer map below ETAF binds EVENT."
+  "Return the non-global buffer binding for EVENT below ETAF, or nil."
   (let* ((emulation-mode-map-alists
           (cdr (memq 'etaf--keys-alist emulation-mode-map-alists)))
          (global (current-global-map)))
     (cl-some (lambda (m)
                (unless (eq m global)
                  (let ((hit (lookup-key m event t)))
-                   (and hit (not (numberp hit))))))
+                   (and hit (not (numberp hit)) hit))))
              (current-active-maps nil nil))))
 
 (defconst etaf--keys-boundary-guard-map

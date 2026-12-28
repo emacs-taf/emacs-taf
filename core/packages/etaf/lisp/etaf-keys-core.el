@@ -517,36 +517,6 @@ and help display; remaining `(KEY COMMAND [LABEL])' forms bind commands."
                    (format "%s" lbl)))))
       (and (symbolp ref) (symbol-name ref))))
 
-(defun etaf--keys-override-overlay-map (runtime maps)
-  "Build a thin override map if `etaf-key-app-overrides' remaps static MAPS."
-  (when (and etaf-key-app-overrides maps)
-    (let ((ov-map nil)
-          (reserved (etaf--keys-reserved-events)))
-      (dolist (pair maps)
-        (when-let* ((meta (or (and (cdr pair)
-                                   (gethash (cdr pair) etaf--keymap-doc-table))
-                              (gethash (car pair) etaf--keymap-doc-table))))
-          (dolist (entry (plist-get meta :entries))
-            (let* ((raw-key (plist-get entry :raw-key))
-                   (fn (plist-get entry :command))
-                   (base-key (if (keywordp raw-key)
-                                 (cdr (assq raw-key etaf-key-standard-actions))
-                               raw-key))
-                   (base-ev (and (or (stringp base-key) (vectorp base-key))
-                                 (etaf--keys-event base-key)))
-                   (ov (etaf--keys-find-override runtime raw-key base-ev fn)))
-              (when ov
-                (unless ov-map (setq ov-map (make-sparse-keymap)))
-                (when base-ev (define-key ov-map base-ev #'undefined))
-                (when-let* ((new-k (cdr ov))
-                            (new-ev (and (or (stringp new-k) (vectorp new-k))
-                                         (etaf--keys-event new-k))))
-                  (unless (member (vector (aref new-ev 0)) reserved)
-                    (define-key ov-map new-ev
-                                (or (plist-get entry :bound-command)
-                                    (etaf--keys-ensure-interactive fn))))))))))
-      ov-map)))
-
 ;;;; Host dismiss and activation targets
 
 (defconst etaf--keys-toggle-roles

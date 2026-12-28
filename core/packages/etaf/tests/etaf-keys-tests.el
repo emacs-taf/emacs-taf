@@ -249,5 +249,82 @@
         (etaf-keys-test-press "R")
         (should (equal clicked '(refreshed refreshed)))))))
 
+(defvar etaf-keys-test--lower-emulation-alist nil
+  "Simulated lower emulation alist (such as `evil-mode-map-alist').")
+
+(defun etaf-keys-test-cmd-app-play ()
+  "Toggle app playback."
+  (interactive)
+  (push 'app-play etaf-keys-test--events))
+
+(defun etaf-keys-test-cmd-evil-leader-file ()
+  "Simulated Evil leader `SPC f' command."
+  (interactive)
+  (push 'evil-leader-file etaf-keys-test--events))
+
+(etaf-define-keymap etaf-keys-test-player-map
+  "Static test keymap binding `SPC' and `k' for Evil fallthrough checks."
+  :group "Player"
+  ("SPC" #'etaf-keys-test-cmd-app-play "Play or pause")
+  ("k" #'etaf-keys-test-cmd-app-play "Play or pause"))
+
+(ert-deftest etaf-keys-static-keymap-unset-and-override-fall-through-to-lower-emulation-map ()
+  "Unsetting or overriding `SPC' on a static keymap falls through to lower leader maps."
+  (setq etaf-keys-test--events nil)
+  (let* ((leader-map (let ((m (make-sparse-keymap)))
+                       (define-key m (kbd "f") #'etaf-keys-test-cmd-evil-leader-file)
+                       m))
+         (evil-map (let ((m (make-sparse-keymap)))
+                     (define-key m (kbd "SPC") leader-map)
+                     m))
+         (etaf-keys-test--lower-emulation-alist (list (cons t evil-map)))
+         (emulation-mode-map-alists
+          (append (remq 'etaf-keys-test--lower-emulation-alist
+                        emulation-mode-map-alists)
+                  (list 'etaf-keys-test--lower-emulation-alist))))
+    ;; 1. Default static map claims `SPC'; remapping via `etaf-key-app-overrides'
+    ;;    to `"b"' or `nil' exposes the lower prefix leader map on `SPC'.
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :ref 'root :keymap 'etaf-keys-test-player-map
+             (box :ref 'stage :tab-index 0 "Stage")))
+         '(:viewport-width 400 :viewport-height 12 :meta (:app demo-player)))
+      (etaf-focus runtime 'stage)
+      (should (eq (key-binding (kbd "SPC") t) #'etaf-keys-test-cmd-app-play))
+      (should (eq (key-binding (kbd "k") t) #'etaf-keys-test-cmd-app-play))
+      (let ((etaf-key-app-overrides '((demo-player . (("SPC" . "b"))))))
+        (run-hooks 'post-command-hook)
+        (should (eq (key-binding (kbd "b") t) #'etaf-keys-test-cmd-app-play))
+        (should (keymapp (key-binding (kbd "SPC") t)))
+        (should (eq (key-binding (kbd "SPC f") t)
+                    #'etaf-keys-test-cmd-evil-leader-file))
+        (etaf-keys-test-press "b")
+        (etaf-keys-test-press "SPC f")
+        (should (equal (nreverse etaf-keys-test--events)
+                       '(app-play evil-leader-file))))
+      (setq etaf-keys-test--events nil)
+      (let ((etaf-key-app-overrides '((demo-player . (("SPC" . nil))))))
+        (run-hooks 'post-command-hook)
+        (should (keymapp (key-binding (kbd "SPC") t)))
+        (should (eq (key-binding (kbd "SPC f") t)
+                    #'etaf-keys-test-cmd-evil-leader-file))))
+    ;; 2. Direct `keymap-unset' on the static keymap also falls through cleanly.
+    (unwind-protect
+        (progn
+          (keymap-unset etaf-keys-test-player-map "SPC" t)
+          (etaf-test-with-mount
+              (runtime
+               (etaf-view
+                 (column :ref 'root :keymap 'etaf-keys-test-player-map
+                   (box :ref 'stage :tab-index 0 "Stage"))))
+            (etaf-focus runtime 'stage)
+            (should (keymapp (key-binding (kbd "SPC") t)))
+            (should (eq (key-binding (kbd "SPC f") t)
+                        #'etaf-keys-test-cmd-evil-leader-file))
+            (should (eq (key-binding (kbd "k") t)
+                        #'etaf-keys-test-cmd-app-play))))
+      (keymap-set etaf-keys-test-player-map "SPC" #'etaf-keys-test-cmd-app-play))))
+
 (provide 'etaf-keys-tests)
 ;;; etaf-keys-tests.el ends here

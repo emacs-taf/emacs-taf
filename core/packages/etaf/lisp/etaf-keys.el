@@ -233,6 +233,64 @@
           :active-pane (and active-pane (plist-get active-pane :id))
           :records (nreverse records))))
 
+(defun etaf--keys-override-cleared-item (event &optional boundary-p)
+  "Return fallback binding for static EVENT cleared by `etaf-key-app-overrides'."
+  (if boundary-p
+      (or (let ((hit (and (boundp 'etaf--modal-base-map)
+                          (keymapp etaf--modal-base-map)
+                          (lookup-key etaf--modal-base-map event t))))
+            (and hit (not (numberp hit)) hit))
+          #'ignore)
+    (list 'menu-item "" nil
+          :filter
+          (lambda (_binding)
+            (or (etaf--keys-lower-buffer-binding event)
+                (let ((hit (and (boundp 'etaf-base-map)
+                                (keymapp etaf-base-map)
+                                (lookup-key etaf-base-map event t))))
+                  (and hit (not (numberp hit)) hit))
+                #'undefined)))))
+
+(defun etaf--keys-override-overlay-map (runtime maps &optional boundary-p)
+  "Build a thin override map if `etaf-key-app-overrides' remaps static MAPS."
+  (when (and etaf-key-app-overrides maps)
+    (let ((ov-map nil)
+          (cleared nil)
+          (remapped nil)
+          (reserved (etaf--keys-reserved-events)))
+      (dolist (pair maps)
+        (when-let* ((meta (or (and (cdr pair)
+                                   (gethash (cdr pair) etaf--keymap-doc-table))
+                              (gethash (car pair) etaf--keymap-doc-table))))
+          (dolist (entry (plist-get meta :entries))
+            (let* ((raw-key (plist-get entry :raw-key))
+                   (fn (plist-get entry :command))
+                   (base-key (if (keywordp raw-key)
+                                 (cdr (assq raw-key etaf-key-standard-actions))
+                               raw-key))
+                   (base-ev (and (or (stringp base-key) (vectorp base-key))
+                                 (etaf--keys-event base-key)))
+                   (ov (etaf--keys-find-override runtime raw-key base-ev fn)))
+              (when ov
+                (when (and base-ev (not (member base-ev cleared)))
+                  (push base-ev cleared))
+                (when-let* ((new-k (cdr ov))
+                            (new-ev (and (or (stringp new-k) (vectorp new-k))
+                                         (etaf--keys-event new-k))))
+                  (unless (member (vector (aref new-ev 0)) reserved)
+                    (push (cons new-ev
+                                (or (plist-get entry :bound-command)
+                                    (etaf--keys-ensure-interactive fn)))
+                          remapped))))))))
+      (when (or cleared remapped)
+        (setq ov-map (make-sparse-keymap))
+        (dolist (ev (nreverse cleared))
+          (define-key ov-map ev
+                      (etaf--keys-override-cleared-item ev boundary-p)))
+        (dolist (cell (nreverse remapped))
+          (define-key ov-map (car cell) (cdr cell))))
+      ov-map)))
+
 (defun etaf--keys-compose-navigation (runtime scope-info)
   "Compose RUNTIME's active navigation keymap in O(1) from SCOPE-INFO."
   (let* ((chain (plist-get scope-info :chain))
@@ -241,7 +299,8 @@
          (raw-maps (mapcar (lambda (r)
                              (cons (plist-get r :map) (plist-get r :sym)))
                            records))
-         (ov-map (etaf--keys-override-overlay-map runtime raw-maps))
+         (ov-map (etaf--keys-override-overlay-map
+                  runtime raw-maps boundary-p))
          (pressed-ref (etaf--keys-activation-ref runtime chain))
          (dismiss-ref (etaf--keys-dismiss-ref runtime chain))
          (rt-dismiss (and (not boundary-p)
