@@ -68,8 +68,16 @@ next key before that publication would operate the previous screen."
           (published (etaf-gamekit-view session :phase)))
       (and (member observed phases) (equal observed published)))))
 
+(defun etaf-tanks-test--require-godot ()
+  "Skip the current test when the Godot runtime is not installed."
+  (unless (and (stringp etaf-gamekit-godot-program)
+               (or (file-executable-p etaf-gamekit-godot-program)
+                   (and (executable-find etaf-gamekit-godot-program) t)))
+    (ert-skip "Godot runtime is not installed")))
+
 (defun etaf-tanks-test--start ()
   "Start an instance at the stage select, cleaning up if startup fails."
+  (etaf-tanks-test--require-godot)
   (let* ((session (etaf-gamekit-start etaf-tanks-game))
          (runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session))) good)
     (unwind-protect
@@ -629,6 +637,7 @@ battle's published play phase from passing for the new one."
 
 (ert-deftest etaf-tanks-display-publishes-rgba-frames-and-rejects-unknown-format ()
   "The Godot battlefield publishes tight RGBA8 frames in rgba mode and rejects unknown formats."
+  (etaf-tanks-test--require-godot)
   (let ((dir (make-temp-file "tanks-rgba-" t))
         (session (etaf-gamekit-start etaf-tanks-game :display nil)))
     (unwind-protect

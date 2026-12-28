@@ -192,6 +192,9 @@ def plan_scope(graph, changed_paths):
     for name, unit in graph.units.items():
         hit = [file for file in unit.files if file.resolve() in changed]
         if not hit:
+            tests_dir = (unit.root / 'tests').resolve()
+            if any(p.suffix == '.el' and tests_dir in p.parents for p in changed):
+                impacts[name] = Impact(name, LEVELS, ('changed tests',))
             continue
         touched.add(name)
         impacts[name] = Impact(name, LEVELS, ('changed',))

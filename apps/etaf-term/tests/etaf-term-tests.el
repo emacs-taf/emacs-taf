@@ -29,13 +29,18 @@
        (when (file-directory-p tmp-dir)
          (ignore-errors (delete-directory tmp-dir t))))))
 
+(defun etaf-term-test--require-native ()
+  "Skip test when the optional `etaf-term-vt' dynamic module is not installed."
+  (unless (plist-get (etaf-term-doctor) :native-available)
+    (ert-skip "etaf-term-vt native module is not installed")))
+
 (ert-deftest etaf-term-doctor-and-app-registration ()
   "Doctor reports native libghostty-vt readiness and `etaf-term' registers multi-host metadata."
   (let ((doc (etaf-term-doctor))
         (spec (etaf-app-get 'etaf-term)))
     (should (plist-get doc :module-support))
-    (should (plist-get doc :native-available))
-    (should (stringp (plist-get doc :libghostty-vt-version)))
+    (when (plist-get doc :native-available)
+      (should (stringp (plist-get doc :libghostty-vt-version))))
     (should (plist-get (plist-get doc :shell-integration) :zsh))
     (should (plist-get (plist-get doc :shell-integration) :bash))
     (should (plist-get (plist-get doc :shell-integration) :fish))
@@ -47,6 +52,7 @@
 
 (ert-deftest etaf-term-headless-truecolor-cjk-and-cursor ()
   "Pure ETAF View renders TrueColor text props, clickable URLs, OSC 133 prompt :translate 'no, and cursor."
+  (etaf-term-test--require-native)
   (let* ((sess (etaf-term-create :headless t :cols 80 :rows 20))
          (buf (etaf-mount "*etaf-term-test-pure-etaf*"
                           (etaf-term-view sess t)
@@ -117,6 +123,7 @@
 
 (ert-deftest etaf-term-real-keyboard-events-execute-commands ()
   "Real Emacs keyboard macros (letters, uppercase, CJK, SPC, RET, <return>) drive a live PTY."
+  (etaf-term-test--require-native)
   (let* ((etaf-term-shell "/bin/sh")
          (etaf-term-shell-integration nil)
          (buf (etaf-term-open default-directory "*etaf-term-test-kbd*"))
@@ -152,6 +159,7 @@
 
 (ert-deftest etaf-term-mounted-surface-and-passthrough-modes ()
   "Mounted terminal engages passthrough in semi-char/char and releases in nav/composer/dialog."
+  (etaf-term-test--require-native)
   (let* ((sess (etaf-term-create :headless t :cols 100 :rows 30))
          (buf (etaf-app-open "*etaf-term-test-modes*"
                              (etaf-term-view sess t)
@@ -187,6 +195,7 @@
 
 (ert-deftest etaf-term-tabs-splits-and-zoom ()
   "Terminal manages multiple tabs (showing tab bar only when > 1), splits and zoom."
+  (etaf-term-test--require-native)
   (let* ((sess (etaf-term-create :headless t :cols 120 :rows 34))
          (buf (etaf-mount "*etaf-term-test-layout*"
                           (etaf-term-view sess t)
@@ -215,6 +224,7 @@
 
 (ert-deftest etaf-term-alt-screen-auto-pure-grid ()
   "Entering Alt-Screen (DECSET 1049) automatically closes Composer and renders pure TUI grid."
+  (etaf-term-test--require-native)
   (let* ((sess (etaf-term-create :headless t :cols 100 :rows 28))
          (buf (etaf-mount "*etaf-term-test-alt*"
                           (etaf-term-view sess t)
@@ -235,6 +245,7 @@
 
 (ert-deftest etaf-term-db-history-secret-filter ()
   "Completed OSC 133 commands persist via `etaf-db' while skipping secrets and leading-space commands."
+  (etaf-term-test--require-native)
   (etaf-term-test--with-temp-db
     (let ((sess (etaf-term-create :headless t :cols 80 :rows 20)))
       (unwind-protect
@@ -252,6 +263,7 @@
 
 (ert-deftest etaf-term-island-activity-osc9-and-osc7501 ()
   "OSC 9;4 progress and OSC 7501 status publish and clear `etaf-activity' for `etaf-island'."
+  (etaf-term-test--require-native)
   (let ((sess (etaf-term-create :headless t :cols 80 :rows 20)))
     (unwind-protect
         (progn
@@ -271,6 +283,7 @@
 
 (ert-deftest etaf-term-osc51-whitelist-safety ()
   "OSC 51;E dispatches only whitelisted commands in `etaf-term-eval-cmds' and ignores unknown ones."
+  (etaf-term-test--require-native)
   (let* ((called nil)
          (etaf-term-eval-cmds (list (cons "safe-ping" (lambda (arg) (setq called arg)))))
          (sess (etaf-term-create :headless t :cols 80 :rows 20)))
@@ -285,6 +298,7 @@
 
 (ert-deftest etaf-term-dialogs-search-and-history ()
   "Search and SQLite history modal dialogs mount cleanly and dismiss without errors."
+  (etaf-term-test--require-native)
   (etaf-term-test--with-temp-db
     (let* ((sess (etaf-term-create :headless t :cols 100 :rows 30))
            (buf (etaf-mount "*etaf-term-test-dialogs*"
@@ -306,6 +320,7 @@
 
 (ert-deftest etaf-term-ux-copy-mode-cwd-and-esc-dismiss ()
   "Copy Mode exposes visible cursor, OSC 7 tracks `default-directory', Esc closes inputs, and embedded views engage passthrough."
+  (etaf-term-test--require-native)
   (let* ((sess (etaf-term-create :headless t :cols 80 :rows 24))
          (buf (etaf-app-open "*etaf-term-test-ux*"
                              (etaf-term-view sess t)
@@ -366,6 +381,7 @@
 
 (ert-deftest etaf-term-exit-policy-and-bracketed-paste ()
   "Shell exit honors `etaf-term-kill-buffer-on-exit' and pasting respects DEC 2004 state."
+  (etaf-term-test--require-native)
   (let* ((etaf-term-shell "/bin/sh")
          (etaf-term-shell-integration nil)
          (etaf-term-kill-buffer-on-exit t)

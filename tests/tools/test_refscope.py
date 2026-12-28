@@ -142,6 +142,16 @@ class PlanningTests(Fixture):
         self.assertIn('transitive: base', result.stdout)
         self.assertIn('2 need tests, 1 need a compile', result.stdout)
 
+    def test_plan_for_changed_test_file_tests_only_its_owning_package(self):
+        self.package('base', extra=[('tests/base-tests.el', '(defun base-test () t)\n')])
+        self.package('user', requires=['base'], body='(defun user-go () (base-open))')
+        result = self.cli('plan', '--changed', str(self.root / 'base' / 'tests' / 'base-tests.el'))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('base', result.stdout)
+        self.assertIn('changed tests', result.stdout)
+        self.assertNotIn('user', result.stdout)
+        self.assertIn('1 unit(s): 1 need tests, 0 need a compile', result.stdout)
+
     def test_plan_for_a_symbol_names_the_provider_and_each_user(self):
         self.package('base')
         self.package('user', body='(defun user-go () (base-open))')

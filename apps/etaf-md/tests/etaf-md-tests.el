@@ -252,8 +252,10 @@ instead of the cached playback metadata."
     (etaf-md-tests--with-mount session)
     (cl-letf (((symbol-function 'executable-find)
                (lambda (program &optional remote)
-                 (unless (equal program "ffmpeg")
-                   (funcall real-find program remote))))
+                 (cond ((equal program "ffmpeg") nil)
+                       ((member program '("open" "xdg-open"))
+                        (concat "/usr/bin/" program))
+                       (t (funcall real-find program remote)))))
               ((symbol-function 'etaf-video-mpv-available-p)
                (lambda () nil)))
       (etaf-md-tests--with-mount session
@@ -526,7 +528,8 @@ match the source proportions instead of falling back to a fixed card shape."
   "RET on a local media card asks the desktop to open the file.
 Emacs's browser plumbing would put a video in a buffer; the card must reach
 the system opener instead."
-  (skip-unless (memq system-type '(darwin gnu/linux)))
+  (skip-unless (and (memq system-type '(darwin gnu/linux))
+                    (or (executable-find "chafa") (executable-find "ffmpeg"))))
   (let* ((image (etaf-md-tests--fixture "wide-400x100.png"))
          (session (etaf-md-create
                    :text (format "![wide](%s)\n" image)))
@@ -2380,7 +2383,8 @@ larger than the paragraphs below it, so a page is not a wall of equal text."
 
 (ert-deftest etaf-md-tests-on-media-intercepts-or-falls-back ()
   "`:on-media' receives `(KIND PATH)' (`image', `animation', `video') on press."
-  (skip-unless (memq system-type '(darwin gnu/linux)))
+  (skip-unless (and (memq system-type '(darwin gnu/linux))
+                    (or (executable-find "chafa") (executable-find "ffmpeg"))))
   (let* ((image (etaf-md-tests--fixture "wide-400x100.png"))
          (anim (etaf-md-tests--fixture "anim.gif"))
          (video (etaf-md-tests--fixture "clip.mp4"))
@@ -2502,6 +2506,7 @@ and a single-track list stacks its columns one per row."
 All three cards remain side by side on one row at the same column width as the
 text-only control, every word of the paragraph appears intact wrapped across
 multiple lines inside the card width, and the image frame stays inside the card."
+  (skip-unless (or (executable-find "chafa") (executable-find "ffmpeg")))
   (let* ((fixture (etaf-md-tests--fixture "wide-400x100.png"))
          (body "video as sharp image frames with sound, subtitles and a queue that keeps playing")
          (doc (format (concat ":::columns {columns=\"3\" min-width=\"22ch\" divider=false}\n"
@@ -2553,6 +2558,7 @@ multiple lines inside the card width, and the image frame stays inside the card.
 A compact declared icon backed by a much larger image renders small and
 left-aligned without a blank caption row, and a single-axis `width' scales
 proportionally below the unsized width."
+  (skip-unless (or (executable-find "chafa") (executable-find "ffmpeg")))
   (let* ((fixture (etaf-md-tests--fixture "wide-400x100.png"))
          (measure
           (lambda (doc)
@@ -3092,6 +3098,7 @@ proportionally below the unsized width."
 
 (ert-deftest etaf-md-tests-file-url-media-resolves-as-local ()
   "A `file://' image URL resolves as a local file rather than a remote URL."
+  (skip-unless (or (executable-find "chafa") (executable-find "ffmpeg")))
   (let* ((img (etaf-md-tests--fixture "wide-400x100.png"))
          (file-url (concat "file://" img))
          (seen nil)
@@ -3109,55 +3116,56 @@ proportionally below the unsized width."
 
 (ert-deftest etaf-md-tests-preview-splits-nondestructively-and-goto-source-returns ()
   "`etaf-md-preview' preserves unrelated windows, enables follow and supports `etaf-md-goto-source'."
-  (let* ((file (make-temp-file "etaf-md-split-" nil ".md"))
-         (side-buf (generate-new-buffer " *etaf-md-unrelated*"))
-         source preview)
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "# Split Demo\n\n")
-            (dotimes (i 25)
-              (insert (format "第 %d 段：双栏同步与反向跳回测试内容。\n\n" i))))
-          (setq source (find-file-noselect file))
-          (delete-other-windows)
-          (let* ((win-side (selected-window))
-                 (win-src (split-window-below)))
-            (set-window-buffer win-side side-buf)
-            (set-window-buffer win-src source)
-            (select-window win-src)
-            (with-current-buffer source
-              (goto-char (point-min))
-              (search-forward "第 12 段")
-              (setq preview (etaf-md-preview)))
-            (should (buffer-live-p preview))
-            ;; All 3 windows exist: unrelated pane was NOT deleted.
-            (should (= 3 (length (window-list))))
-            (should (window-live-p win-side))
-            (should (eq (selected-window) win-src))
-            ;; Reverse jump from preview lands on the matching source line.
-            (let ((win-prev (get-buffer-window preview)))
-              (should (window-live-p win-prev))
-              (select-window win-prev)
-              (goto-char (point-min))
-              (should (search-forward "第 18 段" nil t))
-              (goto-char (match-beginning 0))
-              (let ((pos (etaf-md-goto-source)))
-                (should (integerp pos))
-                (should (eq (current-buffer) source))
-                (should (string-match-p
-                         "第 18 段"
-                         (buffer-substring-no-properties
-                          (line-beginning-position) (line-end-position)))))
-              ;; Closing the preview removes only the preview split, keeping both original windows.
-              (select-window win-prev)
-              (etaf-md-close)
-              (should (= 2 (length (window-list))))
+  (save-window-excursion
+    (let* ((file (make-temp-file "etaf-md-split-" nil ".md"))
+           (side-buf (generate-new-buffer " *etaf-md-unrelated*"))
+           source preview)
+      (unwind-protect
+          (progn
+            (with-temp-file file
+              (insert "# Split Demo\n\n")
+              (dotimes (i 25)
+                (insert (format "第 %d 段：双栏同步与反向跳回测试内容。\n\n" i))))
+            (setq source (find-file-noselect file))
+            (delete-other-windows)
+            (let* ((win-side (selected-window))
+                   (win-src (split-window-below)))
+              (set-window-buffer win-side side-buf)
+              (set-window-buffer win-src source)
+              (select-window win-src)
+              (with-current-buffer source
+                (goto-char (point-min))
+                (search-forward "第 12 段")
+                (setq preview (etaf-md-preview)))
+              (should (buffer-live-p preview))
+              ;; All 3 windows exist: unrelated pane was NOT deleted.
+              (should (= 3 (length (window-list))))
               (should (window-live-p win-side))
-              (should (window-live-p win-src)))))
-      (when (buffer-live-p preview) (kill-buffer preview))
-      (when (buffer-live-p source) (kill-buffer source))
-      (when (buffer-live-p side-buf) (kill-buffer side-buf))
-      (delete-file file))))
+              (should (eq (selected-window) win-src))
+              ;; Reverse jump from preview lands on the matching source line.
+              (let ((win-prev (get-buffer-window preview)))
+                (should (window-live-p win-prev))
+                (select-window win-prev)
+                (goto-char (point-min))
+                (should (search-forward "第 18 段" nil t))
+                (goto-char (match-beginning 0))
+                (let ((pos (etaf-md-goto-source)))
+                  (should (integerp pos))
+                  (should (eq (current-buffer) source))
+                  (should (string-match-p
+                           "第 18 段"
+                           (buffer-substring-no-properties
+                            (line-beginning-position) (line-end-position)))))
+                ;; Closing the preview removes only the preview split, keeping both original windows.
+                (select-window win-prev)
+                (etaf-md-close)
+                (should (= 2 (length (window-list))))
+                (should (window-live-p win-side))
+                (should (window-live-p win-src)))))
+        (when (buffer-live-p preview) (kill-buffer preview))
+        (when (buffer-live-p source) (kill-buffer source))
+        (when (buffer-live-p side-buf) (kill-buffer side-buf))
+        (delete-file file)))))
 
 (ert-deftest etaf-md-tests-theme-cycle-includes-auto-and-locate-pushes-mark ()
   "`etaf-md-cycle-theme' includes `auto', `etaf-md-locate' pushes mark and remote images respect toggle."
@@ -3413,6 +3421,7 @@ proportionally below the unsized width."
 
 (ert-deftest etaf-md-tests-toc-panel-link-preview-and-media-lightbox ()
   "Independent configurable TOC side window (`etaf-md-toggle-toc'), floating `K' peek dialog and media lightbox work cleanly."
+  (skip-unless (or (executable-find "chafa") (executable-find "ffmpeg")))
   (let* ((img (etaf-md-tests--fixture "wide-400x100.png"))
          (filler (mapconcat (lambda (i) (format "Paragraph filler line %d with enough text to scroll.\n" i))
                             (number-sequence 1 18) "\n"))
@@ -4644,11 +4653,17 @@ middle, end and `C-s' cursor positions."
                        ;; Simulate kqueue/inotify immediately reusing FD 25.
                        25))
                     ((symbol-function 'file-notify-rm-watch)
-                     (lambda (_desc) nil)))
+                     (lambda (desc)
+                       ;; Linux `filenotify.el' dispatches `stopped' synchronously
+                       ;; inside `file-notify-rm-watch'; teardown must not re-arm.
+                       (when callbacks
+                         (funcall (car callbacks) (list desc 'stopped md)))
+                       nil)))
             (setq buf1 (etaf-md-open md))
             (should (= add-count 1))
             (let ((cb1 (car callbacks)))
               (with-current-buffer buf1 (etaf-md-close))
+              (should (= add-count 1))
               (setq buf2 (etaf-md-open md))
               (should (= add-count 2))
               (let ((cb2 (car callbacks)))
@@ -4708,6 +4723,7 @@ middle, end and `C-s' cursor positions."
          (md (expand-file-name "video-links.md" dir))
          (video (expand-file-name "clip.mp4" dir))
          (real-process (symbol-function 'call-process))
+         (real-find (symbol-function 'executable-find))
          (prev-buf nil)
          (find-file-targets nil)
          (desktop-targets nil))
@@ -4725,6 +4741,11 @@ middle, end and `C-s' cursor positions."
                        (lambda (filename &rest _)
                          (push filename find-file-targets)
                          nil))
+                      ((symbol-function 'executable-find)
+                       (lambda (program &optional remote)
+                         (if (member program '("open" "xdg-open"))
+                             (concat "/usr/bin/" program)
+                           (funcall real-find program remote))))
                       ((symbol-function 'call-process)
                        (lambda (program &rest args)
                          (if (member program '("open" "xdg-open"))

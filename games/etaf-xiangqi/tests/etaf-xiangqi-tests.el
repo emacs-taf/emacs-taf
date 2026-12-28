@@ -26,10 +26,18 @@
   "Dispose the application SESSION and its buffer."
   (when session (etaf-xiangqi-close session)))
 
+(defun etaf-xiangqi-test--require-openspiel ()
+  "Skip the current test when the OpenSpiel runtime is not installed."
+  (unless (and (stringp etaf-gamekit-openspiel-python-program)
+               (or (file-executable-p etaf-gamekit-openspiel-python-program)
+                   (and (executable-find etaf-gamekit-openspiel-python-program) t)))
+    (ert-skip "OpenSpiel runtime is not installed")))
+
 (defun etaf-xiangqi-test--start (seed &optional opponent level)
   "Start an independent match with integer SEED, OPPONENT and LEVEL.
 The application reads both variables when the view mounts, which happens
 inside `etaf-gamekit-start'."
+  (etaf-xiangqi-test--require-openspiel)
   (let ((etaf-xiangqi-opponent (or opponent etaf-xiangqi-opponent))
         (etaf-xiangqi-level (or level etaf-xiangqi-level)))
     (let* ((session (etaf-gamekit-start etaf-xiangqi-game :options (list :seed seed)))
@@ -134,6 +142,7 @@ inside `etaf-gamekit-start'."
 
 (ert-deftest etaf-xiangqi-dialog-and-escape-dismiss-one-layer ()
   "All help entries share a read-only modal; Escape closes it before clearing selection."
+  (etaf-xiangqi-test--require-openspiel)
   (save-window-excursion
     (let* ((etaf-xiangqi-opponent 'hot-seat)
            (session (etaf-xiangqi-open 11)))
@@ -184,6 +193,7 @@ inside `etaf-gamekit-start'."
 
 (ert-deftest etaf-xiangqi-help-survives-the-computer-reply ()
   "Computer search and paced presentation continue beneath help without stealing focus."
+  (etaf-xiangqi-test--require-openspiel)
   (save-window-excursion
     (let* ((etaf-xiangqi-opponent 'computer-black)
            (etaf-xiangqi-level 'easy)
@@ -458,6 +468,7 @@ inside `etaf-gamekit-start'."
 
 (ert-deftest etaf-xiangqi-slow-search-does-not-add-a-second-delay ()
   "A search longer than the reading interval lands immediately in a terminal."
+  (etaf-xiangqi-test--require-openspiel)
   (let* ((etaf-xiangqi-opponent 'computer-red) (etaf-xiangqi-level 'hard)
          (session (etaf-gamekit-start etaf-xiangqi-game :options '(:seed 11)))
          (runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session))))
@@ -504,6 +515,7 @@ inside `etaf-gamekit-start'."
 
 (ert-deftest etaf-xiangqi-hosted-session-renders-in-its-host ()
   "A session prepared for a host mounts nothing itself and repaints there."
+  (etaf-xiangqi-test--require-openspiel)
   (let* ((session (etaf-xiangqi-create 11))
          (host (generate-new-buffer " *xiangqi host*")))
     (unwind-protect

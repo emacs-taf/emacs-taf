@@ -1077,6 +1077,7 @@ instead of deleting the target it just found."
 
 (ert-deftest etaf-youtube-watch-view-mounts-with-workbench-region ()
   "Opening a video renders the cinema watch view and exposes the comments region."
+  (skip-unless (executable-find "ffmpeg"))
   (etaf-youtube-tests--with-app app fixtures log
     (etaf-youtube-open-video app "v1")
     (should (etaf-youtube-tests--wait
@@ -1227,6 +1228,7 @@ instead of deleting the target it just found."
 
 (ert-deftest etaf-youtube-watch-fullscreen-modes-and-shared-cinema-deck ()
   "Watch View supports two-tier Pure Fullscreen sharing the aligned cinema deck."
+  (skip-unless (executable-find "ffmpeg"))
   (etaf-youtube-tests--with-app app fixtures log
     (let ((buffer (generate-new-buffer " *etaf-youtube-fullscreen*")))
       (unwind-protect
