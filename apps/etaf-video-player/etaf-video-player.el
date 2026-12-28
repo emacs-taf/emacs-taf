@@ -440,9 +440,14 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :feature 'etaf-video-player
     :open 'etaf-video-player-open
     :doctor 'etaf-video-player-doctor
-    :file-extensions (delete-dups
-                      (append (copy-sequence etaf-video-player-media-extensions)
-                              '("m3u" "m3u8")))
+    :file-extensions (if (boundp 'etaf-video-player-media-extensions)
+                         (delete-dups
+                          (append (copy-sequence etaf-video-player-media-extensions)
+                                  '("m3u" "m3u8")))
+                       '("mp4" "mkv" "webm" "mov" "avi" "m4v" "flv" "ts"
+                         "mpg" "mpeg" "wmv" "ogv" "3gp"
+                         "mp3" "flac" "m4a" "wav" "ogg" "opus" "aac"
+                         "wma" "m4b" "aiff" "m3u" "m3u8"))
     :hosts '(buffer)))
 
 (provide 'etaf-video-player)
