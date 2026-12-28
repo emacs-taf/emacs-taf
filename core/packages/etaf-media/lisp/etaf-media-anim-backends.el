@@ -123,9 +123,14 @@
 
 (defun etaf-animated-image--finish-disk-extract (proc dir tmp-dir)
   "Finalize async ffmpeg extraction PROC from TMP-DIR into DIR."
-  (let ((cbs (gethash dir etaf-animated-image--extract-pending))
+  (remhash dir etaf-animated-image--extract-procs)
+  (let ((waiters (gethash dir etaf-animated-image--extract-pending))
         (n 0))
     (remhash dir etaf-animated-image--extract-pending)
+    (dolist (w waiters)
+      (when (and (consp w) (etaf-animated-image--instance-p (car w))
+                 (equal (etaf-animated-image--instance-extract-dir (car w)) dir))
+        (setf (etaf-animated-image--instance-extract-dir (car w)) nil)))
     (when (and (eq (process-status proc) 'exit)
                (zerop (process-exit-status proc))
                (file-directory-p tmp-dir))
@@ -142,48 +147,92 @@
     (when (file-directory-p tmp-dir)
       (condition-case _err (delete-directory tmp-dir t) (file-error nil)))
     (when (> n 0)
-      (dolist (cb (nreverse cbs))
-        (when (functionp cb) (funcall cb n))))))
+      (dolist (w (nreverse waiters))
+        (when (functionp (cdr w)) (funcall (cdr w) n)))))
+  (etaf-animated-image--pump-extract-queue))
 
-(defun etaf-animated-image--spawn-disk-extract (ffmpeg path plan token apply-ready)
-  "Launch or join an async ffmpeg PNG extraction for PATH and PLAN."
+(defun etaf-animated-image--launch-extract-job (job)
+  "Start ffmpeg process for queued extraction JOB."
+  (let* ((dir (plist-get job :dir))
+         (vf (plist-get job :vf))
+         (ffmpeg (plist-get job :ffmpeg))
+         (path (plist-get job :path))
+         (token (plist-get job :token))
+         (root (etaf-animated-image--cache-root))
+         (tmp-dir (concat dir ".part-" (number-to-string (emacs-pid))
+                          "-" (number-to-string token))))
+    (unless (file-directory-p root)
+      (condition-case _err (make-directory root t) (file-error nil)))
+    (etaf-animated-image--prune-disk-cache)
+    (when (file-directory-p tmp-dir)
+      (condition-case _err (delete-directory tmp-dir t) (file-error nil)))
+    (condition-case _err (make-directory tmp-dir t) (file-error nil))
+    (if (not (file-directory-p tmp-dir))
+        (remhash dir etaf-animated-image--extract-pending)
+      (let* ((pattern (expand-file-name "f%05d.png" tmp-dir))
+             (cmd (append (list ffmpeg "-y" "-hide_banner" "-loglevel" "error"
+                                "-i" path "-fps_mode" "passthrough")
+                          (when vf (list "-vf" vf))
+                          (list "-compression_level" "1" pattern))))
+        (condition-case _err
+            (let ((proc (make-process
+                         :name "etaf-anim-decode" :command cmd
+                         :buffer nil :connection-type 'pipe :noquery t
+                         :sentinel (lambda (p _ev)
+                                     (when (memq (process-status p) '(exit signal))
+                                       (etaf-animated-image--finish-disk-extract
+                                        p dir tmp-dir))))))
+              (puthash dir (cons proc tmp-dir) etaf-animated-image--extract-procs))
+          (file-error
+           (remhash dir etaf-animated-image--extract-pending)
+           (when (file-directory-p tmp-dir)
+             (condition-case _e2 (delete-directory tmp-dir t) (file-error nil)))))))))
+
+(defun etaf-animated-image--pump-extract-queue ()
+  "Launch queued ffmpeg extractions up to the concurrency cap."
+  (while (and etaf-animated-image--extract-queue
+              (< (hash-table-count etaf-animated-image--extract-procs)
+                 etaf-animated-image--extract-max-concurrent))
+    (let* ((job (pop etaf-animated-image--extract-queue))
+           (dir (plist-get job :dir)))
+      (when (and (gethash dir etaf-animated-image--extract-pending)
+                 (not (gethash dir etaf-animated-image--extract-procs)))
+        (etaf-animated-image--launch-extract-job job)))))
+
+(defun etaf-animated-image--cancel-disk-extract (instance)
+  "Detach INSTANCE from in-flight disk extraction; kill ffmpeg if unawaited."
+  (when-let* ((dir (etaf-animated-image--instance-extract-dir instance)))
+    (setf (etaf-animated-image--instance-extract-dir instance) nil)
+    (let ((rest (cl-remove-if (lambda (w) (eq (car w) instance))
+                              (gethash dir etaf-animated-image--extract-pending))))
+      (if rest
+          (puthash dir rest etaf-animated-image--extract-pending)
+        (remhash dir etaf-animated-image--extract-pending)
+        (setq etaf-animated-image--extract-queue
+              (cl-remove-if (lambda (job) (equal (plist-get job :dir) dir))
+                            etaf-animated-image--extract-queue))
+        (when-let* ((entry (gethash dir etaf-animated-image--extract-procs)))
+          (let ((proc (car entry)))
+            (when (process-live-p proc)
+              (delete-process proc))))))))
+
+(defun etaf-animated-image--spawn-disk-extract (instance ffmpeg path plan token apply-ready)
+  "Launch, queue, or join an async ffmpeg PNG extraction for INSTANCE."
+  (etaf-animated-image--cancel-disk-extract instance)
   (let* ((dir (plist-get plan :dir))
-         (vf (plist-get plan :vf))
          (existing (gethash dir etaf-animated-image--extract-pending)))
+    (setf (etaf-animated-image--instance-extract-dir instance) dir)
     (if existing
-        (puthash dir (cons apply-ready existing) etaf-animated-image--extract-pending)
-      (let ((root (etaf-animated-image--cache-root)))
-        (unless (file-directory-p root)
-          (condition-case _err (make-directory root t) (file-error nil)))
-        (etaf-animated-image--prune-disk-cache)
-        (let ((tmp-dir (concat dir ".part-" (number-to-string (emacs-pid))
-                               "-" (number-to-string token))))
-          (when (file-directory-p tmp-dir)
-            (condition-case _err (delete-directory tmp-dir t) (file-error nil)))
-          (condition-case _err (make-directory tmp-dir t) (file-error nil))
-          (when (file-directory-p tmp-dir)
-            (puthash dir (list apply-ready) etaf-animated-image--extract-pending)
-            (let* ((pattern (expand-file-name "f%05d.png" tmp-dir))
-                   (cmd (append (list ffmpeg "-y" "-hide_banner" "-loglevel" "error"
-                                      "-i" path "-fps_mode" "passthrough")
-                                (when vf (list "-vf" vf))
-                                (list "-compression_level" "1" pattern))))
-              (condition-case _err
-                  (make-process
-                   :name "etaf-anim-decode"
-                   :command cmd
-                   :buffer nil
-                   :connection-type 'pipe
-                   :noquery t
-                   :sentinel (lambda (proc _ev)
-                               (when (memq (process-status proc) '(exit signal))
-                                 (etaf-animated-image--finish-disk-extract
-                                  proc dir tmp-dir))))
-                (file-error
-                 (remhash dir etaf-animated-image--extract-pending)
-                 (when (file-directory-p tmp-dir)
-                   (condition-case _e2 (delete-directory tmp-dir t)
-                     (file-error nil))))))))))))
+        (puthash dir (cons (cons instance apply-ready) existing)
+                 etaf-animated-image--extract-pending)
+      (puthash dir (list (cons instance apply-ready))
+               etaf-animated-image--extract-pending)
+      (setq etaf-animated-image--extract-queue
+            (nconc etaf-animated-image--extract-queue
+                   (list (list :ffmpeg ffmpeg :path path
+                               :vf (plist-get plan :vf)
+                               :token token :dir dir))))
+      (etaf-animated-image--pump-extract-queue))))
 
 (defun etaf-animated-image--start-disk-extract (instance)
   "Ensure HiDPI-sharp PNG frames exist on disk for INSTANCE asynchronously."
@@ -201,7 +250,7 @@
         (if-let* ((cached-count (etaf-animated-image--read-ready-count dir)))
             (funcall apply-ready cached-count)
           (etaf-animated-image--spawn-disk-extract
-           ffmpeg path plan token apply-ready))))))
+           instance ffmpeg path plan token apply-ready))))))
 
 ;;;; Tier 0: Hardware-accelerated native GPU surface
 
@@ -265,6 +314,9 @@
 (defun etaf-animated-image--gpu-destroy (instance)
   "Destroy INSTANCE's `egfx' GPU surface, timer and temporary snapshot."
   (etaf-animated-image--gpu-stop-timer instance)
+  (dolist (tm (etaf-animated-image--instance-gpu-start-timers instance))
+    (when (timerp tm) (cancel-timer tm)))
+  (setf (etaf-animated-image--instance-gpu-start-timers instance) nil)
   (etaf-animated-image--gpu-clear-snapshot instance)
   (if-let* ((gpu (etaf-animated-image--instance-gpu-handle instance)))
       (progn
@@ -557,12 +609,17 @@
       (etaf-video-mpv--native-command ctx (list "loadfile" path "replace"))
       (etaf-animated-image--gpu-sync instance)
       (dolist (delay '(0.04 0.16))
-        (run-at-time delay nil
-                     (lambda (inst g)
-                       (when (eq (etaf-animated-image--instance-gpu-handle inst) g)
-                         (etaf-animated-image--gpu-sync inst)
-                         (etaf-video-mpv--gpu-redraw g)))
-                     instance gpu))
+        (let (tm)
+          (setq tm
+                (run-at-time delay nil
+                             (lambda (inst g)
+                               (setf (etaf-animated-image--instance-gpu-start-timers inst)
+                                     (delq tm (etaf-animated-image--instance-gpu-start-timers inst)))
+                               (when (eq (etaf-animated-image--instance-gpu-handle inst) g)
+                                 (etaf-animated-image--gpu-sync inst)
+                                 (etaf-video-mpv--gpu-redraw g)))
+                             instance gpu))
+          (push tm (etaf-animated-image--instance-gpu-start-timers instance))))
       t)))
 
 ;;;; Tier 2: 12-slot libmpv TIFF ring
@@ -594,10 +651,9 @@
     (etaf-video-mpv--native-destroy ctx))
   (when-let* ((prefix (etaf-animated-image--instance-stream-prefix instance)))
     (setf (etaf-animated-image--instance-stream-prefix instance) nil)
-    (dotimes (slot etaf-animated-image--stream-ring-slots)
-      (let ((f (format "%s-%d.tif" prefix slot)))
-        (when (file-exists-p f)
-          (condition-case _err (delete-file f) (file-error nil))))))
+    (etaf-animated-image--delete-ring-prefix prefix)
+    (setq etaf-animated-image--active-stream-prefixes
+          (delete prefix etaf-animated-image--active-stream-prefixes)))
   (setf (etaf-animated-image--instance-stream-vis-paused instance) nil
         (etaf-animated-image--instance-stream-last-seq instance) nil
         (etaf-animated-image--instance-stream-exact-size-p instance) nil))
@@ -759,12 +815,16 @@
               (etaf-animated-image--instance-stream-vis-paused instance) nil
               (etaf-animated-image--instance-stream-last-seq instance) nil
               (etaf-animated-image--instance-data instance) nil)
+        (push prefix etaf-animated-image--active-stream-prefixes)
         (etaf-video-mpv--native-command ctx (list "loadfile" path "replace"))
-        (etaf-video-mpv--native-async-start
-         ctx prefix out-w (if vf-pad out-full-h out-h) 24)
-        (setf (etaf-animated-image--instance-stream-timer instance)
-              (run-at-time 0.03 nil #'etaf-animated-image--stream-tick instance))
-        t))))
+        (if (etaf-video-mpv--native-async-start
+             ctx prefix out-w (if vf-pad out-full-h out-h) 24)
+            (progn
+              (setf (etaf-animated-image--instance-stream-timer instance)
+                    (run-at-time 0.03 nil #'etaf-animated-image--stream-tick instance))
+              t)
+          (etaf-animated-image--stream-destroy instance)
+          nil)))))
 
 (provide 'etaf-media-anim-backends)
 ;;; etaf-media-anim-backends.el ends here

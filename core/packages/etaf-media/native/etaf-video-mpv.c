@@ -275,6 +275,7 @@ typedef struct {
 	uint8_t *out_buf;
 	size_t out_cap;
 	atomic_int async_active;
+	atomic_int async_worker_cleanup;
 	bool sync_inited;
 #ifdef _WIN32
 	HANDLE render_thread;
@@ -642,6 +643,7 @@ typedef struct {
 	int last_h;
 	bool has_frame;
 	atomic_int alive;
+	atomic_int dirty;
 } etaf_mpv_provider_state;
 
 static void
@@ -650,8 +652,30 @@ etaf_mpv_provider_on_update (void *cb_ctx)
 	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) cb_ctx;
 	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
 		return;
+	atomic_store_explicit(&st->dirty, 1, memory_order_release);
 	if (st->host && st->host->request_redraw && st->surf)
 		st->host->request_redraw(st->surf);
+}
+
+static void
+etaf_mpv_provider_resize (void *user, int phys_w, int phys_h, double scale)
+{
+	(void) phys_w;
+	(void) phys_h;
+	(void) scale;
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
+	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
+		return;
+	atomic_store_explicit(&st->dirty, 1, memory_order_release);
+}
+
+static bool
+etaf_mpv_provider_needs_redraw (void *user)
+{
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
+	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
+		return false;
+	return atomic_load_explicit(&st->dirty, memory_order_acquire) != 0;
 }
 
 static bool
@@ -699,6 +723,7 @@ etaf_mpv_provider_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 	st->surf = surf;
 	st->host = host;
 	atomic_init(&st->alive, 1);
+	atomic_init(&st->dirty, 1);
 
 #ifdef __APPLE__
 	/* Zero-copy VideoToolbox -> IOSurface -> Metal GPU path on macOS:
@@ -767,6 +792,8 @@ etaf_mpv_provider_render (void *user, int phys_w, int phys_h, bool visible)
 	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
 		return false;
 
+	atomic_store_explicit(&st->dirty, 0, memory_order_release);
+
 #ifdef __APPLE__
 	if (st->macos_gpu) {
 		bool swapped = false;
@@ -822,8 +849,16 @@ etaf_mpv_provider_render (void *user, int phys_w, int phys_h, bool visible)
 			int rc = g_mpv.render_context_render(st->mpv_rc, rp);
 			ID3D11Texture2D_Release(backbuf);
 			if (rc >= 0) {
-				IDXGISwapChain1_Present(st->dxgi_sc, 0, 0);
+				HRESULT phr = IDXGISwapChain1_Present(st->dxgi_sc, 0, 0);
 				g_mpv.render_context_report_swap(st->mpv_rc);
+				if (phr == DXGI_ERROR_DEVICE_REMOVED
+				    || phr == DXGI_ERROR_DEVICE_RESET) {
+					st->d3d11_mode = false;
+					st->dxgi_sc = NULL;
+					return false;
+				}
+				if (FAILED(phr))
+					return false;
 				st->last_w = phys_w;
 				st->last_h = phys_h;
 				st->has_frame = true;
@@ -925,16 +960,29 @@ etaf_mpv_provider_destroy (void *user)
 }
 
 static const egfx_provider_vtable_t g_etaf_mpv_vtable = {
-	.abi_version = EGFX_ABI_VERSION,
-	.name        = "etaf-mpv",
-	.create      = etaf_mpv_provider_create,
-	.resize      = NULL,
-	.render      = etaf_mpv_provider_render,
-	.grab_rgba   = etaf_mpv_provider_grab_rgba,
-	.on_input    = NULL,
-	.destroy     = etaf_mpv_provider_destroy,
+	.abi_version  = EGFX_ABI_VERSION,
+	.name         = "etaf-mpv",
+	.create       = etaf_mpv_provider_create,
+	.resize       = etaf_mpv_provider_resize,
+	.render       = etaf_mpv_provider_render,
+	.grab_rgba    = etaf_mpv_provider_grab_rgba,
+	.on_input     = NULL,
+	.destroy      = etaf_mpv_provider_destroy,
+	.needs_redraw = etaf_mpv_provider_needs_redraw,
 };
 #endif /* ETAF_HAS_EGFX_ABI */
+
+static void
+etaf_mpv_unlink_ring_files (const char *prefix)
+{
+	if (!prefix || !prefix[0])
+		return;
+	for (int i = 0; i < ETAF_MPV_RING_SLOTS; i++) {
+		char path[560];
+		snprintf(path, sizeof path, "%s-%d.tif", prefix, i);
+		etaf_unlink(path);
+	}
+}
 
 static void
 etaf_mpv_teardown (etaf_mpv_ctx *ctx)
@@ -950,20 +998,25 @@ etaf_mpv_teardown (etaf_mpv_ctx *ctx)
 		ctx->async_stop = 1;
 		etaf_cv_signal(ctx);
 		etaf_mu_unlock(ctx);
+		bool joined = true;
 #ifdef _WIN32
 		if (ctx->render_thread) {
-			WaitForSingleObject(ctx->render_thread, 4000);
+			DWORD wr = WaitForSingleObject(ctx->render_thread, 4000);
 			CloseHandle(ctx->render_thread);
 			ctx->render_thread = NULL;
+			if (wr != WAIT_OBJECT_0) {
+				joined = false;
+				/* Worker thread still holds its own mpv_refs and struct_refs;
+				   defer ring-file cleanup and destruction until it exits. */
+				atomic_store_explicit(&ctx->async_worker_cleanup, 1,
+				                      memory_order_release);
+			}
 		}
 #else
 		pthread_join(ctx->render_thread, NULL);
 #endif
-		for (int i = 0; i < ETAF_MPV_RING_SLOTS; i++) {
-			char path[560];
-			snprintf(path, sizeof path, "%s-%d.tif", ctx->async_prefix, i);
-			etaf_unlink(path);
-		}
+		if (joined)
+			etaf_mpv_unlink_ring_files(ctx->async_prefix);
 	}
 #ifdef ETAF_HAS_EGFX_ABI
 	if (etaf_mpv_pending_cancel(ctx)) {
@@ -1300,6 +1353,7 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	atomic_init(&ctx->mpv_refs, 1);
 	atomic_init(&ctx->struct_refs, 1);
 	atomic_init(&ctx->async_active, 0);
+	atomic_init(&ctx->async_worker_cleanup, 0);
 
 	etaf_mpv_render_param params[] = {
 		{ ETAF_MPV_RP_API_TYPE, (void *) "sw" },
@@ -1386,6 +1440,7 @@ f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	atomic_init(&ctx->mpv_refs, 1);
 	atomic_init(&ctx->struct_refs, 1);
 	atomic_init(&ctx->async_active, 0);
+	atomic_init(&ctx->async_worker_cleanup, 0);
 
 	uint64_t token = etaf_mpv_pending_insert(ctx);
 	if (token == 0) {
@@ -1819,12 +1874,14 @@ f_render_ppm (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
-	int width = (int) env->extract_integer(env, args[1]);
+	intmax_t req_w = env->extract_integer(env, args[1]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	int height = (int) env->extract_integer(env, args[2]);
+	intmax_t req_h = env->extract_integer(env, args[2]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
+	if (req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192)
 		return Qnil;
+	int width = (int) req_w;
+	int height = (int) req_h;
 
 	etaf_sw_lock(ctx);
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
@@ -1977,12 +2034,14 @@ f_render_tiff (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
-	int width = (int) env->extract_integer(env, args[1]);
+	intmax_t req_w = env->extract_integer(env, args[1]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	int height = (int) env->extract_integer(env, args[2]);
+	intmax_t req_h = env->extract_integer(env, args[2]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
+	if (req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192)
 		return Qnil;
+	int width = (int) req_w;
+	int height = (int) req_h;
 
 	etaf_sw_lock(ctx);
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
@@ -2049,20 +2108,22 @@ f_render_tiff_file (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *da
 		free(path);
 		return NULL;
 	}
-	int width = (int) env->extract_integer(env, args[2]);
+	intmax_t req_w = env->extract_integer(env, args[2]);
 	if (etaf_env_exit_p(env)) {
 		free(path);
 		return NULL;
 	}
-	int height = (int) env->extract_integer(env, args[3]);
+	intmax_t req_h = env->extract_integer(env, args[3]);
 	if (etaf_env_exit_p(env)) {
 		free(path);
 		return NULL;
 	}
-	if (!path || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+	if (!path || req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192) {
 		free(path);
 		return Qnil;
 	}
+	int width = (int) req_w;
+	int height = (int) req_h;
 	bool ok = false;
 	etaf_sw_lock(ctx);
 	if (!atomic_load_explicit(&ctx->async_active, memory_order_acquire)
@@ -2187,6 +2248,10 @@ etaf_mpv_render_worker_body (etaf_mpv_ctx *ctx)
 			etaf_mu_unlock(ctx);
 		}
 	}
+	if (atomic_load_explicit(&ctx->async_worker_cleanup, memory_order_acquire))
+		etaf_mpv_unlink_ring_files(ctx->async_prefix);
+	etaf_mpv_drop_mpv_ref(ctx);
+	etaf_mpv_drop_struct_ref(ctx);
 }
 
 #ifdef _WIN32
@@ -2222,17 +2287,17 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		free(prefix);
 		return NULL;
 	}
-	int width = (int) env->extract_integer(env, args[2]);
+	intmax_t req_w = env->extract_integer(env, args[2]);
 	if (etaf_env_exit_p(env)) {
 		free(prefix);
 		return NULL;
 	}
-	int height = (int) env->extract_integer(env, args[3]);
+	intmax_t req_h = env->extract_integer(env, args[3]);
 	if (etaf_env_exit_p(env)) {
 		free(prefix);
 		return NULL;
 	}
-	int max_fps = 0;
+	intmax_t req_fps = 0;
 	if (nargs >= 5) {
 		bool has_fps = env->is_not_nil(env, args[4]);
 		if (etaf_env_exit_p(env)) {
@@ -2240,7 +2305,7 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 			return NULL;
 		}
 		if (has_fps) {
-			max_fps = (int) env->extract_integer(env, args[4]);
+			req_fps = env->extract_integer(env, args[4]);
 			if (etaf_env_exit_p(env)) {
 				free(prefix);
 				return NULL;
@@ -2248,10 +2313,13 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		}
 	}
 	if (!prefix || strlen(prefix) >= sizeof ctx->async_prefix - 16
-	    || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+	    || req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192) {
 		free(prefix);
 		return Qnil;
 	}
+	int width = (int) req_w;
+	int height = (int) req_h;
+	int max_fps = (req_fps > 0 && req_fps <= 120) ? (int) req_fps : 0;
 
 	etaf_sw_lock(ctx);
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)) {
@@ -2276,19 +2344,26 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	ctx->async_min_interval_ns = (max_fps > 0 && max_fps <= 120)
 		? (1000000000LL / (int64_t) max_fps) : 0;
 	ctx->async_last_render_ns = 0;
+	atomic_store_explicit(&ctx->async_worker_cleanup, 0, memory_order_release);
 	atomic_store_explicit(&ctx->async_active, 1, memory_order_release);
 	etaf_mu_unlock(ctx);
+	atomic_fetch_add_explicit(&ctx->mpv_refs, 1, memory_order_relaxed);
+	atomic_fetch_add_explicit(&ctx->struct_refs, 1, memory_order_relaxed);
 #ifdef _WIN32
 	ctx->render_thread = CreateThread(NULL, 0, etaf_mpv_render_worker_win32, ctx, 0, NULL);
 	if (!ctx->render_thread) {
 		atomic_store_explicit(&ctx->async_active, 0, memory_order_release);
 		etaf_sw_unlock(ctx);
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 		return Qnil;
 	}
 #else
 	if (pthread_create(&ctx->render_thread, NULL, etaf_mpv_render_worker, ctx) != 0) {
 		atomic_store_explicit(&ctx->async_active, 0, memory_order_release);
 		etaf_sw_unlock(ctx);
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 		return Qnil;
 	}
 #endif
@@ -2306,12 +2381,14 @@ f_async_resize (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
-	int width = (int) env->extract_integer(env, args[1]);
+	intmax_t req_w = env->extract_integer(env, args[1]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	int height = (int) env->extract_integer(env, args[2]);
+	intmax_t req_h = env->extract_integer(env, args[2]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
+	if (req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192)
 		return Qnil;
+	int width = (int) req_w;
+	int height = (int) req_h;
 	etaf_mu_lock(ctx);
 	ctx->async_w = width;
 	ctx->async_h = height;
@@ -2360,6 +2437,95 @@ f_async_take (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	return env->funcall(env, Flist, 3, out);
 }
 
+#ifdef ETAF_EMACS_HAS_CANVAS
+static bool
+etaf_canvas_get_dims (emacs_env *env, emacs_value canvas, int *out_w, int *out_h)
+{
+#  ifdef ETAF_EMACS_HAS_CANVAS_DIMS
+	intmax_t cw = env->canvas_width(env, canvas);
+	ETAF_RET_ON_EXIT(env, false);
+	intmax_t ch = env->canvas_height(env, canvas);
+	ETAF_RET_ON_EXIT(env, false);
+	if (cw <= 0 || ch <= 0 || cw > 8192 || ch > 8192)
+		return false;
+	*out_w = (int) cw;
+	*out_h = (int) ch;
+	return true;
+#  else
+	emacs_value Ffboundp = etaf_intern(env, "fboundp");
+	ETAF_RET_ON_EXIT(env, false);
+	emacs_value Fcw = etaf_intern(env, "canvas-width");
+	ETAF_RET_ON_EXIT(env, false);
+	emacs_value Fch = etaf_intern(env, "canvas-height");
+	ETAF_RET_ON_EXIT(env, false);
+	emacs_value v_has_cw = env->funcall(env, Ffboundp, 1, &Fcw);
+	ETAF_RET_ON_EXIT(env, false);
+	bool has_cw = env->is_not_nil(env, v_has_cw);
+	ETAF_RET_ON_EXIT(env, false);
+	emacs_value v_has_ch = env->funcall(env, Ffboundp, 1, &Fch);
+	ETAF_RET_ON_EXIT(env, false);
+	bool has_ch = env->is_not_nil(env, v_has_ch);
+	ETAF_RET_ON_EXIT(env, false);
+	if (has_cw && has_ch) {
+		emacs_value vw = env->funcall(env, Fcw, 1, &canvas);
+		ETAF_RET_ON_EXIT(env, false);
+		emacs_value vh = env->funcall(env, Fch, 1, &canvas);
+		ETAF_RET_ON_EXIT(env, false);
+		intmax_t cw = env->extract_integer(env, vw);
+		ETAF_RET_ON_EXIT(env, false);
+		intmax_t ch = env->extract_integer(env, vh);
+		ETAF_RET_ON_EXIT(env, false);
+		if (cw <= 0 || ch <= 0 || cw > 8192 || ch > 8192)
+			return false;
+		*out_w = (int) cw;
+		*out_h = (int) ch;
+		return true;
+	}
+	emacs_value Fcs = etaf_intern(env, "canvas-size");
+	ETAF_RET_ON_EXIT(env, false);
+	emacs_value v_has_cs = env->funcall(env, Ffboundp, 1, &Fcs);
+	ETAF_RET_ON_EXIT(env, false);
+	bool has_cs = env->is_not_nil(env, v_has_cs);
+	ETAF_RET_ON_EXIT(env, false);
+	if (has_cs) {
+		emacs_value sz = env->funcall(env, Fcs, 1, &canvas);
+		ETAF_RET_ON_EXIT(env, false);
+		emacs_value Fconsp = etaf_intern(env, "consp");
+		ETAF_RET_ON_EXIT(env, false);
+		emacs_value v_is_cons = env->funcall(env, Fconsp, 1, &sz);
+		ETAF_RET_ON_EXIT(env, false);
+		if (env->is_not_nil(env, v_is_cons)) {
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value Fcar = etaf_intern(env, "car");
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value Fcdr = etaf_intern(env, "cdr");
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value vw = env->funcall(env, Fcar, 1, &sz);
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value tail = env->funcall(env, Fcdr, 1, &sz);
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value v_tail_cons = env->funcall(env, Fconsp, 1, &tail);
+			ETAF_RET_ON_EXIT(env, false);
+			emacs_value vh = env->is_not_nil(env, v_tail_cons)
+				? env->funcall(env, Fcar, 1, &tail)
+				: tail;
+			ETAF_RET_ON_EXIT(env, false);
+			intmax_t cw = env->extract_integer(env, vw);
+			ETAF_RET_ON_EXIT(env, false);
+			intmax_t ch = env->extract_integer(env, vh);
+			ETAF_RET_ON_EXIT(env, false);
+			if (cw <= 0 || ch <= 0 || cw > 8192 || ch > 8192)
+				return false;
+			*out_w = (int) cw;
+			*out_h = (int) ch;
+			return true;
+		}
+	}
+	return false;
+#  endif
+}
+#endif
+
 static emacs_value
 f_render_canvas (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
@@ -2373,13 +2539,23 @@ f_render_canvas (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
-	int width = (int) env->extract_integer(env, args[2]);
+	intmax_t req_w = env->extract_integer(env, args[2]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	int height = (int) env->extract_integer(env, args[3]);
+	intmax_t req_h = env->extract_integer(env, args[3]);
 	ETAF_RET_ON_EXIT(env, NULL);
+	if (req_w <= 0 || req_h <= 0 || req_w > 8192 || req_h > 8192)
+		return Qnil;
+	int canvas_w = 0;
+	int canvas_h = 0;
+	if (!etaf_canvas_get_dims(env, args[1], &canvas_w, &canvas_h))
+		return etaf_env_exit_p(env) ? NULL : Qnil;
+	if (req_w > canvas_w || req_h > canvas_h)
+		return Qnil;
+	int width = (int) req_w;
+	int height = (int) req_h;
 	uint32_t *pixels = env->canvas_data(env, args[1]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	if (!pixels || width <= 0 || height <= 0 || width > 8192 || height > 8192)
+	if (!pixels)
 		return Qnil;
 	etaf_sw_lock(ctx);
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
@@ -2395,7 +2571,7 @@ f_render_canvas (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	}
 	for (int y = 0; y < height; y++) {
 		const uint32_t *src = (const uint32_t *) (ctx->sw_buf + (size_t) y * stride);
-		uint32_t *dst = pixels + (size_t) y * (size_t) width;
+		uint32_t *dst = pixels + (size_t) y * (size_t) canvas_w;
 		for (int x = 0; x < width; x++)
 			dst[x] = src[x] | 0xFF000000u;
 	}
@@ -2419,16 +2595,18 @@ f_render_raw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
-	int width = (int) env->extract_integer(env, args[1]);
+	intmax_t req_w = env->extract_integer(env, args[1]);
 	ETAF_RET_ON_EXIT(env, NULL);
-	int height = (int) env->extract_integer(env, args[2]);
+	intmax_t req_h = env->extract_integer(env, args[2]);
 	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value Qgray = etaf_intern(env, "gray");
 	ETAF_RET_ON_EXIT(env, NULL);
 	bool gray = env->eq(env, args[3], Qgray);
 	ETAF_RET_ON_EXIT(env, NULL);
-	if (width <= 0 || height <= 0 || width > 2048 || height > 2048)
+	if (req_w <= 0 || req_h <= 0 || req_w > 2048 || req_h > 2048)
 		return Qnil;
+	int width = (int) req_w;
+	int height = (int) req_h;
 
 	etaf_sw_lock(ctx);
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)

@@ -109,5 +109,20 @@
         (ignore-errors (set-window-buffer (frame-root-window (selected-frame)) orig-buf)))
       (etaf-portal-register-host 'pip-frame prev-host))))
 
+(ert-deftest etaf-pip-open-cleans-up-on-mount-failure ()
+  "`etaf-pip-open' cleans up its entry and buffer when mounting VIEW signals."
+  (let ((id 'etaf-pip-test-mount-fail))
+    (unwind-protect
+        (progn
+          (should-error
+           (etaf-pip-open
+            id (etaf-view (etaf-media-card :src "x" :kind 'bogus))
+            :title "Failing PiP")
+           :type 'etaf-component-call-error)
+          (should-not (etaf-pip-active-p id))
+          (should (null (etaf-pip-buffer id)))
+          (should-not (get-buffer (format "*PiP: %s*" id))))
+      (etaf-pip-close id))))
+
 (provide 'etaf-pip-tests)
 ;;; etaf-pip-tests.el ends here

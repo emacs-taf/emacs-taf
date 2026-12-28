@@ -76,5 +76,19 @@
       (when (buffer-live-p buf-a) (kill-buffer buf-a))
       (when (buffer-live-p buf-b) (kill-buffer buf-b)))))
 
+(ert-deftest etaf-fullscreen-buffer-kill-invokes-on-change ()
+  "Killing a fullscreen buffer invokes `:on-change' with nil."
+  (let ((events nil)
+        (buf (generate-new-buffer " *etaf-fs-kill-notify*")))
+    (unwind-protect
+        (progn
+          (should (eq 'window
+                      (etaf-fullscreen-enter
+                       'window buf
+                       :on-change (lambda (m) (push m events)))))
+          (kill-buffer buf)
+          (should (equal (nreverse events) '(window nil))))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
 (provide 'etaf-fullscreen-tests)
 ;;; etaf-fullscreen-tests.el ends here

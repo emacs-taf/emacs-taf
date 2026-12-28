@@ -1508,5 +1508,107 @@ overlay overwrites cells of its canvas."
       (setq subsurf t)
       (should (etaf-video-gpu-available-p)))))
 
+(ert-deftest etaf-video-tests-probe-video-only-index-and-slow-atempo-chain ()
+  "Video-only `index=0' stays silent, and `speed < 0.5' chains `atempo'."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((dir (make-temp-file "etaf-video-probe-atempo-" t))
+         (probe-script (expand-file-name "video-only-probe.sh" dir))
+         (ffplay-log (expand-file-name "ffplay.log" dir))
+         (name " *etaf-video-slow-atempo*")
+         (handle 'etaf-video-tests-slow-atempo))
+    (unwind-protect
+        (progn
+          (with-temp-file probe-script
+            (insert "#!/bin/sh\n"
+                    "printf 'codec_type=video\\nindex=0\\nwidth=320\\n"
+                    "height=180\\nr_frame_rate=24/1\\nduration=5.0\\n'\n"))
+          (set-file-modes probe-script #o755)
+          ;; Video-only file with index=0 must report :audio nil.
+          (let ((etaf-video-ffprobe-program probe-script))
+            (let ((info (etaf-video-source-info etaf-video-tests--input)))
+              (should-not (plist-get info :audio))
+              (should (= (plist-get info :width) 320))))
+          ;; Speed 0.25 must chain atempo=0.5,atempo=0.5 for ffplay.
+          (let* ((src (list :kind 'file :file etaf-video-tests--input
+                            :target etaf-video-tests--input
+                            :width 320 :height 180 :fps 25 :duration 2.0 :audio t))
+                 (etaf-video-engine 'ffmpeg)
+                 (etaf-video-ffmpeg-program etaf-video-tests--ffmpeg)
+                 (etaf-video-ffplay-program etaf-video-tests--ffplay)
+                 (process-environment
+                  (append (list (concat "FAKE_FFPLAY_LOG=" ffplay-log)
+                                "FAKE_FFMPEG_FRAMES=4"
+                                "FAKE_FFMPEG_INTERVAL=0.02")
+                          process-environment)))
+            (etaf-mount
+             (get-buffer-create name)
+             (etaf-view (etaf-video :src src :mode 'ascii :columns 8 :rows 2
+                                    :audio t :speed 0.25 :autoplay t
+                                    :handle handle))
+             '(:viewport-width 200 :viewport-height 10))
+            (should (etaf-video-tests--wait
+                     (lambda () (and (file-exists-p ffplay-log)
+                                     (> (file-attribute-size (file-attributes ffplay-log)) 0)))
+                     3))
+            (let ((logged (with-temp-buffer
+                            (insert-file-contents ffplay-log)
+                            (buffer-string))))
+              (should (string-search "atempo=0.5,atempo=0.5" logged)))))
+      (etaf-video-tests--cleanup name)
+      (delete-directory dir t))))
+
+(ert-deftest etaf-video-tests-mjpeg-exif-thumbnail-framing ()
+  "MJPEG marker framing skips EXIF APP1 thumbnails without truncating frames."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((dir (make-temp-file "etaf-video-mjpeg-exif-" t))
+         (exif-ffmpeg (expand-file-name "exif-mjpeg.py" dir))
+         (name " *etaf-video-exif-mjpeg*")
+         (handle 'etaf-video-tests-exif-mjpeg)
+         (src (list :kind 'file :file etaf-video-tests--input
+                    :target etaf-video-tests--input
+                    :width 16 :height 16 :fps 25 :duration 1.0 :audio nil)))
+    (unwind-protect
+        (progn
+          ;; Emit ONE JPEG containing an APP1 segment with an embedded
+          ;; SOI..EOI thumbnail (\xff\xd8...\xff\xd9) before SOS + real EOI.
+          (with-temp-file exif-ffmpeg
+            (insert "#!/usr/bin/env python3\n"
+                    "import sys\n"
+                    "thumb = b'\\xff\\xd8thumb\\xff\\xd9'\n"
+                    "app1_payload = b'Exif\\x00\\x00' + thumb\n"
+                    "app1 = b'\\xff\\xe1' + (len(app1_payload) + 2).to_bytes(2, 'big') + app1_payload\n"
+                    "sos_hdr = b'\\xff\\xda' + (4).to_bytes(2, 'big') + b'\\x00\\x00'\n"
+                    "scan = b'\\x11\\xff\\x00\\x22'\n"
+                    "frame = b'\\xff\\xd8' + app1 + sos_hdr + scan + b'\\xff\\xd9'\n"
+                    "sys.stdout.buffer.write(frame)\n"
+                    "sys.stdout.buffer.flush()\n"))
+          (set-file-modes exif-ffmpeg #o755)
+          (let ((seen-frames nil))
+            (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _f) t))
+                      ((symbol-function 'image-type-available-p) (lambda (type) (eq type 'jpeg)))
+                      ((symbol-function 'create-image)
+                       (lambda (data type data-p &rest props)
+                         (when (and data-p (eq type 'jpeg))
+                           (push data seen-frames))
+                         (append (list 'image :type type :data data :data-p data-p) props))))
+              (let ((etaf-video-engine 'ffmpeg)
+                    (etaf-video-render-backend 'image)
+                    (etaf-video-ffmpeg-program exif-ffmpeg))
+                (etaf-mount
+                 (get-buffer-create name)
+                 (etaf-view (etaf-video :src src :mode 'image :columns 8 :rows 2
+                                        :autoplay t :handle handle))
+                 '(:viewport-width 200 :viewport-height 10))
+                (should (etaf-video-tests--wait
+                         (lambda () (plist-get (etaf-video-state handle) :ended))
+                         3))
+                ;; Must frame as 1 complete 33-byte JPEG, not split on thumbnail EOI.
+                (should (= (plist-get (etaf-video-state handle) :presented) 1))
+                (should (= (length seen-frames) 1))
+                (should (= (length (car seen-frames)) 33))
+                (should (string-suffix-p "\x11\xff\x00\x22\xff\xd9" (car seen-frames)))))))
+      (etaf-video-tests--cleanup name)
+      (delete-directory dir t))))
+
 (provide 'etaf-video-tests)
 ;;; etaf-video-tests.el ends here

@@ -317,6 +317,7 @@ already synchronizes visible GPU rects during redisplay."
 
 (defun etaf-animated-image--probe-source (instance src)
   "Probe lightweight header metadata for SRC without reading huge files."
+  (etaf-animated-image--cancel-disk-extract instance)
   (etaf-animated-image--gpu-destroy instance)
   (etaf-animated-image--stream-destroy instance)
   (etaf-animated-image--flush-all instance)
@@ -398,9 +399,10 @@ already synchronizes visible GPU rects during redisplay."
                    (etaf-animated-image--gpu-start instance))
               t)
              ;; Tier 2: Ultra-long opaque animation -> 12-slot libmpv streaming ring.
-             ((etaf-animated-image--stream-supported-p instance)
+             ((and (etaf-animated-image--stream-supported-p instance)
+                   (etaf-animated-image--stream-start instance))
               (etaf-animated-image--present instance 0 t)
-              (etaf-animated-image--stream-start instance))
+              t)
              ;; Tier 1: Interactive graphical multi-frame with ffmpeg -> pre-scaled cache.
              ((and (not noninteractive) (> count 1) (etaf-animated-image--ffmpeg-program))
               (etaf-animated-image--present instance 0 t)
@@ -457,6 +459,7 @@ already synchronizes visible GPU rects during redisplay."
 (defun etaf-animated-image--unmount (instance)
   "Stop clock/stream/GPU, flush cached frame descriptors and unregister INSTANCE."
   (cl-incf (etaf-animated-image--instance-extract-token instance))
+  (etaf-animated-image--cancel-disk-extract instance)
   (etaf-animated-image--stop-clock instance)
   (etaf-animated-image--gpu-destroy instance)
   (etaf-animated-image--stream-destroy instance)

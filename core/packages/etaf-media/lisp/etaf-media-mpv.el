@@ -40,13 +40,33 @@
 (defvar etaf-video-mpv--ring-counter 0
   "Monotonic session counter for unique temporary frame-ring prefixes.")
 
+(defvar etaf-video-mpv--active-ring-prefixes nil
+  "Active temporary TIFF ring prefixes cleaned up on `kill-emacs-hook'.")
+
+(defun etaf-video-mpv--delete-ring-prefix (prefix)
+  "Delete all rotating TIFF ring files for PREFIX."
+  (when (and (stringp prefix) (not (string-empty-p prefix)))
+    (dotimes (i etaf-video-mpv--ring-slots)
+      (let ((path (format "%s-%d.tif" prefix i)))
+        (when (file-exists-p path)
+          (condition-case nil (delete-file path) (file-error nil)))))))
+
+(defun etaf-video-mpv--cleanup-rings-on-exit ()
+  "Remove temporary TIFF ring files for active sessions when Emacs exits."
+  (dolist (prefix (copy-sequence etaf-video-mpv--active-ring-prefixes))
+    (etaf-video-mpv--delete-ring-prefix prefix))
+  (setq etaf-video-mpv--active-ring-prefixes nil))
+
+(add-hook 'kill-emacs-hook #'etaf-video-mpv--cleanup-rings-on-exit)
+
 (cl-defstruct (etaf-video-mpv--session (:constructor etaf-video-mpv--session--make))
   "A live libmpv playback session."
   ctx gpu spec format width height display-fps speed audio loop
   timer playing ended buffering error received presented dropped
   on-frame on-state visible-p last-pos last-dur file-loaded
-  async-p sync-ring-prefix sync-ring-slot sync-ring-seq last-prop-check
-  next-tick gpu-p gpu-sync-fn gpu-snapshot-seq)
+  async-p ring-prefix sync-ring-prefix sync-ring-slot sync-ring-seq
+  last-prop-check next-tick gpu-p gpu-sync-fn gpu-snapshot-seq
+  gpu-redraw-timer)
 
 (defun etaf-video-mpv--direct-media-url-p (spec)
   "Return non-nil when SPEC points to an already-resolved direct media stream.
@@ -240,14 +260,19 @@ repeated cross-thread libmpv lock acquisitions."
   "Request an immediate (and optional delayed) GPU repaint on SESSION."
   (when (and (etaf-video-mpv--session-gpu-p session)
              (etaf-video-mpv--session-gpu session))
+    (when-let* ((old (etaf-video-mpv--session-gpu-redraw-timer session)))
+      (cancel-timer old)
+      (setf (etaf-video-mpv--session-gpu-redraw-timer session) nil))
     (etaf-video-mpv--gpu-redraw (etaf-video-mpv--session-gpu session))
     (when (and (numberp delay) (> delay 0))
-      (run-at-time delay nil
-                   (lambda (sess)
-                     (when-let* ((g (etaf-video-mpv--session-gpu sess)))
-                       (when (etaf-video-mpv--session-gpu-p sess)
-                         (etaf-video-mpv--gpu-redraw g))))
-                   session))))
+      (setf (etaf-video-mpv--session-gpu-redraw-timer session)
+            (run-at-time delay nil
+                         (lambda (sess)
+                           (setf (etaf-video-mpv--session-gpu-redraw-timer sess) nil)
+                           (when-let* ((g (etaf-video-mpv--session-gpu sess)))
+                             (when (etaf-video-mpv--session-gpu-p sess)
+                               (etaf-video-mpv--gpu-redraw g))))
+                         session)))))
 
 (defun etaf-video-mpv--session-gpu-configure
     (session frame x y w h visible &optional clip-rect)
@@ -378,6 +403,7 @@ repeated cross-thread libmpv lock acquisitions."
                             24))
            (rate (max 1 (round (or fps default-fps))))
            (async-p nil)
+           (ring-prefix nil)
            (sync-prefix nil))
       (when (and (not gpu-p) (eq eff-format 'tiff-file))
         (let ((prefix (expand-file-name
@@ -389,9 +415,13 @@ repeated cross-thread libmpv lock acquisitions."
            ((and (fboundp 'etaf-video-mpv--native-async-start)
                  (etaf-video-mpv--native-async-start
                   ctx prefix w h (max 1 (+ rate 1))))
-            (setq async-p t))
+            (setq async-p t
+                  ring-prefix prefix)
+            (push prefix etaf-video-mpv--active-ring-prefixes))
            ((fboundp 'etaf-video-mpv--native-render-tiff-file)
-            (setq sync-prefix prefix))
+            (setq sync-prefix prefix
+                  ring-prefix prefix)
+            (push prefix etaf-video-mpv--active-ring-prefixes))
            (t
             (setq eff-format 'tiff)))))
       (let ((session (etaf-video-mpv--session--make
@@ -408,6 +438,7 @@ repeated cross-thread libmpv lock acquisitions."
                       :gpu-p gpu-p
                       :gpu-sync-fn gpu-sync-fn
                       :async-p async-p
+                      :ring-prefix ring-prefix
                       :sync-ring-prefix sync-prefix
                       :sync-ring-slot 0 :sync-ring-seq 0
                       :last-prop-check 0.0
@@ -423,6 +454,9 @@ repeated cross-thread libmpv lock acquisitions."
   (when-let* ((timer (etaf-video-mpv--session-timer session)))
     (cancel-timer timer)
     (setf (etaf-video-mpv--session-timer session) nil))
+  (when-let* ((rtm (etaf-video-mpv--session-gpu-redraw-timer session)))
+    (cancel-timer rtm)
+    (setf (etaf-video-mpv--session-gpu-redraw-timer session) nil))
   (if-let* ((gpu (etaf-video-mpv--session-gpu session)))
       (progn
         (setf (etaf-video-mpv--session-gpu session) nil
@@ -431,12 +465,13 @@ repeated cross-thread libmpv lock acquisitions."
     (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
       (setf (etaf-video-mpv--session-ctx session) nil)
       (etaf-video-mpv--native-destroy ctx)))
-  (when-let* ((prefix (etaf-video-mpv--session-sync-ring-prefix session)))
-    (dotimes (i etaf-video-mpv--ring-slots)
-      (let ((path (format "%s-%d.tif" prefix i)))
-        (when (file-exists-p path)
-          (condition-case nil (delete-file path) (file-error nil)))))
-    (setf (etaf-video-mpv--session-sync-ring-prefix session) nil))
+  (when-let* ((prefix (or (etaf-video-mpv--session-ring-prefix session)
+                          (etaf-video-mpv--session-sync-ring-prefix session))))
+    (etaf-video-mpv--delete-ring-prefix prefix)
+    (setq etaf-video-mpv--active-ring-prefixes
+          (delete prefix etaf-video-mpv--active-ring-prefixes))
+    (setf (etaf-video-mpv--session-ring-prefix session) nil
+          (etaf-video-mpv--session-sync-ring-prefix session) nil))
   t)
 
 (defun etaf-video-mpv--session-resize (session width height)

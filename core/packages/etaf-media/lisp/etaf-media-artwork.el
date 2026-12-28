@@ -63,11 +63,38 @@
     (when (>= n 1000)
       (format "%d kbps" (round (/ n 1000.0))))))
 
+(defconst etaf-media-probe--max-disk-covers 128
+  "Maximum cached album cover JPEG files retained on disk.")
+
+(defconst etaf-media-probe--max-disk-posters 128
+  "Maximum cached video poster JPEG files retained on disk.")
+
+(defun etaf-media-probe--cover-dir ()
+  "Return canonical cache directory for extracted audio album covers."
+  (expand-file-name "etaf-media-covers"
+                    (file-truename temporary-file-directory)))
+
 (defun etaf-media-probe--cover-path (cache-id)
   "Return cached JPEG cover path for CACHE-ID."
-  (expand-file-name
-   (format "%s.jpg" cache-id)
-   (expand-file-name "etaf-media-covers" temporary-file-directory)))
+  (expand-file-name (format "%s.jpg" cache-id)
+                    (etaf-media-probe--cover-dir)))
+
+(defun etaf-media-probe--prune-dir (dir max-files)
+  "Prune oldest non-hidden JPEG files in DIR beyond MAX-FILES."
+  (when (and (file-directory-p dir) (integerp max-files) (> max-files 0))
+    (let ((entries nil))
+      (dolist (file (condition-case _err
+                        (directory-files dir t "\\`[^.].*\\.jpg\\'")
+                      (file-error nil)))
+        (when (file-regular-p file)
+          (when-let* ((attrs (file-attributes file)))
+            (push (cons file (float-time (file-attribute-modification-time attrs)))
+                  entries))))
+      (let ((excess (- (length entries) max-files)))
+        (when (> excess 0)
+          (setq entries (sort entries (lambda (a b) (< (cdr a) (cdr b)))))
+          (dotimes (i excess)
+            (etaf-media-probe--safe-delete (car (nth i entries)))))))))
 
 (defun etaf-media-probe--file-ready-p (path)
   "Return non-nil when cached extracted image PATH exists and is non-empty."
@@ -106,6 +133,20 @@
         (delete-file path)
       (file-error nil))))
 
+(defun etaf-media-probe--finish-cover (proc tmp out dir key base-result cbs)
+  "Finalize async album cover extraction PROC from TMP to OUT."
+  (when (and (eq (process-status proc) 'exit)
+             (zerop (process-exit-status proc))
+             (etaf-media-probe--file-ready-p tmp))
+    (etaf-media-probe--safe-rename tmp out)
+    (when (etaf-media-probe--file-ready-p out)
+      (etaf-media-probe--prune-dir dir etaf-media-probe--max-disk-covers)
+      (let ((full (plist-put (copy-sequence base-result) :cover out)))
+        (etaf-media-probe--store-audio-meta key full)
+        (dolist (cb cbs)
+          (when (functionp cb) (funcall cb))))))
+  (etaf-media-probe--safe-delete tmp))
+
 (defun etaf-media-probe--extract-cover-async (file cache-id key base-result cbs)
   "Extract embedded album artwork from FILE asynchronously and notify CBS."
   (let* ((out (etaf-media-probe--cover-path cache-id))
@@ -120,30 +161,26 @@
            (plist-get (etaf-display-capabilities) :pixels)
            (not noninteractive)
            (etaf-media-probe--safe-mkdir dir))
-      (let ((tmp (concat out ".part.jpg")))
-        (condition-case _err
-            (make-process
-             :name "etaf-media-cover"
-             :command (list ffmpeg "-v" "error" "-y" "-i" file
-                            "-an" "-map" "0:v:0" "-frames:v" "1"
-                            "-q:v" "2" tmp)
-             :buffer nil
-             :connection-type 'pipe
-             :noquery t
-             :sentinel
-             (lambda (proc _ev)
-               (when (memq (process-status proc) '(exit signal))
-                 (when (and (eq (process-status proc) 'exit)
-                            (zerop (process-exit-status proc))
-                            (etaf-media-probe--file-ready-p tmp))
-                   (etaf-media-probe--safe-rename tmp out)
-                   (when (etaf-media-probe--file-ready-p out)
-                     (let ((full (plist-put (copy-sequence base-result) :cover out)))
-                       (etaf-media-probe--store-audio-meta key full)
-                       (dolist (cb cbs)
-                         (when (functionp cb) (funcall cb))))))
-                 (etaf-media-probe--safe-delete tmp))))
-          (error nil)))))))
+      (let ((tmp (condition-case _err
+                     (make-temp-file (expand-file-name ".cover-" dir) nil ".jpg")
+                   (file-error nil))))
+        (when tmp
+          (condition-case _err
+              (make-process
+               :name "etaf-media-cover"
+               :command (list ffmpeg "-v" "error" "-y" "-i" file
+                              "-an" "-map" "0:v:0" "-frames:v" "1"
+                              "-q:v" "2" tmp)
+               :buffer nil
+               :connection-type 'pipe
+               :noquery t
+               :sentinel
+               (lambda (proc _ev)
+                 (when (memq (process-status proc) '(exit signal))
+                   (etaf-media-probe--finish-cover
+                    proc tmp out dir key base-result cbs))))
+            (file-error
+             (etaf-media-probe--safe-delete tmp)))))))))
 
 (defun etaf-media-probe--parse-audio-json (json-str default-codec)
   "Parse ffprobe JSON-STR into an audio metadata plist using DEFAULT-CODEC."
@@ -309,6 +346,21 @@ tags plus embedded album cover asynchronously via `ffprobe'/`ffmpeg'."
     (clrhash etaf-media-probe--poster-cache))
   (puthash key path etaf-media-probe--poster-cache))
 
+(defun etaf-media-probe--finish-poster (proc tmp out dir key)
+  "Finalize async video poster extraction PROC from TMP to OUT."
+  (let ((cbs (gethash key etaf-media-probe--poster-pending)))
+    (remhash key etaf-media-probe--poster-pending)
+    (when (and (eq (process-status proc) 'exit)
+               (zerop (process-exit-status proc))
+               (file-readable-p tmp))
+      (etaf-media-probe--safe-rename tmp out)
+      (when (file-readable-p out)
+        (etaf-media-probe--prune-dir dir etaf-media-probe--max-disk-posters)
+        (etaf-media-probe--store-poster key out)
+        (dolist (cb cbs)
+          (when (functionp cb) (funcall cb out)))))
+    (etaf-media-probe--safe-delete tmp)))
+
 (defun etaf-media-probe--spawn-video-poster (ffmpeg video-path key dir out on-ready)
   "Start or join async ffmpeg poster extraction for VIDEO-PATH."
   (let ((existing (gethash key etaf-media-probe--poster-pending)))
@@ -316,33 +368,28 @@ tags plus embedded album cover asynchronously via `ffprobe'/`ffmpeg'."
         (puthash key (cons on-ready existing) etaf-media-probe--poster-pending)
       (when (etaf-media-probe--safe-mkdir dir)
         (puthash key (list on-ready) etaf-media-probe--poster-pending)
-        (let ((tmp (concat out ".part.jpg")))
-          (condition-case _err
-              (make-process
-               :name "etaf-media-poster"
-               :command (list ffmpeg "-y" "-hide_banner" "-loglevel" "error"
-                              "-ss" "0.1" "-i" video-path
-                              "-frames:v" "1" "-vf" "scale='min(640,iw)':-2"
-                              "-q:v" "5" tmp)
-               :buffer nil
-               :connection-type 'pipe
-               :noquery t
-               :sentinel
-               (lambda (proc _ev)
-                 (when (memq (process-status proc) '(exit signal))
-                   (let ((cbs (gethash key etaf-media-probe--poster-pending)))
-                     (remhash key etaf-media-probe--poster-pending)
-                     (when (and (eq (process-status proc) 'exit)
-                                (zerop (process-exit-status proc))
-                                (file-readable-p tmp))
-                       (etaf-media-probe--safe-rename tmp out)
-                       (when (file-readable-p out)
-                         (etaf-media-probe--store-poster key out)
-                         (dolist (cb cbs)
-                           (when (functionp cb) (funcall cb out)))))
-                     (etaf-media-probe--safe-delete tmp)))))
-            (error
-             (remhash key etaf-media-probe--poster-pending))))))))
+        (let ((tmp (condition-case _err
+                       (make-temp-file (expand-file-name ".poster-" dir) nil ".jpg")
+                     (file-error nil))))
+          (if (not tmp)
+              (remhash key etaf-media-probe--poster-pending)
+            (condition-case _err
+                (make-process
+                 :name "etaf-media-poster"
+                 :command (list ffmpeg "-y" "-hide_banner" "-loglevel" "error"
+                                "-ss" "0.1" "-i" video-path
+                                "-frames:v" "1" "-vf" "scale='min(640,iw)':-2"
+                                "-q:v" "5" tmp)
+                 :buffer nil
+                 :connection-type 'pipe
+                 :noquery t
+                 :sentinel
+                 (lambda (proc _ev)
+                   (when (memq (process-status proc) '(exit signal))
+                     (etaf-media-probe--finish-poster proc tmp out dir key))))
+              (file-error
+               (remhash key etaf-media-probe--poster-pending)
+               (etaf-media-probe--safe-delete tmp)))))))))
 
 (defun etaf-media-probe--video-poster (video-path &optional on-ready)
   "Return cached first-frame JPEG poster path for local VIDEO-PATH, or nil.

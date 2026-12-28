@@ -231,8 +231,31 @@ directly without requiring text-buffer row SPANS."
         (add-hook 'window-scroll-functions #'etaf-video--sync-all-gpu-instances-scroll)
         (add-hook 'etaf-runtime-after-flush-functions #'etaf-video--sync-all-gpu-instances-flush)))))
 
+(defun etaf-video--instance-cancel-gpu-sync-timers (instance)
+  "Cancel all pending deferred GPU sync timers owned by INSTANCE."
+  (dolist (tm (etaf-video--instance-gpu-sync-timers instance))
+    (when (timerp tm) (cancel-timer tm)))
+  (setf (etaf-video--instance-gpu-sync-timers instance) nil))
+
+(defun etaf-video--instance-schedule-gpu-sync (instance delay)
+  "Schedule one tracked deferred GPU sync for INSTANCE after DELAY seconds."
+  (let (tm)
+    (setq tm
+          (run-at-time delay nil
+                       (lambda (inst)
+                         (setf (etaf-video--instance-gpu-sync-timers inst)
+                               (delq tm (etaf-video--instance-gpu-sync-timers inst)))
+                         (when (and (memq inst etaf-video--gpu-instances)
+                                    (not etaf-video--gpu-in-sync))
+                           (let ((etaf-video--gpu-in-sync t))
+                             (etaf-video--instance-sync-gpu inst))))
+                       instance))
+    (push tm (etaf-video--instance-gpu-sync-timers instance))
+    tm))
+
 (defun etaf-video--gpu-unregister (instance)
   "Unregister INSTANCE from native GPU geometry hooks when unmounted."
+  (etaf-video--instance-cancel-gpu-sync-timers instance)
   (setq etaf-video--gpu-instances (delq instance etaf-video--gpu-instances))
   (unless etaf-video--gpu-instances
     (remove-hook 'window-configuration-change-hook #'etaf-video--sync-all-gpu-instances)
@@ -328,13 +351,7 @@ session starts playing; a paused session presents one frame instead."
         (etaf-video--instance-clear-canvas instance instance)
         (etaf-video--instance-sync-gpu instance))
       ;; Re-sync once after the first Emacs redisplay settles posn-at-point.
-      (run-at-time 0.016 nil
-                   (lambda (inst)
-                     (when (and (memq inst etaf-video--gpu-instances)
-                                (not etaf-video--gpu-in-sync))
-                       (let ((etaf-video--gpu-in-sync t))
-                         (etaf-video--instance-sync-gpu inst))))
-                   instance))
+      (etaf-video--instance-schedule-gpu-sync instance 0.016))
     (unless (eq engine 'mpv)
       (if playing
           (etaf-video-session-play session)
@@ -405,14 +422,9 @@ at the current position.  Speed, volume and audio update in place."
                 (etaf-video--instance-clear-canvas instance instance)))
             (etaf-video-mpv--session-resize session (nth 1 size) (nth 2 size))
             (when (etaf-video-mpv--session-gpu-p session)
+              (etaf-video--instance-cancel-gpu-sync-timers instance)
               (dolist (delay '(0.016 0.08))
-                (run-at-time delay nil
-                             (lambda (inst)
-                               (when (and (memq inst etaf-video--gpu-instances)
-                                          (not etaf-video--gpu-in-sync))
-                                 (let ((etaf-video--gpu-in-sync t))
-                                   (etaf-video--instance-sync-gpu inst))))
-                             instance)))))
+                (etaf-video--instance-schedule-gpu-sync instance delay)))))
          (structural
           (when session
             (let* ((state (etaf-video--session-state-any session))

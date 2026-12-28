@@ -217,7 +217,8 @@ Returns non-nil when OS fullscreen parameter changed."
     (when (etaf-value (etaf-fullscreen--state-mode-ref state))
       (etaf-fullscreen--restore-frame (current-buffer) state)
       (etaf-fullscreen--apply-mode-line (current-buffer) state nil)
-      (etaf-set-value (etaf-fullscreen--state-mode-ref state) nil))))
+      (etaf-set-value (etaf-fullscreen--state-mode-ref state) nil)
+      (etaf-fullscreen--notify state nil))))
 
 ;;;###autoload
 (defun etaf-fullscreen-mode (&optional buffer)

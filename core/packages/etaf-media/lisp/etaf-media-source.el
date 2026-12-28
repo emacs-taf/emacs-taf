@@ -32,6 +32,12 @@ Missing metadata degrades to documented defaults instead of failing.")
 (defconst etaf-video--queue-max-frames 36
   "Hard cap on queued frames when POSIX flow control is unavailable.")
 
+(defconst etaf-video--carry-max-bytes (* 16 1024 1024)
+  "Maximum buffered incomplete frame bytes kept in `carry' to prevent OOM.")
+
+(defvar etaf-video--active-sources nil
+  "Active `etaf-video--source' structs cleaned up on `kill-emacs-hook'.")
+
 (cl-defstruct (etaf-video--source (:constructor etaf-video--source--make))
   "A running frame producer."
   process pipe stderr frame-size carry received dropped
@@ -126,7 +132,8 @@ which ffmpeg also uses for HTTPS when no HTTPS-specific proxy is set."
             (when (equal v "audio")
               (setq audio t)))
            ((equal k "index")
-            (setq audio t))
+            (when (equal section "audio")
+              (setq audio t)))
            ((equal k "duration")
             (when (and (null duration)
                        (string-match-p "\\`[0-9.]+\\'" v))
@@ -405,30 +412,124 @@ presentation timestamp START + N / FPS."
       (unless (etaf-video--source-queue source)
         (setf (etaf-video--source-queue-tail source) nil)))))
 
+(defun etaf-video--mjpeg-scan-entropy (data pos len)
+  "Scan entropy-coded JPEG data in DATA from POS up to LEN.
+Returns the index of the next non-stuffed, non-RST marker byte after 0xFF,
+or nil when the current chunk is incomplete."
+  (let ((found nil)
+        (done nil))
+    (while (and (not done) (< pos len))
+      (let ((ff (string-search "\xff" data pos)))
+        (if (null ff)
+            (setq done t)
+          (setq pos (1+ ff))
+          (while (and (< pos len) (= (aref data pos) #xff))
+            (setq pos (1+ pos)))
+          (if (>= pos len)
+              (setq done t)
+            (let ((m (aref data pos)))
+              (if (or (= m #x00) (<= #xd0 m #xd7))
+                  (setq pos (1+ pos))
+                (setq found pos
+                      done t)))))))
+    found))
+
+(defun etaf-video--mjpeg-find-frame-end (data soi)
+  "Return exclusive end index of the JPEG frame starting at SOI in DATA.
+Parses JPEG marker segments so EXIF/APP embedded thumbnails never truncate a
+frame prematurely.  Returns nil when incomplete, or `malformed' when bytes
+at SOI are not a valid JPEG marker sequence."
+  (let ((len (length data))
+        (pos (+ soi 2))
+        (result nil)
+        (done nil))
+    (while (and (not done) (< pos len))
+      (if (/= (aref data pos) #xff)
+          (setq result 'malformed done t)
+        (while (and (< pos len) (= (aref data pos) #xff))
+          (setq pos (1+ pos)))
+        (if (>= pos len)
+            (setq done t)
+          (let ((m (aref data pos)))
+            (setq pos (1+ pos))
+            (cond
+             ((= m #xd9)
+              (setq result pos done t))
+             ((or (= m #x00) (= m #x01) (<= #xd0 m #xd8))
+              nil)
+             ((> (+ pos 2) len)
+              (setq done t))
+             (t
+              (let ((seg-len (+ (ash (aref data pos) 8) (aref data (1+ pos)))))
+                (cond
+                 ((< seg-len 2)
+                  (setq result 'malformed done t))
+                 ((> (+ pos seg-len) len)
+                  (setq done t))
+                 (t
+                  (setq pos (+ pos seg-len))
+                  (when (= m #xda)
+                    (let ((next-marker (etaf-video--mjpeg-scan-entropy data pos len)))
+                      (if (null next-marker)
+                          (setq done t)
+                        ;; Position right at the 0xFF preceding the next marker.
+                        (setq pos (1- next-marker))))))))))))))
+    result))
+
+(defun etaf-video--source-trim-carry (source data)
+  "Cap incomplete buffered DATA in SOURCE to `etaf-video--carry-max-bytes'."
+  (if (<= (length data) etaf-video--carry-max-bytes)
+      data
+    (cl-incf (etaf-video--source-dropped source))
+    (if (etaf-video--source-mjpeg-p source)
+        (let* ((start (- (length data) etaf-video--carry-max-bytes))
+               (soi (string-search "\xff\xd8" data start)))
+          (cond
+           (soi (substring data soi))
+           ((and (> (length data) 0) (= (aref data (1- (length data))) #xff))
+            "\xff")
+           (t "")))
+      (let ((size (max 1 (etaf-video--source-frame-size source))))
+        (if (>= size etaf-video--carry-max-bytes)
+            ""
+          (substring data (- (length data) (min (length data) (1- size)))))))))
+
 (defun etaf-video--source-filter (process chunk)
   "Accumulate CHUNK into complete timestamped frames in SOURCE's queue.
 Raw frames are cut at their fixed byte length; JPEG frames are complete images
-delimited by SOI and EOI markers.  Flow control pauses the decoder once the
-lookahead queue reaches `etaf-video--queue-high-water' so fast decoding never
-drifts ahead of the audio master clock."
+parsed by JPEG marker segments (skipping EXIF/APP lengths safely).  Flow
+control pauses the decoder once the lookahead queue reaches
+`etaf-video--queue-high-water'."
   (let ((source (process-get process 'etaf-video-source)))
     (when source
       (let ((data (concat (etaf-video--source-carry source) chunk)))
         (if (etaf-video--source-mjpeg-p source)
             (let ((soi (string-search "\xff\xd8" data))
-                  (eoi nil))
-              (when soi
-                (setq eoi (string-search "\xff\xd9" data (1+ soi))))
-              (while (and soi eoi)
-                (etaf-video--source-enqueue source (substring data soi (+ eoi 2)))
-                (setq data (substring data (+ eoi 2))
-                      soi (string-search "\xff\xd8" data)
-                      eoi (and soi (string-search "\xff\xd9" data (1+ soi))))))
+                  (keep-going t))
+              (while (and keep-going soi)
+                (when (> soi 0)
+                  (setq data (substring data soi)
+                        soi 0))
+                (let ((end (etaf-video--mjpeg-find-frame-end data 0)))
+                  (cond
+                   ((integerp end)
+                    (etaf-video--source-enqueue source (substring data 0 end))
+                    (setq data (substring data end)
+                          soi (string-search "\xff\xd8" data)))
+                   ((eq end 'malformed)
+                    (cl-incf (etaf-video--source-dropped source))
+                    (setq data (substring data 2)
+                          soi (string-search "\xff\xd8" data)))
+                   (t
+                    (setq keep-going nil)))))
+              (when (and (null soi) (> (length data) 1))
+                (setq data (if (= (aref data (1- (length data))) #xff) "\xff" ""))))
           (let ((size (etaf-video--source-frame-size source)))
             (while (>= (length data) size)
               (etaf-video--source-enqueue source (substring data 0 size))
               (setq data (substring data size)))))
-        (setf (etaf-video--source-carry source) data)
+        (setf (etaf-video--source-carry source)
+              (etaf-video--source-trim-carry source data))
         (when (>= (etaf-video--source-queue-count source) etaf-video--queue-high-water)
           (etaf-video--source-pause-flow source))))))
 
@@ -447,6 +548,7 @@ drifts ahead of the audio master clock."
 Stop and continue events leave the producer running and are ignored."
   (let ((source (process-get process 'etaf-video-source)))
     (when (and source (not (process-live-p process)))
+      (setq etaf-video--active-sources (delq source etaf-video--active-sources))
       (setf (etaf-video--source-ended source) t)
       (let ((code (condition-case nil (process-exit-status process) (error nil))))
         (when (and (numberp code) (not (zerop code)))
@@ -499,6 +601,7 @@ source; a missing ffmpeg signals `user-error' before any process exists."
                    :carry "" :received 0 :dropped 0
                    :mjpeg-p mjpeg)))
       (process-put process 'etaf-video-source source)
+      (push source etaf-video--active-sources)
       source)))
 
 (defun etaf-video--source-peek-pts (source)
@@ -535,6 +638,7 @@ jitter; future frames stay queued until CLOCK reaches them."
 
 (defun etaf-video--source-close (source)
   "Terminate SOURCE's producer and release its pipe and stderr buffers."
+  (setq etaf-video--active-sources (delq source etaf-video--active-sources))
   (etaf-video--source-resume-flow source)
   (let ((process (etaf-video--source-process source)))
     (when (process-live-p process) (delete-process process)))
@@ -548,6 +652,14 @@ jitter; future frames stay queued until CLOCK reaches them."
       (when (process-live-p err-proc) (delete-process err-proc)))
     (when (buffer-live-p stderr)
       (kill-buffer stderr))))
+
+(defun etaf-video--cleanup-sources-on-exit ()
+  "Resume and terminate any active or SIGSTOPped ffmpeg decoders on Emacs exit."
+  (dolist (source (copy-sequence etaf-video--active-sources))
+    (etaf-video--source-close source))
+  (setq etaf-video--active-sources nil))
+
+(add-hook 'kill-emacs-hook #'etaf-video--cleanup-sources-on-exit)
 
 (provide 'etaf-media-source)
 ;;; etaf-media-source.el ends here

@@ -44,7 +44,7 @@
   id frame parent-frame buffer host-handle
   bounds-ref size-key corner
   title theme return-fn close-fn resize-fn size-change-fn corner-change-fn
-  focus-hook poll-timer sync-timer
+  focus-hook resize-hook poll-timer sync-timer
   last-body-px closing)
 
 (defun etaf-pip--validate-id (id)
@@ -488,6 +488,37 @@ Returns a handle plist containing at least `:frame'."
                  (left . ,(plist-get geo :left))
                  (top . ,(plist-get geo :top))))))))
 
+(defun etaf-pip--attach-graphic-hooks (entry)
+  "Attach global focus, resize, and geometry poll hooks for graphic ENTRY."
+  (let* ((id (etaf-pip--entry-id entry))
+         (focus-fn (lambda (&rest _)
+                     (when (eq entry (gethash id etaf-pip--entries))
+                       (etaf-pip--paint-border entry)
+                       (etaf-pip--on-resize-event entry nil))))
+         (resize-fn (lambda (arg)
+                      (when (and (eq entry (gethash id etaf-pip--entries))
+                                 (or (not (framep arg))
+                                     (eq arg (etaf-pip--entry-frame entry))
+                                     (eq arg (etaf-pip--entry-parent-frame entry))))
+                        (etaf-pip--on-resize-event entry arg)))))
+    (setf (etaf-pip--entry-focus-hook entry) focus-fn
+          (etaf-pip--entry-resize-hook entry) resize-fn)
+    (add-function :after after-focus-change-function focus-fn)
+    (add-hook 'window-configuration-change-hook focus-fn)
+    (add-hook 'window-size-change-functions resize-fn)
+    (setf (etaf-pip--entry-poll-timer entry)
+          (run-at-time 0.12 0.12
+                       (lambda (e)
+                         (if (not (eq e (gethash (etaf-pip--entry-id e) etaf-pip--entries)))
+                             (when-let* ((tm (etaf-pip--entry-poll-timer e)))
+                               (cancel-timer tm))
+                           (let ((f (etaf-pip--entry-frame e)))
+                             (if (not (and f (frame-live-p f)))
+                                 (etaf-pip-close (etaf-pip--entry-id e) nil)
+                               (etaf-pip--paint-border e)
+                               (etaf-pip--sync-bounds e)))))
+                       entry))))
+
 ;;;###autoload
 (cl-defun etaf-pip-open
     (id view &key title parent (size 'medium) (corner 'bottom-right)
@@ -534,100 +565,80 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
          (fg (plist-get colors :ink))
          (geo (etaf-pip--preset-geometry entry))
          (graphic (and (display-graphic-p top-parent) (not noninteractive)))
-         (fr nil))
+         (fr nil)
+         (ok nil))
     (puthash id entry etaf-pip--entries)
-    (etaf-set-value
-     bounds-ref
-     (list :width-px (plist-get geo :width-px)
-           :height-px (plist-get geo :height-px)
-           :cols (plist-get geo :cols)
-           :rows (plist-get geo :rows)
-           :cell-w (plist-get geo :cell-w)
-           :cell-h (plist-get geo :cell-h)
-           :size size-key
-           :corner corner-key))
-    (when graphic
-      (let* ((etaf-pip--syncing t)
-             (handle (etaf-pip--acquire-frame top-parent geo bg fg)))
-        (setq fr (plist-get handle :frame))
-        (setf (etaf-pip--entry-host-handle entry) handle
-              (etaf-pip--entry-frame entry) fr)
-        (set-window-buffer (frame-root-window fr) buf)
-        (set-window-fringes (frame-root-window fr) 0 0)
-        (set-window-scroll-bars (frame-root-window fr) 0 nil nil)
-        (let ((frame-resize-pixelwise t))
-          (set-frame-size fr (plist-get geo :frame-px-w)
-                          (plist-get geo :frame-px-h) t))
-        (set-frame-position fr (plist-get geo :left) (plist-get geo :top))))
-    (with-current-buffer buf
-      (setq-local mode-line-format nil
-                  line-spacing 0
-                  cursor-type nil
-                  truncate-lines t
-                  scroll-margin 0
-                  hscroll-margin 0
-                  scroll-conservatively 0
-                  auto-hscroll-mode nil
-                  buffer-display-table
-                  (let ((tbl (copy-sequence (or standard-display-table
-                                                (make-display-table)))))
-                    (set-display-table-slot tbl 'truncation ?\s)
-                    tbl))
-      (when (bound-and-true-p display-line-numbers-mode)
-        (display-line-numbers-mode -1))
-      (face-remap-set-base 'default (list :background (plist-get colors :stage)
-                                          :foreground fg))
-      (face-remap-set-base 'header-line (list :background bg :foreground fg
-                                              :box nil :inherit nil))
-      (add-hook 'kill-buffer-hook
-                (lambda ()
-                  (when (eq entry (gethash id etaf-pip--entries))
-                    (etaf-pip-close id nil)))
-                -50 t))
-    ;; Mount WITHOUT pinning viewport dimensions so Ebox tracks every drag natively.
-    (etaf-mount buf view)
-    (etaf-pip--set-header entry)
-    (when graphic
-      (etaf-pip--paint-border entry)
-      ;; Re-snap height once with the real rendered header-line pixel height so
-      ;; presets have zero extra dead pixels below the 1-row bottom cushion.
-      (when-let* ((win (frame-root-window fr))
-                  ((window-live-p win))
-                  (hdr-h (window-header-line-height win))
-                  ((> hdr-h 0)))
-        (let* ((cell (etaf-pip--cell entry))
-               (exact-h (+ (* (plist-get geo :rows) (cdr cell)) hdr-h))
-               (etaf-pip--syncing t)
-               (frame-resize-pixelwise t))
-          (when (/= exact-h (plist-get geo :frame-px-h))
-            (set-frame-size fr (plist-get geo :frame-px-w) exact-h t))))
-      (etaf-pip--sync-bounds entry t)
-      (let ((focus-fn (lambda (&rest _)
+    (unwind-protect
+        (progn
+          (etaf-set-value
+           bounds-ref
+           (list :width-px (plist-get geo :width-px)
+                 :height-px (plist-get geo :height-px)
+                 :cols (plist-get geo :cols)
+                 :rows (plist-get geo :rows)
+                 :cell-w (plist-get geo :cell-w)
+                 :cell-h (plist-get geo :cell-h)
+                 :size size-key
+                 :corner corner-key))
+          (when graphic
+            (let* ((etaf-pip--syncing t)
+                   (handle (etaf-pip--acquire-frame top-parent geo bg fg)))
+              (setq fr (plist-get handle :frame))
+              (setf (etaf-pip--entry-host-handle entry) handle
+                    (etaf-pip--entry-frame entry) fr)
+              (set-window-buffer (frame-root-window fr) buf)
+              (set-window-fringes (frame-root-window fr) 0 0)
+              (set-window-scroll-bars (frame-root-window fr) 0 nil nil)
+              (let ((frame-resize-pixelwise t))
+                (set-frame-size fr (plist-get geo :frame-px-w)
+                                (plist-get geo :frame-px-h) t))
+              (set-frame-position fr (plist-get geo :left) (plist-get geo :top))))
+          (with-current-buffer buf
+            (setq-local mode-line-format nil
+                        line-spacing 0
+                        cursor-type nil
+                        truncate-lines t
+                        scroll-margin 0
+                        hscroll-margin 0
+                        scroll-conservatively 0
+                        auto-hscroll-mode nil
+                        buffer-display-table
+                        (let ((tbl (copy-sequence (or standard-display-table
+                                                      (make-display-table)))))
+                          (set-display-table-slot tbl 'truncation ?\s)
+                          tbl))
+            (when (bound-and-true-p display-line-numbers-mode)
+              (display-line-numbers-mode -1))
+            (face-remap-set-base 'default (list :background (plist-get colors :stage)
+                                                :foreground fg))
+            (face-remap-set-base 'header-line (list :background bg :foreground fg
+                                                    :box nil :inherit nil))
+            (add-hook 'kill-buffer-hook
+                      (lambda ()
                         (when (eq entry (gethash id etaf-pip--entries))
-                          (etaf-pip--paint-border entry)
-                          (etaf-pip--on-resize-event entry nil))))
-            (resize-fn (lambda (arg)
-                         (when (eq entry (gethash id etaf-pip--entries))
-                           (etaf-pip--on-resize-event entry arg)))))
-        (setf (etaf-pip--entry-focus-hook entry) focus-fn)
-        (add-function :after after-focus-change-function focus-fn)
-        (add-hook 'window-configuration-change-hook focus-fn)
-        (with-current-buffer buf
-          (add-hook 'window-size-change-functions resize-fn nil t))
-        ;; Lightweight live geometry check catches OS/mouse-drag resizes reliably.
-        (setf (etaf-pip--entry-poll-timer entry)
-              (run-at-time 0.12 0.12
-                           (lambda (e)
-                             (if (not (eq e (gethash (etaf-pip--entry-id e) etaf-pip--entries)))
-                                 (when-let* ((tm (etaf-pip--entry-poll-timer e)))
-                                   (cancel-timer tm))
-                               (let ((f (etaf-pip--entry-frame e)))
-                                 (if (not (and f (frame-live-p f)))
-                                     (etaf-pip-close (etaf-pip--entry-id e) nil)
-                                   (etaf-pip--paint-border e)
-                                   (etaf-pip--sync-bounds e)))))
-                           entry))))
-    buf))
+                          (etaf-pip-close id nil)))
+                      -50 t))
+          ;; Mount WITHOUT pinning viewport dimensions so Ebox tracks every drag natively.
+          (etaf-mount buf view)
+          (etaf-pip--set-header entry)
+          (when graphic
+            (etaf-pip--paint-border entry)
+            (when-let* ((win (frame-root-window fr))
+                        ((window-live-p win))
+                        (hdr-h (window-header-line-height win))
+                        ((> hdr-h 0)))
+              (let* ((cell (etaf-pip--cell entry))
+                     (exact-h (+ (* (plist-get geo :rows) (cdr cell)) hdr-h))
+                     (etaf-pip--syncing t)
+                     (frame-resize-pixelwise t))
+                (when (/= exact-h (plist-get geo :frame-px-h))
+                  (set-frame-size fr (plist-get geo :frame-px-w) exact-h t))))
+            (etaf-pip--sync-bounds entry t)
+            (etaf-pip--attach-graphic-hooks entry))
+          (setq ok t)
+          buf)
+      (unless ok
+        (etaf-pip-close id nil)))))
 
 ;;;###autoload
 (defun etaf-pip-close (id &optional restore-focus)
@@ -652,6 +663,9 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
         (remove-function after-focus-change-function hk)
         (remove-hook 'window-configuration-change-hook hk)
         (setf (etaf-pip--entry-focus-hook entry) nil))
+      (when-let* ((rhk (etaf-pip--entry-resize-hook entry)))
+        (remove-hook 'window-size-change-functions rhk)
+        (setf (etaf-pip--entry-resize-hook entry) nil))
       (when-let* ((cb (etaf-pip--entry-close-fn entry))
                   ((functionp cb)))
         (etaf-pip--safe-call "on-close" cb))

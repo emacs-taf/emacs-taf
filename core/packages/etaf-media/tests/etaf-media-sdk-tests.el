@@ -438,5 +438,95 @@
       (when (file-exists-p tmp-png)
         (delete-file tmp-png)))))
 
+(ert-deftest etaf-media-image-cache-sensitive-headers-crlf-and-clear-cancels ()
+  "Sensitive headers use curl stdin `-K -', CR/LF is rejected, and clear cancels."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((root (make-temp-file "etaf-img-sec-" t))
+         (cache-dir (expand-file-name "thumbs" root))
+         (argv-log (expand-file-name "argv.log" root))
+         (stdin-log (expand-file-name "stdin.log" root))
+         (fake-curl (expand-file-name "fake-curl.sh" root))
+         (src-png (expand-file-name "source.png" root))
+         (headers-val nil))
+    (unwind-protect
+        (progn
+          (etaf-media-sdk-test--write-png src-png)
+          (with-temp-file fake-curl
+            (insert "#!/bin/sh\n"
+                    (format "echo \"$@\" >> %s\n" (shell-quote-argument argv-log))
+                    "out=\"\"\nlast=\"\"\nuse_k=0\n"
+                    "for arg in \"$@\"; do\n"
+                    "  if [ \"$prev\" = \"-o\" ]; then out=\"$arg\"; fi\n"
+                    "  if [ \"$prev\" = \"-K\" ] && [ \"$arg\" = \"-\" ]; then use_k=1; fi\n"
+                    "  prev=\"$arg\"\n"
+                    "  last=\"$arg\"\n"
+                    "done\n"
+                    (format "if [ \"$use_k\" = \"1\" ]; then cat >> %s; fi\n"
+                            (shell-quote-argument stdin-log))
+                    "case \"$last\" in\n"
+                    "  *slow*) sleep 5 ;;\n"
+                    "esac\n"
+                    (format "cp %s \"$out\"\n" (shell-quote-argument src-png))))
+          (set-file-modes fake-curl #o755)
+          (let* ((cache (etaf-media-image-cache-create
+                         :cache-dir cache-dir
+                         :curl-program fake-curl
+                         :timeout 5
+                         :config-ttl 0
+                         :default-ext "png"
+                         :headers-fn (lambda () headers-val)))
+                 (u-sec "https://cdn.example.org/secret.png")
+                 (u-slow "https://cdn.example.org/slow.png")
+                 (ready nil))
+            ;; 1. CR/LF injection in header value signals error without wedging inflight.
+            (setq headers-val '(("X-Test" . "ok\r\nX-Injected: bad")))
+            (should-error (etaf-media-image-cache-get cache u-sec) :type 'user-error)
+            ;; 2. Sensitive headers go via `-K -' stdin config, never CLI argv.
+            (setq headers-val '(("Referer" . "https://example.org")
+                                ("Authorization" . "Bearer top-secret-token")
+                                ("Cookie" . "session=abc123")))
+            (should-not (etaf-media-image-cache-get
+                         cache u-sec (lambda (p) (setq ready p))))
+            (should (etaf-media-sdk-test--wait (lambda () ready)))
+            (let ((argv-txt (with-temp-buffer
+                              (insert-file-contents argv-log)
+                              (buffer-string)))
+                  (stdin-txt (with-temp-buffer
+                               (insert-file-contents stdin-log)
+                               (buffer-string))))
+              (should (string-search "-K -" argv-txt))
+              (should (string-search "Referer: https://example.org" argv-txt))
+              (should-not (string-search "top-secret-token" argv-txt))
+              (should-not (string-search "session=abc123" argv-txt))
+              (should (string-search "Authorization: Bearer top-secret-token" stdin-txt))
+              (should (string-search "Cookie: session=abc123" stdin-txt)))
+            ;; 3. Clearing cache cancels in-flight downloads and removes .part files.
+            (should-not (etaf-media-image-cache-get cache u-slow))
+            (etaf-media-image-cache-clear cache t)
+            (accept-process-output nil 0.05)
+            (should-not (directory-files cache-dir nil "\\.part-"))))
+      (delete-directory root t))))
+
+(ert-deftest etaf-media-history-independent-memory-stores-and-tx-prune ()
+  "Independent `:memory:' stores stay isolated on close and prune atomically."
+  (let ((s1 (etaf-media-history-open ":memory:" :namespace "a" :max-entries 2))
+        (s2 (etaf-media-history-open ":memory:" :namespace "a" :max-entries 2)))
+    (unwind-protect
+        (progn
+          (etaf-media-history-save-position s1 "v1" 10.0 100.0)
+          (etaf-media-history-save-position s1 "v2" 20.0 100.0)
+          (etaf-media-history-save-position s1 "v3" 30.0 100.0)
+          ;; s1 pruned oldest item "v1", and s2 remains completely independent.
+          (should-not (etaf-media-history-get-position s1 "v1"))
+          (should (= (length (etaf-media-history-recent s1)) 2))
+          (should-not (etaf-media-history-get-position s2 "v2"))
+          ;; Closing s1 does not close or break s2.
+          (should (etaf-media-history-close s1))
+          (etaf-media-history-save-position s2 "k1" 5.0 50.0)
+          (should (= (plist-get (etaf-media-history-get-position s2 "k1") :position)
+                     5.0)))
+      (etaf-media-history-close s1)
+      (etaf-media-history-close s2))))
+
 (provide 'etaf-media-sdk-tests)
 ;;; etaf-media-sdk-tests.el ends here

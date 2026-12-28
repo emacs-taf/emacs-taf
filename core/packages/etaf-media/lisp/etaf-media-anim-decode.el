@@ -86,8 +86,17 @@ A Component passing `:autoplay t' or `:autoplay nil' overrides this default;
 (defvar etaf-animated-image--watchdog-timer nil
   "Low-frequency watchdog waking sleeping animations after programmatic jumps.")
 
+(defconst etaf-animated-image--extract-max-concurrent 4
+  "Maximum concurrent ffmpeg frame-extraction processes.")
+
 (defvar etaf-animated-image--extract-pending (make-hash-table :test #'equal)
-  "In-flight async ffmpeg extraction callback lists keyed by cache directory.")
+  "In-flight async ffmpeg extraction `(INSTANCE . CB)' lists keyed by dir.")
+
+(defvar etaf-animated-image--extract-procs (make-hash-table :test #'equal)
+  "Running async ffmpeg `(PROC . TMP-DIR)' pairs keyed by target dir.")
+
+(defvar etaf-animated-image--extract-queue nil
+  "FIFO queue of pending disk-extraction job plists waiting for a slot.")
 
 (defvar etaf-animated-image--global-hook-active nil
   "Non-nil while global visibility hooks are attached for animations.")
@@ -119,11 +128,11 @@ A Component passing `:autoplay t' or `:autoplay nil' overrides this default;
   clock-ref graphic-p
   frame-dir frame-ext frame-img-type frame-scale frame-padded-p
   frame-exact-size-p
-  extract-token
+  extract-token extract-dir
   stream-ctx stream-prefix stream-timer stream-vis-paused stream-last-seq
   stream-frame-scale stream-padded-p stream-exact-size-p
   gpu-handle gpu-ctx gpu-visible gpu-paused-for-vis gpu-occluded gpu-timer
-  gpu-snap-seq gpu-snap-image
+  gpu-start-timers gpu-snap-seq gpu-snap-image
   span-rev span-list span-beg span-end host-synced
   frame-cache retired-images last-image on-ended)
 
@@ -566,6 +575,47 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
       (cons (etaf-animated-image--instance-span-beg instance)
             (etaf-animated-image--instance-span-end instance)))))
 
+(defvar etaf-animated-image--active-stream-prefixes nil
+  "Active streaming TIFF ring prefixes cleaned up on `kill-emacs-hook'.")
+
+(defun etaf-animated-image--delete-ring-prefix (prefix)
+  "Delete all rotating TIFF ring files for PREFIX."
+  (when (and (stringp prefix) (not (string-empty-p prefix)))
+    (dotimes (slot etaf-animated-image--stream-ring-slots)
+      (let ((f (format "%s-%d.tif" prefix slot)))
+        (when (file-exists-p f)
+          (condition-case _err (delete-file f) (file-error nil)))))))
+
+(defun etaf-animated-image--cleanup-on-exit ()
+  "Remove temporary TIFF ring files and in-flight extract dirs on exit."
+  (dolist (prefix (copy-sequence etaf-animated-image--active-stream-prefixes))
+    (etaf-animated-image--delete-ring-prefix prefix))
+  (setq etaf-animated-image--active-stream-prefixes nil)
+  (maphash (lambda (_dir entry)
+             (when (process-live-p (car entry))
+               (delete-process (car entry)))
+             (when (and (stringp (cdr entry)) (file-directory-p (cdr entry)))
+               (condition-case _err (delete-directory (cdr entry) t)
+                 (file-error nil))))
+           etaf-animated-image--extract-procs)
+  (clrhash etaf-animated-image--extract-procs)
+  (clrhash etaf-animated-image--extract-pending)
+  (setq etaf-animated-image--extract-queue nil))
+
+(add-hook 'kill-emacs-hook #'etaf-animated-image--cleanup-on-exit)
+
+(defun etaf-animated-image--window-shows-p (instance buf win first-beg last-end)
+  "Return non-nil when live WIN displays INSTANCE's span in BUF."
+  (when (window-live-p win)
+    (let ((wstart (window-start win))
+          (wend (window-end win t)))
+      (and (< first-beg wend)
+           (> last-end wstart)
+           (with-current-buffer buf
+             (let ((probe (max first-beg wstart)))
+               (and (< probe (point-max))
+                    (eq (get-text-property probe 'etaf-anim-owner) instance))))))))
+
 (defun etaf-animated-image--visible-p (instance)
   "Return non-nil when INSTANCE is currently visible on screen."
   (let* ((rt (etaf-animated-image--instance-runtime instance))
@@ -575,20 +625,12 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
      (noninteractive t)
      ((not (etaf-animated-image--instance-graphic-p instance)) nil)
      (t
-      (let* ((win (get-buffer-window buf t))
-             (bounds (and win (etaf-animated-image--cached-span-bounds instance rt))))
-        (when (and win bounds)
-          (let ((wstart (window-start win))
-                (wend (window-end win))
-                (first-beg (car bounds))
-                (last-end (cdr bounds)))
-            (and (< first-beg wend)
-                 (> last-end wstart)
-                 (with-current-buffer buf
-                   (let ((probe (max first-beg wstart)))
-                     (and (< probe (point-max))
-                          (eq (get-text-property probe 'etaf-anim-owner)
-                              instance))))))))))))
+      (when-let* ((wins (get-buffer-window-list buf nil t))
+                  (bounds (etaf-animated-image--cached-span-bounds instance rt)))
+        (cl-some (lambda (win)
+                   (etaf-animated-image--window-shows-p
+                    instance buf win (car bounds) (cdr bounds)))
+                 wins))))))
 
 (defun etaf-animated-image--present-in-place (instance buf rt text row-disps)
   "Update INSTANCE's row slice `display' properties in BUF without relayout."

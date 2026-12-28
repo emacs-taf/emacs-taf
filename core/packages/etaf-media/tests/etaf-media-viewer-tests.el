@@ -422,20 +422,24 @@
                       (etaf-unmount rt))
                     (when (buffer-live-p pad-buf) (kill-buffer pad-buf))))))
             ;; Invalid kind or negative `:frame-padding' signals component call error.
-            (should-error
-             (etaf-mount
-              (generate-new-buffer " *invalid-card*")
-              (etaf-view (etaf-media-card :src "x" :kind 'bogus)))
-             :type 'etaf-component-call-error)
-            (should-error
-             (etaf-mount
-              (generate-new-buffer " *invalid-card*")
-              (etaf-view (etaf-media-card :src tmp-img :kind 'image :frame-padding -1)))
-             :type 'etaf-component-call-error))
+            (let ((bad-buf-1 (generate-new-buffer " *invalid-card*")))
+              (unwind-protect
+                  (should-error
+                   (etaf-mount
+                    bad-buf-1
+                    (etaf-view (etaf-media-card :src "x" :kind 'bogus)))
+                   :type 'etaf-component-call-error)
+                (when (buffer-live-p bad-buf-1) (kill-buffer bad-buf-1))))
+            (let ((bad-buf-2 (generate-new-buffer " *invalid-card*")))
+              (unwind-protect
+                  (should-error
+                   (etaf-mount
+                    bad-buf-2
+                    (etaf-view (etaf-media-card :src tmp-img :kind 'image :frame-padding -1)))
+                   :type 'etaf-component-call-error)
+                (when (buffer-live-p bad-buf-2) (kill-buffer bad-buf-2)))))
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))
-        (when-let* ((b (get-buffer " *invalid-card*")))
-          (kill-buffer b))
         (dolist (f (list tmp-img tmp-gif tmp-aud))
           (when (file-exists-p f) (delete-file f)))))))
 

@@ -155,7 +155,7 @@ it on unmount, so the control functions always address a live session.")
   "Mounted state owned by one `etaf-video' Component instance."
   handle ref cell sources runtime session applied autoplay image-scale
   image-max-width image-max-height image-last image-retired
-  gpu-occluded gpu-snapshot-image
+  gpu-occluded gpu-snapshot-image gpu-sync-timers
   gpu-span-rev gpu-spans gpu-occluded-cached gpu-last-visible
   kitty-stream kitty-width kitty-height)
 

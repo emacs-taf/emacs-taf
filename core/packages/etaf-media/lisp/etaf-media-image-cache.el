@@ -35,7 +35,7 @@
   headers-fn proxy-fn config-ttl
   curl-program timeout default-ext
   list-cache lru-keys put-count
-  inflight negative
+  inflight inflight-jobs negative
   cached-headers headers-expires
   cached-proxy proxy-expires)
 
@@ -94,6 +94,7 @@ OPTIONS is a keyword plist supporting:
      :lru-keys nil
      :put-count 0
      :inflight (make-hash-table :test #'equal)
+     :inflight-jobs (make-hash-table :test #'equal)
      :negative (make-hash-table :test #'equal)
      :headers-expires 0.0
      :proxy-expires 0.0)))
@@ -152,23 +153,87 @@ OPTIONS is a keyword plist supporting:
                     (etaf-media-image-cache-proxy-expires cache) (+ now ttl))
               val)))))))
 
-(defun etaf-media-image-cache--header-args (headers)
-  "Normalize HEADERS (alist, hash-table, list, or string) into `-H' curl flags."
-  (let ((lines nil))
+(defconst etaf-media-image-cache--sensitive-header-regexp
+  (concat "\\`\\(?:authorization\\|proxy-authorization\\|cookie\\|set-cookie"
+          "\\|.*\\(?:token\\|secret\\|api-key\\|apikey\\|password\\|passwd"
+          "\\|session\\|credential\\|auth\\).*\\)\\'")
+  "Case-insensitive regexp matching sensitive HTTP header names.")
+
+(defun etaf-media-image-cache--parse-headers (headers)
+  "Normalize and validate HEADERS into `(NAME . VALUE)' pairs.
+Rejects CR, LF, NUL, and malformed header names to prevent header injection."
+  (let ((pairs nil))
     (cond
+     ((null headers) nil)
      ((stringp headers)
-      (dolist (line (split-string headers "[\r\n]+" t "[ \t]+"))
-        (push line lines)))
+      (dolist (line (split-string headers "\r?\n" t))
+        (unless (string-match "\\`\\([^:\r\n]+\\):[ \t]*\\([^\r\n]*\\)\\'" line)
+          (user-error "Malformed image cache HTTP header: %S" line))
+        (let ((k (match-string 1 line))
+              (v (match-string 2 line)))
+          (push (cons (string-trim k) (string-trim v)) pairs))))
      ((hash-table-p headers)
-      (maphash (lambda (k v) (push (format "%s: %s" k v) lines)) headers))
+      (maphash (lambda (k v)
+                 (push (cons (format "%s" k) (format "%s" v)) pairs))
+               headers))
      ((listp headers)
       (dolist (entry headers)
         (cond
          ((and (consp entry) (not (listp (cdr entry))))
-          (push (format "%s: %s" (car entry) (cdr entry)) lines))
+          (push (cons (format "%s" (car entry)) (format "%s" (cdr entry))) pairs))
          ((stringp entry)
-          (push (string-trim entry) lines))))))
-    (cl-mapcan (lambda (h) (list "-H" h)) (nreverse lines))))
+          (when (string-match-p "[\r\n]" entry)
+            (user-error "HTTP header must not contain CR/LF: %S" entry))
+          (unless (string-match "\\`\\([^:]+\\):[ \t]*\\(.*\\)\\'" entry)
+            (user-error "Malformed image cache HTTP header: %S" entry))
+          (let ((k (match-string 1 entry))
+                (v (match-string 2 entry)))
+            (push (cons (string-trim k) (string-trim v)) pairs)))
+         (t (user-error "Invalid image cache HTTP header entry: %S" entry)))))
+     (t (user-error "Invalid image cache HTTP headers: %S" headers)))
+    (setq pairs (nreverse pairs))
+    (dolist (pair pairs)
+      (let ((name (car pair))
+            (val (cdr pair)))
+        (unless (string-match-p "\\`[!#$%&'*+.^_`|~0-9A-Za-z-]+\\'" name)
+          (user-error "Invalid HTTP header name: %S" name))
+        (when (string-match-p "[\r\n\0]" val)
+          (user-error "HTTP header value contains forbidden control char: %S" name))))
+    pairs))
+
+(defun etaf-media-image-cache--curl-quote (str)
+  "Quote STR for curl `-K -' stdin config syntax."
+  (concat "\""
+          (replace-regexp-in-string
+           "[\\\\\"]" (lambda (m) (concat "\\" m)) str t t)
+          "\""))
+
+(defun etaf-media-image-cache--build-curl-request (headers proxy)
+  "Split validated HEADERS and PROXY into `(CLI-ARGS . STDIN-CONFIG)'.
+Sensitive headers and proxies containing credentials travel via `-K -' stdin
+config instead of CLI arguments visible in `ps'."
+  (let ((cli nil)
+        (cfg nil))
+    (when (and (stringp proxy) (not (string-empty-p proxy)))
+      (when (string-match-p "[\r\n\0]" proxy)
+        (user-error "Image cache proxy contains forbidden control characters"))
+      (if (string-match-p "@" proxy)
+          (push (format "proxy = %s\n"
+                        (etaf-media-image-cache--curl-quote proxy))
+                cfg)
+        (setq cli (append cli (list "-x" proxy)))))
+    (dolist (pair (etaf-media-image-cache--parse-headers headers))
+      (let ((line (format "%s: %s" (car pair) (cdr pair))))
+        (if (string-match-p etaf-media-image-cache--sensitive-header-regexp
+                            (downcase (car pair)))
+            (push (format "header = %s\n"
+                          (etaf-media-image-cache--curl-quote line))
+                  cfg)
+          (setq cli (append cli (list "-H" line))))))
+    (if cfg
+        (cons (append cli (list "-K" "-"))
+              (apply #'concat (nreverse cfg)))
+      (cons cli nil))))
 
 ;;;; LRU Memory Cache Backed by `etaf-list-cache'
 
@@ -261,19 +326,27 @@ Return the deleted file count."
 (defun etaf-media-image-cache--settle-download (cache url path part-file res)
   "Handle `curl' job settlement RES for URL into PATH from PART-FILE."
   (let* ((inflight (etaf-media-image-cache-inflight cache))
-         (cbs (nreverse (gethash url inflight)))
-         (attrs (and (file-exists-p part-file) (file-attributes part-file)))
-         (ok (and (eq (plist-get res :status) 'exit)
+         (jobs (etaf-media-image-cache-inflight-jobs cache))
+         (active (not (eq (gethash url inflight :cleared) :cleared)))
+         (cbs (and active (nreverse (gethash url inflight))))
+         (attrs (and active (file-exists-p part-file) (file-attributes part-file)))
+         (ok (and active
+                  (eq (plist-get res :status) 'exit)
                   (eql (plist-get res :exit) 0)
                   attrs
                   (> (or (file-attribute-size attrs) 0) 0))))
     (remhash url inflight)
-    (if (not ok)
-        (progn
-          (when (file-exists-p part-file)
-            (condition-case nil (delete-file part-file) (file-error nil)))
-          (puthash url (+ (float-time) etaf-media-image-cache--negative-ttl)
-                   (etaf-media-image-cache-negative cache)))
+    (remhash url jobs)
+    (cond
+     ((not active)
+      (when (file-exists-p part-file)
+        (condition-case nil (delete-file part-file) (file-error nil))))
+     ((not ok)
+      (when (file-exists-p part-file)
+        (condition-case nil (delete-file part-file) (file-error nil)))
+      (puthash url (+ (float-time) etaf-media-image-cache--negative-ttl)
+               (etaf-media-image-cache-negative cache)))
+     (t
       (condition-case nil
           (progn
             (make-directory (file-name-directory path) t)
@@ -289,7 +362,51 @@ Return the deleted file count."
         (etaf-media-image-cache-prune cache)
         (dolist (cb cbs)
           (when (functionp cb)
-            (funcall cb path)))))))
+            (funcall cb path))))))))
+
+(defun etaf-media-image-cache--start-download (cache url path on-ready)
+  "Start or coalesce an async download for URL into PATH in CACHE."
+  (let* ((inflight (etaf-media-image-cache-inflight cache))
+         (jobs (etaf-media-image-cache-inflight-jobs cache))
+         (existing (gethash url inflight :miss)))
+    (if (not (eq existing :miss))
+        (when (functionp on-ready)
+          (puthash url (cons on-ready existing) inflight))
+      (let* ((timeout (etaf-media-image-cache-timeout cache))
+             (hdrs (etaf-media-image-cache--resolve-headers cache url))
+             (proxy (etaf-media-image-cache--resolve-proxy cache url))
+             (req (etaf-media-image-cache--build-curl-request hdrs proxy))
+             (part (format "%s.part-%d-%d"
+                           path (emacs-pid)
+                           (cl-incf etaf-media-image-cache--seq)))
+             (cmd (append
+                   (list (etaf-media-image-cache-curl-program cache)
+                         "-fsSL"
+                         "--max-time" (number-to-string (ceiling timeout))
+                         "-o" part)
+                   (car req)
+                   (list "--" url))))
+        (puthash url (if (functionp on-ready) (list on-ready) nil) inflight)
+        (condition-case err
+            (progn
+              (make-directory (etaf-media-image-cache-cache-dir cache) t)
+              (let ((job (etaf-process-run
+                          cmd
+                          :detached t
+                          :timeout (+ timeout 5)
+                          :input (cdr req)
+                          :name "etaf-media-image-curl"
+                          :callback
+                          (lambda (res)
+                            (etaf-media-image-cache--settle-download
+                             cache url path part res)))))
+                (puthash url (cons job part) jobs)))
+          (error
+           (remhash url inflight)
+           (remhash url jobs)
+           (when (file-exists-p part)
+             (condition-case nil (delete-file part) (file-error nil)))
+           (signal (car err) (cdr err))))))))
 
 (defun etaf-media-image-cache-get (cache url &optional on-ready)
   "Return cached local file path for URL in CACHE, or schedule async download.
@@ -312,42 +429,9 @@ ON-READY callbacks with `(PATH)' on completion)."
        ((let ((until (gethash url (etaf-media-image-cache-negative cache))))
           (and until (< (float-time) until)))
         nil)
-       ((plist-member (list :hit (gethash url (etaf-media-image-cache-inflight cache) :miss))
-                      :hit)
-        (let* ((inflight (etaf-media-image-cache-inflight cache))
-               (existing (gethash url inflight :miss)))
-          (if (not (eq existing :miss))
-              (progn
-                (when (functionp on-ready)
-                  (puthash url (cons on-ready existing) inflight))
-                nil)
-            (puthash url (if (functionp on-ready) (list on-ready) nil) inflight)
-            (make-directory (etaf-media-image-cache-cache-dir cache) t)
-            (let* ((part (format "%s.part-%d-%d"
-                                 path (emacs-pid)
-                                 (cl-incf etaf-media-image-cache--seq)))
-                   (timeout (etaf-media-image-cache-timeout cache))
-                   (hdrs (etaf-media-image-cache--resolve-headers cache url))
-                   (proxy (etaf-media-image-cache--resolve-proxy cache url))
-                   (cmd (append
-                         (list (etaf-media-image-cache-curl-program cache)
-                               "-fsSL"
-                               "--max-time" (number-to-string (ceiling timeout))
-                               "-o" part)
-                         (when (and (stringp proxy) (not (string-empty-p proxy)))
-                           (list "-x" proxy))
-                         (etaf-media-image-cache--header-args hdrs)
-                         (list "--" url))))
-              (etaf-process-run
-               cmd
-               :detached t
-               :timeout (+ timeout 5)
-               :name "etaf-media-image-curl"
-               :callback
-               (lambda (res)
-                 (etaf-media-image-cache--settle-download
-                  cache url path part res))))
-            nil)))))))
+       (t
+        (etaf-media-image-cache--start-download cache url path on-ready)
+        nil)))))
 
 (defun etaf-media-image-cache--fallback-type (path)
   "Infer Emacs image type symbol from file extension of PATH."
@@ -386,9 +470,18 @@ IMAGE-PROPS are forwarded to `create-image' (e.g. `:max-width', `:max-height')."
           (etaf-media-image-cache--lru-put cache key img))))))
 
 (defun etaf-media-image-cache-clear (cache &optional delete-disk)
-  "Clear CACHE's memory entries, negative TTLs, and optionally disk files."
+  "Clear CACHE's memory entries, in-flight jobs, negative TTLs, and optional disk."
   (unless (etaf-media-image-cache-p cache)
     (signal 'wrong-type-argument (list 'etaf-media-image-cache-p cache)))
+  (let ((jobs (etaf-media-image-cache-inflight-jobs cache)))
+    (clrhash (etaf-media-image-cache-inflight cache))
+    (maphash (lambda (_url entry)
+               (when (car entry)
+                 (etaf-process-cancel (car entry)))
+               (when (and (stringp (cdr entry)) (file-exists-p (cdr entry)))
+                 (condition-case nil (delete-file (cdr entry)) (file-error nil))))
+             jobs)
+    (clrhash jobs))
   (setf (etaf-media-image-cache-list-cache cache)
         (etaf-list-cache-create
          :interval (max 1 (round (etaf-media-image-cache-config-ttl cache))))

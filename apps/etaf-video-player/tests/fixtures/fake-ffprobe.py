@@ -63,11 +63,13 @@ def main():
         }
         print(json.dumps(payload))
     else:
+        print("codec_type=video")
         print("width=%s" % width)
         print("height=%s" % height)
         print("r_frame_rate=%s" % fps)
         print("duration=%s" % duration)
         if has_audio:
+            print("codec_type=audio")
             print("index=1")
     return int(os.environ.get("FAKE_FFPROBE_STATUS", "0"))
 

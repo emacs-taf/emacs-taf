@@ -38,6 +38,19 @@ A session's `:audio' argument overrides it.")
   "Return non-nil when an ffplay executable can be found."
   (and (executable-find etaf-video-ffplay-program) t))
 
+(defun etaf-video--atempo-filter (speed)
+  "Build an ffmpeg `atempo' filter chain for positive playback SPEED."
+  (let ((s (float speed))
+        (parts nil))
+    (while (< s 0.5)
+      (push "atempo=0.5" parts)
+      (setq s (* s 2.0)))
+    (while (> s 2.0)
+      (push "atempo=2.0" parts)
+      (setq s (/ s 2.0)))
+    (push (format "atempo=%g" s) parts)
+    (mapconcat #'identity (nreverse parts) ",")))
+
 (defun etaf-video--audio-arguments (spec position speed volume)
   "Return ffplay arguments for SPEC at POSITION, SPEED and VOLUME.
 A separate `:audio-url' becomes the sidecar input, and the source's
@@ -51,7 +64,7 @@ presentation to the real hardware audio clock."
           (when (and (numberp position) (> position 0))
             (list "-ss" (number-to-string position)))
           (when (and (numberp speed) (not (= speed 1)))
-            (list "-af" (format "atempo=%s" speed)))
+            (list "-af" (etaf-video--atempo-filter speed)))
           (let ((target (or (plist-get spec :audio-target)
                             (plist-get spec :target))))
             (if (etaf-video--url-p target)
@@ -118,6 +131,11 @@ Sources without a reported audio stream and the built-in demo stay silent."
                        :connection-type 'pipe
                        :filter (when (or on-clock on-stats)
                                  #'etaf-video--audio-filter)
+                       :sentinel (lambda (process _event)
+                                   (when (memq (process-status process) '(exit signal))
+                                     (let ((buf (process-buffer process)))
+                                       (when (buffer-live-p buf)
+                                         (kill-buffer buf)))))
                        :noquery t)))
             (when on-clock (process-put proc 'etaf-video-audio-on-clock on-clock))
             (when on-stats (process-put proc 'etaf-video-audio-on-stats on-stats))
@@ -175,7 +193,7 @@ ON-EXIT receives the process when it terminates.  Return the process, or nil."
                                   "-volume" (number-to-string
                                              (max 0 (min 100 (round volume)))))
                             (when (and (numberp speed) (/= speed 1))
-                              (list "-af" (format "atempo=%s" speed)))
+                              (list "-af" (etaf-video--atempo-filter speed)))
                             (list src))
            :buffer buffer
            :coding '(no-conversion . no-conversion)
@@ -276,38 +294,42 @@ previously playing standalone audio."
               (let ((cb (etaf-media-audio--player-on-stopped player)))
                 (etaf-media-audio--destroy player)
                 (when (functionp cb) (funcall cb player)))))
-      (etaf-media-audio--stop-active (etaf-media-audio--player-stopper player))
-      (cond
-       ((etaf-media-audio--mpv-available-p)
-        (let* ((opts (append
-                      (list (cons "vid" "no")
-                            (cons "audio-display" "no")
-                            (cons "pause" (if playing "no" "yes"))
-                            (cons "mute" (if muted "yes" "no"))
-                            (cons "volume" (format "%d" vol))
-                            (cons "speed" (format "%g" spd))
-                            (cons "loop-file" (if loop "inf" "no")))
-                      (when (> start-f 0.05)
-                        (list (cons "start" (format "%.3f" start-f))))
-                      (when (etaf-video--url-p src)
-                        (list (cons "cache" "yes")
-                              (cons "network-timeout" "15")))))
-               (ctx (etaf-video-mpv--native-create opts)))
-          (when ctx
-            (setf (etaf-media-audio--player-backend player) 'mpv
-                  (etaf-media-audio--player-ctx player) ctx
-                  (etaf-media-audio--player-playing player) (and playing t))
-            (when playing
-              (setq etaf-media-audio--active-stop
-                    (etaf-media-audio--player-stopper player)))
-            (etaf-video-mpv--native-command ctx (list "loadfile" src "replace"))
-            player)))
-       ((etaf-video--audio-available-p)
-        (setf (etaf-media-audio--player-backend player) 'ffplay)
-        (if playing
-            (when (etaf-media-audio--ffplay-launch player start-f)
-              player)
-          player))))))
+      (let ((created nil))
+        (when (etaf-media-audio--mpv-available-p)
+          (let* ((opts (append
+                        (list (cons "vid" "no")
+                              (cons "audio-display" "no")
+                              (cons "pause" (if playing "no" "yes"))
+                              (cons "mute" (if muted "yes" "no"))
+                              (cons "volume" (format "%d" vol))
+                              (cons "speed" (format "%g" spd))
+                              (cons "loop-file" (if loop "inf" "no")))
+                        (when (> start-f 0.05)
+                          (list (cons "start" (format "%.3f" start-f))))
+                        (when (etaf-video--url-p src)
+                          (list (cons "cache" "yes")
+                                (cons "network-timeout" "15")))))
+                 (ctx (etaf-video-mpv--native-create opts)))
+            (when ctx
+              (when playing
+                (etaf-media-audio--stop-active (etaf-media-audio--player-stopper player)))
+              (setf (etaf-media-audio--player-backend player) 'mpv
+                    (etaf-media-audio--player-ctx player) ctx
+                    (etaf-media-audio--player-playing player) (and playing t))
+              (when playing
+                (setq etaf-media-audio--active-stop
+                      (etaf-media-audio--player-stopper player)))
+              (etaf-video-mpv--native-command ctx (list "loadfile" src "replace"))
+              (setq created player))))
+        (when (and (null created) (etaf-video--audio-available-p))
+          (setf (etaf-media-audio--player-backend player) 'ffplay)
+          (if playing
+              (progn
+                (etaf-media-audio--stop-active (etaf-media-audio--player-stopper player))
+                (when (etaf-media-audio--ffplay-launch player start-f)
+                  (setq created player)))
+            (setq created player)))
+        created))))
 
 (defun etaf-media-audio--destroy (player)
   "Destroy standalone pure-audio PLAYER and release its native resources."

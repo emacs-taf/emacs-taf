@@ -56,6 +56,9 @@ fi
 canvas_flag=""
 if [ "${PORTABLE:-0}" != "1" ] && [ -f "$include/emacs-module.h" ] && grep -q "canvas_data" "$include/emacs-module.h"; then
   canvas_flag="-DETAF_EMACS_HAS_CANVAS=1"
+  if grep -q "canvas_width" "$include/emacs-module.h" && grep -q "canvas_height" "$include/emacs-module.h"; then
+    canvas_flag="$canvas_flag -DETAF_EMACS_HAS_CANVAS_DIMS=1"
+  fi
 fi
 "${CC:-cc}" -std=c11 -shared -fPIC -O2 -Wall -Wextra \
   $arch_flags \

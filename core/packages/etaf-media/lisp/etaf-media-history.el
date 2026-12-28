@@ -43,7 +43,7 @@
 (cl-defstruct (etaf-media-history
                (:constructor etaf-media-history--make))
   "Unified media playback progress and preference store handle."
-  db db-path namespace max-entries closed last-stamp
+  db db-path pool-key namespace max-entries closed last-stamp
   mem-progress mem-prefs)
 
 (defun etaf-media-history--norm-key (value label)
@@ -98,22 +98,24 @@ OPTIONS supports `:namespace' (default \"default\") and `:max-entries'
               (or (plist-get options :namespace) "default") ":namespace"))
          (max-n (or (plist-get options :max-entries) 1000))
          (mem-only (or (null db-path) (eq db-path :memory)))
+         (is-sqlite-mem (or (eq db-path :memory:) (equal db-path ":memory:")))
          (canon-path (cond
                       (mem-only nil)
-                      ((equal db-path ":memory:") ":memory:")
+                      (is-sqlite-mem ":memory:")
                       ((and (stringp db-path) (not (string-empty-p db-path)))
                        (expand-file-name db-path))
                       (t (user-error "Invalid db-path: %S" db-path))))
          (db nil))
     (unless (and (integerp max-n) (> max-n 0))
       (user-error ":max-entries must be a positive integer: %S" max-n))
-    (when (and canon-path (not (equal canon-path ":memory:")))
+    (when (and canon-path (not is-sqlite-mem))
       (make-directory (file-name-directory canon-path) t))
     (when (and canon-path (etaf-db-available-p))
       (setq db (etaf-db-open canon-path etaf-media-history--schema)))
     (let ((store (etaf-media-history--make
                   :db db
                   :db-path canon-path
+                  :pool-key (if is-sqlite-mem db canon-path)
                   :namespace ns
                   :max-entries max-n
                   :closed nil
@@ -133,13 +135,14 @@ OPTIONS supports `:namespace' (default \"default\") and `:max-entries'
     (setq etaf-media-history--open-stores
           (delq store etaf-media-history--open-stores))
     (when-let* ((db (etaf-media-history-db store)))
-      (setf (etaf-media-history-db store) nil)
-      (unless (cl-some (lambda (other)
-                         (and (not (etaf-media-history-closed other))
-                              (equal (etaf-media-history-db-path other)
-                                     (etaf-media-history-db-path store))))
-                       etaf-media-history--open-stores)
-        (etaf-db-close db)))
+      (let ((pkey (etaf-media-history-pool-key store)))
+        (setf (etaf-media-history-db store) nil)
+        (unless (and (stringp pkey)
+                     (cl-some (lambda (other)
+                                (and (not (etaf-media-history-closed other))
+                                     (equal (etaf-media-history-pool-key other) pkey)))
+                              etaf-media-history--open-stores))
+          (etaf-db-close db))))
     t))
 
 (defun etaf-media-history--row-to-plist (row)
@@ -182,6 +185,12 @@ OPTIONS supports `:namespace' (default \"default\") and `:max-entries'
             (dotimes (i (- (length sorted) limit))
               (remhash (car (nth i sorted)) tbl))))))))
 
+(defun etaf-media-history--ensure-tx-loaded ()
+  "Ensure `etaf-db-with-transaction' runtime support is autoloaded."
+  (let ((def (symbol-function 'etaf-db-with-transaction)))
+    (when (autoloadp def)
+      (autoload-do-load def 'etaf-db-with-transaction))))
+
 (defun etaf-media-history-save-position (store item-id position &optional duration metadata)
   "Upsert playback POSITION, optional DURATION and METADATA for ITEM-ID in STORE.
 Automatically prunes oldest entries beyond STORE's `:max-entries' and returns
@@ -201,9 +210,13 @@ the saved progress plist."
                     :duration dur :updated-at stamp :metadata meta-json))
          (db (etaf-media-history-db store)))
     (if db
-        (etaf-db-upsert db 'media_progress row)
-      (puthash id row (etaf-media-history-mem-progress store)))
-    (etaf-media-history--prune-excess store)
+        (progn
+          (etaf-media-history--ensure-tx-loaded)
+          (etaf-db-with-transaction db
+            (etaf-db-upsert db 'media_progress row)
+            (etaf-media-history--prune-excess store)))
+      (puthash id row (etaf-media-history-mem-progress store))
+      (etaf-media-history--prune-excess store))
     (list :item-id id :position pos :duration dur
           :updated-at stamp :metadata metadata)))
 

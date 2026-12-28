@@ -1,4 +1,4 @@
-/* etaf-video-mpv-macos.m --- Single-pass double-buffered IOSurface CALayer bridge  -*- objc -*-
+/* etaf-video-mpv-macos.m --- Single-pass triple-buffered IOSurface CALayer bridge  -*- objc -*-
 
    Keeps `egfx' 100% pure Metal (zero OpenGL / CAOpenGLLayer in egfx) while
    giving `libmpv' single-pass, zero-copy VideoToolbox hardware playback on
@@ -7,16 +7,16 @@
    1. Loads CGL / OpenGL symbols dynamically via `dlopen' inside this module
       only (zero link-time OpenGL.framework dependency) and creates a private
       offscreen OpenGL 3.2 Core context.
-   2. Maintains a ping-pong pair of GPU-resident `IOSurfaceRef' (BGRA8) FBOs
-      (`CGLTexImageIOSurface2D`) so WindowServer scans out buffer A while
-      libmpv renders the next frame into buffer B with zero synchronization
-      stalls and zero tearing.
+   2. Maintains a triple-buffered ring of GPU-resident `IOSurfaceRef' (BGRA8)
+      FBOs (`CGLTexImageIOSurface2D`) and checks `IOSurfaceIsInUse' so
+      WindowServer and CPU snapshot readbacks never race with libmpv writes.
    3. Presents directly by assigning `videoLayer.contents = (__bridge id)iosurf`
       on a child `CALayer` attached to `egfx''s host layer — ZERO Metal
       command queue, ZERO `CAMetalDrawable`, ZERO second full-screen shader
       copy pass, and ZERO CPU pixel work.
-   4. Returns immediately with zero GPU work whenever `libmpv` has no new
-      video frame (`!(flags & MPV_RENDER_UPDATE_FRAME)`).
+   4. Guards all main-queue `CALayer` mutations with an atomic generation and
+      destroyed gate so in-flight async blocks can never resurrect a torn-down
+      layer.
 
    Copyright (C) 2026  ETAF contributors
    SPDX-License-Identifier: GPL-3.0-or-later */
@@ -27,6 +27,7 @@
 
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,6 +35,8 @@
 #include <string.h>
 
 #include "etaf-video-mpv-internal.h"
+
+#define ETAF_MACOS_SLOTS 3
 
 /* -------------------------------------------------------------------------
    Runtime-loaded CGL + minimal GL constants & entry points (zero GL headers)
@@ -97,10 +100,45 @@ typedef struct {
 	                               etaf_gluint_t, etaf_glint_t);
 	etaf_glenum_t (*glCheckFramebufferStatus)(etaf_glenum_t);
 	void (*glFlush)(void);
+	void (*glFinish)(void);
 } etaf_cgl_api_t;
 
 static etaf_cgl_api_t g_cgl;
 static dispatch_once_t g_cgl_once;
+
+typedef struct {
+	atomic_int refs;
+	atomic_bool destroyed;
+	atomic_uint_fast64_t generation;
+	atomic_bool frame_sync_pending;
+} etaf_macos_gate_t;
+
+static etaf_macos_gate_t *
+etaf_macos_gate_create (void)
+{
+	etaf_macos_gate_t *gate = calloc(1, sizeof *gate);
+	if (!gate)
+		return NULL;
+	atomic_init(&gate->refs, 1);
+	atomic_init(&gate->destroyed, false);
+	atomic_init(&gate->generation, 1);
+	atomic_init(&gate->frame_sync_pending, false);
+	return gate;
+}
+
+static inline void
+etaf_macos_gate_retain (etaf_macos_gate_t *gate)
+{
+	if (gate)
+		atomic_fetch_add_explicit(&gate->refs, 1, memory_order_relaxed);
+}
+
+static inline void
+etaf_macos_gate_release (etaf_macos_gate_t *gate)
+{
+	if (gate && atomic_fetch_sub_explicit(&gate->refs, 1, memory_order_acq_rel) == 1)
+		free(gate);
+}
 
 static inline void
 etaf_macos_on_main (dispatch_block_t block)
@@ -138,6 +176,7 @@ etaf_cgl_ensure_loaded (void)
 		SYM(glFramebufferTexture2D);
 		SYM(glCheckFramebufferStatus);
 		SYM(glFlush);
+		SYM(glFinish);
 #undef SYM
 		g_cgl.ready = true;
 	});
@@ -154,22 +193,25 @@ etaf_cgl_get_proc (void *ctx, const char *name)
 }
 
 /* -------------------------------------------------------------------------
-   Double-buffered IOSurface + direct CoreAnimation CALayer presenter
+   Triple-buffered IOSurface + direct CoreAnimation CALayer presenter
    ------------------------------------------------------------------------- */
 
 struct etaf_mpv_macos_gpu {
 	const etaf_mpv_api *api;
 	mpv_render_context *mpv_rc;
 	etaf_cgl_ctx_t cgl;
-	etaf_gluint_t fbo[2];
-	etaf_gluint_t gl_tex[2];
-	IOSurfaceRef iosurf[2];
+	pthread_mutex_t surface_mu;
+	bool surface_mu_inited;
+	etaf_macos_gate_t *gate;
+	etaf_gluint_t fbo[ETAF_MACOS_SLOTS];
+	etaf_gluint_t gl_tex[ETAF_MACOS_SLOTS];
+	IOSurfaceRef iosurf[ETAF_MACOS_SLOTS];
 	CFTypeRef host_layer_ref;
 	CFTypeRef video_layer_ref;
 	int cur_slot;
 	int surf_w;
 	int surf_h;
-	bool has_frame;
+	atomic_bool has_frame;
 };
 
 static void
@@ -177,43 +219,68 @@ etaf_mpv_macos_release_surfaces (etaf_mpv_macos_gpu_t *g)
 {
 	if (!g)
 		return;
-	if (g->video_layer_ref) {
+	uint64_t next_gen = 0;
+	if (g->gate)
+		next_gen = atomic_fetch_add_explicit(&g->gate->generation, 1,
+		                                     memory_order_acq_rel) + 1u;
+
+	IOSurfaceRef old_surfs[ETAF_MACOS_SLOTS] = { NULL, NULL, NULL };
+	etaf_gluint_t old_fbos[ETAF_MACOS_SLOTS] = { 0, 0, 0 };
+	etaf_gluint_t old_texs[ETAF_MACOS_SLOTS] = { 0, 0, 0 };
+
+	if (g->surface_mu_inited)
+		pthread_mutex_lock(&g->surface_mu);
+	atomic_store_explicit(&g->has_frame, false, memory_order_release);
+	for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+		old_surfs[i] = g->iosurf[i];
+		g->iosurf[i] = NULL;
+		old_fbos[i] = g->fbo[i];
+		g->fbo[i] = 0;
+		old_texs[i] = g->gl_tex[i];
+		g->gl_tex[i] = 0;
+	}
+	g->surf_w = 0;
+	g->surf_h = 0;
+	g->cur_slot = 0;
+	if (g->surface_mu_inited)
+		pthread_mutex_unlock(&g->surface_mu);
+
+	if (g->video_layer_ref && g->gate) {
 		CALayer *vl = (__bridge CALayer *) g->video_layer_ref;
+		etaf_macos_gate_t *gate = g->gate;
+		etaf_macos_gate_retain(gate);
 		etaf_macos_on_main(^{
-			[CATransaction begin];
-			[CATransaction setDisableActions:YES];
-			vl.contents = nil;
-			[CATransaction commit];
+			if (!atomic_load_explicit(&gate->destroyed, memory_order_acquire)
+			    && atomic_load_explicit(&gate->generation, memory_order_acquire) == next_gen) {
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				vl.contents = nil;
+				[CATransaction commit];
+			}
+			etaf_macos_gate_release(gate);
 		});
 	}
 	if (g->cgl) {
 		etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
 		g_cgl.CGLSetCurrentContext(g->cgl);
-		for (int i = 0; i < 2; i++) {
-			if (g->fbo[i]) {
-				g_cgl.glDeleteFramebuffers(1, &g->fbo[i]);
-				g->fbo[i] = 0;
-			}
-			if (g->gl_tex[i]) {
-				g_cgl.glDeleteTextures(1, &g->gl_tex[i]);
-				g->gl_tex[i] = 0;
-			}
+		for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+			if (old_fbos[i])
+				g_cgl.glDeleteFramebuffers(1, &old_fbos[i]);
+			if (old_texs[i])
+				g_cgl.glDeleteTextures(1, &old_texs[i]);
 		}
 		g_cgl.CGLSetCurrentContext(prev);
 	}
-	for (int i = 0; i < 2; i++) {
-		if (g->iosurf[i]) {
-			CFRelease(g->iosurf[i]);
-			g->iosurf[i] = NULL;
-		}
+	for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+		if (old_surfs[i])
+			CFRelease(old_surfs[i]);
 	}
-	g->surf_w = 0;
-	g->surf_h = 0;
-	g->cur_slot = 0;
 }
 
 static bool
-etaf_mpv_macos_alloc_slot (etaf_mpv_macos_gpu_t *g, int idx, int w, int h)
+etaf_mpv_macos_alloc_slot (etaf_cgl_ctx_t cgl, int w, int h,
+                           IOSurfaceRef *out_surf, etaf_gluint_t *out_tex,
+                           etaf_gluint_t *out_fbo)
 {
 	const size_t bpe = 4u;
 	const size_t bpr = (((size_t) w * bpe) + 63u) & ~(size_t) 63u;
@@ -238,7 +305,7 @@ etaf_mpv_macos_alloc_slot (etaf_mpv_macos_gpu_t *g, int idx, int w, int h)
 	g_cgl.glTexParameteri(ETAF_GL_TEXTURE_RECTANGLE, ETAF_GL_TEXTURE_WRAP_T, ETAF_GL_CLAMP_TO_EDGE);
 
 	etaf_cgl_err_t cerr = g_cgl.CGLTexImageIOSurface2D(
-		g->cgl, ETAF_GL_TEXTURE_RECTANGLE, ETAF_GL_RGBA, w, h,
+		cgl, ETAF_GL_TEXTURE_RECTANGLE, ETAF_GL_RGBA, w, h,
 		ETAF_GL_BGRA, ETAF_GL_UNSIGNED_INT_8_8_8_8_REV, surf, 0);
 	if (cerr != 0) {
 		g_cgl.glBindTexture(ETAF_GL_TEXTURE_RECTANGLE, 0);
@@ -262,9 +329,9 @@ etaf_mpv_macos_alloc_slot (etaf_mpv_macos_gpu_t *g, int idx, int w, int h)
 		return false;
 	}
 
-	g->iosurf[idx] = surf;
-	g->gl_tex[idx] = tex;
-	g->fbo[idx] = fbo;
+	*out_surf = surf;
+	*out_tex = tex;
+	*out_fbo = fbo;
 	return true;
 }
 
@@ -273,24 +340,56 @@ etaf_mpv_macos_ensure_surfaces (etaf_mpv_macos_gpu_t *g, int w, int h)
 {
 	if (!g || w <= 0 || h <= 0)
 		return false;
-	if (g->iosurf[0] && g->iosurf[1] && g->fbo[0] && g->fbo[1]
-	    && g->surf_w == w && g->surf_h == h)
+	pthread_mutex_lock(&g->surface_mu);
+	bool ready = (g->surf_w == w && g->surf_h == h);
+	for (int i = 0; ready && i < ETAF_MACOS_SLOTS; i++) {
+		if (!g->iosurf[i] || !g->fbo[i])
+			ready = false;
+	}
+	pthread_mutex_unlock(&g->surface_mu);
+	if (ready)
 		return true;
 
 	etaf_mpv_macos_release_surfaces(g);
 
+	IOSurfaceRef new_surfs[ETAF_MACOS_SLOTS] = { NULL, NULL, NULL };
+	etaf_gluint_t new_texs[ETAF_MACOS_SLOTS] = { 0, 0, 0 };
+	etaf_gluint_t new_fbos[ETAF_MACOS_SLOTS] = { 0, 0, 0 };
+
 	etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
 	g_cgl.CGLSetCurrentContext(g->cgl);
-	bool ok = etaf_mpv_macos_alloc_slot(g, 0, w, h)
-		&& etaf_mpv_macos_alloc_slot(g, 1, w, h);
-	g_cgl.CGLSetCurrentContext(prev);
+	bool ok = true;
+	for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+		if (!etaf_mpv_macos_alloc_slot(g->cgl, w, h,
+		                               &new_surfs[i], &new_texs[i], &new_fbos[i])) {
+			ok = false;
+			break;
+		}
+	}
 	if (!ok) {
-		etaf_mpv_macos_release_surfaces(g);
+		for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+			if (new_fbos[i])
+				g_cgl.glDeleteFramebuffers(1, &new_fbos[i]);
+			if (new_texs[i])
+				g_cgl.glDeleteTextures(1, &new_texs[i]);
+			if (new_surfs[i])
+				CFRelease(new_surfs[i]);
+		}
+		g_cgl.CGLSetCurrentContext(prev);
 		return false;
+	}
+	g_cgl.CGLSetCurrentContext(prev);
+
+	pthread_mutex_lock(&g->surface_mu);
+	for (int i = 0; i < ETAF_MACOS_SLOTS; i++) {
+		g->iosurf[i] = new_surfs[i];
+		g->gl_tex[i] = new_texs[i];
+		g->fbo[i] = new_fbos[i];
 	}
 	g->surf_w = w;
 	g->surf_h = h;
 	g->cur_slot = 0;
+	pthread_mutex_unlock(&g->surface_mu);
 	return true;
 }
 
@@ -342,27 +441,46 @@ etaf_mpv_macos_gpu_create (const etaf_mpv_api *api,
 			g_cgl.CGLDestroyContext(cgl);
 			return NULL;
 		}
+		if (pthread_mutex_init(&g->surface_mu, NULL) != 0) {
+			free(g);
+			g_cgl.CGLDestroyContext(cgl);
+			return NULL;
+		}
+		g->surface_mu_inited = true;
+		g->gate = etaf_macos_gate_create();
+		if (!g->gate) {
+			pthread_mutex_destroy(&g->surface_mu);
+			free(g);
+			g_cgl.CGLDestroyContext(cgl);
+			return NULL;
+		}
+		atomic_init(&g->has_frame, false);
 		g->api = api;
 		g->cgl = cgl;
 		g->host_layer_ref = CFBridgingRetain(host_layer);
 
 		CALayer *vl = [CALayer layer];
 		g->video_layer_ref = CFBridgingRetain(vl);
+		etaf_macos_gate_t *gate = g->gate;
+		etaf_macos_gate_retain(gate);
 		etaf_macos_on_main(^{
-			[CATransaction begin];
-			[CATransaction setDisableActions:YES];
-			vl.opaque = YES;
-			vl.contentsGravity = kCAGravityResize;
-			vl.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
-			vl.frame = host_layer.bounds;
-			vl.actions = @{
-				@"contents": [NSNull null],
-				@"bounds":   [NSNull null],
-				@"position": [NSNull null],
-				@"frame":    [NSNull null],
-			};
-			[host_layer addSublayer:vl];
-			[CATransaction commit];
+			if (!atomic_load_explicit(&gate->destroyed, memory_order_acquire)) {
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				vl.opaque = YES;
+				vl.contentsGravity = kCAGravityResize;
+				vl.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+				vl.frame = host_layer.bounds;
+				vl.actions = @{
+					@"contents": [NSNull null],
+					@"bounds":   [NSNull null],
+					@"position": [NSNull null],
+					@"frame":    [NSNull null],
+				};
+				[host_layer addSublayer:vl];
+				[CATransaction commit];
+			}
+			etaf_macos_gate_release(gate);
 		});
 
 		etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
@@ -394,7 +512,9 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 {
 	if (out_swapped)
 		*out_swapped = false;
-	if (!g || !g->mpv_rc || !g->cgl)
+	if (!g || !g->mpv_rc || !g->cgl || !g->gate)
+		return false;
+	if (atomic_load_explicit(&g->gate->destroyed, memory_order_acquire))
 		return false;
 
 	@autoreleasepool {
@@ -422,23 +542,35 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 
 		CALayer *host_layer = (__bridge CALayer *) g->host_layer_ref;
 		CALayer *vl = (__bridge CALayer *) g->video_layer_ref;
+		pthread_mutex_lock(&g->surface_mu);
 		bool resized = (g->surf_w != phys_w || g->surf_h != phys_h);
+		bool has_frame = atomic_load_explicit(&g->has_frame, memory_order_acquire);
+		pthread_mutex_unlock(&g->surface_mu);
 
 		/* Do ZERO GPU work when libmpv has no new video frame and size is unchanged. */
 		bool need_render = (flags & ETAF_MPV_RENDER_UPDATE_FRAME) != 0
-			|| !g->has_frame || resized;
+			|| !has_frame || resized;
 		if (!need_render) {
-			if (host_layer && vl) {
+			if (host_layer && vl
+			    && !atomic_exchange_explicit(&g->gate->frame_sync_pending, true,
+			                                 memory_order_acq_rel)) {
+				etaf_macos_gate_t *gate = g->gate;
+				etaf_macos_gate_retain(gate);
 				etaf_macos_on_main(^{
-					CGRect hb = host_layer.bounds;
-					CGRect vf = vl.frame;
-					if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
-					    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
-						[CATransaction begin];
-						[CATransaction setDisableActions:YES];
-						vl.frame = hb;
-						[CATransaction commit];
+					atomic_store_explicit(&gate->frame_sync_pending, false,
+					                      memory_order_release);
+					if (!atomic_load_explicit(&gate->destroyed, memory_order_acquire)) {
+						CGRect hb = host_layer.bounds;
+						CGRect vf = vl.frame;
+						if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
+						    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
+							[CATransaction begin];
+							[CATransaction setDisableActions:YES];
+							vl.frame = hb;
+							[CATransaction commit];
+						}
 					}
+					etaf_macos_gate_release(gate);
 				});
 			}
 			return false;
@@ -447,11 +579,24 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 		if (!etaf_mpv_macos_ensure_surfaces(g, phys_w, phys_h))
 			return false;
 
-		int next = 1 - g->cur_slot;
+		/* Pick a triple-buffer slot not currently displayed and not in use by WindowServer. */
+		pthread_mutex_lock(&g->surface_mu);
+		int cur = g->cur_slot;
+		int next = (cur + 1) % ETAF_MACOS_SLOTS;
+		for (int i = 1; i < ETAF_MACOS_SLOTS; i++) {
+			int cand = (cur + i) % ETAF_MACOS_SLOTS;
+			if (g->iosurf[cand] && !IOSurfaceIsInUse(g->iosurf[cand])) {
+				next = cand;
+				break;
+			}
+		}
+		etaf_gluint_t target_fbo = g->fbo[next];
+		pthread_mutex_unlock(&g->surface_mu);
+
 		etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
 		g_cgl.CGLSetCurrentContext(g->cgl);
 		etaf_mpv_opengl_fbo fbo = {
-			.fbo = (int) g->fbo[next],
+			.fbo = (int) target_fbo,
 			.w = phys_w,
 			.h = phys_h,
 			.internal_format = 0,
@@ -467,36 +612,54 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 			{ ETAF_MPV_RP_INVALID, NULL },
 		};
 		int rc = g->api->render_context_render(g->mpv_rc, rp);
+		IOSurfaceRef publish_surf = NULL;
+		uint64_t publish_gen = 0;
 		if (rc >= 0) {
-			g_cgl.glFlush();
+			/* Wait for GL commands targeting the IOSurface to finish before
+			   publishing to WindowServer or exposing it to CPU readbacks. */
+			g_cgl.glFinish();
 			g->api->render_context_report_swap(g->mpv_rc);
-			g->cur_slot = next;
-			g->has_frame = true;
+			pthread_mutex_lock(&g->surface_mu);
+			if (g->iosurf[next]) {
+				g->cur_slot = next;
+				atomic_store_explicit(&g->has_frame, true, memory_order_release);
+				publish_surf = g->iosurf[next];
+				CFRetain(publish_surf);
+				publish_gen = atomic_load_explicit(&g->gate->generation,
+				                                   memory_order_acquire);
+			}
+			pthread_mutex_unlock(&g->surface_mu);
 			if (out_swapped)
 				*out_swapped = true;
 		}
 		g_cgl.CGLSetCurrentContext(prev);
 
-		if (rc >= 0 && vl && g->iosurf[g->cur_slot]) {
-			IOSurfaceRef surf = g->iosurf[g->cur_slot];
-			CFRetain(surf);
+		if (rc >= 0 && vl && publish_surf) {
+			etaf_macos_gate_t *gate = g->gate;
+			etaf_macos_gate_retain(gate);
 			etaf_macos_on_main(^{
-				[CATransaction begin];
-				[CATransaction setDisableActions:YES];
-				if (host_layer) {
-					CGRect hb = host_layer.bounds;
-					CGRect vf = vl.frame;
-					if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
-					    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
-						vl.frame = hb;
+				if (!atomic_load_explicit(&gate->destroyed, memory_order_acquire)
+				    && atomic_load_explicit(&gate->generation, memory_order_acquire) == publish_gen) {
+					[CATransaction begin];
+					[CATransaction setDisableActions:YES];
+					if (host_layer) {
+						CGRect hb = host_layer.bounds;
+						CGRect vf = vl.frame;
+						if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
+						    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
+							vl.frame = hb;
+						}
 					}
+					vl.contents = (__bridge id) publish_surf;
+					[CATransaction commit];
 				}
-				vl.contents = (__bridge id) surf;
-				[CATransaction commit];
-				CFRelease(surf);
+				CFRelease(publish_surf);
+				etaf_macos_gate_release(gate);
 			});
 			return true;
 		}
+		if (publish_surf)
+			CFRelease(publish_surf);
 		return false;
 	}
 }
@@ -504,19 +667,30 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 bool
 etaf_mpv_macos_gpu_grab_rgba (etaf_mpv_macos_gpu_t *g, int w, int h, uint8_t *dst_rgba)
 {
-	if (!g || !g->has_frame || !dst_rgba || w <= 0 || h <= 0)
+	if (!g || !dst_rgba || w <= 0 || h <= 0 || !g->surface_mu_inited)
 		return false;
-	IOSurfaceRef surf = g->iosurf[g->cur_slot];
+	IOSurfaceRef surf = NULL;
+	pthread_mutex_lock(&g->surface_mu);
+	if (atomic_load_explicit(&g->has_frame, memory_order_acquire)
+	    && g->cur_slot >= 0 && g->cur_slot < ETAF_MACOS_SLOTS
+	    && g->iosurf[g->cur_slot]) {
+		surf = g->iosurf[g->cur_slot];
+		CFRetain(surf);
+	}
+	pthread_mutex_unlock(&g->surface_mu);
 	if (!surf)
 		return false;
-	if (IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL) != kIOReturnSuccess)
+
+	if (IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL) != kIOReturnSuccess) {
+		CFRelease(surf);
 		return false;
+	}
 	const uint8_t *base = (const uint8_t *) IOSurfaceGetBaseAddress(surf);
 	int sw = (int) IOSurfaceGetWidth(surf);
 	int sh = (int) IOSurfaceGetHeight(surf);
 	size_t bpr = IOSurfaceGetBytesPerRow(surf);
 	bool ok = false;
-	if (base && sw > 0 && sh > 0) {
+	if (base && sw > 0 && sh > 0 && bpr >= (size_t) sw * 4u) {
 		for (int y = 0; y < h; y++) {
 			int sy = (int) ((int64_t) y * sh / h);
 			if (sy >= sh) sy = sh - 1;
@@ -535,6 +709,7 @@ etaf_mpv_macos_gpu_grab_rgba (etaf_mpv_macos_gpu_t *g, int w, int h, uint8_t *ds
 		ok = true;
 	}
 	IOSurfaceUnlock(surf, kIOSurfaceLockReadOnly, NULL);
+	CFRelease(surf);
 	return ok;
 }
 
@@ -544,6 +719,10 @@ etaf_mpv_macos_gpu_destroy (etaf_mpv_macos_gpu_t *g)
 	if (!g)
 		return;
 	@autoreleasepool {
+		if (g->gate) {
+			atomic_store_explicit(&g->gate->destroyed, true, memory_order_release);
+			atomic_fetch_add_explicit(&g->gate->generation, 1, memory_order_acq_rel);
+		}
 		if (g->mpv_rc) {
 			g->api->render_context_set_update_callback(g->mpv_rc, NULL, NULL);
 			etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
@@ -578,6 +757,14 @@ etaf_mpv_macos_gpu_destroy (etaf_mpv_macos_gpu_t *g)
 			g_cgl.CGLDestroyContext(g->cgl);
 			g->cgl = NULL;
 		}
+	}
+	if (g->gate) {
+		etaf_macos_gate_release(g->gate);
+		g->gate = NULL;
+	}
+	if (g->surface_mu_inited) {
+		pthread_mutex_destroy(&g->surface_mu);
+		g->surface_mu_inited = false;
 	}
 	free(g);
 }
