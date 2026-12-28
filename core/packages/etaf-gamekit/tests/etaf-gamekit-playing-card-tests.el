@@ -6,6 +6,10 @@
 (require 'ert)
 (require 'etaf-gamekit)
 
+;; Initialize ETAF's lazy Tier-2 runtime layer once at load time so process-wide
+;; measurement singletons are ready before leak-audit snapshots run.
+(etaf-runtime-for-buffer (current-buffer))
+
 (ert-deftest etaf-gamekit-playing-card-preserves-metrics-and-controlled-activation ()
   "Face, selection and container width keep fixed card geometry and callbacks."
   (let ((buffer (generate-new-buffer " *playing-card-test*"))

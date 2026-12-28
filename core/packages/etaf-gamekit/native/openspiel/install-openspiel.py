@@ -35,9 +35,19 @@ def supported(program):
     return result.stdout.strip() if found >= MINIMUM else None
 
 
+def venv_python(env_dir: Path) -> Path:
+    """Return the Python executable path inside virtual environment ENV_DIR."""
+    if sys.platform == 'win32':
+        return env_dir / 'Scripts' / 'python.exe'
+    return env_dir / 'bin' / 'python'
+
+
 def interpreter(explicit=None):
     """Return a Python at least MINIMUM carries, preferring the newest known one."""
-    candidates = [explicit] if explicit else ['python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3']
+    defaults = ['python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3']
+    if sys.platform == 'win32':
+        defaults.append('python')
+    candidates = [explicit] if explicit else defaults
     rejected = []
     for candidate in candidates:
         program = shutil.which(str(candidate)) if not Path(str(candidate)).is_file() else str(candidate)
@@ -69,29 +79,42 @@ def install(cache, explicit_python):
     python, python_version = interpreter(explicit_python)
     pinned = pinned_version()
     target = environment(cache)
+    target_python = venv_python(target)
     try:
-        if (target / 'bin/python').is_file() and version(target / 'bin/python') == pinned:
-            return target / 'bin/python'
+        if target_python.is_file() and version(target_python) == pinned:
+            return target_python
     except (OSError, subprocess.SubprocessError):
         print('Replacing a cache environment that failed verification')
     staging = cache / f'openspiel.new-{os.getpid()}'
+    staging_python = venv_python(staging)
+    backup = cache / f'openspiel.old-{os.getpid()}'
     shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(backup, ignore_errors=True)
     try:
         subprocess.run([python, '-m', 'venv', str(staging)], check=True, timeout=300)
-        subprocess.run([str(staging / 'bin/python'), '-m', 'pip', 'install', '--no-cache-dir',
+        subprocess.run([str(staging_python), '-m', 'pip', 'install', '--no-cache-dir',
                         '--disable-pip-version-check', '--no-input', '-r', str(REQUIREMENTS)],
                        check=True, timeout=1800)
-        found = version(staging / 'bin/python')
+        found = version(staging_python)
         if found != pinned:
             raise ValueError(f'Installed OpenSpiel {found}, but {REQUIREMENTS} pins {pinned}')
-        if target.exists():
-            shutil.rmtree(target)
-        staging.rename(target)
+        moved_old = False
+        try:
+            if target.exists():
+                target.rename(backup)
+                moved_old = True
+            staging.rename(target)
+        except BaseException:
+            if moved_old and not target.exists() and backup.exists():
+                backup.rename(target)
+            raise
+        if moved_old:
+            shutil.rmtree(backup, ignore_errors=True)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     print(f'Installed OpenSpiel {pinned} with Python {python_version}')
-    return target / 'bin/python'
+    return venv_python(target)
 
 
 def main():
@@ -105,7 +128,7 @@ def main():
     if not args.check:
         cache.mkdir(parents=True, exist_ok=True)
         install(cache, args.python)
-    program = environment(cache) / 'bin/python'
+    program = venv_python(environment(cache))
     if not program.is_file():
         raise ValueError(f'Missing environment {program}; install it with M-x etaf-gamekit-install-openspiel')
     found = version(program)

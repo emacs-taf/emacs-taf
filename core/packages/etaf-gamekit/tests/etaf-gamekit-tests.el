@@ -658,11 +658,17 @@
                 (etaf-gamekit-godot-program installed))
             (etaf-gamekit-install-godot godot)
             (let ((deadline (+ (float-time) 60)))
-              (while (and (not (file-executable-p installed)) (< (float-time) deadline))
+              (while (and (or (not (file-executable-p installed))
+                              (get-buffer-process "*ETAF engine install*"))
+                          (< (float-time) deadline))
                 (accept-process-output nil 0.05)))
             (should (file-symlink-p installed))
             (should (file-executable-p installed))
             (should (equal (file-truename installed) (file-truename godot)))))
+      (when-let* ((log-buf (get-buffer "*ETAF engine install*")))
+        (when-let* ((proc (get-buffer-process log-buf)))
+          (when (process-live-p proc) (delete-process proc)))
+        (kill-buffer log-buf))
       (delete-directory directory t))))
 
 (ert-deftest etaf-gamekit-dispose-closes-session-and-kills-buffer ()
@@ -769,6 +775,198 @@
           (ignore-errors (etaf-unmount rt)))
         (kill-buffer buf))
       (delete-directory dir t))))
+
+(ert-deftest etaf-gamekit-frame-canvas-rejects-raw-path-traversal ()
+  "`etaf-gamekit-frame-canvas' rejects `:raw' path traversal and symlink escapes."
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let* ((root (make-temp-file "etaf-gamekit-trav-" t))
+         (dir (expand-file-name "frames" root))
+         (secret (expand-file-name "secret.rgba" root))
+         (escape-link (expand-file-name "escape.rgba" dir))
+         (valid-file (expand-file-name "frame-1.rgba" dir))
+         (buf (generate-new-buffer " *gamekit-trav-canvas*"))
+         (presented nil)
+         (frame-ref (etaf-ref nil))
+         (geom-ref (etaf-ref (list :graphic t :kitty t :density 1
+                                   :device-block 16 :device-line 18
+                                   :pixel-width 64 :pixel-height 36
+                                   :columns 8 :rows 2 :line-height 18 :ascent 100))))
+    (unwind-protect
+        (progn
+          (make-directory dir t)
+          (let ((coding-system-for-write 'binary))
+            (dolist (f (list secret valid-file))
+              (with-temp-file f
+                (set-buffer-multibyte nil)
+                (insert (make-string (* 64 36 4) 0)))))
+          (make-symbolic-link secret escape-link)
+          (cl-letf (((symbol-function 'etaf-display-capabilities)
+                     (lambda (&optional _rt)
+                       '(:tier kitty :graphic nil :gpu nil :kitty t :pixels t
+                               :pixel-stream t :cell-width 8 :cell-height 18
+                               :ascent 100 :density 1 :local t)))
+                    ((symbol-function 'etaf-image-kitty-stream-create)
+                     (lambda (cols rows &optional _frame)
+                       (list 'fake-kitty-stream cols rows)))
+                    ((symbol-function 'etaf-image-kitty-stream-grid)
+                     (lambda (_stream) "K1\nK2"))
+                    ((symbol-function 'etaf-image-kitty-stream-present)
+                     (lambda (_stream file _w _h _fmt)
+                       (push file presented)
+                       t))
+                    ((symbol-function 'etaf-image-kitty-stream-destroy)
+                     #'ignore))
+            (etaf-mount
+             buf
+             (lambda ()
+               (etaf-view
+                (etaf-gamekit-frame-canvas
+                 :frame frame-ref :text "FALLBACK"
+                 :geometry geom-ref :directory dir :label "SecBoard" :ref 'board)))
+             (list :viewport-width 80 :viewport-height 20))
+            (dolist (bad '("../secret.rgba" "/etc/passwd" "sub/frame.rgba" "escape.rgba"))
+              (setf (etaf-value frame-ref)
+                    (list :id (sxhash bad) :block 16 :line 18 :width 64 :height 36
+                          :format "rgba8" :raw bad))
+              (accept-process-output nil 0.01))
+            (should (null presented))
+            (setf (etaf-value frame-ref)
+                  (list :id 99 :block 16 :line 18 :width 64 :height 36
+                        :format "rgba8" :raw "frame-1.rgba"))
+            (accept-process-output nil 0.01)
+            (should (equal presented (list valid-file)))
+            (etaf-unmount (etaf-runtime-for-buffer buf))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (etaf-unmount rt))
+        (kill-buffer buf))
+      (delete-directory root t))))
+
+(ert-deftest etaf-gamekit-frame-canvas-switches-gui-and-tty-cleanly ()
+  "`etaf-gamekit-frame-canvas' switches cleanly between graphical strips and TTY text."
+  (let* ((dir (make-temp-file "gamekit-switch-" t))
+         (frame (etaf-ref nil))
+         (text (etaf-ref "tty-initial"))
+         (gui-geom (list :graphic t :density 1 :device-block 16 :device-line 16
+                         :pixel-width 32 :columns 4 :rows 2 :ascent 82))
+         (tty-geom (list :graphic nil :columns 12 :rows 2))
+         (geometry (etaf-ref gui-geom))
+         (buffer (generate-new-buffer " *frame-canvas-switch*"))
+         runtime)
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer buffer)
+          (etaf-mount buffer
+                      (etaf-view
+                       (etaf-gamekit-frame-canvas
+                        :frame frame :text text :geometry geometry
+                        :directory dir :ref 'switch-canvas))
+                      (list :viewport-width 120 :viewport-height 6))
+          (setq runtime (etaf-runtime-for-buffer buffer))
+          (etaf-gamekit-test--strip-png (expand-file-name "0-1.png" dir))
+          (etaf-gamekit-test--strip-png (expand-file-name "1-1.png" dir))
+          (setf (etaf-value frame) (list :block 16 :line 16 :width 32 :strips [1 1]))
+          (etaf-gamekit-test--await-strips buffer (list (expand-file-name "0-1.png" dir)
+                                                        (expand-file-name "1-1.png" dir)))
+          ;; Switch to TTY: strips clear and fallback text renders and updates.
+          (setf (etaf-value geometry) tty-geom)
+          (accept-process-output nil 0.02)
+          (should (string-match-p "tty-initial"
+                                  (with-current-buffer buffer
+                                    (buffer-substring-no-properties (point-min) (point-max)))))
+          (setf (etaf-value text) "tty-updated")
+          (accept-process-output nil 0.02)
+          (should (string-match-p "tty-updated"
+                                  (with-current-buffer buffer
+                                    (buffer-substring-no-properties (point-min) (point-max)))))
+          ;; Switch back to GUI: strips render again cleanly.
+          (setf (etaf-value geometry) gui-geom)
+          (etaf-gamekit-test--await-strips buffer (list (expand-file-name "0-1.png" dir)
+                                                        (expand-file-name "1-1.png" dir))))
+      (when (and runtime (etaf-runtime-mounted-p runtime)) (etaf-unmount runtime))
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-gamekit-hosted-close-reactive-status-and-crlf ()
+  "CRLF protocol lines decode cleanly and closing a hosted session updates status reactively."
+  (let* ((dir (make-temp-file "gamekit-crlf-" t))
+         (script (expand-file-name "crlf-peer.py" dir))
+         (session nil))
+    (unwind-protect
+        (progn
+          (with-temp-file script
+            (insert "#!/usr/bin/env python3\n"
+                    "import json, sys\n"
+                    "rev = 0\n"
+                    "for raw in sys.stdin:\n"
+                    "    req = json.loads(raw)\n"
+                    "    rev += 1\n"
+                    "    obs = {'schema': 'crlf/1', 'ok': True, 'rev': rev}\n"
+                    "    msg = {'version': 1, 'id': req['id'], 'revision': rev,\n"
+                    "           'capabilities': ['ping'], 'observation': obs, 'error': None}\n"
+                    "    sys.stdout.buffer.write(b'\\r\\n' + json.dumps(msg).encode() + b'\\r\\n')\n"
+                    "    sys.stdout.buffer.flush()\n"))
+          (etaf-gamekit-register-backend
+           'gamekit-crlf-peer :title "CRLF Peer" :features '(crlf)
+           :launch (lambda (_) (list "python3" script)) :replace t)
+          (etaf-gamekit-define-game etaf-gamekit-test--crlf-game
+            :title "CRLF Hosted" :backend 'gamekit-crlf-peer)
+          (setq session (etaf-gamekit-start etaf-gamekit-test--crlf-game :display nil))
+          (let ((tracked (etaf-computed (lambda () (etaf-gamekit-status session)))))
+            (etaf-gamekit-test--wait session)
+            (should (eq (etaf-value tracked) 'ready))
+            (should (eq (plist-get (etaf-gamekit-observation session) :ok) t))
+            (etaf-gamekit-close session)
+            (should (eq (etaf-value tracked) 'closed))))
+      (etaf-gamekit-test--dispose session)
+      (etaf-gamekit-unregister-backend 'gamekit-crlf-peer)
+      (delete-directory dir t))))
+
+(ert-deftest etaf-gamekit-godot-strips-shrink-and-directory-change ()
+  "Godot strip publisher cleans obsolete strips on shrink and directory switch."
+  (let ((project (etaf-gamekit-test--frame-project))
+        (dir-a (make-temp-file "gamekit-shrink-a-" t))
+        (dir-b (make-temp-file "gamekit-shrink-b-" t))
+        session)
+    (unwind-protect
+        (progn
+          (setq session (etaf-gamekit-start etaf-gamekit-test--frame
+                                           :options (list :project project)))
+          (etaf-gamekit-test--wait session)
+          ;; Publish 4 strips (height 64 / line 16) in dir-a.
+          (etaf-gamekit-action session "publish"
+                               (list :directory dir-a :block 16 :line 16
+                                     :width 64 :height 64 :id 1 :reconfigure t))
+          (etaf-gamekit-test--wait session
+            (lambda ()
+              (equal (plist-get (plist-get (etaf-gamekit-observation session) :frame) :strips)
+                     '(1 1 1 1))))
+          (should (file-exists-p (expand-file-name "3-1.png" dir-a)))
+          ;; Shrink to 2 strips (height 32 / line 16): strips 2 and 3 are deleted.
+          (etaf-gamekit-action session "publish"
+                               (list :directory dir-a :block 16 :line 16
+                                     :width 64 :height 32 :id 2 :reconfigure t))
+          (etaf-gamekit-test--wait session
+            (lambda ()
+              (equal (plist-get (plist-get (etaf-gamekit-observation session) :frame) :strips)
+                     '(2 2))))
+          (should-not (file-exists-p (expand-file-name "2-1.png" dir-a)))
+          (should-not (file-exists-p (expand-file-name "3-1.png" dir-a)))
+          ;; Switch to dir-b: dir-a tracked strips cleaned, dir-b populated.
+          (etaf-gamekit-action session "publish"
+                               (list :directory dir-b :block 16 :line 16
+                                     :width 64 :height 32 :id 3))
+          (etaf-gamekit-test--wait session
+            (lambda ()
+              (equal (plist-get (plist-get (etaf-gamekit-observation session) :frame) :strips)
+                     '(3 3))))
+          (should-not (directory-files dir-a nil "\\.png\\'"))
+          (should (file-exists-p (expand-file-name "0-3.png" dir-b)))
+          (should (file-exists-p (expand-file-name "1-3.png" dir-b))))
+      (etaf-gamekit-test--dispose session)
+      (delete-directory project t)
+      (delete-directory dir-a t)
+      (delete-directory dir-b t))))
 
 (provide 'etaf-gamekit-tests)
 ;;; etaf-gamekit-tests.el ends here

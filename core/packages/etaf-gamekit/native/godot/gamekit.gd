@@ -6,6 +6,8 @@ const MAX_MESSAGE := 1024 * 1024
 var game: Node
 var reader := Thread.new()
 var mutex := Mutex.new()
+var reader_done := false
+var shutting_down := false
 var pending: Array = []
 var revision := 0
 var connected := false
@@ -48,19 +50,32 @@ func _enqueue(value: Dictionary) -> void:
 	pending.append(value)
 	mutex.unlock()
 
+func _finish_reader() -> void:
+	mutex.lock()
+	reader_done = true
+	mutex.unlock()
+
+func _is_shutting_down() -> bool:
+	mutex.lock()
+	var stopping := shutting_down
+	mutex.unlock()
+	return stopping
+
 func _read_input() -> void:
 	# Stdin blocks, so only this worker touches it. Scene/game work stays on main.
 	var bytes := PackedByteArray()
 	var previous := 0
-	while true:
+	while not _is_shutting_down():
 		var byte := OS.read_buffer_from_stdin(1)
 		if byte.is_empty():
 			_enqueue({"_eof": true})
+			_finish_reader()
 			return
 		if byte[0] != 10:
 			bytes.append(byte[0])
 			if bytes.size() > MAX_MESSAGE:
 				_enqueue({"_fatal": "Request exceeds 1 MiB"})
+				_finish_reader()
 				return
 			continue
 		var text := bytes.get_string_from_utf8()
@@ -70,18 +85,22 @@ func _read_input() -> void:
 		var decoder := JSON.new()
 		if decoder.parse(text) != OK:
 			_enqueue({"_fatal": "Malformed GameKit JSON"})
+			_finish_reader()
 			return
 		var request = decoder.data
 		if not request is Dictionary or request.get("version") != 1 or not request.get("id") is float or not request.get("op") is String or not request.get("args") is Dictionary:
 			_enqueue({"_fatal": "Malformed GameKit request"})
+			_finish_reader()
 			return
 		var identifier := int(request.id)
 		if identifier <= previous or float(identifier) != request.id:
 			_enqueue({"_fatal": "Request IDs must increase"})
+			_finish_reader()
 			return
 		previous = identifier
 		request.id = identifier
 		_enqueue(request)
+	_finish_reader()
 
 func _emit(identifier, failure = null) -> void:
 	var observation: Dictionary = game.observe()
@@ -90,8 +109,13 @@ func _emit(identifier, failure = null) -> void:
 		return
 	last_observation = serialized
 	revision += 1
-	output.append(JSON.stringify({"version": 1, "id": identifier, "revision": revision,
-		"capabilities": game.capabilities(), "observation": observation, "error": failure}))
+	var envelope := JSON.stringify({"version": 1, "id": identifier, "revision": revision,
+		"capabilities": game.capabilities(), "observation": observation, "error": failure})
+	if envelope.to_utf8_buffer().size() > MAX_MESSAGE:
+		printerr("Observation exceeds 1 MiB")
+		quit(2)
+		return
+	output.append(envelope)
 
 func _flush_output() -> void:
 	if not output.is_empty():
@@ -135,5 +159,20 @@ func _process(delta: float) -> bool:
 	return false
 
 func _finalize() -> void:
-	if reader.is_started():
+	mutex.lock()
+	shutting_down = true
+	var done := reader_done
+	mutex.unlock()
+	if not reader.is_started():
+		return
+	# Wait briefly for EOF/fatal reader exit without deadlocking if stdin is
+	# still open during an error-initiated quit().
+	var waited := 0
+	while not done and waited < 50:
+		OS.delay_msec(5)
+		waited += 5
+		mutex.lock()
+		done = reader_done
+		mutex.unlock()
+	if done:
 		reader.wait_to_finish()

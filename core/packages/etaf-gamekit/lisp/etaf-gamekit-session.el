@@ -11,11 +11,17 @@
 (defvar etaf-gamekit--mount-function nil
   "Mount callback registered by `etaf-gamekit-view' for `:display t' starts.")
 
+(defconst etaf-gamekit--max-interned-keys 4096
+  "Maximum newly interned JSON object keys to prevent `obarray' exhaustion.")
+
+(defvar etaf-gamekit--interned-key-count 0
+  "Number of previously unseen JSON object keys interned by GameKit.")
+
 (cl-defstruct (etaf-gamekit--session (:constructor etaf-gamekit--make-session))
   process buffer stderr timer deadline reaper presentation validator game-info (input "") (next-id 0) pending
   displayed
   (revision 0) (published-at 0) capabilities observation error (status 'starting)
-  (view-ref (etaf-ref nil :test #'equal)) (capabilities-ref (etaf-ref nil :test #'equal)) (status-ref (etaf-ref "Starting game…"))
+  (view-ref (etaf-ref nil :test #'equal)) (capabilities-ref (etaf-ref nil :test #'equal)) (status-ref (etaf-ref 'starting))
   (error-ref (etaf-ref "")))
 
 (defun etaf-gamekit-status (session)
@@ -46,7 +52,20 @@
                       (remhash key result)
                       (puthash (etaf-gamekit--copy key) (etaf-gamekit--copy item) result)) value)
            result))
-        ((consp value) (mapcar #'etaf-gamekit--copy value))
+        ((consp value)
+         (if (proper-list-p value)
+             (mapcar #'etaf-gamekit--copy value)
+           (let ((head nil)
+                 (tail nil)
+                 (cur value))
+             (while (consp cur)
+               (let ((cell (cons (etaf-gamekit--copy (car cur)) nil)))
+                 (if tail (setcdr tail cell) (setq head cell))
+                 (setq tail cell
+                       cur (cdr cur))))
+             (when tail
+               (setcdr tail (etaf-gamekit--copy cur)))
+             head)))
         (t value)))
 
 (defun etaf-gamekit-observation (session)
@@ -70,9 +89,7 @@
     (setf (etaf-value (etaf-gamekit--session-view-ref session))
           (etaf-gamekit--session-observation session)
           (etaf-value (etaf-gamekit--session-status-ref session))
-          (pcase (etaf-gamekit-status session)
-            ('starting "Starting game…") ('busy "Applying action…")
-            ('failed "Game disconnected") ('closed "Closed") (_ "Ready"))
+          (etaf-gamekit--session-status session)
           (etaf-value (etaf-gamekit--session-error-ref session))
           (or (etaf-gamekit-last-error session) "")
           (etaf-value (etaf-gamekit--session-capabilities-ref session))
@@ -90,6 +107,16 @@
       (setf (etaf-gamekit--session-timer session)
             (run-at-time delay nil #'etaf-gamekit--publish session)))))
 
+(defun etaf-gamekit--kill-stderr (session)
+  "Terminate and kill SESSION's stderr pipe and buffer when live."
+  (when-let* ((stderr (etaf-gamekit--session-stderr session)))
+    (setf (etaf-gamekit--session-stderr session) nil)
+    (when-let* ((pipe (and (buffer-live-p stderr) (get-buffer-process stderr))))
+      (when (process-live-p pipe)
+        (delete-process pipe)))
+    (when (buffer-live-p stderr)
+      (kill-buffer stderr))))
+
 (defun etaf-gamekit--fail (session message)
   "Record MESSAGE and release SESSION's failed transport."
   (unless (eq (etaf-gamekit-status session) 'closed)
@@ -99,29 +126,66 @@
           (etaf-gamekit--session-error session) message
           (etaf-gamekit--session-pending session) nil)
     (etaf-gamekit--terminate session)
+    (etaf-gamekit--kill-stderr session)
     (etaf-gamekit--schedule session)))
 
-(defun etaf-gamekit--terminate (session)
-  "Close SESSION's stdin, then reap a child that fails to exit promptly."
+(defun etaf-gamekit--cancel-reaper (session)
+  "Cancel SESSION's pending process reaper timer if armed."
+  (when-let* ((reaper (etaf-gamekit--session-reaper session)))
+    (cancel-timer reaper)
+    (setf (etaf-gamekit--session-reaper session) nil)))
+
+(defun etaf-gamekit--terminate (session &optional sync)
+  "Close SESSION's stdin, then reap a child that fails to exit promptly.
+When SYNC is non-nil, wait briefly for graceful EOF exit, cancel any reaper
+timer, and forcibly delete the process if still live so no process or timer
+remains after return."
   (when-let* ((process (etaf-gamekit--session-process session)))
+    (when sync
+      (etaf-gamekit--cancel-reaper session))
     (when (process-live-p process)
-      (process-send-eof process)
-      (unless (etaf-gamekit--session-reaper session)
-        (setf (etaf-gamekit--session-reaper session)
-              (run-at-time 0.75 nil
-                           (lambda ()
-                             (setf (etaf-gamekit--session-reaper session) nil)
-                             (when (process-live-p process) (delete-process process)))))))))
+      (condition-case nil
+          (process-send-eof process)
+        (file-error nil))
+      (if sync
+          (progn
+            (let ((deadline (+ (float-time) 0.15)))
+              (while (and (process-live-p process) (< (float-time) deadline))
+                (accept-process-output process 0.01)))
+            (when (process-live-p process)
+              (delete-process process)
+              (accept-process-output process 0.01))
+            (etaf-gamekit--cancel-reaper session))
+        (unless (etaf-gamekit--session-reaper session)
+          (setf (etaf-gamekit--session-reaper session)
+                (run-at-time 0.75 nil
+                             (lambda ()
+                               (setf (etaf-gamekit--session-reaper session) nil)
+                               (when (process-live-p process)
+                                 (delete-process process))))))))))
+
+(defun etaf-gamekit--decode-key (key)
+  "Decode JSON object KEY into a keyword symbol without unbounded interning."
+  (let* ((kw-name (concat ":" key))
+         (existing (intern-soft kw-name)))
+    (cond
+     (existing existing)
+     ((and (<= (string-bytes key) 64)
+           (not (string-match-p "[[:cntrl:][:space:]]" key))
+           (< etaf-gamekit--interned-key-count etaf-gamekit--max-interned-keys))
+      (cl-incf etaf-gamekit--interned-key-count)
+      (intern kw-name))
+     (t (copy-sequence key)))))
 
 (defun etaf-gamekit--decode (value)
   "Convert parsed JSON VALUE to detached keyword plists and lists."
   (cond ((hash-table-p value)
          (let (result)
            (maphash (lambda (key item)
-                      (setq result (nconc result
-                                          (list (intern (concat ":" key))
-                                                (etaf-gamekit--decode item))))) value)
-           result))
+                      (push (etaf-gamekit--decode-key key) result)
+                      (push (etaf-gamekit--decode item) result))
+                    value)
+           (nreverse result)))
         ((vectorp value) (mapcar #'etaf-gamekit--decode value))
         (t value)))
 
@@ -182,6 +246,9 @@
           (while (string-match "\n" pending)
             (let ((line (substring pending 0 (match-beginning 0))))
               (setq pending (substring pending (match-end 0)))
+              (when (and (> (length line) 0)
+                         (eq (aref line (1- (length line))) ?\r))
+                (setq line (substring line 0 -1)))
               (when (> (string-bytes line) (* 1024 1024))
                 (signal 'etaf-gamekit-error '("Adapter message exceeds 1 MiB")))
               (unless (string-empty-p line)
@@ -240,12 +307,12 @@
           (etaf-gamekit--session-pending session) nil)
     (when-let* ((timer (etaf-gamekit--session-timer session)))
       (cancel-timer timer) (setf (etaf-gamekit--session-timer session) nil))
-    (etaf-gamekit--terminate session)
-    (when (buffer-live-p (etaf-gamekit--session-stderr session))
-      (kill-buffer (etaf-gamekit--session-stderr session)))
+    (etaf-gamekit--terminate session t)
+    (etaf-gamekit--kill-stderr session)
     (when (buffer-live-p (etaf-gamekit-buffer session))
       (when-let* ((runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session))))
-        (etaf-unmount runtime))))
+        (etaf-unmount runtime)))
+    (setf (etaf-value (etaf-gamekit--session-status-ref session)) 'closed))
   nil)
 
 (defun etaf-gamekit-dispose (session)
@@ -265,11 +332,15 @@ nil and lets its one host render the same session instead."
                (or (null view) (functionp view))
                (or (null validate) (functionp validate)))
     (signal 'etaf-gamekit-error '("Command must be a nonempty program/argument list")))
-  (let* ((buffer (if buffer (get-buffer-create buffer)
+  (let* ((had-buffer (and buffer (get-buffer buffer)))
+         (buffer (if buffer (get-buffer-create buffer)
                    (generate-new-buffer "*ETAF Game*")))
+         (created-buffer (not had-buffer))
          (session (etaf-gamekit--make-session :buffer buffer :presentation view :validator validate
                                              :game-info game-info)))
     (unless (and (zerop (buffer-size buffer)) (not (etaf-runtime-for-buffer buffer)))
+      (when (and created-buffer (buffer-live-p buffer))
+        (kill-buffer buffer))
       (signal 'etaf-gamekit-error '("The game buffer must be empty and unmounted")))
     (condition-case failure
         (progn
@@ -285,15 +356,13 @@ nil and lets its one host render the same session instead."
           (setf (etaf-gamekit--session-process session)
                 (make-process
                  :name (generate-new-buffer-name "etaf-gamekit-engine")
-                 :command command :connection-type 'pipe :coding 'utf-8-unix :noquery t
+                 :command command :connection-type 'pipe :coding '(utf-8 . utf-8-unix) :noquery t
                  :stderr (etaf-gamekit--session-stderr session)
                  :filter (lambda (_process text) (etaf-gamekit--filter session text))
                  :sentinel
                  (lambda (process event)
                    (when (memq (process-status process) '(exit signal failed))
-                     (when-let* ((reaper (etaf-gamekit--session-reaper session)))
-                       (cancel-timer reaper)
-                       (setf (etaf-gamekit--session-reaper session) nil)))
+                     (etaf-gamekit--cancel-reaper session))
                    (when (and (memq (process-status process) '(exit signal failed))
                               (not (memq (etaf-gamekit-status session) '(closed failed))))
                      (etaf-gamekit--fail
@@ -308,11 +377,14 @@ nil and lets its one host render the same session instead."
           ;; writes "Process ... finished" into its buffer when the engine
           ;; exits, and that line would be read back as part of the failure.
           (when-let* ((pipe (get-buffer-process (etaf-gamekit--session-stderr session))))
-            (set-process-sentinel pipe #'ignore))
+            (set-process-sentinel pipe #'ignore)
+            (set-process-query-on-exit-flag pipe nil))
           (etaf-gamekit--send session "start" nil)
           session)
       (error
        (etaf-gamekit-close session)
+       (when (and created-buffer (buffer-live-p buffer))
+         (kill-buffer buffer))
        (signal (car failure) (cdr failure))))))
 
 (provide 'etaf-gamekit-session)

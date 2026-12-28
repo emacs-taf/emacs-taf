@@ -234,7 +234,9 @@
 (defgroup etaf-gamekit nil "Build games with ETAF presentation." :group 'games)
 (defcustom etaf-gamekit-godot-program
   (expand-file-name
-   "emacs-taf/game-engines/bin/godot"
+   (if (eq system-type 'windows-nt)
+       "emacs-taf/game-engines/bin/godot.exe"
+     "emacs-taf/game-engines/bin/godot")
    (or (getenv "XDG_CACHE_HOME") (expand-file-name "~/.cache")))
   "Godot executable used by new game sessions."
   :type 'string :group 'etaf-gamekit)
@@ -245,8 +247,11 @@
   "Node.js executable used by the boardgame.io adapter."
   :type 'string :group 'etaf-gamekit)
 (defcustom etaf-gamekit-openspiel-python-program
-  (expand-file-name "emacs-taf/game-engines/openspiel/bin/python"
-                    (or (getenv "XDG_CACHE_HOME") (expand-file-name "~/.cache")))
+  (expand-file-name
+   (if (eq system-type 'windows-nt)
+       "emacs-taf/game-engines/openspiel/Scripts/python.exe"
+     "emacs-taf/game-engines/openspiel/bin/python")
+   (or (getenv "XDG_CACHE_HOME") (expand-file-name "~/.cache")))
   "Python executable with the pinned OpenSpiel package installed."
   :type 'string :group 'etaf-gamekit)
 (define-error 'etaf-gamekit-error "ETAF game error")

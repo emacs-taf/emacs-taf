@@ -22,7 +22,7 @@ func command(operation: String, args: Dictionary) -> String:
 	var identity := int(args.get("id", published + 1))
 	if args.has("format"):
 		strips.set_format(str(args.get("format", "strips")))
-	if published == 0:
+	if published == 0 or args.get("reconfigure", false):
 		strips.configure(int(args.get("block", 16)), int(args.get("line", 16)),
 				int(args.get("width", 64)), int(args.get("height", 32)))
 		strips.base.fill(Color(0.2, 0.4, 0.8))

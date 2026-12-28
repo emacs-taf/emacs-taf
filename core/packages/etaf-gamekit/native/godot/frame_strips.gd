@@ -56,6 +56,7 @@ var published := 0
 var directory := ""
 var batch := PackedInt32Array()
 var batch_id := 0
+var rendered_strips: Array = []
 var failures := PackedStringArray()
 var mutex := Mutex.new()
 
@@ -78,7 +79,11 @@ func set_format(fmt: String) -> void:
 ## reallocates BASE and FRAME and repaints every strip on the next publication;
 ## a game that repaints BASE for another reason calls `mark_all()'.
 func configure(device_block: int, device_line: int, canvas_width: int, canvas_height: int) -> void:
-	var frame_h := canvas_height if publish_format == "rgba" else ceili(float(canvas_height) / device_line) * device_line
+	if device_block <= 0 or device_line <= 0 or canvas_width <= 0 or canvas_height <= 0:
+		push_error("frame_strips.configure requires positive dimensions")
+		return
+	var new_strips := ceili(float(canvas_height) / device_line)
+	var frame_h := canvas_height if publish_format == "rgba" else new_strips * device_line
 	var reshape: bool = (frame == null or canvas_width != width or canvas_height != height
 		or device_line != line or frame.get_height() != frame_h)
 	block = device_block
@@ -86,7 +91,12 @@ func configure(device_block: int, device_line: int, canvas_width: int, canvas_he
 	if reshape:
 		width = canvas_width
 		height = canvas_height
-		strips = ceili(float(height) / line)
+		var previous := versions.size()
+		if new_strips < previous:
+			for index in range(new_strips, previous):
+				for old_path in versions[index]:
+					DirAccess.remove_absolute(old_path)
+		strips = new_strips
 		base = Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
 		frame = Image.create_empty(width, frame_h, false, Image.FORMAT_RGBA8)
 		signatures.resize(strips)
@@ -94,7 +104,6 @@ func configure(device_block: int, device_line: int, canvas_width: int, canvas_he
 		dirty.resize(strips)
 		dirty.fill(1)
 		serials.resize(strips)
-		var previous := versions.size()
 		versions.resize(strips)
 		for index in range(previous, strips):
 			versions[index] = []
@@ -124,10 +133,19 @@ func mark_rows(top: int, bottom: int) -> void:
 func mark_all() -> void:
 	dirty.fill(1)
 
+func _remove_tracked_files() -> void:
+	for kept in versions:
+		for old_path in kept:
+			DirAccess.remove_absolute(old_path)
+	for old_raw in raw_versions:
+		DirAccess.remove_absolute(old_raw)
+
 ## Repaint and write the changed frame data of frame ID into TARGET.
 ## Return "" on success or a message describing the write failure.
 func publish(target: String, id: int) -> String:
 	if target != directory:
+		if not directory.is_empty():
+			_remove_tracked_files()
 		directory = target
 		for index in strips:
 			versions[index] = []
@@ -160,22 +178,35 @@ func publish(target: String, id: int) -> String:
 
 func _paint_batch(n: int) -> void:
 	var index := batch[n]
-	_paint(index * line, mini((index + 1) * line, height))
+	var top := index * line
+	var strip_h := mini(line, height - top)
+	if strip_h > 0:
+		rendered_strips[n] = _render_strip(top, top + strip_h)
 
 func _publish_rgba(id: int) -> String:
+	rendered_strips.resize(batch.size())
 	if batch.size() > 1:
 		var task := WorkerThreadPool.add_group_task(_paint_batch, batch.size(), -1, true, "GameKit frame paint")
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	else:
 		_paint_batch(0)
+	# Assemble strips into the shared frame Image exclusively on the main thread
+	# so WorkerThreadPool tasks never race on Image's internal CoW buffer.
+	for n in range(batch.size()):
+		var strip_img: Image = rendered_strips[n]
+		if strip_img != null:
+			frame.blit_rect(strip_img, Rect2i(Vector2i.ZERO, strip_img.get_size()), Vector2i(0, batch[n] * line))
+	rendered_strips.clear()
 	var path := _raw_path(id)
-	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	var tmp := "%s.%d.%d.tmp" % [path, OS.get_process_id(), id]
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
 		return "Cannot write frame file: " + error_string(FileAccess.get_open_error())
 	file.store_buffer(frame.get_data())
 	file.close()
-	var result := DirAccess.rename_absolute(path + ".tmp", path)
+	var result := DirAccess.rename_absolute(tmp, path)
 	if result != OK:
+		DirAccess.remove_absolute(tmp)
 		return "Cannot publish frame file: " + error_string(result)
 	raw_versions.append(path)
 	while raw_versions.size() > KEEP_RAW:
@@ -213,37 +244,42 @@ func _finish() -> void:
 			signatures[index] = signature
 			dirty[index] = 1
 
-## Repaint device rows TOP to BOTTOM from BASE and the operations.
-func _paint(top: int, bottom: int) -> void:
+## Render device rows TOP to BOTTOM into a private Image without mutating FRAME.
+func _render_strip(top: int, bottom: int) -> Image:
+	var strip_h := bottom - top
+	var strip := Image.create_empty(width, strip_h, false, Image.FORMAT_RGBA8)
 	var limit := mini(bottom, height)
 	if limit > top:
-		frame.blit_rect(base, Rect2i(0, top, width, limit - top), Vector2i(0, top))
+		strip.blit_rect(base, Rect2i(0, top, width, limit - top), Vector2i.ZERO)
 	if bottom > limit:
-		frame.fill_rect(Rect2i(0, maxi(top, limit), width, bottom - maxi(top, limit)), CLEAR)
+		strip.fill_rect(Rect2i(0, maxi(top, limit) - top, width, bottom - maxi(top, limit)), CLEAR)
 	for op in ops:
 		var source: Rect2i = op[2]
 		var at: Vector2i = op[3]
 		var first := maxi(at.y, top)
 		var last := mini(at.y + source.size.y, limit)
 		if first < last:
-			frame.blend_rect(op[1], Rect2i(source.position.x, source.position.y + first - at.y, source.size.x, last - first), Vector2i(at.x, first))
+			strip.blend_rect(op[1], Rect2i(source.position.x, source.position.y + first - at.y, source.size.x, last - first), Vector2i(at.x, first - top))
+	return strip
 
 ## Encode and atomically write the batch's Nth strip; runs on the worker pool.
 func _write(n: int) -> void:
 	var index := batch[n]
-	_paint(index * line, (index + 1) * line)
-	var image := frame.get_region(Rect2i(0, index * line, width, line))
+	var top := index * line
+	var image := _render_strip(top, top + line)
 	if (index + 1) * line <= height:
 		image.convert(Image.FORMAT_RGB8)
 	var path := _strip_path(index, batch_id)
-	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	var tmp := "%s.%d.%d.%d.tmp" % [path, OS.get_process_id(), batch_id, n]
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
 		failure("Cannot write frame file: " + error_string(FileAccess.get_open_error()))
 		return
 	file.store_buffer(image.save_png_to_buffer())
 	file.close()
-	var result := DirAccess.rename_absolute(path + ".tmp", path)
+	var result := DirAccess.rename_absolute(tmp, path)
 	if result != OK:
+		DirAccess.remove_absolute(tmp)
 		failure("Cannot publish frame file: " + error_string(result))
 
 ## Record one write failure for the publishing thread.

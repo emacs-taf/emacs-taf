@@ -28,7 +28,7 @@
 (require 'etaf)
 (require 'image)
 
-(declare-function image-flush "image" (image &optional))
+(declare-function image-flush "image" (spec &optional frame))
 (declare-function egfx-available-p "egfx" (&optional backend frame))
 (declare-function egfx-canvas "egfx" (&rest args))
 (declare-function egfx-live-p "egfx" (canvas))
@@ -58,20 +58,51 @@ the (BLOCK LINE WIDTH ASCENT) presentation of strip IMAGES and SERIALS.
 EGFX-CV, RAW-BUFFER, RAW-ID, RAW-SHAPE, APPLIED-BG, OCCLUDED-IMG, and SYNCING
 manage the optional direct GPU pixel stream.  KITTY-STREAM and KITTY-SIZE
 manage the optional Kitty terminal pixel stream."
-  runtime ref box-ref cell geometry directory ascent background frame
+  runtime ref box-ref cell geometry directory ascent background frame fallback-text
   shown images serials cells retired (presented 0)
   egfx-cv raw-buffer raw-id raw-shape applied-bg occluded-img syncing
   kitty-stream kitty-size)
 
-(defun etaf-gamekit--frame-egfx-available-p ()
-  "Return non-nil when `egfx' GPU pixel presentation can be mounted."
-  (and (not noninteractive)
-       (display-graphic-p)
-       (or (featurep 'egfx) (require 'egfx nil t))
-       (fboundp 'egfx-available-p)
-       (fboundp 'egfx-present-pixels)
-       (egfx-available-p 'gpu)
-       t))
+(defun etaf-gamekit--frame-target-frame (&optional canvas)
+  "Return the live Emacs frame displaying CANVAS, or `selected-frame'."
+  (let* ((rt (and (etaf-gamekit--frame-canvas-p canvas)
+                  (etaf-gamekit--frame-canvas-runtime canvas)))
+         (buf (and rt (etaf-runtime-mounted-p rt) (etaf-runtime-buffer rt)))
+         (win (and buf (buffer-live-p buf) (get-buffer-window buf t)))
+         (fr (and win (window-live-p win) (window-frame win))))
+    (if (and fr (frame-live-p fr)) fr (selected-frame))))
+
+(defun etaf-gamekit--frame-egfx-available-p (&optional frame)
+  "Return non-nil when `egfx' GPU pixel presentation is ready on FRAME."
+  (let ((target (cond ((and frame (frame-live-p frame)) frame)
+                      ((etaf-gamekit--frame-canvas-p frame)
+                       (etaf-gamekit--frame-target-frame frame))
+                      (t (selected-frame)))))
+    (and (not noninteractive)
+         (frame-live-p target)
+         (display-graphic-p target)
+         (or (featurep 'egfx) (require 'egfx nil t))
+         (fboundp 'egfx-available-p)
+         (fboundp 'egfx-present-pixels)
+         (egfx-available-p 'gpu target)
+         t)))
+
+(defun etaf-gamekit--frame-resolve-raw-file (directory raw)
+  "Resolve RAW filename safely within DIRECTORY, rejecting path traversal."
+  (when (and (stringp directory) (not (string-empty-p directory))
+             (stringp raw) (not (string-empty-p raw))
+             (not (string-match-p "[/\\\\:]" raw))
+             (not (string-match-p "\\.\\." raw))
+             (not (file-name-absolute-p raw)))
+    (let* ((dir-true (file-name-as-directory
+                      (file-truename (expand-file-name directory))))
+           (candidate (expand-file-name raw directory))
+           (cand-true (if (file-exists-p candidate)
+                          (file-truename candidate)
+                        (expand-file-name raw dir-true))))
+      (when (and (string-prefix-p dir-true cand-true)
+                 (not (string= dir-true cand-true)))
+        candidate))))
 
 (defun etaf-gamekit--frame-kitty-available-p (&optional runtime)
   "Return non-nil when Kitty terminal pixel streaming is ready for RUNTIME."
@@ -302,8 +333,10 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
 (defun etaf-gamekit--frame-canvas-clear-occluded-img (canvas)
   "Flush and drop any temporary occlusion snapshot held by CANVAS."
   (when-let* ((old (etaf-gamekit--frame-canvas-occluded-img canvas)))
-    (when (and (consp old) (eq (car old) 'image))
-      (image-flush old))
+    (when (and (consp old) (eq (car old) 'image) (fboundp 'image-flush))
+      (let ((target (etaf-gamekit--frame-target-frame canvas)))
+        (when (and (frame-live-p target) (display-graphic-p target))
+          (image-flush old target))))
     (setf (etaf-gamekit--frame-canvas-occluded-img canvas) nil)))
 
 (defun etaf-gamekit--frame-canvas-placeholder (canvas img)
@@ -335,7 +368,7 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
         cv
       (let ((runtime (etaf-gamekit--frame-canvas-runtime canvas)))
         (when (and runtime (etaf-runtime-mounted-p runtime)
-                   (etaf-gamekit--frame-egfx-available-p))
+                   (etaf-gamekit--frame-egfx-available-p canvas))
           ;; Retire any previous strip images and ensure tagged blank rows exist.
           (when (etaf-gamekit--frame-canvas-images canvas)
             (etaf-gamekit--frame-canvas-retire canvas)
@@ -433,12 +466,13 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
               nil
             (when-let* ((cv (etaf-gamekit--frame-canvas-ensure-egfx canvas))
                         (directory (etaf-gamekit--frame-canvas-directory canvas))
-                        (file (expand-file-name (plist-get frame :raw) directory)))
+                        (file (etaf-gamekit--frame-resolve-raw-file
+                               directory (plist-get frame :raw))))
               (when (file-exists-p file)
                 (let ((presented
                        (condition-case nil
                            (egfx-present-pixels cv nil width height :format fmt :file file)
-                         (error
+                         ((wrong-type-argument wrong-number-of-arguments file-error)
                           (when-let* ((bytes (etaf-gamekit--frame-canvas-read-raw canvas file))
                                       (expected (* width height (etaf-gamekit--frame-format-bpp fmt))))
                             (when (>= (length bytes) expected)
@@ -515,7 +549,8 @@ Return non-nil when a frame was transmitted."
               nil
             (when-let* ((stream (etaf-gamekit--frame-canvas-ensure-kitty canvas))
                         (directory (etaf-gamekit--frame-canvas-directory canvas))
-                        (file (expand-file-name (plist-get frame :raw) directory)))
+                        (file (etaf-gamekit--frame-resolve-raw-file
+                               directory (plist-get frame :raw))))
               (when (and (file-exists-p file)
                          (etaf-image-kitty-stream-present stream file width height kitty-fmt))
                 (setf (etaf-gamekit--frame-canvas-raw-id canvas) id
@@ -548,7 +583,8 @@ only after writing newer versions, which a later frame then names."
               (serials (etaf-gamekit--frame-canvas-serials canvas))
               (cells (etaf-gamekit--frame-canvas-cells canvas)))
           (cl-loop for serial in strips for row from 0 do
-                   (unless (eql serial (aref serials row))
+                   (when (and (integerp serial) (>= serial 0)
+                              (not (eql serial (aref serials row))))
                      (let ((file (expand-file-name (format "%d-%d.png" row serial) directory)))
                        (when (file-exists-p file)
                          (when (aref images row)
@@ -574,16 +610,22 @@ only after writing newer versions, which a later frame then names."
 
 (defun etaf-gamekit--frame-canvas-release (canvas)
   "Evict CANVAS's retired strip images from Emacs's image cache."
-  (dolist (image (etaf-gamekit--frame-canvas-retired canvas))
-    (image-flush image))
+  (let ((target (etaf-gamekit--frame-target-frame canvas)))
+    (when (and (frame-live-p target) (display-graphic-p target)
+               (fboundp 'image-flush))
+      (dolist (image (etaf-gamekit--frame-canvas-retired canvas))
+        (image-flush image target))))
   (setf (etaf-gamekit--frame-canvas-retired canvas) nil))
 
 (defun etaf-gamekit--frame-canvas-content (canvas)
-  "Return CANVAS's text: one strip image per line, or blank lines."
-  (let ((cells (etaf-gamekit--frame-canvas-cells canvas)))
-    (if (and cells (> (length cells) 0))
-        (mapconcat #'identity cells "\n")
-      (etaf-gamekit--frame-canvas-blank canvas (etaf-gamekit--frame-egfx-available-p)))))
+  "Return CANVAS's text: fallback text on TTY, strip images, or blank lines."
+  (if (not (plist-get (etaf-gamekit--frame-canvas-geometry canvas) :graphic))
+      (or (etaf-gamekit--frame-canvas-fallback-text canvas) " ")
+    (let ((cells (etaf-gamekit--frame-canvas-cells canvas)))
+      (if (and cells (> (length cells) 0))
+          (mapconcat #'identity cells "\n")
+        (etaf-gamekit--frame-canvas-blank
+         canvas (etaf-gamekit--frame-egfx-available-p canvas))))))
 
 (defun etaf-gamekit--frame-canvas-present (canvas)
   "Replace CANVAS's mounted content with its current strips."
@@ -600,10 +642,24 @@ only after writing newer versions, which a later frame then names."
 (defun etaf-gamekit--frame-canvas-update (canvas &optional geometry-changed)
   "Present CANVAS's latest frame via GPU pixels, Kitty pixel stream, or strips."
   (let ((frame (etaf-gamekit--frame-canvas-frame canvas))
+        (geometry (etaf-gamekit--frame-canvas-geometry canvas))
         (runtime (etaf-gamekit--frame-canvas-runtime canvas)))
     (cond
+     ((not (plist-get geometry :graphic))
+      (when (etaf-gamekit--frame-canvas-egfx-cv canvas)
+        (etaf-gamekit--frame-canvas-close-egfx canvas))
+      (when (etaf-gamekit--frame-canvas-kitty-stream canvas)
+        (etaf-gamekit--frame-canvas-close-kitty canvas))
+      (when (etaf-gamekit--frame-canvas-images canvas)
+        (etaf-gamekit--frame-canvas-retire canvas)
+        (etaf-gamekit--frame-canvas-release canvas))
+      (let ((fallback (or (etaf-gamekit--frame-canvas-fallback-text canvas) " ")))
+        (setcar (etaf-gamekit--frame-canvas-cell canvas) fallback)
+        (when (and runtime (etaf-runtime-mounted-p runtime))
+          (etaf-runtime-update-host-content
+           runtime (etaf-gamekit--frame-canvas-ref canvas) fallback))))
      ((and (etaf-gamekit--frame-raw-p frame)
-           (etaf-gamekit--frame-egfx-available-p))
+           (etaf-gamekit--frame-egfx-available-p canvas))
       (when (etaf-gamekit--frame-canvas-kitty-stream canvas)
         (etaf-gamekit--frame-canvas-close-kitty canvas))
       (when (and geometry-changed
@@ -647,6 +703,12 @@ only after writing newer versions, which a later frame then names."
 (defvar etaf-gamekit--frame-canvas-counter 0
   "Counter giving each mounted frame canvas a session-unique Host id.")
 
+(defun etaf-gamekit--frame-read (source)
+  "Read reactive SOURCE with `etaf-value', or return plain SOURCE as-is."
+  (if (or (etaf-ref-p source) (etaf-computed-p source))
+      (etaf-value source)
+    source))
+
 (etaf-define-component etaf-gamekit-frame-canvas
     (&key frame text geometry directory background ref label)
   "Show the native canvas published as FRAME, or TEXT when no frame matches.
@@ -662,22 +724,26 @@ region's accessible name; REF is the canvas Host reference."
                       :directory directory :background background
                       :ascent (plist-get (etaf-value geometry) :ascent))))
   :setup
-  (let ((graphic (plist-get (etaf-value geometry) :graphic)))
+  (let* ((geom-val (etaf-gamekit--frame-read geometry))
+         (graphic (plist-get geom-val :graphic)))
     ;; A remounted canvas starts from the latest frame: producers publish only
     ;; on change, so a static scene may never send another one.
-    (setf (etaf-gamekit--frame-canvas-geometry canvas) (etaf-value geometry))
+    (setf (etaf-gamekit--frame-canvas-geometry canvas) geom-val
+          (etaf-gamekit--frame-canvas-frame canvas) (etaf-gamekit--frame-read frame)
+          (etaf-gamekit--frame-canvas-fallback-text canvas)
+          (or (etaf-gamekit--frame-read text) " "))
     (if graphic
         (progn
-          (setf (etaf-gamekit--frame-canvas-frame canvas) (etaf-value frame))
           (unless (and (etaf-gamekit--frame-raw-p (etaf-gamekit--frame-canvas-frame canvas))
-                       (etaf-gamekit--frame-egfx-available-p))
+                       (etaf-gamekit--frame-egfx-available-p canvas))
             (etaf-gamekit--frame-canvas-adopt canvas))
           (setcar (etaf-gamekit--frame-canvas-cell canvas)
                   (etaf-gamekit--frame-canvas-content canvas)))
-      (setcar (etaf-gamekit--frame-canvas-cell canvas) (or (etaf-value text) " ")))
+      (setcar (etaf-gamekit--frame-canvas-cell canvas)
+              (etaf-gamekit--frame-canvas-fallback-text canvas)))
     (etaf-on-mounted (lambda ()
                        (setf (etaf-gamekit--frame-canvas-runtime canvas) (etaf-current-runtime))
-                       (when graphic
+                       (when (plist-get (etaf-gamekit--frame-canvas-geometry canvas) :graphic)
                          (etaf-gamekit--frame-canvas-update canvas t))))
     (etaf-on-unmounted (lambda ()
                          (etaf-gamekit--frame-canvas-close-egfx canvas)
@@ -685,24 +751,32 @@ region's accessible name; REF is the canvas Host reference."
                          (etaf-gamekit--frame-canvas-retire canvas)
                          (etaf-gamekit--frame-canvas-release canvas)
                          (setf (etaf-gamekit--frame-canvas-runtime canvas) nil)))
-    (if graphic
-        (progn
-          ;; Resizing renders the box first; the frame follows once the
-          ;; renderer has drawn for the new geometry.
-          (etaf-watch geometry (lambda (next _old)
-                                 (setf (etaf-gamekit--frame-canvas-geometry canvas) next
-                                       (etaf-gamekit--frame-canvas-ascent canvas) (plist-get next :ascent))
-                                 (etaf-gamekit--frame-canvas-update canvas t))
-                      :flush 'post :test #'equal)
-          (etaf-watch frame (lambda (next _old)
-                              (setf (etaf-gamekit--frame-canvas-frame canvas) next)
-                              (etaf-gamekit--frame-canvas-update canvas nil))
-                      :flush 'post :test #'equal))
-      (etaf-watch text (lambda (next _old)
-                         (let ((runtime (etaf-gamekit--frame-canvas-runtime canvas)))
-                           (setcar (etaf-gamekit--frame-canvas-cell canvas) (or next " "))
-                           (when (and runtime (etaf-runtime-mounted-p runtime))
-                             (etaf-runtime-update-host-content runtime content-ref (or next " ")))))
+    ;; Watch geometry, frame, and fallback text uniformly when reactive so
+    ;; GUI <-> TTY transitions tear down and rebuild surfaces cleanly.
+    (when (or (etaf-ref-p geometry) (etaf-computed-p geometry))
+      (etaf-watch geometry
+                  (lambda (next _old)
+                    (setf (etaf-gamekit--frame-canvas-geometry canvas) next
+                          (etaf-gamekit--frame-canvas-ascent canvas) (plist-get next :ascent))
+                    (etaf-gamekit--frame-canvas-update canvas t))
+                  :flush 'post :test #'equal))
+    (when (or (etaf-ref-p frame) (etaf-computed-p frame))
+      (etaf-watch frame
+                  (lambda (next _old)
+                    (setf (etaf-gamekit--frame-canvas-frame canvas) next)
+                    (when (plist-get (etaf-gamekit--frame-canvas-geometry canvas) :graphic)
+                      (etaf-gamekit--frame-canvas-update canvas nil)))
+                  :flush 'post :test #'equal))
+    (when (or (etaf-ref-p text) (etaf-computed-p text))
+      (etaf-watch text
+                  (lambda (next _old)
+                    (let ((val (or next " ")))
+                      (setf (etaf-gamekit--frame-canvas-fallback-text canvas) val)
+                      (unless (plist-get (etaf-gamekit--frame-canvas-geometry canvas) :graphic)
+                        (let ((runtime (etaf-gamekit--frame-canvas-runtime canvas)))
+                          (setcar (etaf-gamekit--frame-canvas-cell canvas) val)
+                          (when (and runtime (etaf-runtime-mounted-p runtime))
+                            (etaf-runtime-update-host-content runtime content-ref val))))))
                   :flush 'post :test #'equal)))
   :view
   (box :ref ref :width (let ((g (etaf-value geometry)))

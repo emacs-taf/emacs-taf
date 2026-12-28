@@ -48,8 +48,10 @@ class Search:
         # OpenSpiel xiangqi actions are source * 90 + target, both row-major.
         def rank(action):
             source, target = divmod(action, 90)
+            if not (0 <= source < len(board) and 0 <= target < len(board)):
+                return 0
             victim = board[target].upper()
-            return (VALUES.get(victim, 0) * 16 - VALUES[board[source].upper()]
+            return (VALUES.get(victim, 0) * 16 - VALUES.get(board[source].upper(), 0)
                     if victim != '.' else 0)
         return sorted(actions, key=rank, reverse=True)
 

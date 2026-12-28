@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -104,7 +105,7 @@ def main():
         print(json.dumps(SOURCES, indent=2))
         return 0
     cache = args.cache.expanduser().resolve()
-    command = cache / 'bin/godot'
+    command = cache / ('bin/godot.exe' if sys.platform == 'win32' else 'bin/godot')
     if not args.check:
         cache.mkdir(parents=True, exist_ok=True)
         executable = args.godot.expanduser().resolve() if args.godot else install(cache)
@@ -119,11 +120,18 @@ def main():
             )
         version(executable)
         command.parent.mkdir(exist_ok=True)
-        if command.is_symlink():
-            command.unlink()
-        elif command.exists():
+        if command.exists() and not command.is_symlink() and sys.platform != 'win32':
             raise ValueError(f'Refusing to replace a non-symlink executable: {command}')
-        command.symlink_to(executable)
+        tmp_link = command.parent / f'.{command.name}.tmp-{os.getpid()}'
+        if tmp_link.exists() or tmp_link.is_symlink():
+            tmp_link.unlink()
+        try:
+            tmp_link.symlink_to(executable)
+        except OSError:
+            if sys.platform != 'win32':
+                raise
+            shutil.copy2(executable, tmp_link)
+        os.replace(tmp_link, command)
     print(json.dumps({'godot': str(command), 'version': version(command)}, indent=2))
     return 0
 

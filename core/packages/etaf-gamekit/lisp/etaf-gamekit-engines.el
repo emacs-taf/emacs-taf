@@ -87,7 +87,9 @@ script."
          (label (nth 0 target))
          (script (etaf-gamekit--engine-setup-script (nth 1 target)))
          (program (symbol-value (nth 2 target)))
-         (python (executable-find "python3")))
+         (python (or (executable-find "python3")
+                     (and (eq system-type 'windows-nt)
+                          (executable-find "python")))))
     (unless script
       (user-error "This installation has no %s; reinstall etaf-gamekit" (nth 1 target)))
     (unless python

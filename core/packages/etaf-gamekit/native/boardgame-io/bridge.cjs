@@ -14,6 +14,7 @@ const engineVersion = require('boardgame.io/package.json').version;
 
 const MAX_MESSAGE = 1024 * 1024;
 const MAX_SNAPSHOT = 8 * MAX_MESSAGE;
+const MAX_JOURNAL = 100000;
 const operations = ['move', 'event', 'undo', 'redo', 'reset', 'set-player', 'save', 'load'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -63,6 +64,7 @@ async function main() {
   const initialPlayer = options.player === undefined ? null : options.player;
   let seed = options.seed === undefined ? crypto.randomUUID() : options.seed;
   let journal = [];
+  let journalTruncated = false;
   let revision = 0;
   let previousID = 0;
   let connected = false;
@@ -118,7 +120,7 @@ async function main() {
     if (!object(saved) || saved.schema !== 'gamekit.boardgame.io/snapshot-1' ||
         saved.engineVersion !== engineVersion || saved.fingerprint !== fingerprint ||
         saved.numPlayers !== numPlayers || saved.initialPlayer !== initialPlayer ||
-        typeof saved.seed !== 'string' || !Array.isArray(saved.journal) || saved.journal.length > 100000)
+        typeof saved.seed !== 'string' || !Array.isArray(saved.journal) || saved.journal.length > MAX_JOURNAL)
       throw new Error('Snapshot does not match this game, engine or player configuration');
     const candidate = createClient(saved.seed);
     try {
@@ -137,10 +139,12 @@ async function main() {
     client = candidate;
     seed = saved.seed;
     journal = saved.journal;
+    journalTruncated = false;
   }
 
   function command(operation, args) {
     if (operation === 'save') {
+      if (journalTruncated) throw new Error(`History exceeded ${MAX_JOURNAL} actions; cannot save replay snapshot`);
       atomicWrite(snapshotPath(args), {
         schema: 'gamekit.boardgame.io/snapshot-1', engineVersion, fingerprint, numPlayers,
         initialPlayer, seed, journal, observation: observe(),
@@ -149,7 +153,16 @@ async function main() {
       restore(snapshotPath(args));
     } else {
       apply(client, operation, args);
-      journal.push({ op: operation, args });
+      if (operation === 'reset') {
+        journal = client.playerID === initialPlayer
+          ? []
+          : [{ op: 'set-player', args: { player: client.playerID } }];
+        journalTruncated = false;
+      } else if (journal.length < MAX_JOURNAL) {
+        journal.push({ op: operation, args });
+      } else {
+        journalTruncated = true;
+      }
     }
   }
 
