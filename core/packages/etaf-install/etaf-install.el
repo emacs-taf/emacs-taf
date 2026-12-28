@@ -169,6 +169,7 @@
 (require 'etaf-install-catalog)
 (require 'etaf-install-native)
 (require 'etaf-install-doctor)
+(require 'etaf-install-ops)
 (require 'etaf-install-manage)
 
 (provide 'etaf-install)

@@ -14,6 +14,8 @@
 (require 'subr-x)
 
 (defvar url-http-response-status)
+(defvar url-current-object)
+(declare-function url-type "url-parse" (cl-x))
 
 (defun etaf-install--file-sha256 (file)
   "Return the lowercase hex SHA-256 digest of FILE's raw bytes."
@@ -31,12 +33,16 @@
 
 (defun etaf-install--native-curl-args (url destination)
   "Return curl command-line arguments to fetch URL into DESTINATION."
-  (list "-fsSL" "--compressed"
-        "--noproxy" "127.0.0.1,localhost"
-        "--retry" "2"
-        "--connect-timeout" "20"
-        "--max-time" "300"
-        "-o" destination url))
+  (append
+   (list "-fsSL" "--compressed")
+   (if (string-prefix-p "https://" url)
+       (list "--proto" "=https" "--proto-redir" "=https")
+     (list "--proto" "=http,https" "--proto-redir" "=http,https"))
+   (list "--noproxy" "127.0.0.1,localhost"
+         "--retry" "2"
+         "--connect-timeout" "20"
+         "--max-time" "300"
+         "-o" destination url)))
 
 (defun etaf-install--native-delete-file (file)
   "Best-effort delete of FILE when it exists."
@@ -50,6 +56,12 @@
                        url-http-response-status)))
       (unless (and (integerp status) (= status 200))
         (error "HTTP %s from %s" (or status "error") url)))
+    (when (and (string-prefix-p "https://" url)
+               (boundp 'url-current-object)
+               url-current-object
+               (fboundp 'url-type)
+               (not (equal (url-type url-current-object) "https")))
+      (error "Refusing non-HTTPS redirect from %s" url))
     (set-buffer-multibyte nil)
     (goto-char (point-min))
     (unless (re-search-forward "\r?\n\r?\n" nil t)
@@ -88,6 +100,11 @@
                (progn
                  (when-let* ((url-err (plist-get status :error)))
                    (error "%S" url-err))
+                 (when-let* ((redir (plist-get status :redirect)))
+                   (when (and (string-prefix-p "https://" url)
+                              (stringp redir)
+                              (not (string-prefix-p "https://" redir)))
+                     (error "Refusing non-HTTPS redirect from %s to %s" url redir)))
                  (etaf-install--native-write-http-buffer resp-buf url destination))
              (error
               (etaf-install--native-delete-file destination)

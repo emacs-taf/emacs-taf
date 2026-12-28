@@ -66,7 +66,7 @@
       (when missing
         (etaf-install--render-doctor-buffer package facts)
         (user-error "%s still requires %s" package (mapconcat #'car missing ", "))))
-    (call-interactively open)))
+    (etaf-install--invoke-open package open)))
 
 (defun etaf-install--doctor-install-native ()
   "Install prebuilt native module(s) for the package in `*ETAF Installation*'."

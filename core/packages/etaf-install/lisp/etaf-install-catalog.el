@@ -14,6 +14,10 @@
 (require 'subr-x)
 (require 'etaf-install-cli)
 
+(defvar url-http-response-status)
+(defvar url-current-object)
+(declare-function url-type "url-parse" (cl-x))
+
 (defgroup etaf-install nil
   "Install the ETAF framework and its Lisp applications."
   :group 'applications)
@@ -123,6 +127,43 @@ so the ETAF manager and later upgrades through `M-x list-packages` resolve them.
   "Return non-nil when archive BASE is an HTTP(S) URL."
   (and (stringp base) (string-match-p "\\`https?://" base)))
 
+(defun etaf-install--allowed-remote-url-p (url)
+  "Return non-nil when remote URL uses HTTPS or loopback HTTP."
+  (and (stringp url)
+       (or (string-prefix-p "https://" url)
+           (string-prefix-p "http://127.0.0.1:" url)
+           (string-prefix-p "http://localhost:" url))))
+
+(defun etaf-install--manifest-curl-args (url destination)
+  "Return curl arguments for fetching manifest URL to DESTINATION."
+  (append
+   (list "-fsSL")
+   (if (string-prefix-p "https://" url)
+       (list "--proto" "=https" "--proto-redir" "=https")
+     (list "--proto" "=http,https" "--proto-redir" "=http,https"))
+   (list "--noproxy" "127.0.0.1,localhost"
+         "--connect-timeout" "8"
+         "--max-time" "15"
+         "-o" destination url)))
+
+(defun etaf-install--http-response-ok-p (url &optional status)
+  "Return non-nil when the current `url' response for URL is valid HTTP 200."
+  (let ((redir (plist-get status :redirect))
+        (code (and (boundp 'url-http-response-status)
+                   url-http-response-status))
+        (https-p (string-prefix-p "https://" url)))
+    (and (not (plist-get status :error))
+         (integerp code)
+         (= code 200)
+         (or (not https-p)
+             (not (stringp redir))
+             (string-prefix-p "https://" redir))
+         (or (not https-p)
+             (not (boundp 'url-current-object))
+             (null url-current-object)
+             (not (fboundp 'url-type))
+             (equal (url-type url-current-object) "https")))))
+
 (defun etaf-install--manifest-cache-file ()
   "Return local disk cache path for the ETAF archive `manifest.json'."
   (expand-file-name "archives/etaf/manifest.json" package-user-dir))
@@ -138,7 +179,7 @@ so the ETAF manager and later upgrades through `M-x list-packages` resolve them.
                                            :null-object nil)))
             (when (hash-table-p parsed)
               parsed)))
-      (error nil))))
+      ((file-error json-error) nil))))
 
 (defun etaf-install--apply-manifest-cache (base cache-file parsed)
   "Update in-memory manifest cache for BASE and CACHE-FILE with PARSED."
@@ -154,6 +195,16 @@ so the ETAF manager and later upgrades through `M-x list-packages` resolve them.
             etaf-install-community-cache (gethash "community" parsed))))
   parsed)
 
+(defun etaf-install--write-http-manifest-body (url tmp)
+  "Write HTTP response body in current buffer for URL to TMP; return non-nil."
+  (when (etaf-install--http-response-ok-p url)
+    (goto-char (point-min))
+    (when (re-search-forward "\r?\n\r?\n" nil t)
+      (let ((coding-system-for-write
+             (if enable-multibyte-characters 'utf-8-unix 'no-conversion)))
+        (write-region (point) (point-max) tmp nil 'silent))
+      t)))
+
 (defun etaf-install--sync-manifest (base)
   "Synchronously fetch or read `manifest.json' from BASE into local cache."
   (setq etaf-install--manifest-sync-gen (1+ etaf-install--manifest-sync-gen))
@@ -161,51 +212,54 @@ so the ETAF manager and later upgrades through `M-x list-packages` resolve them.
          (parsed nil))
     (condition-case nil
         (if (etaf-install--remote-archive-p base)
-            (let* ((url (concat (string-remove-suffix "/" base) "/manifest.json"))
-                   (tmp (concat cache-file ".part")))
-              (make-directory (file-name-directory cache-file) t)
-              (when (file-exists-p tmp) (delete-file tmp))
-              (unwind-protect
-                  (progn
-                    (cond
-                     ((executable-find "curl")
-                      (let ((rc (call-process (executable-find "curl") nil nil nil
-                                              "-fsSL" "--connect-timeout" "8"
-                                              "--max-time" "15" "-o" tmp url)))
-                        (when (and (integerp rc) (= rc 0))
-                          (setq parsed (etaf-install--parse-manifest-file tmp)))))
-                     (t
-                      (let ((buf (url-retrieve-synchronously url t t 5)))
-                        (when (buffer-live-p buf)
-                          (unwind-protect
-                              (with-current-buffer buf
-                                (goto-char (point-min))
-                                (when (re-search-forward "\r?\n\r?\n" nil t)
-                                  (let ((coding-system-for-write 'utf-8-unix))
-                                    (write-region (point) (point-max) tmp nil 'silent))
-                                  (setq parsed (etaf-install--parse-manifest-file tmp))))
-                            (kill-buffer buf))))))
-                    (when parsed
-                      (rename-file tmp cache-file t)))
-                (when (file-exists-p tmp) (delete-file tmp))))
+            (when (etaf-install--allowed-remote-url-p base)
+              (let ((url (concat (string-remove-suffix "/" base) "/manifest.json"))
+                    (curl (executable-find "curl"))
+                    (tmp nil))
+                (make-directory (file-name-directory cache-file) t)
+                (unwind-protect
+                    (progn
+                      (setq tmp (make-temp-file (concat cache-file ".") nil ".part"))
+                      (if curl
+                          (let ((rc (apply #'call-process curl nil nil nil
+                                           (etaf-install--manifest-curl-args url tmp))))
+                            (when (and (integerp rc) (= rc 0))
+                              (setq parsed (etaf-install--parse-manifest-file tmp))))
+                        (let ((buf (url-retrieve-synchronously url t t 5)))
+                          (when (buffer-live-p buf)
+                            (unwind-protect
+                                (with-current-buffer buf
+                                  (when (etaf-install--write-http-manifest-body url tmp)
+                                    (setq parsed (etaf-install--parse-manifest-file tmp))))
+                              (kill-buffer buf)))))
+                      (when parsed
+                        (rename-file tmp cache-file t)))
+                  (when (and tmp (file-exists-p tmp))
+                    (condition-case nil (delete-file tmp) (file-error nil))))))
           (let ((src (expand-file-name "manifest.json" base)))
             (when (file-readable-p src)
               (setq parsed (etaf-install--parse-manifest-file src))
               (when parsed
                 (make-directory (file-name-directory cache-file) t)
                 (copy-file src cache-file t)))))
-      (error nil))
+      ((file-error json-error url-http-error) nil))
     (etaf-install--apply-manifest-cache base cache-file parsed)))
 
 (defun etaf-install--sync-manifest-async (base &optional callback)
   "Asynchronously fetch `manifest.json' from BASE into local cache.
 Calls CALLBACK with the parsed manifest hash table on success (or nil on
 failure).  Returns non-nil when a fetch started or finished synchronously."
-  (if (not (etaf-install--remote-archive-p base))
-      (let ((parsed (etaf-install--sync-manifest base)))
-        (when (functionp callback)
-          (funcall callback parsed))
-        t)
+  (cond
+   ((not (etaf-install--remote-archive-p base))
+    (let ((parsed (etaf-install--sync-manifest base)))
+      (when (functionp callback)
+        (funcall callback parsed))
+      t))
+   ((not (etaf-install--allowed-remote-url-p base))
+    (when (functionp callback)
+      (funcall callback nil))
+    nil)
+   (t
     (let* ((cache-file (etaf-install--manifest-cache-file))
            (key (cons base cache-file)))
       (unless (equal etaf-install--manifest-sync-in-flight key)
@@ -213,7 +267,7 @@ failure).  Returns non-nil when a fetch started or finished synchronously."
               etaf-install--manifest-sync-in-flight key)
         (let* ((gen etaf-install--manifest-sync-gen)
                (url (concat (string-remove-suffix "/" base) "/manifest.json"))
-               (tmp (format "%s.async-%d.part" cache-file gen))
+               (tmp nil)
                (curl (executable-find "curl"))
                (finish
                 (lambda (ok)
@@ -221,7 +275,7 @@ failure).  Returns non-nil when a fetch started or finished synchronously."
                     (setq etaf-install--manifest-sync-in-flight nil))
                   (let ((parsed nil))
                     (unwind-protect
-                        (when (and ok
+                        (when (and ok tmp
                                    (= gen etaf-install--manifest-sync-gen)
                                    (file-readable-p tmp))
                           (setq parsed (etaf-install--parse-manifest-file tmp))
@@ -229,20 +283,19 @@ failure).  Returns non-nil when a fetch started or finished synchronously."
                             (make-directory (file-name-directory cache-file) t)
                             (rename-file tmp cache-file t)
                             (etaf-install--apply-manifest-cache base cache-file parsed)))
-                      (when (file-exists-p tmp)
-                        (ignore-errors (delete-file tmp))))
+                      (when (and tmp (file-exists-p tmp))
+                        (condition-case nil (delete-file tmp) (file-error nil))))
                     (when (functionp callback)
                       (funcall callback parsed))))))
           (condition-case nil
               (progn
                 (make-directory (file-name-directory cache-file) t)
-                (when (file-exists-p tmp) (delete-file tmp))
+                (setq tmp (make-temp-file (concat cache-file ".async-") nil ".part"))
                 (if curl
                     (make-process
                      :name "etaf-manifest-sync"
                      :buffer nil
-                     :command (list curl "-fsSL" "--connect-timeout" "8"
-                                    "--max-time" "15" "-o" tmp url)
+                     :command (cons curl (etaf-install--manifest-curl-args url tmp))
                      :noquery t
                      :connection-type 'pipe
                      :sentinel
@@ -256,12 +309,8 @@ failure).  Returns non-nil when a fetch started or finished synchronously."
                      (let ((buf (current-buffer))
                            (ok nil))
                        (unwind-protect
-                           (unless (plist-get status :error)
-                             (goto-char (point-min))
-                             (when (re-search-forward "\r?\n\r?\n" nil t)
-                               (let ((coding-system-for-write 'utf-8-unix))
-                                 (write-region (point) (point-max) tmp nil 'silent))
-                               (setq ok t)))
+                           (when (etaf-install--http-response-ok-p url status)
+                             (setq ok (etaf-install--write-http-manifest-body url tmp)))
                          (when (buffer-live-p buf)
                            (kill-buffer buf)))
                        (funcall finish ok)))
@@ -269,7 +318,7 @@ failure).  Returns non-nil when a fetch started or finished synchronously."
                 t)
             (error
              (funcall finish nil)
-             nil)))))))
+             nil))))))))
 
 (defun etaf-install--manifest (&optional force)
   "Return the cached archive `manifest.json' hash table, or nil.
@@ -341,7 +390,7 @@ When FORCE is non-nil, synchronizes the manifest from the active archive."
             (cl-some
              (lambda (entry)
                (let* ((sym (car entry))
-                      (desc (cadr (assq sym package-archive-contents)))
+                      (desc (etaf-install--archive-desc sym))
                       (avail (and desc (package-version-join (package-desc-version desc))))
                       (mver (etaf-install--manifest-package-version sym))
                       (stamp (etaf-install--manifest-package-updated sym)))
@@ -352,8 +401,13 @@ When FORCE is non-nil, synchronizes the manifest from the active archive."
 
 (defun etaf-install--parse-iso-time (stamp)
   "Parse ISO 8601 timestamp string STAMP into an Emacs time value, or nil."
-  (when (and (stringp stamp) (not (string-empty-p stamp)))
-    (ignore-errors (parse-iso8601-time-string stamp))))
+  (when (and (stringp stamp)
+             (string-match-p
+              "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}[T ][0-9]\\{2\\}:[0-9]\\{2\\}"
+              stamp))
+    (condition-case nil
+        (parse-iso8601-time-string stamp)
+      ((wrong-type-argument range-error args-out-of-range) nil))))
 
 (defun etaf-install--format-updated (stamp &optional with-time)
   "Format ISO 8601 STAMP in local time, or `—' when absent.
@@ -387,15 +441,45 @@ When WITH-TIME is non-nil, formats as `YYYY-MM-DD HH:MM'; else `YYYY-MM-DD'."
       (when-let* ((manifest (etaf-install--manifest)))
         (setq etaf-install-community-cache (gethash "community" manifest)))))
 
+(defun etaf-install--valid-open-name-p (package open-name)
+  "Return non-nil when OPEN-NAME is an allowed open command for PACKAGE."
+  (and (symbolp package)
+       (stringp open-name)
+       (not (string-empty-p open-name))
+       (let* ((pkg-name (symbol-name package))
+              (curated (assq package etaf-install--targets))
+              (curated-open (and curated (nth 3 curated))))
+         (or (equal open-name pkg-name)
+             (string-prefix-p (concat pkg-name "-") open-name)
+             (and curated-open
+                  (equal open-name (symbol-name curated-open)))))))
+
+(defun etaf-install--valid-open-command-p (package open)
+  "Return non-nil when OPEN is an allowed open command symbol for PACKAGE."
+  (and (symbolp open)
+       (not (memq open '(nil t)))
+       (etaf-install--valid-open-name-p package (symbol-name open))))
+
+(defun etaf-install--invoke-open (package open)
+  "Validate and interactively invoke OPEN command for installed PACKAGE."
+  (unless (etaf-install--valid-open-command-p package open)
+    (user-error "Refusing untrusted open command %S for %s" open package))
+  (require package nil t)
+  (unless (commandp open)
+    (user-error "Open command %s for %s is not an interactive command"
+                open package))
+  (call-interactively open))
+
 (defun etaf-install--catalog-entry-to-target (name record)
   "Convert manifest catalog NAME and RECORD hash table into a target tuple."
   (let* ((pkg (intern name))
          (label (or (gethash "label" record) name))
          (group-name (or (gethash "group" record) "application"))
-         (group (or (intern-soft group-name) 'application))
+         (group (if (stringp group-name)
+                    (or (intern-soft group-name) 'application)
+                  'application))
          (open-name (or (gethash "open" record) ""))
-         (open-sym (and (stringp open-name)
-                        (not (string-empty-p open-name))
+         (open-sym (and (etaf-install--valid-open-name-p pkg open-name)
                         (intern open-name)))
          (caps (mapcar #'intern
                        (cl-remove-if-not
@@ -410,7 +494,7 @@ When WITH-TIME is non-nil, formats as `YYYY-MM-DD HH:MM'; else `YYYY-MM-DD'."
          (entries nil))
     (when (hash-table-p catalog)
       (maphash (lambda (name record)
-                 (when (hash-table-p record)
+                 (when (and (stringp name) (hash-table-p record))
                    (push (etaf-install--catalog-entry-to-target name record) entries)))
                catalog))
     entries))
@@ -418,24 +502,27 @@ When WITH-TIME is non-nil, formats as `YYYY-MM-DD HH:MM'; else `YYYY-MM-DD'."
 (defun etaf-install--archive-targets ()
   "Return community packages this table does not curate.
 
-  They are installed the same way as a curated target, in the group and under
-  the label the archive states. The open command and the capability checks
-  belong to whoever wrote such a package, so its row carries neither."
+They are installed the same way as a curated target, in the group and under
+the label the archive states.  The open command and the capability checks
+belong to whoever wrote such a package, so its row carries neither."
   (let ((records (etaf-install--community))
         (dynamic-catalog (etaf-install--catalog-targets))
         extra)
     (when (hash-table-p records)
       (maphash (lambda (name record)
-                 (let ((sym (intern name)))
-                   (when (and (not (assq sym etaf-install--targets))
-                              (not (assq sym dynamic-catalog))
-                              (assq sym package-archive-contents))
-                     (push (list sym
-                                 (or (gethash "label" record) name)
-                                 (or (intern-soft (or (gethash "group" record) "application"))
+                 (when (and (stringp name) (hash-table-p record))
+                   (let ((sym (intern name))
+                         (group-name (gethash "group" record)))
+                     (when (and (not (assq sym etaf-install--targets))
+                                (not (assq sym dynamic-catalog))
+                                (assq sym package-archive-contents))
+                       (push (list sym
+                                   (or (gethash "label" record) name)
+                                   (if (stringp group-name)
+                                       (or (intern-soft group-name) 'application)
                                      'application)
-                                 (intern-soft (or (gethash "open" record) "")))
-                           extra))))
+                                   nil)
+                             extra)))))
                records))
     (nreverse extra)))
 
@@ -535,10 +622,16 @@ falls back to the built-in `etaf-install--system-tools' table offline."
           (when-let* ((opt (gethash "optional" st)))
             (setq plist (plist-put plist :optional (mapcar #'intern opt))))
           (when-let* ((engs (gethash "managed_engines" st)))
-            (setq plist (plist-put plist :managed-engines
-                                   (mapcar (lambda (pair)
-                                             (list (car pair) (intern (cadr pair))))
-                                           engs))))
+            (let ((valid
+                   (cl-loop for pair in engs
+                            for label = (and (consp pair) (car pair))
+                            for cmd = (and (consp pair) (cadr pair))
+                            when (and (stringp label) (stringp cmd)
+                                      (or (string-prefix-p "etaf-gamekit-install-" cmd)
+                                          (etaf-install--valid-open-name-p package cmd)))
+                            collect (list label (intern cmd)))))
+              (when valid
+                (setq plist (plist-put plist :managed-engines valid)))))
           plist)
       (cdr (assq package etaf-install--system-tools)))))
 
@@ -672,75 +765,25 @@ extra archives.  Refresh stays scoped so unrelated sources are untouched."
                             package-archives)))
     (package-refresh-contents)))
 
-(defun etaf-install--built-in-file-p (file)
-  "Return non-nil when FILE belongs to this Emacs's own Lisp tree."
-  (and file
-       (let ((directory (or (and (boundp 'lisp-directory) lisp-directory)
-                            (expand-file-name "../lisp" data-directory))))
-         (file-in-directory-p file (file-name-as-directory directory)))))
-
-(defun etaf-install--check-source (package)
-  "Refuse unresolved source code or a preloaded checkout for PACKAGE."
-  (let* ((library (locate-library (symbol-name package)))
-         (loaded (car (cl-find-if
-                       (lambda (entry) (member (cons 'provide package) (cdr entry)))
-                       load-history)))
-         (installed (cdr (assq package package-alist))))
-    (dolist (file (delete-dups (delq nil (list library loaded))))
-      (unless (or (etaf-install--built-in-file-p file)
-                  (cl-some (lambda (descriptor)
-                             (let ((directory (package-desc-dir descriptor)))
-                               (and directory (file-in-directory-p file directory))))
-                           installed))
-        (user-error "%s already comes from %s; keep that installation or remove its load-path entry and restart before using package.el"
-                    package file)))))
-
-(defun etaf-install--check-plan (descriptor &optional installed-only)
-  "Check sources in DESCRIPTOR's dependency closure.
-INSTALLED-ONLY checks offline reopening without computing an upgrade plan."
-  (let* ((plan (unless installed-only
-                 (package-compute-transaction
-                  (list descriptor) (package-desc-reqs descriptor))))
-         (pending (list descriptor))
-         seen)
-    (dolist (item plan)
-      ;; A loaded installed package must be restarted before its replacement
-      ;; can be used.  A built-in is always loaded; install its replacement for
-      ;; the next session instead of aborting before this one can finish.
-      (when (and (featurep (package-desc-name item))
-                 (not (package-installed-p (package-desc-name item)
-                                           (package-desc-version item)))
-                 (not (package-built-in-p (package-desc-name item))))
-        (user-error "A newer %s is required; restart Emacs and install before opening ETAF"
-                    (package-desc-name item))))
-    (while pending
-      (let* ((item (pop pending))
-             (name (package-desc-name item)))
-        (unless (memq name seen)
-          (push name seen)
-          (etaf-install--check-source name)
-          (dolist (requirement (package-desc-reqs item))
-            (let ((dependency (or (cl-find (car requirement) plan :key #'package-desc-name)
-                                  (cadr (assq (car requirement) package-alist)))))
-              (when dependency (push dependency pending)))))))))
-
-(defun etaf-install--added-packages (before)
-  "Return descriptors added to `package-alist' since BEFORE."
-  (cl-loop for (_ . descriptors) in package-alist
-           append (cl-remove-if
-                   (lambda (descriptor)
-                     (cl-find (package-desc-full-name descriptor) before
-                              :key #'package-desc-full-name :test #'equal))
-                   descriptors)))
-
-
 (defun etaf-install--version-string (version)
   "Return VERSION as a dotted string, or nil."
   (and version (package-version-join version)))
 
+(defun etaf-install--archive-desc (package)
+  "Return the newest archive descriptor for PACKAGE from the \"etaf\" archive."
+  (let ((descs (cl-remove-if-not
+                (lambda (desc) (equal (package-desc-archive desc) "etaf"))
+                (cdr (assq package (bound-and-true-p package-archive-contents))))))
+    (when descs
+      (cl-reduce (lambda (a b)
+                   (if (version-list-< (package-desc-version a)
+                                       (package-desc-version b))
+                       b a))
+                 descs))))
+
 (defun etaf-install--live-installed-descs (package)
   "Return live installed descriptors for PACKAGE from `package-alist'."
-  (let ((descs (cdr (assq package package-alist))))
+  (let ((descs (cdr (assq package (bound-and-true-p package-alist)))))
     (cl-remove-if
      (lambda (desc)
        (let ((dir (package-desc-dir desc)))
@@ -755,6 +798,14 @@ INSTALLED-ONLY checks offline reopening without computing an upgrade plan."
                                      (package-desc-version b))
                      b a))
                descs)))
+
+(defun etaf-install--etaf-package-p (name &optional etaf-names)
+  "Return non-nil when NAME belongs to the ETAF target set or archive."
+  (or (memq name (or etaf-names
+                     (mapcar #'car (etaf-install--available-targets))))
+      (not (null (etaf-install--archive-desc name)))
+      (when-let* ((desc (etaf-install--newest-installed-desc name)))
+        (equal (package-desc-archive desc) "etaf"))))
 
 (provide 'etaf-install-catalog)
 ;;; etaf-install-catalog.el ends here

@@ -61,7 +61,7 @@
 
 (defun etaf-install--package-directory (package)
   "Return the installed or source directory for PACKAGE, or nil."
-  (let* ((desc (cadr (assq package (bound-and-true-p package-alist))))
+  (let* ((desc (etaf-install--newest-installed-desc package))
          (pkg-dir (and desc (fboundp 'package-desc-dir) (package-desc-dir desc)))
          (lib (unless (and pkg-dir (file-directory-p pkg-dir))
                 (locate-library (symbol-name package)))))
@@ -78,20 +78,25 @@
               ((file-readable-p path)))
     path))
 
-(defun etaf-install--native-read-manifest (package)
-  "Read and validate PACKAGE's `native/manifest.json', or return nil."
+(defun etaf-install--native-read-manifest (package &optional noerror)
+  "Read and validate PACKAGE's `native/manifest.json', or return nil.
+When NOERROR is non-nil, return nil instead of signaling on invalid manifests."
   (when-let* ((path (etaf-install--native-manifest-path package)))
-    (let ((doc (with-temp-buffer
-                 (insert-file-contents path)
-                 (json-parse-buffer :object-type 'hash-table
-                                    :array-type 'list
-                                    :null-object nil))))
-      (unless (and (hash-table-p doc)
-                   (eql (gethash "schema" doc) 1)
-                   (equal (gethash "package" doc) (symbol-name package))
-                   (listp (gethash "modules" doc)))
-        (error "Invalid native manifest in %s" path))
-      doc)))
+    (let ((doc (condition-case err
+                   (with-temp-buffer
+                     (insert-file-contents path)
+                     (json-parse-buffer :object-type 'hash-table
+                                        :array-type 'list
+                                        :null-object nil))
+                 ((file-error json-error)
+                  (if noerror nil (signal (car err) (cdr err)))))))
+      (if (and (hash-table-p doc)
+               (eql (gethash "schema" doc) 1)
+               (equal (gethash "package" doc) (symbol-name package))
+               (listp (gethash "modules" doc)))
+          doc
+        (unless noerror
+          (error "Invalid native manifest in %s" path))))))
 
 (defun etaf-install--native-module-cache-path (package version module &optional platform)
   "Return the cached path for PACKAGE VERSION's native MODULE."
@@ -100,17 +105,19 @@
    (expand-file-name (format "%s/%s" package version)
                      (etaf-install--native-cache-root))))
 
-(defun etaf-install--native-library-cache-path (package version lib-name)
-  "Return the cached path for PACKAGE VERSION's companion shared library LIB-NAME."
-  (unless (and (stringp lib-name)
-               (string-match-p
-                "\\`[a-z0-9][a-z0-9._-]*\\.\\(dylib\\|so\\(?:\\.[0-9]+\\)*\\|dll\\)\\'"
-                lib-name))
-    (error "Invalid companion library name in native manifest: %S" lib-name))
-  (expand-file-name
-   lib-name
-   (expand-file-name (format "%s/%s" package version)
-                     (etaf-install--native-cache-root))))
+(defun etaf-install--native-library-cache-path (package version lib-name &optional noerror)
+  "Return cached path for PACKAGE VERSION's companion library LIB-NAME.
+When NOERROR is non-nil, return nil instead of signaling on invalid names."
+  (if (and (stringp lib-name)
+           (string-match-p
+            "\\`[a-z0-9][a-z0-9._-]*\\.\\(dylib\\|so\\(?:\\.[0-9]+\\)*\\|dll\\)\\'"
+            lib-name))
+      (expand-file-name
+       lib-name
+       (expand-file-name (format "%s/%s" package version)
+                         (etaf-install--native-cache-root)))
+    (unless noerror
+      (error "Invalid companion library name in native manifest: %S" lib-name))))
 
 (defun etaf-install--native-local-checkout-path (package module &optional platform)
   "Return PACKAGE's in-tree built native MODULE path if it exists."
@@ -121,16 +128,21 @@
               ((file-exists-p file)))
     file))
 
+(defun etaf-install--native-valid-sha256-p (sha)
+  "Return non-nil when SHA is a valid 64-character hex SHA-256 digest."
+  (and (stringp sha)
+       (string-match-p "\\`[0-9a-fA-F]\\{64\\}\\'" sha)))
+
 (defun etaf-install--native-cached-p (dest expected-sha)
-  "Return non-nil when DEST exists and its recorded SHA-256 matches EXPECTED-SHA."
-  (let ((marker (concat dest ".sha256")))
-    (and (file-exists-p dest)
-         (file-readable-p marker)
-         (equal (string-trim
-                 (with-temp-buffer
-                   (insert-file-contents marker)
-                   (buffer-string)))
-                expected-sha))))
+  "Return non-nil when DEST exists and its SHA-256 hash matches EXPECTED-SHA."
+  (and (etaf-install--native-valid-sha256-p expected-sha)
+       (stringp dest)
+       (file-readable-p dest)
+       (not (file-directory-p dest))
+       (condition-case nil
+           (equal (etaf-install--file-sha256 dest)
+                  (downcase expected-sha))
+         (file-error nil))))
 
 (defun etaf-install--native-find-cached-by-sha (package file-name expected-sha)
   "Return a sibling cached copy of FILE-NAME for PACKAGE matching EXPECTED-SHA.
@@ -154,7 +166,8 @@ companion shared libraries without re-downloading them."
         (pending (list package)))
     (while pending
       (let* ((name (pop pending))
-             (desc (or (cadr (assq name package-alist))
+             (desc (or (etaf-install--newest-installed-desc name)
+                       (etaf-install--archive-desc name)
                        (cadr (assq name package-archive-contents)))))
         (when desc
           (dolist (req (package-desc-reqs desc))
@@ -179,12 +192,13 @@ touching unrelated ETAF targets or non-ETAF third-party packages."
       (let ((name (pop pending)))
         (dolist (desc (delq nil
                             (list (etaf-install--newest-installed-desc name)
-                                  (cadr (assq name package-archive-contents)))))
+                                  (etaf-install--archive-desc name))))
           (dolist (req (package-desc-reqs desc))
             (let ((dep (car req)))
               (unless (or (eq dep 'emacs) (memq dep seen))
                 (push dep seen)
-                (when (and (memq dep etaf-names) (package-installed-p dep))
+                (when (and (etaf-install--etaf-package-p dep etaf-names)
+                           (package-installed-p dep))
                   (push dep result)
                   (push dep pending))))))))
     (nreverse result)))
@@ -217,10 +231,22 @@ unless `etaf-install-native-url' or a local staged `native/' directory exists."
            (string-prefix-p "https://" etaf-install-archive-url))
       (and (etaf-install--native-local-archive-dir) t)))
 
+(defun etaf-install--native-libs-cached-p (package version libs)
+  "Return non-nil when every companion library in LIBS is verified in cache."
+  (cl-every
+   (lambda (lib)
+     (and (hash-table-p lib)
+          (let* ((lname (gethash "name" lib))
+                 (lsha (gethash "sha256" lib))
+                 (ldest (etaf-install--native-library-cache-path
+                         package version lname t)))
+            (and ldest (etaf-install--native-cached-p ldest lsha)))))
+   libs))
+
 (defun etaf-install--native-single-status (package)
   "Return native module status for PACKAGE itself.
 Returns nil, `installed', `available', or `unavailable'."
-  (when-let* ((doc (ignore-errors (etaf-install--native-read-manifest package)))
+  (when-let* ((doc (etaf-install--native-read-manifest package t))
               (modules (gethash "modules" doc)))
     (let ((platform (etaf-install--native-platform))
           (all-installed t)
@@ -239,26 +265,14 @@ Returns nil, `installed', `available', or `unavailable'."
                (local (etaf-install--native-local-checkout-path
                        package name platform))
                (libs (and (hash-table-p entry) (gethash "libraries" entry)))
-               (libs-ok
-                (or local
-                    (cl-every
-                     (lambda (lib)
-                       (and (hash-table-p lib)
-                            (let* ((lname (gethash "name" lib))
-                                   (lsha (gethash "sha256" lib))
-                                   (ldest (ignore-errors
-                                            (etaf-install--native-library-cache-path
-                                             package version lname))))
-                              (and ldest lsha
-                                   (etaf-install--native-cached-p ldest lsha)))))
-                     libs)))
+               (libs-ok (or local (etaf-install--native-libs-cached-p
+                                   package version libs)))
                (present (and libs-ok
                              (or local
-                                 (and sha (etaf-install--native-cached-p dest sha))
-                                 (and (null sha) (file-exists-p dest))))))
+                                 (etaf-install--native-cached-p dest sha)))))
           (unless present
             (setq all-installed nil)
-            (when (and dynamic-ok entry)
+            (when (and dynamic-ok entry (etaf-install--native-valid-sha256-p sha))
               (setq any-available t)))))
       (cond
        (all-installed 'installed)
@@ -331,26 +345,25 @@ When REUSE-CACHE is non-nil, try any verified sibling cached copy matching the
 expected SHA-256 before hitting remote mirrors."
   (let* ((spec (etaf-install--native-resolve-sources
                 package version entry destination reuse-cache))
-         (partial (concat destination ".partial"))
          (errors nil)
          (ok nil))
     (dolist (source (plist-get spec :sources))
       (unless ok
-        (unwind-protect
-            (condition-case err
-                (progn
-                  (etaf-install--native-delete-file partial)
-                  (if (eq (car source) 'local)
-                      (progn
-                        (unless (file-readable-p (cdr source))
-                          (error "Missing local artifact %s" (cdr source)))
-                        (copy-file (cdr source) partial t))
-                    (etaf-install--native-download-url (cdr source) partial))
-                  (etaf-install--native-verify-partial partial destination spec)
-                  (setq ok t))
-              (error
-               (push (format "%s: %s" (cdr source) (error-message-string err)) errors)))
-          (etaf-install--native-delete-file partial))))
+        (let ((partial (make-temp-file (concat destination ".") nil ".partial")))
+          (unwind-protect
+              (condition-case err
+                  (progn
+                    (if (eq (car source) 'local)
+                        (progn
+                          (unless (file-readable-p (cdr source))
+                            (error "Missing local artifact %s" (cdr source)))
+                          (copy-file (cdr source) partial t))
+                      (etaf-install--native-download-url (cdr source) partial))
+                    (etaf-install--native-verify-partial partial destination spec)
+                    (setq ok t))
+                (error
+                 (push (format "%s: %s" (cdr source) (error-message-string err)) errors)))
+            (etaf-install--native-delete-file partial)))))
     (unless ok
       (user-error "Failed to download verified native module %s: %s"
                   (plist-get spec :file)
@@ -361,10 +374,11 @@ expected SHA-256 before hitting remote mirrors."
   "Asynchronously fetch, verify and install ENTRY to DESTINATION.
 Calls ON-DONE with nil on success or an error string on failure."
   (condition-case err
-      (let ((spec (etaf-install--native-resolve-sources
-                   package version entry destination reuse-cache)))
+      (let* ((spec (etaf-install--native-resolve-sources
+                    package version entry destination reuse-cache))
+             (partial (make-temp-file (concat destination ".") nil ".partial")))
         (etaf-install--native-try-sources-async
-         (plist-get spec :sources) (concat destination ".partial")
+         (plist-get spec :sources) partial
          destination spec nil on-done))
     (error
      (funcall on-done (error-message-string err)))))
