@@ -47,6 +47,7 @@
              (delq nil
                    (list
                     (ekp-buffer--live-edit-old-beg ekp-buffer--live-edit)
+                    (ekp-buffer--live-edit-old-end ekp-buffer--live-edit)
                     (ekp-buffer--live-edit-dirty-beg ekp-buffer--live-edit)
                     (ekp-buffer--live-edit-dirty-end ekp-buffer--live-edit)
                     (ekp-buffer--live-edit-row-start ekp-buffer--live-edit)
@@ -198,6 +199,7 @@ LINE-END lets insertion at the hard-line end belong to its last span."
     (setq ekp-buffer--live-edit
           (ekp-buffer--live-edit-create
            :old-beg (copy-marker (car bounds))
+           :old-end (copy-marker (cdr bounds) t)
            :baseline-source baseline
            :baseline-plan (ekp-buffer--live-state-plan state)
            :baseline-signatures (ekp-buffer--live-state-signatures state)
@@ -226,7 +228,7 @@ LINE-END lets insertion at the hard-line end belong to its last span."
          (dirty-beg (marker-position (ekp-buffer--live-edit-dirty-beg edit)))
          (dirty-end (marker-position (ekp-buffer--live-edit-dirty-end edit))))
     (concat (substring source 0 start)
-            (buffer-substring dirty-beg dirty-end)
+            (ekp-buffer--logical-substring dirty-beg dirty-end)
             (substring source finish))))
 
 (defun ekp-buffer--live-context (width &optional context)
@@ -621,22 +623,36 @@ Use point only for initial activation.  COMPLETE commits every row."
 (defun ekp-buffer--apply-hard-boundary-edit (beg end)
   "Finalize hard paragraphs completed by the edit from BEG through END."
   (let* ((edit ekp-buffer--live-edit)
-         (old-start (marker-position (ekp-buffer--live-edit-old-beg edit)))
-         (inserted-newline
-          (string-match-p "\n" (buffer-substring-no-properties beg end)))
+         (old-start (or (marker-position
+                         (ekp-buffer--live-edit-old-beg edit))
+                        beg))
+         (old-end (or (and (ekp-buffer--live-edit-old-end edit)
+                           (marker-position
+                            (ekp-buffer--live-edit-old-end edit)))
+                      end))
          (active-bounds (ekp-buffer--para-bounds (cons (point) (point))))
          (active-beg (car active-bounds))
-         (active-end (cdr active-bounds)))
+         (active-end (cdr active-bounds))
+         (span-bounds (ekp-buffer--para-bounds
+                       (cons (min old-start active-beg beg)
+                             (max old-end active-end end))))
+         (span-beg (car span-bounds))
+         (span-end (cdr span-bounds)))
     (ekp-buffer--release-live-state)
-    (ekp-buffer--clear-projection old-start active-end)
-    (when inserted-newline
-      (let ((ekp-buffer--automatic-pass t))
-        (dolist (range (ekp-buffer--paragraph-ranges old-start active-beg))
+    (ekp-buffer--clear-projection span-beg span-end)
+    (let ((ekp-buffer--automatic-pass t))
+      (when (< span-beg active-beg)
+        (dolist (range (ekp-buffer--paragraph-ranges span-beg active-beg))
+          (ekp-buffer--layout-paragraph
+           (car range) (cdr range) ekp-buffer--auto-width)))
+      (when (< active-end span-end)
+        (dolist (range (ekp-buffer--paragraph-ranges
+                        (min (point-max) (1+ active-end)) span-end))
           (ekp-buffer--layout-paragraph
            (car range) (cdr range) ekp-buffer--auto-width))))
     (ekp-buffer--release-live-edit)
     (ekp-buffer--activate-live-paragraph active-beg active-end)
-    (ekp-buffer--publish-live-prefix end)))
+    (ekp-buffer--publish-live-prefix active-end t)))
 
 (defun ekp-buffer--baseline-logical-source (&optional start finish)
   "Return the transaction baseline without EKP projection.

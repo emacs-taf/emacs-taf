@@ -304,14 +304,14 @@ returned the stale looseness-0 layout for the same (string, width)."
   (ekp-clear-caches)
   (let* ((s "aaa bbb ccc ddd eee fff ggg hhh iii jjj")
          (r0 (ekp-pixel-justify s 12))
-         (r1 (let ((ekp-looseness 1)) (ekp-pixel-justify s 12))))
+         (rm1 (let ((ekp-looseness -1)) (ekp-pixel-justify s 12))))
     (ekp-clear-caches)
-    (let ((f1 (let ((ekp-looseness 1)) (ekp-pixel-justify s 12)))
+    (let ((fm1 (let ((ekp-looseness -1)) (ekp-pixel-justify s 12)))
           (f0 (ekp-pixel-justify s 12)))
-      (should (equal-including-properties r1 f1))
+      (should (equal-including-properties rm1 fm1))
       (should (equal-including-properties r0 f0))
       ;; and the two targets genuinely differ on this input
-      (should-not (equal r0 r1)))))
+      (should-not (equal r0 rm1)))))
 
 (ert-deftest ekp-test-style-change-invalidates-fast-path ()
   "Changing a style variable must invalidate the same-string fast path.
@@ -395,6 +395,143 @@ kept returning the paragraph resolved under the previous style."
           (should (ekp-text-metrics-unwatch-display key))
           (should-not (ekp-text-metrics-unwatch-display key)))
       (ekp-text-metrics-unwatch-display key))))
+
+(ert-deftest ekp-test-hyphen-non-utf8-and-nextlevel-dictionaries ()
+  "Non-UTF-8 charsets, NEXTLEVEL, and NOHYPHEN dictionaries hyphenate cleanly."
+  (dolist (case '(("el_GR" "παράδειγμα" 6)
+                  ("sr" "програм" 4)
+                  ("pl_PL" "programowanie" 6)
+                  ("lt" "programavimas" 6)
+                  ("et_EE" "programmeerimine" 8)
+                  ("fr" "internationalisation" 10)
+                  ("ru_RU" "программирование" 8)
+                  ("de_DE" "Dampfschifffahrt" 8)
+                  ("de_DE" "Verantwortung" 6)))
+    (let ((ekp-latin-lang (nth 0 case))
+          (word (nth 1 case))
+          (width (nth 2 case)))
+      (ekp-clear-caches)
+      (let ((out (ekp-pixel-justify (concat "x " word " y") width)))
+        (should (string-match-p "-\n" (substring-no-properties out))))))
+  ;; German NOHYPHEN suppresses soft hyphens adjacent to explicit '-'.
+  (let ((ekp-latin-lang "de_DE"))
+    (ekp-clear-caches)
+    (let ((out (substring-no-properties
+                (ekp-pixel-justify "x E-Mail y" 4))))
+      (should-not (string-match-p "--" out)))))
+
+(ert-deftest ekp-test-hyphen-punctuation-boundary-regex ()
+  "Closing braces and brackets do not corrupt word hyphenation boundaries."
+  (let ((ekp-latin-lang "en_US"))
+    (ekp-clear-caches)
+    (should (string-match-p
+             "ta-\nble}"
+             (substring-no-properties (ekp-pixel-justify "xx table} yy" 6))))
+    (should (string-match-p
+             "ta-\nble]"
+             (substring-no-properties (ekp-pixel-justify "xx table] yy" 6))))
+    (should (string-match-p
+             "tion}"
+             (substring-no-properties
+              (ekp-pixel-justify "x internationalization} y" 12))))))
+
+(ert-deftest ekp-test-dp-premature-hyphen-break-not-dropped ()
+  "Wide hyphen overflow at syllable k must not drop unbroken fit at k+1."
+  (with-temp-buffer
+    (let ((dt (make-display-table))
+          (ekp-latin-lang "en_US")
+          (ekp-use-c-module nil))
+      (aset dt ?- [?- ?- ?- ?-])
+      (setq-local buffer-display-table dt)
+      ;; 1D Elisp DP: "ta----" (6) > 5, but "table" (5) <= 5 fits on 1 line.
+      (ekp-clear-caches)
+      (let ((plan-1d (ekp-layout-plan "table" 5)))
+        (should (= 1 (length (ekp-layout-plan-lines plan-1d)))))
+      ;; 2D looseness/parshape DP also preserves the unbroken 1-line fit.
+      (let ((ekp-parshape '((0 . 5))))
+        (ekp-clear-caches)
+        (let ((plan-2d (ekp-layout-plan "table" 5)))
+          (should (= 1 (length (ekp-layout-plan-lines plan-2d)))))))))
+
+(ert-deftest ekp-test-single-box-last-line-scoring ()
+  "A single-box last line uses last-line scoring instead of forced crush."
+  (let ((ekp-use-c-module nil)
+        (ekp-hyphenation 'off))
+    (ekp-clear-caches)
+    (let* ((text "aaa bbb ccc ddd eee fff ggg hhh iii jjj")
+           (plan (ekp-layout-plan text 12))
+           (lines (ekp-layout-plan-lines plan)))
+      ;; 4 lines (3+3+3+1) instead of crushing 4 words to 0px spaces.
+      (should (= 4 (length lines)))
+      (let ((last (aref lines 3)))
+        (should (equal (substring text
+                                  (ekp-layout-line-source-start last)
+                                  (ekp-layout-line-source-end last))
+                       "jjj"))))))
+
+(ert-deftest ekp-test-double-spaces-and-zwsp-preserved ()
+  "Multi-space runs keep all spaces and ZWSP/LRM/RLM stay zero-width."
+  (ekp-clear-caches)
+  ;; Double space between Latin words keeps both spaces (no 0px collapse).
+  (let* ((s "foo  bar baz")
+         (plan (ekp-layout-plan s 20))
+         (line (aref (ekp-layout-plan-lines plan) 0)))
+    (should (= 1 (length (ekp-layout-plan-lines plan))))
+    (should (equal (substring s
+                              (ekp-layout-line-source-start line)
+                              (ekp-layout-line-source-end line))
+                   s))
+    (should-not (seq-some (lambda (g) (= 0 (ekp-layout-gap-target-pixel g)))
+                          (append (ekp-layout-line-gaps line) nil)))
+    (let ((out (ekp-pixel-justify s 20)))
+      (should (string-search "foo  bar" (substring-no-properties out)))))
+  ;; ZWSP, LRM, and RLM never turn into visible stretched Latin word spaces.
+  (dolist (ch '(#x200B #x200E #x200F))
+    (let* ((s (concat "foo" (string ch) "bar baz qux"))
+           (plan (ekp-layout-plan s 20))
+           (line (aref (ekp-layout-plan-lines plan) 0)))
+      (should (= 1 (length (ekp-layout-plan-lines plan))))
+      ;; Only the real ASCII spaces ("bar baz", "baz qux") produce gaps.
+      (dolist (gap (append (ekp-layout-line-gaps line) nil))
+        (let ((span (substring s
+                               (ekp-layout-gap-source-start gap)
+                               (ekp-layout-gap-source-end gap))))
+          (should-not (string-search (string ch) span))))))
+  ;; ZWSP remains a zero-width break opportunity on narrow measures.
+  (let* ((s (concat "aaaa" (string #x200B) "bbbb"))
+         (plan (ekp-layout-plan s 5)))
+    (should (= 2 (length (ekp-layout-plan-lines plan))))))
+
+(ert-deftest ekp-test-param-set-validation ()
+  "ekp-param-set rejects negative, non-integer, or shrink > ideal values."
+  (unwind-protect
+      (progn
+        (should-error (ekp-param-set -1 1 0 1 1 0 0 1 0) :type 'user-error)
+        (should-error (ekp-param-set 2 1 3 1 1 0 0 1 0) :type 'user-error)
+        (should-error (ekp-param-set 2 1 1 1 1 2 0 1 0) :type 'user-error)
+        (should-error (ekp-param-set 2 1 1 1 1 0 0 1 1) :type 'user-error)
+        (should-error (ekp-param-set 1.5 1 0 1 1 0 0 1 0) :type 'user-error)
+        (ekp-param-set 2 2 1 1 1 0 0 2 0)
+        (should (stringp (ekp-pixel-justify "aaa bbb ccc ddd" 12))))
+    (ekp-param-reset)))
+
+(ert-deftest ekp-test-text-metrics-tags-combining-and-zwj-space ()
+  "Extension predicate covers tags and Mn/Mc; ZWJ never swallows whitespace."
+  ;; Unicode Tag characters (subdivision flags) and Mn/Mc combining marks.
+  (should (ekp-text-metrics-extension-char-p #xE0067))
+  (should (ekp-text-metrics-extension-char-p #xE007F))
+  (should (ekp-text-metrics-extension-char-p #x093E))
+  (should (ekp-text-metrics-extension-char-p #x094D))
+  (should (ekp-text-metrics-extension-char-p #x0E31))
+  (should (ekp-text-metrics-extension-char-p #x064E))
+  ;; Subdivision flag (England: black flag + tag sequence + cancel tag).
+  (let ((flag (string #x1F3F4 #xE0067 #xE0062 #xE0065 #xE006E #xE0067 #xE007F ?x)))
+    (should (= 7 (ekp-text-metrics-cluster-end flag 0 (length flag)))))
+  ;; Stray ZWJ before space or newline must not swallow whitespace.
+  (let ((s1 (string #x1F468 #x200D ?\s ?a))
+        (s2 (string #x1F468 #x200D ?\n ?a)))
+    (should (= 2 (ekp-text-metrics-cluster-end s1 0 (length s1))))
+    (should (= 2 (ekp-text-metrics-cluster-end s2 0 (length s2))))))
 
 (provide 'ekp-tests)
 ;;; ekp-tests.el ends here

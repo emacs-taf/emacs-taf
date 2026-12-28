@@ -43,6 +43,22 @@ static inline bool ekp_has_exit(emacs_env *env)
     return env->non_local_exit_check(env) != emacs_funcall_exit_return;
 }
 
+static bool ekp_should_quit_cb(void *ctx)
+{
+    emacs_env *env = (emacs_env *)ctx;
+    if (ekp_has_exit(env))
+        return true;
+    if ((size_t)env->size >= sizeof(struct emacs_env_26) &&
+        env->should_quit(env)) {
+        emacs_value Qquit = env->intern(env, "quit");
+        emacs_value Qnil = env->intern(env, "nil");
+        if (!ekp_has_exit(env))
+            env->non_local_exit_signal(env, Qquit, Qnil);
+        return true;
+    }
+    return false;
+}
+
 static bool lisp_predicate(emacs_env *env, const char *name, emacs_value value)
 {
     if (ekp_has_exit(env))
@@ -109,6 +125,8 @@ static bool i32_vector_p(emacs_env *env, emacs_value vector)
     if (ekp_has_exit(env))
         return false;
     for (ptrdiff_t i = 0; i < length; i++) {
+        if ((i & 255) == 0 && ekp_should_quit_cb(env))
+            return false;
         emacs_value elem = env->vec_get(env, vector, i);
         if (ekp_has_exit(env) || !i32_value_p(env, elem))
             return false;
@@ -286,10 +304,15 @@ static const char *parse_penalties(emacs_env *env, ptrdiff_t nargs,
     out->emergency_stretch = nargs > 7
         ? clamp32(env->extract_integer(env, args[7])) : 0;
 
-    if (out->last_ratio < 0.0 || out->last_ratio > 1.0 ||
+    if (ekp_has_exit(env))
+        return NULL;
+
+    if (out->line < 0 || out->hyphen < 0 || out->fitness < 0 ||
+        out->consecutive < 0 ||
+        out->last_ratio < 0.0 || out->last_ratio > 1.0 ||
         out->last_short < 0.0 || out->extra_stretch < 0 ||
         out->emergency_stretch < 0)
-        return "EKP C ratios and stretch values are outside valid ranges";
+        return "EKP C penalties, ratios, and stretch values are outside valid ranges";
     return NULL;
 }
 
@@ -306,6 +329,8 @@ static emacs_value Fekp_c_set_penalties(emacs_env *env, ptrdiff_t nargs,
         .last_short = ekp_global->last_line_short_penalty
     };
     const char *error = parse_penalties(env, nargs, args, &config);
+    if (ekp_has_exit(env))
+        return NULL;
     if (error)
         return signal_invalid_input(env, error);
 
@@ -452,6 +477,10 @@ static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
 
     bool ok = true;
     for (ptrdiff_t i = 0; i < prefix_len && ok; i++) {
+        if ((i & 255) == 0 && ekp_should_quit_cb(env)) {
+            ok = false;
+            break;
+        }
         out->ideal_prefix[i] = ekp_vec_get_i32(env, args[0], i, &ok);
         out->min_prefix[i] = ekp_vec_get_i32(env, args[1], i, &ok);
         out->max_prefix[i] = ekp_vec_get_i32(env, args[2], i, &ok);
@@ -465,6 +494,10 @@ static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
     }
 
     for (size_t i = 0; i < out->n && ok; i++) {
+        if ((i & 255) == 0 && ekp_should_quit_cb(env)) {
+            ok = false;
+            break;
+        }
         out->glue_ideals[i] = ekp_vec_get_i32(env, args[3], (ptrdiff_t)i, &ok);
         out->glue_shrinks[i] = ekp_vec_get_i32(env, args[4], (ptrdiff_t)i, &ok);
         out->glue_stretches[i] = ekp_vec_get_i32(env, args[5], (ptrdiff_t)i, &ok);
@@ -527,6 +560,42 @@ static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
     return true;
 }
 
+static const char *validate_extracted_paragraph(const ekp_extracted_para_t *p)
+{
+    if (p->line_width <= 0)
+        return "EKP C line width must be positive";
+    if (p->hyph_width < 0 || p->hyphen_protrude < 0)
+        return "EKP C hyphen width and protrusion must be nonnegative";
+
+    for (size_t i = 0; i <= p->n; i++) {
+        if (p->lead_spaces[i] < 0)
+            return "EKP C lead_spaces entries must be nonnegative";
+        if (p->trail_spaces[i] < 0)
+            return "EKP C trail_spaces entries must be nonnegative";
+        if (p->tail_pro[i] < 0)
+            return "EKP C tail_protrudes entries must be nonnegative";
+        if (p->min_prefix[i] > p->ideal_prefix[i] ||
+            p->ideal_prefix[i] > p->max_prefix[i])
+            return "EKP C prefix arrays must satisfy min <= ideal <= max";
+        if (i > 0 &&
+            (p->min_prefix[i] < p->min_prefix[i - 1] ||
+             p->ideal_prefix[i] < p->ideal_prefix[i - 1] ||
+             p->max_prefix[i] < p->max_prefix[i - 1]))
+            return "EKP C prefix arrays must be monotonically non-decreasing";
+    }
+
+    for (size_t i = 0; i < p->n; i++) {
+        if (p->glue_ideals[i] < 0 ||
+            p->glue_shrinks[i] < 0 ||
+            p->glue_stretches[i] < 0)
+            return "EKP C glue arrays must be nonnegative";
+        if (p->glue_shrinks[i] > p->glue_ideals[i])
+            return "EKP C glue shrink must not exceed glue ideal";
+    }
+
+    return NULL;
+}
+
 static emacs_value build_break_result(emacs_env *env, emacs_value cons_sym,
                                       ekp_result_t *r)
 {
@@ -586,6 +655,9 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
     if (!ekp_global || nargs < 15)
         return env->intern(env, "nil");
 
+    if (ekp_should_quit_cb(env))
+        return NULL;
+
     const char *validation_error = validate_paragraph(env, args);
     if (ekp_has_exit(env))
         return NULL;
@@ -596,7 +668,13 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
     if (!extract_paragraph_data(env, args, &para))
         return ekp_has_exit(env) ? NULL : env->intern(env, "nil");
 
-    ekp_result_t *result = ekp_break_with_prefixes(
+    const char *semantic_error = validate_extracted_paragraph(&para);
+    if (semantic_error) {
+        free_extracted_paragraph(&para);
+        return signal_invalid_input(env, semantic_error);
+    }
+
+    ekp_result_t *result = ekp_break_with_prefixes_cancelable(
         para.ideal_prefix, para.min_prefix, para.max_prefix,
         para.glue_ideals, para.glue_shrinks, para.glue_stretches,
         para.n,
@@ -604,9 +682,14 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
         para.hyph_width, para.line_width,
         para.lead_spaces, para.trail_spaces,
         para.forb_pos, (para.forb_pos && para.forb_count > 0) ? (size_t)para.forb_count : 0,
-        para.tail_pro, para.hyphen_protrude, para.first_line_width);
+        para.tail_pro, para.hyphen_protrude, para.first_line_width,
+        ekp_should_quit_cb, env);
 
     free_extracted_paragraph(&para);
+    if (ekp_has_exit(env)) {
+        ekp_result_destroy(result);
+        return NULL;
+    }
     emacs_value cons_sym = env->intern(env, "cons");
     if (ekp_has_exit(env)) {
         ekp_result_destroy(result);
@@ -630,6 +713,9 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
     if (!ekp_global || nargs < 1)
         return env->intern(env, "nil");
 
+    if (ekp_should_quit_cb(env))
+        return NULL;
+
     if (!lisp_predicate(env, "vectorp", args[0]))
         return ekp_has_exit(env)
             ? NULL
@@ -638,12 +724,18 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
     ptrdiff_t para_count = env->vec_size(env, args[0]);
     if (ekp_has_exit(env))
         return NULL;
-    if (para_count <= 0)
-        return env->intern(env, "nil");
+    if (para_count <= 0) {
+        emacs_value vec_sym = env->intern(env, "vector");
+        if (ekp_has_exit(env))
+            return NULL;
+        return env->funcall(env, vec_sym, 0, NULL);
+    }
 
     /* Validate the complete batch before allocating or extracting any
      * paragraph, so malformed input cannot leave a partial batch. */
     for (ptrdiff_t p = 0; p < para_count; p++) {
+        if (ekp_should_quit_cb(env))
+            return NULL;
         emacs_value para_vec = env->vec_get(env, args[0], p);
         if (ekp_has_exit(env))
             return NULL;
@@ -681,6 +773,13 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
     }
 
     for (ptrdiff_t p = 0; p < para_count; p++) {
+        if (ekp_should_quit_cb(env)) {
+            for (ptrdiff_t j = 0; j < p; j++)
+                free_extracted_paragraph(&extracted[j]);
+            free(inputs);
+            free(extracted);
+            return NULL;
+        }
         emacs_value para_vec = env->vec_get(env, args[0], p);
         emacs_value para_args[15];
         bool vec_ok = !ekp_has_exit(env);
@@ -696,6 +795,15 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
             free(inputs);
             free(extracted);
             return ekp_has_exit(env) ? NULL : env->intern(env, "nil");
+        }
+
+        const char *semantic_error = validate_extracted_paragraph(&extracted[p]);
+        if (semantic_error) {
+            for (ptrdiff_t j = 0; j <= p; j++)
+                free_extracted_paragraph(&extracted[j]);
+            free(inputs);
+            free(extracted);
+            return signal_invalid_input(env, semantic_error);
         }
 
         inputs[p].ideal_prefix = extracted[p].ideal_prefix;
@@ -720,12 +828,22 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
         inputs[p].first_line_width = extracted[p].first_line_width;
     }
 
-    ekp_result_t **results = ekp_break_batch(inputs, (size_t)para_count);
+    ekp_result_t **results = ekp_break_batch_cancelable(
+        inputs, (size_t)para_count, ekp_should_quit_cb, env);
 
     for (ptrdiff_t p = 0; p < para_count; p++)
         free_extracted_paragraph(&extracted[p]);
     free(inputs);
     free(extracted);
+
+    if (ekp_has_exit(env)) {
+        if (results) {
+            for (ptrdiff_t p = 0; p < para_count; p++)
+                ekp_result_destroy(results[p]);
+            free(results);
+        }
+        return NULL;
+    }
 
     if (!results)
         return env->intern(env, "nil");
@@ -791,7 +909,7 @@ int emacs_module_init(struct emacs_runtime *runtime)
         return 1;
 
     emacs_env *env = runtime->get_environment(runtime);
-    if ((size_t)env->size < sizeof(*env))
+    if ((size_t)env->size < sizeof(struct emacs_env_25))
         return 2;
 
     emacs_value error_name = env->intern(env, "ekp-c-invalid-input");

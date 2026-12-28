@@ -217,7 +217,7 @@ caps the narrowest live window at N pixels."
 
 (cl-defstruct
     (ekp-buffer--live-edit (:constructor ekp-buffer--live-edit-create))
-  old-beg old-fragment
+  old-beg old-end old-fragment
   baseline-source baseline-plan baseline-signatures baseline-spans
   baseline-key baseline-active-index baseline-markers
   dirty-beg dirty-end dirty-start dirty-finish row-start edit-end)

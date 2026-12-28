@@ -90,8 +90,17 @@ PREV-HYPHEN-COUNT counts the consecutive hyphenated lines before it."
 (cl-defstruct (ekp--dp-ctx (:constructor ekp--dp-ctx-create))
   "Immutable arrays and stretch budgets for one DP pass."
   para n hyph-flags ideal-p min-p max-p g-ideal g-shrink g-stretch
-  lead trail breaks-ok tail-pro hyph-px hyph-pro
+  lead trail breaks-ok tail-pro hyph-px hyph-pro max-pro
   lws-st mws-st cws-st lws-sh mws-sh cws-sh extra-st emerg-p emerg-st)
+
+(defun ekp--dp-max-protrude (tail-pro hyph-pro)
+  "Return the maximum protrusion width across TAIL-PRO and HYPH-PRO."
+  (let ((best (max 0 (or hyph-pro 0))))
+    (dotimes (i (length tail-pro))
+      (let ((v (aref tail-pro i)))
+        (when (> v best)
+          (setq best v))))
+    best))
 
 (defun ekp--hyphen-flags (hyphen-positions n)
   "Return a `bool-vector' of length N flagging HYPHEN-POSITIONS."
@@ -103,7 +112,9 @@ PREV-HYPHEN-COUNT counts the consecutive hyphenated lines before it."
 (defun ekp--dp-make-ctx (para allow-emergency)
   "Build an `ekp--dp-ctx' for PARA with ALLOW-EMERGENCY."
   (let* ((n (length (ekp-para-boxes para)))
-         (params (ekp-para-glue-params para)))
+         (params (ekp-para-glue-params para))
+         (tail-pro (ekp-para-tail-protrudes para))
+         (hyph-pro (ekp-para-hyphen-protrude para)))
     (ekp--dp-ctx-create
      :para para
      :n n
@@ -117,9 +128,10 @@ PREV-HYPHEN-COUNT counts the consecutive hyphenated lines before it."
      :lead (ekp-para-lead-spaces para)
      :trail (ekp-para-trail-spaces para)
      :breaks-ok (ekp-para-breaks-allowed para)
-     :tail-pro (ekp-para-tail-protrudes para)
+     :tail-pro tail-pro
      :hyph-px (ekp-para-hyphen-pixel para)
-     :hyph-pro (ekp-para-hyphen-protrude para)
+     :hyph-pro hyph-pro
+     :max-pro (ekp--dp-max-protrude tail-pro hyph-pro)
      :lws-st (plist-get params :lws-stretch)
      :mws-st (plist-get params :mws-stretch)
      :cws-st (plist-get params :cws-stretch)
@@ -133,8 +145,8 @@ PREV-HYPHEN-COUNT counts the consecutive hyphenated lines before it."
                  0))))
 
 (defun ekp--dp-span-metrics (ctx i k target-width)
-  "Return [LW IDEAL MINW EFFECTIVE-MAXW HYPHEN-P] for line I..K in CTX.
-TARGET-WIDTH is the unprotruded line width for this line."
+  "Return [LW IDEAL MINW EFF-MAXW HYPHEN-P UNHYPH-MINW] for line I..K.
+CTX holds the paragraph arrays; TARGET-WIDTH is unprotruded line width."
   (let* ((end-with-hyphenp (aref (ekp--dp-ctx-hyph-flags ctx) (1- k)))
          (hyph-w (if end-with-hyphenp (ekp--dp-ctx-hyph-px ctx) 0))
          (lw (+ target-width
@@ -152,11 +164,12 @@ TARGET-WIDTH is the unprotruded line width for this line."
          (ideal (+ (- raw-ideal space-w) hyph-w))
          (min-p (ekp--dp-ctx-min-p ctx))
          (max-p (ekp--dp-ctx-max-p ctx))
-         (minw (+ (- (aref min-p k) (aref min-p i) lg-min space-w) hyph-w))
+         (unhyph-minw (- (aref min-p k) (aref min-p i) lg-min space-w))
+         (minw (+ unhyph-minw hyph-w))
          (maxw (+ (- (aref max-p k) (aref max-p i) lg-max space-w)
                   hyph-w (ekp--dp-ctx-extra-st ctx))))
     (vector lw ideal minw (+ maxw (ekp--dp-ctx-emerg-st ctx))
-            end-with-hyphenp)))
+            end-with-hyphenp unhyph-minw)))
 
 (defun ekp--dp-score-candidate
     (ctx i k lw ideal single-box is-last end-with-hyphenp
@@ -166,17 +179,6 @@ TARGET-WIDTH is the unprotruded line width for this line."
         (allow-emerg (ekp--dp-ctx-emerg-p ctx))
         (emerg-st (ekp--dp-ctx-emerg-st ctx)))
     (cond
-     (single-box
-      (let* ((flex (if (and allow-emerg (> adjustment 0)) emerg-st 1))
-             (badness (ekp--compute-badness adjustment flex))
-             (penalty (if end-with-hyphenp ekp-hyphen-penalty 0))
-             (fitness (if (and allow-emerg (> adjustment 0))
-                          (ekp--compute-fitness-class adjustment flex)
-                        1))
-             (nh (if end-with-hyphenp (1+ prev-hyphen-count) 0)))
-        (vector (ekp--compute-demerits badness penalty prev-fitness fitness
-                                       end-with-hyphenp prev-hyphen-count)
-                adjustment nil fitness nh)))
      (is-last
       (let* ((fill-ratio (/ (float ideal) lw))
              (badness (if (< fill-ratio ekp-last-line-min-ratio)
@@ -184,6 +186,18 @@ TARGET-WIDTH is the unprotruded line width for this line."
                         0)))
         (vector (expt (+ ekp-line-penalty badness) 2)
                 adjustment nil 1 0)))
+     (single-box
+      (let* ((flex (if (> adjustment 0)
+                       (+ (ekp--dp-ctx-extra-st ctx)
+                          (if allow-emerg emerg-st 0))
+                     0))
+             (badness (ekp--compute-badness adjustment flex))
+             (penalty (if end-with-hyphenp ekp-hyphen-penalty 0))
+             (fitness (ekp--compute-fitness-class adjustment flex))
+             (nh (if end-with-hyphenp (1+ prev-hyphen-count) 0)))
+        (vector (ekp--compute-demerits badness penalty prev-fitness fitness
+                                       end-with-hyphenp prev-hyphen-count)
+                adjustment nil fitness nh)))
      (t
       (let* ((line-gaps (ekp--gaps-between (ekp--dp-ctx-para ctx) i k))
              (lcnt (nth 0 line-gaps))
@@ -236,13 +250,10 @@ TARGET-WIDTH is the unprotruded line width for this line."
       (setq position (1+ position)))
     position))
 
-(defun ekp--dp-line-too-long-p (para start end line-pixel)
-  "Return non-nil when PARA's START..END cannot fit LINE-PIXEL."
-  (let* ((hyphen-p (ekp--hyphenate-p
-                    (ekp-para-hyphen-positions para) (1- end)))
-         (hyphen-width (if hyphen-p (ekp-para-hyphen-pixel para) 0))
-         (ideal (ekp--line-ideal-pixel para start end))
-         (minimum-prefix (ekp-para-min-prefixs para))
+(defun ekp--dp-line-too-long-p (para start end line-pixel max-pro)
+  "Return non-nil when PARA's START..END cannot fit even without a hyphen.
+LINE-PIXEL is the measure; MAX-PRO is the maximum possible protrusion."
+  (let* ((minimum-prefix (ekp-para-min-prefixs para))
          (glue-ideal (aref (ekp-para-glue-ideals para) start))
          (glue-min (- glue-ideal (aref (ekp-para-glue-shrinks para) start)))
          (raw-ideal (- (aref (ekp-para-ideal-prefixs para) end)
@@ -252,28 +263,24 @@ TARGET-WIDTH is the unprotruded line width for this line."
                        raw-ideal start end
                        (ekp-para-lead-spaces para)
                        (ekp-para-trail-spaces para)))
-         (minimum (+ (- (aref minimum-prefix end)
+         (unhyph-min (- (aref minimum-prefix end)
                         (aref minimum-prefix start)
-                        glue-min space-width)
-                     hyphen-width))
+                        glue-min space-width))
          (target (+ (if (= start 0)
                         (cdr (ekp--line-spec para 0 line-pixel))
                       line-pixel)
-                    (if hyphen-p
-                        (ekp-para-hyphen-protrude para)
-                      (aref (ekp-para-tail-protrudes para) end)))))
-    (or (> minimum target)
-        (and (= end (length (ekp-para-boxes para)))
-             (> ideal target)))))
+                    max-pro)))
+    (> unhyph-min target)))
 
-(defun ekp--dp-reused-start (para stable line-pixel)
-  "Return PARA's earliest state before STABLE reaching LINE-PIXEL's tail."
+(defun ekp--dp-reused-start (para stable line-pixel max-pro)
+  "Return PARA's earliest state before STABLE reaching LINE-PIXEL's tail.
+MAX-PRO is the maximum protrusion width across PARA."
   (let ((end (ekp--dp-first-new-break para stable))
         (low 0)
         (high stable))
     (while (< low high)
       (let ((middle (/ (+ low high) 2)))
-        (if (ekp--dp-line-too-long-p para middle end line-pixel)
+        (if (ekp--dp-line-too-long-p para middle end line-pixel max-pro)
             (setq low (1+ middle))
           (setq high middle))))
     low))
@@ -316,6 +323,7 @@ Return nil to stop extending line I, or non-nil to continue."
          (minw (aref metrics 2))
          (eff-maxw (aref metrics 3))
          (hyph-p (aref metrics 4))
+         (unhyph-minw (aref metrics 5))
          (demerits (aref tables 1))
          (prev-dem (aref demerits i))
          (prev-hc (aref (aref tables 4) i))
@@ -324,15 +332,21 @@ Return nil to stop extending line I, or non-nil to continue."
          (surviving (aref tables 7)))
     (cond
      ((or (> minw lw) (and is-last (> ideal lw)))
-      (when allow-emerg
-        (let ((cur (aref artificial k)))
-          (when (or (null cur) (< prev-dem (aref cur 0)))
-            (aset artificial k
-                  (vector prev-dem i (- lw ideal)
-                          (unless single-box
-                            (ekp--gaps-between (ekp--dp-ctx-para ctx) i k))
-                          hyph-p prev-hc)))))
-      nil)
+      (if (or is-last
+              (> unhyph-minw (+ target-width (ekp--dp-ctx-max-pro ctx))))
+          (progn
+            (when allow-emerg
+              (let ((cur (aref artificial k)))
+                (when (or (null cur) (< prev-dem (aref cur 0)))
+                  (aset artificial k
+                        (vector prev-dem i (- lw ideal)
+                                (unless single-box
+                                  (ekp--gaps-between
+                                   (ekp--dp-ctx-para ctx) i k))
+                                hyph-p prev-hc)))))
+            nil)
+        (when allow-emerg (aset surviving k t))
+        t))
      ((or (<= minw lw eff-maxw) (and is-last (<= ideal lw)))
       (when allow-emerg (aset surviving k t))
       (let* ((scored (ekp--dp-score-candidate
@@ -360,10 +374,16 @@ unreachable.  PREVIOUS-STATE may reuse exact states through STABLE-END."
          (n (ekp--dp-ctx-n ctx))
          (reuse (and previous-state stable-end
                      (eq (aref previous-state 6) allow-emergency)))
-         (stable (if reuse (min stable-end n) 0))
+         (breaks-ok (ekp--dp-ctx-breaks-ok ctx))
+         (raw-stable (if reuse (min stable-end n) 0))
+         (stable (if (and reuse (> raw-stable 0) (< raw-stable n)
+                          (not (eq (not (null (aref breaks-ok raw-stable)))
+                                   (not (null (aref (aref previous-state 1)
+                                                    raw-stable))))))
+                     (1- raw-stable)
+                   raw-stable))
          (reused (and reuse previous-state))
          (first-w (cdr (ekp--line-spec para 0 line-pixel)))
-         (breaks-ok (ekp--dp-ctx-breaks-ok ctx))
          (backptrs (ekp--dp-state-array (1+ n) reused stable 0 nil))
          (demerits (ekp--dp-state-array (1+ n) reused stable 1 nil))
          (rests (ekp--dp-state-array (1+ n) reused stable 2 nil))
@@ -375,7 +395,8 @@ unreachable.  PREVIOUS-STATE may reuse exact states through STABLE-END."
          (tables (vector backptrs demerits rests gaps hcounts fits
                          artificial surviving))
          (iter-start (if reuse
-                         (ekp--dp-reused-start para stable line-pixel)
+                         (ekp--dp-reused-start
+                          para stable line-pixel (ekp--dp-ctx-max-pro ctx))
                        0)))
     (aset demerits 0 0.0)
     (cl-loop for i from iter-start below n do
@@ -449,6 +470,7 @@ Return nil to stop extending line I, or non-nil to continue."
          (minw (aref metrics 2))
          (eff-maxw (aref metrics 3))
          (hyph-p (aref metrics 4))
+         (unhyph-minw (aref metrics 5))
          (prev-dem (aref st 0))
          (prev-fit (aref st 2))
          (prev-hc (aref st 3))
@@ -458,15 +480,21 @@ Return nil to stop extending line I, or non-nil to continue."
          (surviving (aref state-bag 3)))
     (cond
      ((or (> minw lw) (and is-last (> ideal lw)))
-      (when allow-emerg
-        (let ((cur (aref artificial k)))
-          (when (or (null cur) (< prev-dem (aref cur 0)))
-            (aset artificial k
-                  (vector prev-dem i lc (- lw ideal)
-                          (unless single-box
-                            (ekp--gaps-between (ekp--dp-ctx-para ctx) i k))
-                          hyph-p prev-hc)))))
-      nil)
+      (if (or is-last
+              (> unhyph-minw (+ target-width (ekp--dp-ctx-max-pro ctx))))
+          (progn
+            (when allow-emerg
+              (let ((cur (aref artificial k)))
+                (when (or (null cur) (< prev-dem (aref cur 0)))
+                  (aset artificial k
+                        (vector prev-dem i lc (- lw ideal)
+                                (unless single-box
+                                  (ekp--gaps-between
+                                   (ekp--dp-ctx-para ctx) i k))
+                                hyph-p prev-hc)))))
+            nil)
+        (when allow-emerg (aset surviving k t))
+        t))
      ((or (<= minw lw eff-maxw) (and is-last (<= ideal lw)))
       (when allow-emerg (aset surviving k t))
       (let ((scored (ekp--dp-score-candidate
@@ -543,12 +571,21 @@ Return nil to stop extending line I, or non-nil to continue."
        (aref artificial n) n states counts-at))
     (ekp--dp-loose-select-final states counts-at n)))
 
+(defconst ekp--dp-cache-limit 64
+  "Maximum number of width/setting entries kept in one `ekp-para' dp-cache.")
+
+(defun ekp--dp-cache-put (para line-pixel value)
+  "Store DP VALUE at LINE-PIXEL in PARA's bounded dp-cache and return VALUE."
+  (let ((cache (ekp-para-dp-cache para)))
+    (when (>= (hash-table-count cache) ekp--dp-cache-limit)
+      (clrhash cache))
+    (puthash (ekp--dp-key line-pixel) value cache)))
+
 (defun ekp--dp-cache-elisp-loose (para line-pixel)
   "Run 2D DP over PARA at LINE-PIXEL and cache its result."
   (let ((dp-result (or (ekp--dp-run-loose para line-pixel nil)
                        (ekp--dp-run-loose para line-pixel t))))
-    (puthash (ekp--dp-key line-pixel) dp-result (ekp-para-dp-cache para))
-    dp-result))
+    (ekp--dp-cache-put para line-pixel dp-result)))
 
 (defun ekp--dp-cache-elisp (para line-pixel)
   "Return and cache the pure-Elisp dp-result plist for PARA at LINE-PIXEL."
@@ -556,8 +593,7 @@ Return nil to stop extending line I, or non-nil to continue."
       (ekp--dp-cache-elisp-loose para line-pixel)
     (let ((dp-result (or (ekp--dp-run-1d para line-pixel nil)
                          (ekp--dp-run-1d para line-pixel t))))
-      (puthash (ekp--dp-key line-pixel) dp-result (ekp-para-dp-cache para))
-      dp-result)))
+      (ekp--dp-cache-put para line-pixel dp-result))))
 
 ;;;; DP Dispatch and C Module Integration
 
@@ -625,8 +661,7 @@ Return nil to stop extending line I, or non-nil to continue."
                           :breaks breaks
                           :cost cost
                           :line-count (length breaks))))
-    (puthash (ekp--dp-key line-pixel) dp-result (ekp-para-dp-cache para))
-    dp-result))
+    (ekp--dp-cache-put para line-pixel dp-result)))
 
 (defun ekp--c-breaks-valid-p (para breaks)
   "Return non-nil when BREAKS are in range and increasing for PARA."
@@ -719,8 +754,7 @@ Return nil to stop extending line I, or non-nil to continue."
                     (ekp--dp-run-1d para line-pixel t))
               (or (ekp--dp-run-1d para line-pixel nil)
                   (ekp--dp-run-1d para line-pixel t)))))
-      (puthash (ekp--dp-key line-pixel) result (ekp-para-dp-cache para))
-      result)))
+      (ekp--dp-cache-put para line-pixel result))))
 
 (defun ekp--dp-cache-batch (strings line-pixel)
   "Compute DP at LINE-PIXEL for multiple STRINGS via the C batch API."

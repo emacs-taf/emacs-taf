@@ -350,6 +350,14 @@ Latin-CJK, and CWS-I CWS-+ CWS-- for CJK."
 The nine pixel values, in order, are LWS-I LWS-+ LWS-- MWS-I MWS-+
 MWS-- CWS-I CWS-+ CWS--: ideal, stretch (+) and shrink (-) for the
 Latin (LWS), mixed (MWS) and CJK (CWS) word spaces."
+  (dolist (val (list lws-i lws-+ lws-- mws-i mws-+ mws-- cws-i cws-+ cws--))
+    (unless (natnump val)
+      (user-error "Spacing parameter must be a nonnegative integer, got %S"
+                  val)))
+  (when (or (> lws-- lws-i) (> mws-- mws-i) (> cws-- cws-i))
+    (user-error
+     "Spacing shrink must not exceed ideal (LWS %d/%d, MWS %d/%d, CWS %d/%d)"
+     lws-- lws-i mws-- mws-i cws-- cws-i))
   (ekp--param-apply lws-i lws-+ lws-- mws-i mws-+ mws-- cws-i cws-+ cws--)
   (setq ekp--params-explicit t))
 
@@ -403,6 +411,15 @@ Latin (LWS), mixed (MWS) and CJK (CWS) word spaces."
 
 (defvar ekp--box-width-cache-limit 65536
   "Entry cap for `ekp--box-width-cache'; the cache is flushed beyond it.")
+
+(defvar ekp--glue-string-cache (make-hash-table :test 'eql)
+  "PIXEL → shared glue string for empty payloads (pure, shareable).")
+
+(defvar ekp--glue-space-string-cache (make-hash-table :test 'eql)
+  "PIXEL → shared glue string for a plain single-space payload.")
+
+(defconst ekp--glue-string-cache-limit 4096
+  "Entry cap for glue string caches before flushing.")
 
 (defun ekp--copy-layout-context-value (value)
   "Return a consumer-owned copy of layout context VALUE."

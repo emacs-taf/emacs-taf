@@ -779,5 +779,106 @@ keeps the buffer justified, and leaves it unmodified."
         (when ekp-auto-justify-mode
           (ekp-auto-justify-mode -1))))))
 
+(ert-deftest ekp-buffer-test-open-line-projects-both-paragraphs ()
+  "Splitting a live paragraph with `open-line' projects both halves."
+  (let ((ekp-buffer-measure 20)
+        (text (concat "first paragraph words long enough to wrap around nicely "
+                      "second paragraph words long enough to wrap around nicely")))
+    (ekp-buffer-test--with-text text
+      (unwind-protect
+          (progn
+            (ekp-auto-justify-mode 1)
+            (goto-char (+ (point-min) 55))
+            (open-line 1)
+            (let* ((p1-beg (point-min))
+                   (p1-end (line-end-position))
+                   (p2-beg (1+ p1-end)))
+              (should (= (point) (+ (point-min) 55)))
+              (should (eq (get-text-property p1-beg 'ekp-justified) 20))
+              (should (eq (get-text-property p2-beg 'ekp-justified) 20))
+              (insert " extra")
+              (should (eq (get-text-property (1+ (line-end-position))
+                                             'ekp-justified)
+                          20)))
+            (ekp-auto-justify-mode -1))
+        (when ekp-auto-justify-mode
+          (ekp-auto-justify-mode -1))))))
+
+(ert-deftest ekp-buffer-test-live-append-policies-and-kinsoku-parity ()
+  "Incremental live append matches fresh layout for kinsoku and token policies."
+  (let ((ekp-buffer-measure 14)
+        (ekp-use-c-module nil)
+        (ekp-auto-justify-native-append nil))
+    (dolist (pair '(("alpha beta gamma !" . "delta epsilon zeta eta theta")
+                    ("alpha beta gamma "
+                     . "https://example.com/a/long/path tail words here")
+                    ("alpha beta gamma "
+                     . "100px more words following after this")))
+      (let (live-prefix live-end fresh-prefix)
+        (ekp-buffer-test--with-text (car pair)
+          (unwind-protect
+              (progn
+                (ekp-auto-justify-mode 1)
+                (goto-char (point-max))
+                ;; Crossing the visual row triggers live incremental append
+                ;; without calling `ekp-refill-paragraph'.
+                (insert (cdr pair))
+                (setq live-end
+                      (or (text-property-any (point-min) (point-max)
+                                             'ekp-justified nil)
+                          (point-max)))
+                (should (> live-end (point-min)))
+                (setq live-prefix (buffer-substring (point-min) live-end))
+                (ekp-auto-justify-mode -1))
+            (when ekp-auto-justify-mode
+              (ekp-auto-justify-mode -1))))
+        (ekp-buffer-test--with-text (concat (car pair) (cdr pair))
+          (ekp-justify-region (point-min) (point-max) 14)
+          (setq fresh-prefix (buffer-substring (point-min) live-end)))
+        (should (equal-including-properties live-prefix fresh-prefix))))
+    ;; Overlong token appended under `natural' policy stays natural, not broken.
+    (let ((ekp-overlong-token-policy 'natural))
+      (ekp-buffer-test--with-text "alpha beta gamma "
+        (unwind-protect
+            (progn
+              (ekp-auto-justify-mode 1)
+              (goto-char (point-max))
+              (insert "abcdefghijklmnopqrstuvwx")
+              (should-not (get-text-property (point-min) 'ekp-justified))
+              (ekp-auto-justify-mode -1))
+          (when ekp-auto-justify-mode
+            (ekp-auto-justify-mode -1)))))))
+
+(ert-deftest ekp-buffer-test-protection-commands-silent-and-reversed ()
+  "Protection commands preserve modified/undo state and accept reversed bounds."
+  (ekp-buffer-test--with-text "prefix AA BB suffix words"
+    (buffer-enable-undo)
+    (set-buffer-modified-p nil)
+    (setq buffer-undo-list nil)
+    (let ((undo-before buffer-undo-list))
+      (ekp-no-break-region 13 8)
+      (should (eq (get-text-property 8 'ekp-no-break) t))
+      (should-not (buffer-modified-p))
+      (should (eq buffer-undo-list undo-before))
+      (ekp-allow-break-region 13 8)
+      (should-not (get-text-property 8 'ekp-no-break))
+      (should-not (buffer-modified-p))
+      (ekp-verbatim-region 13 8)
+      (should (eq (get-text-property 8 'ekp-verbatim) t))
+      (should-not (buffer-modified-p))
+      (ekp-clear-verbatim-region 13 8)
+      (should-not (get-text-property 8 'ekp-verbatim))
+      (should-not (buffer-modified-p)))))
+
+(ert-deftest ekp-buffer-test-policy-watcher-handles-makunbound ()
+  "Policy variable watchers handle makunbound without signaling void-variable."
+  (let ((saved (default-value 'ekp-kinsoku-profile)))
+    (unwind-protect
+        (progn
+          (makunbound 'ekp-kinsoku-profile)
+          (set-default 'ekp-kinsoku-profile saved)
+          (should (eq ekp-kinsoku-profile saved)))
+      (set-default 'ekp-kinsoku-profile saved))))
+
 (provide 'ekp-buffer-tests)
 ;;; ekp-buffer-tests.el ends here

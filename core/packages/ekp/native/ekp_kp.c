@@ -40,6 +40,17 @@ ekp_state_t *ekp_global = NULL;
  * matching ekp--compute-badness in ekp.el exactly. */
 #define EKP_BADNESS_INF 10000.0
 
+/* Finite upper bound on demerits so extreme penalties never overflow to
+ * IEEE +Inf (which equals EKP_INFINITY and would look unreachable). */
+#define EKP_MAX_DEMERITS 1e300
+
+static inline double clamp_demerits(double d)
+{
+    if (!isfinite(d) || d > EKP_MAX_DEMERITS)
+        return EKP_MAX_DEMERITS;
+    return d < 0.0 ? 0.0 : d;
+}
+
 /* Badness computation */
 static inline double compute_badness(int64_t adjustment, int64_t flexibility)
 {
@@ -94,7 +105,7 @@ static inline double compute_demerits(double badness, int32_t penalty,
         base += (double)consec_hyphen_penalty * count * count;
     }
 
-    return base;
+    return clamp_demerits(base);
 }
 
 /*
@@ -126,6 +137,7 @@ typedef struct {
      * hyphen_protrude is the same for soft hyphens. */
     const int32_t *tail_protrudes;
     int32_t hyphen_protrude;
+    int64_t max_protrude;
 
     /* Space-box run widths (nullable, n+1 elements each):
      * lead_spaces[i]  = width of space-box run starting at box i
@@ -302,6 +314,8 @@ static void dp_process_position(
         int64_t lw = line_width +
             (end_hyphen ? in->hyphen_protrude
                         : (in->tail_protrudes ? in->tail_protrudes[k] : 0));
+        if (lw <= 0)
+            break;
 
         /* Line metrics from i to k, excluding leading glue and the
          * space-box runs the renderer strips (leading + trailing). */
@@ -313,8 +327,9 @@ static void dp_process_position(
             space_w = raw_ideal;
 
         int64_t ideal = raw_ideal - space_w + hyph_w;
-        int64_t min_w = (int64_t)in->min_prefix[k] - in->min_prefix[i] -
-                        (lead_ideal - lead_shrink) - space_w + hyph_w;
+        int64_t unhyph_min_w = (int64_t)in->min_prefix[k] - in->min_prefix[i] -
+                               (lead_ideal - lead_shrink) - space_w;
+        int64_t min_w = unhyph_min_w + hyph_w;
         int64_t max_w = (int64_t)in->max_prefix[k] - in->max_prefix[i] -
                         (lead_ideal + lead_stretch) - space_w + hyph_w +
                         in->extra_stretch;
@@ -322,13 +337,21 @@ static void dp_process_position(
             ? in->emergency_stretch : 0;
         int64_t effective_max_w = max_w + emergency_stretch;
 
-        /* Too long? (last line is never shrunk below its ideal) */
+        /* Too long? (last line is never shrunk below its ideal).
+         * Only terminate the inner loop when even the un-hyphenated minimum
+         * width exceeds the maximum possible protruded target; otherwise a
+         * non-hyphenated break at k+1 can still fit. */
         if (min_w > lw || (is_last && ideal > lw)) {
+            if (is_last || unhyph_min_w > line_width + in->max_protrude) {
+                if (in->allow_emergency)
+                    dp_remember_artificial(&artificial_candidates[k], i,
+                                           prev_dem, prev_hyph, prev_lines,
+                                           lw - ideal, end_hyphen);
+                break;  /* No longer line can fit */
+            }
             if (in->allow_emergency)
-                dp_remember_artificial(&artificial_candidates[k], i,
-                                       prev_dem, prev_hyph, prev_lines,
-                                       lw - ideal, end_hyphen);
-            break;  /* No point trying longer lines */
+                surviving_candidates[k] = 1;
+            continue;
         }
 
         if (in->allow_emergency)
@@ -354,45 +377,48 @@ static void dp_process_position(
         uint8_t fit;
         double dem;
 
-        /* Single-box line: use fixed flexibility=1, fitness=decent.
-         * This must come BEFORE is_last check to match Elisp behavior. */
-        if (is_single_box) {
-            int64_t flexibility =
-                (in->allow_emergency && adjustment > 0) ? emergency_stretch : 1;
-            badness = compute_badness(adjustment, flexibility);
-            fit = (in->allow_emergency && adjustment > 0)
-                      ? compute_fitness(adjustment, flexibility)
-                      : FITNESS_DECENT;
-
-            int penalty = end_hyphen ? in->hyphen_penalty : 0;
-            dem = prev_dem + compute_demerits(badness, penalty,
-                                              prev_fit, fit,
-                                              end_hyphen, prev_hyph,
-                                              in->line_penalty,
-                                              in->fitness_penalty,
-                                              in->consec_hyphen_penalty);
-        } else if (is_last) {
+        /* Last line check must come BEFORE single-box check so a single-box
+         * last line receives normal last-line scoring, not forced tight/loose
+         * justification badness. */
+        if (is_last) {
             /* Last line: minimal penalty if reasonably filled */
-            double fill_ratio = (double)ideal / lw;
+            double fill_ratio = (double)ideal / (double)lw;
             if (fill_ratio < in->last_line_ratio) {
                 badness = in->last_line_short_penalty * (1.0 - fill_ratio);
             } else {
                 badness = 0.0;
             }
             fit = FITNESS_DECENT;
-            dem = prev_dem + (in->line_penalty + badness) *
-                             (in->line_penalty + badness);
+            double lp_plus_b = (double)in->line_penalty + badness;
+            dem = clamp_demerits(
+                prev_dem + clamp_demerits(lp_plus_b * lp_plus_b));
+        } else if (is_single_box) {
+            int64_t single_flex = (adjustment > 0)
+                ? ((int64_t)in->extra_stretch + emergency_stretch)
+                : 0;
+            badness = compute_badness(adjustment, single_flex);
+            fit = compute_fitness(adjustment, single_flex);
+
+            int penalty = end_hyphen ? in->hyphen_penalty : 0;
+            dem = clamp_demerits(
+                prev_dem + compute_demerits(badness, penalty,
+                                            prev_fit, fit,
+                                            end_hyphen, prev_hyph,
+                                            in->line_penalty,
+                                            in->fitness_penalty,
+                                            in->consec_hyphen_penalty));
         } else {
             badness = compute_badness(adjustment, flexibility);
             fit = compute_fitness(adjustment, flexibility);
 
             int penalty = end_hyphen ? in->hyphen_penalty : 0;
-            dem = prev_dem + compute_demerits(badness, penalty,
-                                              prev_fit, fit,
-                                              end_hyphen, prev_hyph,
-                                              in->line_penalty,
-                                              in->fitness_penalty,
-                                              in->consec_hyphen_penalty);
+            dem = clamp_demerits(
+                prev_dem + compute_demerits(badness, penalty,
+                                            prev_fit, fit,
+                                            end_hyphen, prev_hyph,
+                                            in->line_penalty,
+                                            in->fitness_penalty,
+                                            in->consec_hyphen_penalty));
         }
 
         /* Update if better */
@@ -487,7 +513,10 @@ static ekp_result_t *ekp_break_with_prefixes_params(
     const int32_t *tail_protrudes,
     int32_t hyphen_protrude,
     int32_t first_line_width,
-    const ekp_params_t *params)
+    const ekp_params_t *params,
+    ekp_quit_fn should_quit,
+    void *quit_ctx,
+    const atomic_bool *cancel_flag)
 {
     if (!ideal_prefix || !min_prefix || !max_prefix || !params || n == 0 ||
         n > INT32_MAX || line_width <= 0)
@@ -498,6 +527,14 @@ static ekp_result_t *ekp_break_with_prefixes_params(
         return NULL;
     if (first_line_width <= 0)
         first_line_width = line_width;
+
+    int64_t max_protrude = hyphen_protrude > 0 ? hyphen_protrude : 0;
+    if (tail_protrudes) {
+        for (size_t idx = 0; idx <= n; idx++) {
+            if (tail_protrudes[idx] > max_protrude)
+                max_protrude = tail_protrudes[idx];
+        }
+    }
 
     /* Allocate DP arrays */
     double *demerits = malloc((n + 1) * sizeof(double));
@@ -544,6 +581,7 @@ static ekp_result_t *ekp_break_with_prefixes_params(
         .forbidden_count = forbidden_count,
         .tail_protrudes = tail_protrudes,
         .hyphen_protrude = hyphen_protrude,
+        .max_protrude = max_protrude,
         .lead_spaces = lead_spaces,
         .trail_spaces = trail_spaces,
         .n = n,
@@ -581,6 +619,15 @@ static ekp_result_t *ekp_break_with_prefixes_params(
 
         /* DP: for each valid start, try all ends */
         for (size_t i = 0; i < n; i++) {
+            if ((i & 255) == 0 &&
+                ((cancel_flag &&
+                  atomic_load_explicit(cancel_flag, memory_order_relaxed)) ||
+                 (should_quit && should_quit(quit_ctx)))) {
+                free(demerits); free(backptrs); free(rest_pixels);
+                free(fitness); free(hyph_counts); free(line_counts);
+                free(surviving_candidates); free(artificial_candidates);
+                return NULL;
+            }
             if (in.allow_emergency && demerits[i] >= EKP_INFINITY &&
                 !surviving_candidates[i] && artificial_candidates[i].present)
                 dp_install_artificial(&artificial_candidates[i], i,
@@ -677,6 +724,41 @@ static ekp_result_t *ekp_break_with_prefixes_params(
     return result;
 }
 
+ekp_result_t *ekp_break_with_prefixes_cancelable(
+    const int32_t *ideal_prefix,
+    const int32_t *min_prefix,
+    const int32_t *max_prefix,
+    const int32_t *glue_ideals,
+    const int32_t *glue_shrinks,
+    const int32_t *glue_stretches,
+    size_t n,
+    const int32_t *hyphen_positions,
+    size_t hyphen_count,
+    int32_t hyphen_width,
+    int32_t line_width,
+    const int32_t *lead_spaces,
+    const int32_t *trail_spaces,
+    const int32_t *forbidden_positions,
+    size_t forbidden_count,
+    const int32_t *tail_protrudes,
+    int32_t hyphen_protrude,
+    int32_t first_line_width,
+    ekp_quit_fn should_quit,
+    void *quit_ctx)
+{
+    ekp_params_t params = ekp_snapshot_params();
+    return ekp_break_with_prefixes_params(
+        ideal_prefix, min_prefix, max_prefix,
+        glue_ideals, glue_shrinks, glue_stretches,
+        n, hyphen_positions, hyphen_count,
+        hyphen_width, line_width,
+        lead_spaces, trail_spaces,
+        forbidden_positions, forbidden_count,
+        tail_protrudes, hyphen_protrude,
+        first_line_width, &params,
+        should_quit, quit_ctx, NULL);
+}
+
 ekp_result_t *ekp_break_with_prefixes(
     const int32_t *ideal_prefix,
     const int32_t *min_prefix,
@@ -697,8 +779,7 @@ ekp_result_t *ekp_break_with_prefixes(
     int32_t hyphen_protrude,
     int32_t first_line_width)
 {
-    ekp_params_t params = ekp_snapshot_params();
-    return ekp_break_with_prefixes_params(
+    return ekp_break_with_prefixes_cancelable(
         ideal_prefix, min_prefix, max_prefix,
         glue_ideals, glue_shrinks, glue_stretches,
         n, hyphen_positions, hyphen_count,
@@ -706,7 +787,7 @@ ekp_result_t *ekp_break_with_prefixes(
         lead_spaces, trail_spaces,
         forbidden_positions, forbidden_count,
         tail_protrudes, hyphen_protrude,
-        first_line_width, &params);
+        first_line_width, NULL, NULL);
 }
 
 /*
@@ -715,12 +796,18 @@ ekp_result_t *ekp_break_with_prefixes(
 typedef struct {
     const ekp_batch_input_t *input;
     ekp_params_t params;
+    const atomic_bool *cancel_flag;
     ekp_result_t *result;
 } batch_work_t;
 
 static void batch_worker(void *arg)
 {
     batch_work_t *work = (batch_work_t *)arg;
+    if (work->cancel_flag &&
+        atomic_load_explicit(work->cancel_flag, memory_order_relaxed)) {
+        work->result = NULL;
+        return;
+    }
     const ekp_batch_input_t *in = work->input;
 
     work->result = ekp_break_with_prefixes_params(
@@ -732,7 +819,8 @@ static void batch_worker(void *arg)
         in->lead_spaces, in->trail_spaces,
         in->forbidden_positions, in->forbidden_count,
         in->tail_protrudes, in->hyphen_protrude,
-        in->first_line_width, &work->params);
+        in->first_line_width, &work->params,
+        NULL, NULL, work->cancel_flag);
 }
 
 /*
@@ -741,7 +829,10 @@ static void batch_worker(void *arg)
  * This is the correct parallelization - each paragraph is completely
  * independent, so we get linear speedup with zero synchronization overhead.
  */
-ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
+ekp_result_t **ekp_break_batch_cancelable(ekp_batch_input_t *inputs,
+                                          size_t count,
+                                          ekp_quit_fn should_quit,
+                                          void *quit_ctx)
 {
     if (!inputs || count == 0)
         return NULL;
@@ -761,6 +852,12 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
     /* Single paragraph: no point using threads */
     if (count == 1 || !ekp_global || !ekp_global->pool) {
         for (size_t i = 0; i < count; i++) {
+            if (should_quit && should_quit(quit_ctx)) {
+                for (size_t j = 0; j < i; j++)
+                    ekp_result_destroy(results[j]);
+                free(results);
+                return NULL;
+            }
             const ekp_batch_input_t *in = &inputs[i];
             results[i] = ekp_break_with_prefixes_params(
                 in->ideal_prefix, in->min_prefix, in->max_prefix,
@@ -771,18 +868,25 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
                 in->lead_spaces, in->trail_spaces,
                 in->forbidden_positions, in->forbidden_count,
                 in->tail_protrudes, in->hyphen_protrude,
-                in->first_line_width, &params);
+                in->first_line_width, &params,
+                should_quit, quit_ctx, NULL);
         }
         return results;
     }
 
     /* Multiple paragraphs: parallel processing */
     batch_work_t *works = (count <= SIZE_MAX / sizeof(batch_work_t))
-        ? malloc(count * sizeof(batch_work_t))
+        ? calloc(count, sizeof(batch_work_t))
         : NULL;
     if (!works) {
         /* Fallback to sequential */
         for (size_t i = 0; i < count; i++) {
+            if (should_quit && should_quit(quit_ctx)) {
+                for (size_t j = 0; j < i; j++)
+                    ekp_result_destroy(results[j]);
+                free(results);
+                return NULL;
+            }
             const ekp_batch_input_t *in = &inputs[i];
             results[i] = ekp_break_with_prefixes_params(
                 in->ideal_prefix, in->min_prefix, in->max_prefix,
@@ -793,21 +897,42 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
                 in->lead_spaces, in->trail_spaces,
                 in->forbidden_positions, in->forbidden_count,
                 in->tail_protrudes, in->hyphen_protrude,
-                in->first_line_width, &params);
+                in->first_line_width, &params,
+                should_quit, quit_ctx, NULL);
         }
         return results;
     }
 
+    atomic_bool cancel_flag;
+    atomic_init(&cancel_flag, false);
+    bool canceled = false;
+
     /* Submit all work items with by-value snapshotted parameters */
     for (size_t i = 0; i < count; i++) {
+        if (should_quit && should_quit(quit_ctx)) {
+            canceled = true;
+            atomic_store_explicit(&cancel_flag, true, memory_order_relaxed);
+            break;
+        }
         works[i].input = &inputs[i];
         works[i].params = params;
+        works[i].cancel_flag = &cancel_flag;
         works[i].result = NULL;
         ekp_pool_submit(ekp_global->pool, batch_worker, &works[i]);
     }
 
-    /* Wait for all to complete */
-    ekp_pool_wait(ekp_global->pool);
+    /* Wait for all active workers to finish before freeing inputs/works */
+    if (ekp_pool_wait_cancelable(ekp_global->pool, &cancel_flag,
+                                 canceled ? NULL : should_quit, quit_ctx))
+        canceled = true;
+
+    if (canceled) {
+        for (size_t i = 0; i < count; i++)
+            ekp_result_destroy(works[i].result);
+        free(works);
+        free(results);
+        return NULL;
+    }
 
     /* Collect results */
     for (size_t i = 0; i < count; i++) {
@@ -816,6 +941,11 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
 
     free(works);
     return results;
+}
+
+ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
+{
+    return ekp_break_batch_cancelable(inputs, count, NULL, NULL);
 }
 
 /*

@@ -141,15 +141,27 @@ family when STRING contains no Latin letter."
         font-family)
     (face-attribute 'default :family)))
 
+(defun ekp--merge-face-family (face family)
+  "Merge FACE with fallback :family FAMILY, preserving height/weight."
+  (let ((fallback (list :family family)))
+    (cond
+     ((null face) fallback)
+     ((and (listp face) (not (keywordp (car face))))
+      (append face (list fallback)))
+     (t (list face fallback)))))
+
 (defun ekp--word-spacing-pixel (string)
   "Return the pixel width of an inter-word space for STRING.
-Use the blank glyph of STRING's Latin font; for a monospace font
-that width is the space's own advance."
-  (let ((font-family
-         (or (ekp--monospace-p string)
-             (ekp--font-family (ekp--get-latin-letter string)))))
+Use the blank glyph of STRING's Latin font while preserving face
+attributes such as `:height' and `:weight'."
+  (let* ((letter (ekp--get-latin-letter string))
+         (font-family (or (ekp--monospace-p string)
+                          (ekp--font-family letter)))
+         (face (cond
+                (letter (get-text-property 0 'face letter))
+                ((> (length string) 0) (get-text-property 0 'face string)))))
     (ekp--measured-width
-     (propertize " " 'face `(:family ,font-family)))))
+     (propertize " " 'face (ekp--merge-face-family face font-family)))))
 
 (defun ekp--latin-font (string)
   "Return the font family used for STRING's Latin letters.
@@ -201,9 +213,11 @@ NEXT-WIDTH: width class of next unit (1=latin, >=2=CJK/wide)."
             (text-property-not-all
              0 (length spaces) 'ekp--literal-spacing nil spaces))
         (setq boxes (cons spaces boxes)))
-       ((> (length spaces) 1)
-        (setq boxes (cons (substring spaces 0 -1) boxes)))
-       (t nil))))
+       ((and (= (length spaces) 1)
+             (= (aref spaces 0) ?\s))
+        nil)
+       (t
+        (setq boxes (cons spaces boxes))))))
   boxes)
 
 (defun ekp--flush-trailing-spaces (parts boxes)
@@ -306,11 +320,17 @@ permissions, not by merging boxes."
 
 ;;;; C Module Support
 
+(defvar ekp-c-module-loaded nil
+  "Non-nil if C module is loaded.")
+
 (defvar ekp--loaded-temp-module nil
   "Temp dynamic module copy loaded by `ekp--module-reload', cleaned on exit.")
 
 (defun ekp--cleanup-temp-module ()
-  "Delete any temporary dynamic module copy left by `ekp--module-reload'."
+  "Clean up C module resources and any temp copy left by `ekp--module-reload'."
+  (when (fboundp 'ekp-c-cleanup)
+    (ekp-c-cleanup))
+  (setq ekp-c-module-loaded nil)
   (when (and ekp--loaded-temp-module (file-exists-p ekp--loaded-temp-module))
     (condition-case nil (delete-file ekp--loaded-temp-module) (file-error nil))
     (setq ekp--loaded-temp-module nil)))
@@ -322,9 +342,6 @@ permissions, not by merging boxes."
 (declare-function ekp-c-cleanup "ext:ekp")
 (declare-function ekp-c-version "ext:ekp")
 (declare-function ekp-c-thread-count "ext:ekp")
-
-(defvar ekp-c-module-loaded nil
-  "Non-nil if C module is loaded.")
 
 (defconst ekp-c-module-required-version "1.6"
   "Minimum C module version compatible with this Elisp code.")
@@ -405,19 +422,20 @@ Refuses to enable a module older than
     (if (and file (file-exists-p file))
         (progn
           (ekp--module-reload file)
-          (when (fboundp 'ekp-c-init)
-            (ekp-c-init)
-            (if (version< (ekp-c-version) ekp-c-module-required-version)
-                (progn
-                  (setq ekp-c-module-loaded nil)
-                  (message
-                   (concat "ekp-c module version %s is too old (need %s+). "
-                           "Run M-x etaf-install-native (or 'make' in native/) "
-                           "to update; falling back to Elisp.")
-                   (ekp-c-version) ekp-c-module-required-version))
-              (setq ekp-c-module-loaded t)
-              (message "ekp-c module loaded (version %s, %d threads)"
-                       (ekp-c-version) (ekp-c-thread-count)))))
+          (when (and (fboundp 'ekp-c-init) (fboundp 'ekp-c-version))
+            (let ((ver (ekp-c-version)))
+              (if (version< ver ekp-c-module-required-version)
+                  (progn
+                    (setq ekp-c-module-loaded nil)
+                    (message
+                     (concat "ekp-c module version %s is too old (need %s+). "
+                             "Run M-x etaf-install-native (or 'make' in native/) "
+                             "to update; falling back to Elisp.")
+                     ver ekp-c-module-required-version))
+                (ekp-c-init)
+                (setq ekp-c-module-loaded t)
+                (message "ekp-c module loaded (version %s, %d threads)"
+                         ver (ekp-c-thread-count))))))
       (message
        (concat "C module not found. Run M-x etaf-install-native (select ekp) "
                "or M-x ekp-c-module-build.")))))

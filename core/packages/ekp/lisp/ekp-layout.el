@@ -523,6 +523,7 @@ Only property-free, context-stable 1D layouts take this fast path."
         (ekp--policy-measure line-pixel))
     (when (and old-para
                (null (ekp-para-resolved-policies old-para))
+               (not (ekp--natural-overlong-token-p string line-pixel))
                (equal (ekp-layout-plan-context previous)
                       (ekp--layout-context-snapshot line-pixel))
                (= ekp-looseness 0)
@@ -553,11 +554,11 @@ Only property-free, context-stable 1D layouts take this fast path."
       string
     (propertize string 'ekp-hidden t 'display "")))
 
-(defvar ekp--glue-string-cache (make-hash-table :test 'eql)
-  "PIXEL → shared glue string for empty payloads (pure, shareable).")
-
-(defvar ekp--glue-space-string-cache (make-hash-table :test 'eql)
-  "PIXEL → shared glue string for a plain single-space payload.")
+(defun ekp--glue-cache-put (cache pixel value)
+  "Store VALUE at PIXEL in bounded glue CACHE and return VALUE."
+  (when (>= (hash-table-count cache) ekp--glue-string-cache-limit)
+    (clrhash cache))
+  (puthash pixel value cache))
 
 (defun ekp--render-glue (pixel payload)
   "Render a glue of PIXEL width that replaced original text PAYLOAD."
@@ -566,16 +567,16 @@ Only property-free, context-stable 1D layouts take this fast path."
    ((<= pixel 0) (ekp--hide-string payload))
    ((string-empty-p payload)
     (or (gethash pixel ekp--glue-string-cache)
-        (puthash pixel
-                 (propertize " " 'display `(space :width (,pixel))
-                             'ekp-glue payload)
-                 ekp--glue-string-cache)))
+        (ekp--glue-cache-put
+         ekp--glue-string-cache pixel
+         (propertize " " 'display `(space :width (,pixel))
+                     'ekp-glue payload))))
    ((and (string= payload " ") (null (object-intervals payload)))
     (or (gethash pixel ekp--glue-space-string-cache)
-        (puthash pixel
-                 (propertize " " 'display `(space :width (,pixel))
-                             'ekp-glue payload)
-                 ekp--glue-space-string-cache)))
+        (ekp--glue-cache-put
+         ekp--glue-space-string-cache pixel
+         (propertize " " 'display `(space :width (,pixel))
+                     'ekp-glue payload))))
    (t (propertize " " 'display `(space :width (,pixel)) 'ekp-glue payload))))
 
 (defun ekp--hyphen-for-box (box)

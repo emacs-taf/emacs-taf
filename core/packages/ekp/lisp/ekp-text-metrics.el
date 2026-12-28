@@ -124,8 +124,8 @@ prefixes such as `$', `£', and `¥'."
 
 (defun ekp-text-metrics-extension-char-p (char)
   "Return non-nil when CHAR extends the preceding grapheme cluster."
-  (declare (pure t) (side-effect-free t))
-  (and (integerp char)
+  (declare (side-effect-free t))
+  (and (characterp char)
        (>= char #x300)
        (or (<= char #x36F)
            (and (>= char #x1AB0) (<= char #x1AFF))
@@ -134,12 +134,15 @@ prefixes such as `$', `£', and `¥'."
            (and (>= char #xFE00) (<= char #xFE0F))
            (and (>= char #xFE20) (<= char #xFE2F))
            (and (>= char #x1F3FB) (<= char #x1F3FF))
+           (and (>= char #xE0020) (<= char #xE007F))
            (and (>= char #xE0100) (<= char #xE01EF))
-           (eq char #x200D))))
+           (eq char #x200D)
+           (memq (get-char-code-property char 'general-category)
+                 '(Mn Mc)))))
 
 (defsubst ekp--tm-extension-char-p (char)
   "Internal inline alias for `ekp-text-metrics-extension-char-p' on CHAR."
-  (declare (pure t) (side-effect-free t))
+  (declare (side-effect-free t))
   (ekp-text-metrics-extension-char-p char))
 
 (defun ekp-text-metrics-regional-indicator-p (char)
@@ -157,7 +160,7 @@ prefixes such as `$', `£', and `¥'."
 (defun ekp-text-metrics-cluster-end (string start end)
   "Return the exclusive end index of the grapheme cluster at START.
 Scans STRING from START up to END."
-  (declare (pure t) (side-effect-free t))
+  (declare (side-effect-free t))
   (if (>= start end)
       end
     (let ((next (1+ start)))
@@ -169,8 +172,12 @@ Scans STRING from START up to END."
                    (ekp-text-metrics-regional-indicator-p (aref string next)))
           (setq next (1+ next)))
         (while (and (< next end)
-                    (or (ekp-text-metrics-extension-char-p (aref string next))
-                        (eq (aref string (1- next)) #x200D)))
+                    (let ((ch (aref string next)))
+                      (or (ekp-text-metrics-extension-char-p ch)
+                          (and (eq (aref string (1- next)) #x200D)
+                               (not (memq (get-char-code-property
+                                           ch 'general-category)
+                                          '(Zs Zl Zp Cc)))))))
           (setq next (1+ next)))
         next))))
 

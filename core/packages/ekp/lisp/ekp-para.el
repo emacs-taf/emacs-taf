@@ -59,8 +59,12 @@
 ;;;; Hyphenation-Aware Box Splitting
 
 (defconst ekp--latin-regexp
-  "[A-Za-z'\\-À-ÖØ-öø-ÿĀ-ɏḀ-ỿ]"
-  "Regexp matching Latin characters including accented forms.")
+  (concat "[A-Za-z'"
+          "\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF"
+          "\u0100-\u024F\u1E00-\u1EFF"
+          "\u0370-\u03FF\u1F00-\u1FFF"
+          "\u0400-\u052F\u0900-\u0D7F\u0E00-\u0E7F-]")
+  "Regexp matching hyphenatable word characters across supported scripts.")
 
 (defconst ekp--word-left-punct "[({<„‚«‹¿¡*@\"'‘“"
   "Characters that may precede a hyphenatable Latin word.")
@@ -280,9 +284,15 @@ BOX-TYPE is BOX's (start . end) type pair from `ekp--box-type'."
   (cond
    ((numberp ekp-first-line-indent) ekp-first-line-indent)
    (ekp-first-line-indent
-    (* 2 (ekp--measured-width
-          (propertize "字" 'face
-                      (list :family (ekp-para-cjk-font para))))))
+    (let* ((str (ekp-para-string para))
+           (letter (ekp--get-cjk-letter str))
+           (face (cond
+                  (letter (get-text-property 0 'face letter))
+                  ((> (length str) 0) (get-text-property 0 'face str)))))
+      (* 2 (ekp--measured-width
+            (propertize "字" 'face
+                        (ekp--merge-face-family
+                         face (ekp-para-cjk-font para)))))))
    (t 0)))
 
 (defun ekp--line-spec (para line-index measure)
@@ -732,6 +742,8 @@ Use BOXES, WIDTHS, TYPES, GLUES, HYPHENS, OFFSETS, and GAPS."
           (ekp--append-tail-protrudes para boxes types stable)
           (ekp-para-box-offsets-memo extended) offsets
           (ekp-para-gap-naturals-memo extended) gaps
+          (ekp-para-layout-plan-cache extended)
+          (make-hash-table :test 'equal :size 8)
           (ekp-para-dp-cache extended)
           (make-hash-table :test 'equal :size 20))
     extended))
@@ -743,18 +755,19 @@ Return nil when the tokenizer prefix cannot be reused exactly."
          (cutoff (and (> (length old) 0)
                       (ekp--append-cutoff old string)))
          (tail (and cutoff (substring string cutoff)))
+         (tail-clean (and tail (null (cdr (ekp--analyze-policies tail)))))
          (latin-font
-          (and tail
+          (and tail-clean
                (if (ekp--para-has-box-type-p para 'latin)
                    (ekp-para-latin-font para)
                  (ekp--latin-font tail))))
          (cjk-font
-          (and tail
+          (and tail-clean
                (if (ekp--para-has-box-type-p para 'cjk)
                    (ekp-para-cjk-font para)
                  (ekp--cjk-font tail))))
          (fonts-stable
-          (and cutoff
+          (and tail-clean
                (equal (ekp-para-latin-font para) latin-font)
                (equal (ekp-para-cjk-font para) cjk-font)))
          (old-offsets (ekp-para-box-offsets-memo para))
@@ -839,7 +852,10 @@ Run after font or theme changes that affect glyph widths."
   (setq ekp--para-cache nil)
   (setq ekp--policy-analysis-cache nil)
   (setq ekp--last-para nil)
-  (clrhash ekp--box-width-cache))
+  (clrhash ekp--box-width-cache)
+  (clrhash ekp--glue-string-cache)
+  (clrhash ekp--glue-space-string-cache)
+  (ekp-hyphen--clear-word-caches))
 
 (provide 'ekp-para)
 

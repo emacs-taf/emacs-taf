@@ -18,7 +18,10 @@
 #include "ekp_module.h"
 #include <stdlib.h>
 #include <string.h>
-#if !defined(_WIN32)
+#include <time.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -49,7 +52,7 @@ static void *worker_thread(void *arg)
         pool->queue_head = (pool->queue_head + 1) % pool->queue_size;
         pool->active_count++;
         if (was_full)
-            pthread_cond_broadcast(&pool->done_cond);
+            pthread_cond_broadcast(&pool->space_cond);
 
         pthread_mutex_unlock(&pool->queue_lock);
 
@@ -61,7 +64,7 @@ static void *worker_thread(void *arg)
         pthread_mutex_lock(&pool->queue_lock);
         pool->active_count--;
         if (pool->active_count == 0 && pool->queue_head == pool->queue_tail) {
-            pthread_cond_signal(&pool->done_cond);
+            pthread_cond_broadcast(&pool->done_cond);
         }
         pthread_mutex_unlock(&pool->queue_lock);
     }
@@ -72,7 +75,11 @@ static void *worker_thread(void *arg)
 size_t ekp_pool_default_threads(void)
 {
     long n = 0;
-#if defined(_SC_NPROCESSORS_ONLN)
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    n = (long)si.dwNumberOfProcessors;
+#elif defined(_SC_NPROCESSORS_ONLN)
     n = sysconf(_SC_NPROCESSORS_ONLN);
 #endif
     if (n <= 0)
@@ -100,22 +107,50 @@ ekp_thread_pool_t *ekp_pool_create(size_t num_threads)
         return NULL;
     }
 
-    pthread_mutex_init(&pool->queue_lock, NULL);
-    pthread_cond_init(&pool->queue_cond, NULL);
-    pthread_cond_init(&pool->done_cond, NULL);
+    if (pthread_mutex_init(&pool->queue_lock, NULL) != 0) {
+        free(pool->queue);
+        free(pool);
+        return NULL;
+    }
+    if (pthread_cond_init(&pool->queue_cond, NULL) != 0) {
+        pthread_mutex_destroy(&pool->queue_lock);
+        free(pool->queue);
+        free(pool);
+        return NULL;
+    }
+    if (pthread_cond_init(&pool->space_cond, NULL) != 0) {
+        pthread_cond_destroy(&pool->queue_cond);
+        pthread_mutex_destroy(&pool->queue_lock);
+        free(pool->queue);
+        free(pool);
+        return NULL;
+    }
+    if (pthread_cond_init(&pool->done_cond, NULL) != 0) {
+        pthread_cond_destroy(&pool->space_cond);
+        pthread_cond_destroy(&pool->queue_cond);
+        pthread_mutex_destroy(&pool->queue_lock);
+        free(pool->queue);
+        free(pool);
+        return NULL;
+    }
 
     /* Start worker threads */
     for (size_t i = 0; i < num_threads; i++) {
         if (pthread_create(&pool->threads[i], NULL, worker_thread, pool) != 0) {
             /* Cleanup on failure */
+            pthread_mutex_lock(&pool->queue_lock);
             pool->shutdown = true;
             pthread_cond_broadcast(&pool->queue_cond);
+            pthread_cond_broadcast(&pool->space_cond);
+            pthread_cond_broadcast(&pool->done_cond);
+            pthread_mutex_unlock(&pool->queue_lock);
             for (size_t j = 0; j < i; j++) {
                 pthread_join(pool->threads[j], NULL);
             }
-            pthread_mutex_destroy(&pool->queue_lock);
-            pthread_cond_destroy(&pool->queue_cond);
             pthread_cond_destroy(&pool->done_cond);
+            pthread_cond_destroy(&pool->space_cond);
+            pthread_cond_destroy(&pool->queue_cond);
+            pthread_mutex_destroy(&pool->queue_lock);
             free(pool->queue);
             free(pool);
             return NULL;
@@ -134,15 +169,18 @@ void ekp_pool_destroy(ekp_thread_pool_t *pool)
     pthread_mutex_lock(&pool->queue_lock);
     pool->shutdown = true;
     pthread_cond_broadcast(&pool->queue_cond);
+    pthread_cond_broadcast(&pool->space_cond);
+    pthread_cond_broadcast(&pool->done_cond);
     pthread_mutex_unlock(&pool->queue_lock);
 
     for (size_t i = 0; i < pool->thread_count; i++) {
         pthread_join(pool->threads[i], NULL);
     }
 
-    pthread_mutex_destroy(&pool->queue_lock);
-    pthread_cond_destroy(&pool->queue_cond);
     pthread_cond_destroy(&pool->done_cond);
+    pthread_cond_destroy(&pool->space_cond);
+    pthread_cond_destroy(&pool->queue_cond);
+    pthread_mutex_destroy(&pool->queue_lock);
     free(pool->queue);
     free(pool);
 }
@@ -159,7 +197,7 @@ void ekp_pool_submit(ekp_thread_pool_t *pool, void (*func)(void *), void *arg)
      * exactly when parallelism mattered most. */
     while (((pool->queue_tail + 1) % pool->queue_size) == pool->queue_head
            && !pool->shutdown) {
-        pthread_cond_wait(&pool->done_cond, &pool->queue_lock);
+        pthread_cond_wait(&pool->space_cond, &pool->queue_lock);
     }
     if (pool->shutdown) {
         pthread_mutex_unlock(&pool->queue_lock);
@@ -184,4 +222,46 @@ void ekp_pool_wait(ekp_thread_pool_t *pool)
         pthread_cond_wait(&pool->done_cond, &pool->queue_lock);
     }
     pthread_mutex_unlock(&pool->queue_lock);
+}
+
+bool ekp_pool_wait_cancelable(ekp_thread_pool_t *pool,
+                              atomic_bool *cancel_flag,
+                              ekp_quit_fn should_quit,
+                              void *quit_ctx)
+{
+    if (!pool)
+        return false;
+
+    bool canceled = false;
+    pthread_mutex_lock(&pool->queue_lock);
+    while (pool->active_count > 0 || pool->queue_head != pool->queue_tail) {
+        if (!canceled && should_quit && should_quit(quit_ctx)) {
+            canceled = true;
+            if (cancel_flag)
+                atomic_store_explicit(cancel_flag, true, memory_order_relaxed);
+            if (pool->queue_head != pool->queue_tail) {
+                pool->queue_head = pool->queue_tail;
+                pthread_cond_broadcast(&pool->space_cond);
+            }
+        }
+        if (pool->active_count == 0 && pool->queue_head == pool->queue_tail)
+            break;
+        if (canceled || !should_quit) {
+            pthread_cond_wait(&pool->done_cond, &pool->queue_lock);
+        } else {
+            struct timespec ts;
+            if (timespec_get(&ts, TIME_UTC) == TIME_UTC) {
+                ts.tv_nsec += 10000000L; /* 10 ms */
+                if (ts.tv_nsec >= 1000000000L) {
+                    ts.tv_sec += 1;
+                    ts.tv_nsec -= 1000000000L;
+                }
+                pthread_cond_timedwait(&pool->done_cond, &pool->queue_lock, &ts);
+            } else {
+                pthread_cond_wait(&pool->done_cond, &pool->queue_lock);
+            }
+        }
+    }
+    pthread_mutex_unlock(&pool->queue_lock);
+    return canceled;
 }

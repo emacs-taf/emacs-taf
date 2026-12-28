@@ -22,6 +22,7 @@
 #include <emacs-module.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <pthread.h>
 #include <math.h>
 
@@ -53,6 +54,7 @@ typedef struct {
     size_t thread_count;
     pthread_mutex_t queue_lock;
     pthread_cond_t queue_cond;
+    pthread_cond_t space_cond;
     pthread_cond_t done_cond;
 
     struct {
@@ -122,6 +124,8 @@ void ekp_result_destroy(ekp_result_t *r);
  *               NOT end (kinsoku, no-break spans); nullable
  * forbidden_count: length of forbidden_positions
  */
+typedef bool (*ekp_quit_fn)(void *ctx);
+
 ekp_result_t *ekp_break_with_prefixes(
     const int32_t *ideal_prefix,
     const int32_t *min_prefix,
@@ -141,6 +145,28 @@ ekp_result_t *ekp_break_with_prefixes(
     const int32_t *tail_protrudes,
     int32_t hyphen_protrude,
     int32_t first_line_width);
+
+ekp_result_t *ekp_break_with_prefixes_cancelable(
+    const int32_t *ideal_prefix,
+    const int32_t *min_prefix,
+    const int32_t *max_prefix,
+    const int32_t *glue_ideals,
+    const int32_t *glue_shrinks,
+    const int32_t *glue_stretches,
+    size_t n,
+    const int32_t *hyphen_positions,
+    size_t hyphen_count,
+    int32_t hyphen_width,
+    int32_t line_width,
+    const int32_t *lead_spaces,
+    const int32_t *trail_spaces,
+    const int32_t *forbidden_positions,
+    size_t forbidden_count,
+    const int32_t *tail_protrudes,
+    int32_t hyphen_protrude,
+    int32_t first_line_width,
+    ekp_quit_fn should_quit,
+    void *quit_ctx);
 
 /*
  * Batch input for parallel processing
@@ -179,6 +205,12 @@ ekp_result_t **ekp_break_batch(
     ekp_batch_input_t *inputs,
     size_t count);
 
+ekp_result_t **ekp_break_batch_cancelable(
+    ekp_batch_input_t *inputs,
+    size_t count,
+    ekp_quit_fn should_quit,
+    void *quit_ctx);
+
 /*
  * API: Thread pool
  */
@@ -187,6 +219,10 @@ ekp_thread_pool_t *ekp_pool_create(size_t num_threads);
 void ekp_pool_destroy(ekp_thread_pool_t *pool);
 void ekp_pool_submit(ekp_thread_pool_t *pool, void (*func)(void *), void *arg);
 void ekp_pool_wait(ekp_thread_pool_t *pool);
+bool ekp_pool_wait_cancelable(ekp_thread_pool_t *pool,
+                              atomic_bool *cancel_flag,
+                              ekp_quit_fn should_quit,
+                              void *quit_ctx);
 
 /*
  * API: Initialization

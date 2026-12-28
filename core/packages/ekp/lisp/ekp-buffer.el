@@ -407,25 +407,30 @@ unchanged."
          (run-with-timer
           0 nil #'ekp-buffer--reflow-for-policy-change buffer))))))
 
-(defun ekp-buffer--watched-raw-noop-p (symbol new-value where)
-  "Return non-nil when setting SYMBOL to NEW-VALUE in WHERE is a raw no-op."
-  (unless (bufferp where)
-    (equal (default-value symbol) new-value)))
+(defun ekp-buffer--watched-raw-noop-p (symbol new-value operation where)
+  "Return non-nil when OPERATION on SYMBOL to NEW-VALUE in WHERE is a no-op."
+  (and (eq operation 'set)
+       (not (bufferp where))
+       (default-boundp symbol)
+       (equal (default-value symbol) new-value)))
 
 (defun ekp-buffer--policy-variable-changed (symbol new-value operation where)
   "Schedule reflow after SYMBOL is set to NEW-VALUE by OPERATION in WHERE."
   (when (memq operation '(set makunbound))
-    (unless (ekp-buffer--watched-raw-noop-p symbol new-value where)
+    (unless (ekp-buffer--watched-raw-noop-p symbol new-value operation where)
       (if (bufferp where)
-          (with-current-buffer where
-            (ekp-buffer--schedule-policy-reflow
-             where (or ekp-buffer--policy-context-snapshot
-                       (ekp-buffer--policy-context))))
+          (when (buffer-live-p where)
+            (with-current-buffer where
+              (when ekp-auto-justify-mode
+                (ekp-buffer--schedule-policy-reflow
+                 where (or ekp-buffer--policy-context-snapshot
+                           (ekp-buffer--policy-context))))))
         (dolist (buffer (buffer-list))
           (with-current-buffer buffer
-            (ekp-buffer--schedule-policy-reflow
-             buffer (or ekp-buffer--policy-context-snapshot
-                        (ekp-buffer--policy-context)))))))))
+            (when ekp-auto-justify-mode
+              (ekp-buffer--schedule-policy-reflow
+               buffer (or ekp-buffer--policy-context-snapshot
+                          (ekp-buffer--policy-context))))))))))
 
 (dolist (variable ekp-buffer--policy-variables)
   (unless (memq #'ekp-buffer--policy-variable-changed
@@ -456,25 +461,31 @@ owned by the separate `ekp-no-break' text property.")
 
 (defun ekp-buffer--set-protection (beg end property enabled label announce)
   "Set PROPERTY to ENABLED from BEG to END and optionally ANNOUNCE LABEL."
-  (let ((ekp-buffer--inhibit t))
-    (if enabled
-        (add-text-properties beg end (list property t))
-      (remove-text-properties beg end (list property nil))))
-  (ekp-buffer--after-region-policy-mutation beg end)
-  (when announce
-    (message "EKP: %s on %d characters; current buffer session only"
-             label (- end beg))))
+  (let ((start (min beg end))
+        (finish (max beg end))
+        (ekp-buffer--inhibit t))
+    (with-silent-modifications
+      (if enabled
+          (add-text-properties start finish (list property t))
+        (remove-text-properties start finish (list property nil))))
+    (ekp-buffer--after-region-policy-mutation start finish)
+    (when announce
+      (message "EKP: %s on %d characters; current buffer session only"
+               label (- finish start)))))
 
 (defun ekp-buffer--set-break-policy (beg end policy label announce)
   "Set `ekp-break-policy' POLICY from BEG to END."
-  (let ((ekp-buffer--inhibit t))
-    (if policy
-        (put-text-property beg end 'ekp-break-policy policy)
-      (remove-text-properties beg end '(ekp-break-policy nil))))
-  (ekp-buffer--after-region-policy-mutation beg end)
-  (when announce
-    (message "EKP: %s on %d characters; current buffer session only"
-             label (- end beg))))
+  (let ((start (min beg end))
+        (finish (max beg end))
+        (ekp-buffer--inhibit t))
+    (with-silent-modifications
+      (if policy
+          (put-text-property start finish 'ekp-break-policy policy)
+        (remove-text-properties start finish '(ekp-break-policy nil))))
+    (ekp-buffer--after-region-policy-mutation start finish)
+    (when announce
+      (message "EKP: %s on %d characters; current buffer session only"
+               label (- finish start)))))
 
 (defun ekp-buffer--normal-break-region (beg end &optional announce)
   "Mark BEG through END as ordinary break policy; ANNOUNCE reports it."
