@@ -11,12 +11,12 @@
 | --- | --- | --- |
 | `ecss` | 0.1.7 | Emacs 28.1 |
 | `ekp` | 1.0.14 | Emacs 29.1 |
-| `ebox` | 3.1.23 | Emacs 29.1、`ecss 0.1.7`、`ekp 1.0.14` |
-| `etaf` | 0.3.30 | Emacs 29.1、`ebox 3.1.23`、`ecss 0.1.7` |
-| `etaf-ui` | 0.3.25 | Emacs 29.1、`etaf 0.3.30` |
-| `etaf-media` | 0.1.8 | Emacs 29.1、`etaf 0.3.30`、`ebox 3.1.23` |
+| `ebox` | 3.1.24 | Emacs 29.1、`ecss 0.1.7`、`ekp 1.0.14` |
+| `etaf` | 0.3.30 | Emacs 29.1、`ebox 3.1.24`、`ecss 0.1.7` |
+| `etaf-ui` | 0.3.26 | Emacs 29.1、`etaf 0.3.30` |
+| `etaf-media` | 0.1.8 | Emacs 29.1、`etaf 0.3.30`、`ebox 3.1.24` |
 | `etaf-doc` | 0.1.7 | Emacs 29.1、`etaf 0.3.30` |
-| `etaf-manual` | 0.1.47 | Emacs 29.1、`etaf 0.3.30`、`etaf-ui 0.3.25`、`etaf-doc 0.1.7` |
+| `etaf-manual` | 0.1.48 | Emacs 29.1、`etaf 0.3.30`、`etaf-ui 0.3.26`、`etaf-doc 0.1.7` |
 <!-- END:GENERATED:manual-version-table-zh -->
 
 第三列是本版记录的版本组合。每个包在 `Package-Requires` 头里声明它能安装的最低版本，可能更低。
