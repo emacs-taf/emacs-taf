@@ -771,29 +771,28 @@ across palettes."
               (should (equal toggled '("🎉" "👍")))
               (should-not (string-match-p "🎉" (buffer-substring-no-properties
                                                 (point-min) (point-max))))
-              (should-error
-               (etaf-mount (generate-new-buffer " *reactions-invalid*")
-                           (etaf-view (etaf-ui-reactions :items '((:label "x"))
-                                                      :on-toggle #'ignore)))
-               :type 'etaf-view-error)
-              ;; ETAF View keys are scalars, so a compound key is rejected
-              ;; when the items are validated instead of failing the render.
-              (should-error
-               (etaf-mount (generate-new-buffer " *reactions-compound*")
-                           (etaf-view
-                            (etaf-ui-reactions
-                             :items (list (list :key (cons 'custom "61835609")
-                                                :label "✦" :count 1))
-                             :on-toggle #'ignore)))
-               :type 'etaf-view-error)
-              (should-error
-               (etaf-mount (generate-new-buffer " *reactions-compound-choice*")
-                           (etaf-view
-                            (etaf-ui-reactions
-                             :items '((:key "👍" :label "👍"))
-                             :choices (list (cons (cons 'custom "1") "✦"))
-                             :on-toggle #'ignore)))
-               :type 'etaf-view-error)))
+              ;; ETAF View keys are scalars, so missing/compound keys are
+              ;; rejected when the items are validated instead of failing render.
+              (dolist (bad-view
+                       (list
+                        (etaf-view (etaf-ui-reactions :items '((:label "x"))
+                                                      :on-toggle #'ignore))
+                        (etaf-view
+                         (etaf-ui-reactions
+                          :items (list (list :key (cons 'custom "61835609")
+                                             :label "✦" :count 1))
+                          :on-toggle #'ignore))
+                        (etaf-view
+                         (etaf-ui-reactions
+                          :items '((:key "👍" :label "👍"))
+                          :choices (list (cons (cons 'custom "1") "✦"))
+                          :on-toggle #'ignore))))
+                (with-temp-buffer
+                  (unwind-protect
+                      (should-error (etaf-mount (current-buffer) bad-view)
+                                    :type 'etaf-view-error)
+                    (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                      (etaf-unmount rt)))))))
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))))))
 

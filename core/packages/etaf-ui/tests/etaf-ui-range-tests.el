@@ -178,27 +178,43 @@ Engine gestures carry no Host reference, so the Range names its own track."
       (setq handler (plist-get (cdr (assq 'range-track (etaf-runtime-host-props-entries (cdr entry)))) :on-drag))
       (etaf-ui-range-test--dispatch entry 'range-track 'drag 0.25 'start)
       (etaf-ui-range-test--dispatch entry 'range-track 'drag 0.5 'move)
+      (etaf-runtime-flush (cdr entry))
+      (should (> (cadr (etaf-ui-range-test--pixels entry 'range-fill)) 0))
       (etaf-ui-range-test--dispatch entry 'range-track 'drag 0.6 'cancel)
       (should (null commits))
+      (should (= (length changes) 2))
+      (etaf-runtime-flush (cdr entry))
+      ;; Cancel reverts the fill back to the controlled value (0).
+      (should (equal '(% 0.0)
+                     (plist-get (etaf-runtime-host-props-for
+                                 (cdr entry) 'range-fill) :width)))
       (etaf-ui-range-test--dispatch entry 'range-track 'drag 0.75 'end)
-      (should (= (length changes) 3))
+      (should (= (length changes) 2))
       (should (= (length commits) 1))
       (should (< (abs (- (car (last changes)) 25)) 1.5))
       (should (< (abs (- (car commits) 75)) 1.5))
       (etaf-runtime-flush (cdr entry))
+      ;; Release clears drag preview so an unchanged controlled value does not freeze.
+      (should (equal '(% 0.0)
+                     (plist-get (etaf-runtime-host-props-for
+                                 (cdr entry) 'range-fill) :width)))
       (should (eq handler (plist-get (cdr (assq 'range-track (etaf-runtime-host-props-entries (cdr entry)))) :on-drag)))
-      (let ((before (cadr (etaf-ui-range-test--pixels entry 'range-fill))))
-        (etaf-set-value value 20)
-        (etaf-runtime-flush (cdr entry))
-        (let ((after (cadr (etaf-ui-range-test--pixels entry 'range-fill))))
-          (should (< after before))))
+      (etaf-set-value value 20)
+      (etaf-runtime-flush (cdr entry))
+      (should (> (cadr (etaf-ui-range-test--pixels entry 'range-fill)) 0))
       (should (eq handler (plist-get (cdr (assq 'range-track (etaf-runtime-host-props-entries (cdr entry)))) :on-drag)))
       ;; Display-only previews must not leave stale authored values behind:
       ;; a later viewport refit still paints the controlled backend value.
       (etaf-runtime-refit (cdr entry) 320 8)
       (let ((track (cadr (etaf-ui-range-test--pixels entry 'range-track)))
             (fill (cadr (etaf-ui-range-test--pixels entry 'range-fill))))
-        (should (< (abs (- (/ (float fill) track) 0.2)) 0.02))))))
+        (should (< (abs (- (/ (float fill) track) 0.2)) 0.02)))
+      ;; Resetting controlled value back to 0 paints 0%, never reviving stale drag.
+      (etaf-set-value value 0)
+      (etaf-runtime-flush (cdr entry))
+      (should (equal '(% 0.0)
+                     (plist-get (etaf-runtime-host-props-for
+                                 (cdr entry) 'range-fill) :width))))))
 
 (ert-deftest etaf-ui-range-snaps-to-the-step-and-clamps-the-ends ()
   "Pointer values snap to :step and never escape :min..:max."

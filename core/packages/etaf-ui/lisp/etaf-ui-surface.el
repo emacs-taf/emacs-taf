@@ -112,7 +112,7 @@ callback signal `etaf-event-error'."
 
 (defun etaf-ui--inbuf-surface-panel
     (panel buffer dims anchor placement side width title on-close
-           modal center compact keys keymap on-direction body footer)
+           modal center compact z-index keys keymap on-direction body footer)
   "Build the in-buffer floating panel `column' node."
   (let* ((theme (etaf-ui--style-tokens
                  :ui-panel-bg :ui-panel-border :ui-accent))
@@ -141,6 +141,7 @@ callback signal `etaf-event-error'."
                                                      0.72 0.88)))))))))
          (props
           (list :ref panel :class "etaf-floating-panel"
+                :z-index (or z-index 1002)
                 :role (if modal 'dialog 'group) :tab-index -1
                 :aria-label (or title "Dialog") :on-dismiss on-close
                 :keys keys :keymap keymap
@@ -175,6 +176,7 @@ callback signal `etaf-event-error'."
   :bindings
   ((panel (etaf-local-ref 'panel))
    (backdrop-ref (etaf-local-ref 'backdrop))
+   (z-pair (etaf-ui--next-surface-z))
    (buffer (if-let* ((rt (etaf-current-runtime)))
                (etaf-runtime-buffer rt)
              (current-buffer)))
@@ -208,14 +210,18 @@ callback signal `etaf-event-error'."
            (setf (etaf-value backdrop-target)
                  (etaf-ui--resolve-backdrop-brightness
                   (etaf-ui--reactive-value (etaf-value bb-prop)))))
-         (when (and rt (etaf-ui--panel-has-focus-stop-p rt panel))
-           (etaf-focus-within rt panel)))))
+         (when (and rt (etaf-host-ref-live-p rt panel)
+                    (etaf-host-ref-position rt panel))
+           (if (etaf-ui--panel-has-focus-stop-p rt panel)
+               (etaf-focus-within rt panel)
+             (etaf-focus rt panel))))))
     (etaf-on-unmounted
      (lambda ()
        (when cleanup (funcall cleanup))
        (when registration
          (setq etaf-ui--open-surfaces (delq registration etaf-ui--open-surfaces)
-               registration nil))
+               registration nil)
+         (etaf-ui--release-surface-z))
        (etaf-ui--restore-surface-focus buffer return-focus))))
   :render
   (let* ((_ animated)
@@ -231,12 +237,14 @@ callback signal `etaf-event-error'."
                              :level backdrop-level
                              :target-brightness target-brightness
                              :use-portal nil
+                             :z-index (car z-pair)
                              :on-close on-close)
                        nil)))
          (content
           (etaf-ui--inbuf-surface-panel
            panel buffer dims anchor placement side width title on-close
-           modal center compact keys keymap on-direction body footer)))
+           modal center compact (cdr z-pair)
+           keys keymap on-direction body footer)))
     (cond
      (backdrop-node (etaf-node 'fragment nil (list backdrop-node content)))
      (modal (etaf-node 'fragment nil (list content)))
@@ -308,17 +316,22 @@ callback signal `etaf-event-error'."
                        :body body-slot :footer footer-slot)
                  nil))))
 
+(defun etaf-ui--valid-anchor-p (anchor)
+  "Return non-nil when ANCHOR is a nonempty semantic Host ID."
+  (and anchor (or (symbolp anchor)
+                  (and (stringp anchor) (not (string-empty-p anchor))))))
+
 (etaf-define-component etaf-ui-popover
     (&key open anchor (placement 'bottom-start) (width '(ch 32)) title on-close)
   "Show controlled OPEN content anchored to a semantic ID."
   :validate
   (progn
-    (etaf-check-prop :on-close on-close (functionp on-close) "a function")
-    (etaf-check-prop :anchor anchor
-                     (and anchor (or (symbolp anchor)
-                                     (and (stringp anchor) (not (string-empty-p anchor)))))
-                     "a nonempty semantic ID")
-    (etaf-check-prop :title title (or (null title) (stringp title)) "a string or nil"))
+    (etaf-check-prop :on-close on-close (functionp on-close)
+                     "a function" 'etaf-ui-popover)
+    (etaf-check-prop :anchor anchor (etaf-ui--valid-anchor-p anchor)
+                     "a nonempty semantic ID" 'etaf-ui-popover)
+    (etaf-check-prop :title title (or (null title) (stringp title))
+                     "a string or nil" 'etaf-ui-popover))
   :render
   (when (etaf-ui--reactive-value open)
     (etaf-node 'etaf-ui--open-surface
@@ -401,13 +414,14 @@ PLACEMENT defaults to `etaf-ui-modal-placement' (`center', `right', `left',
    (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)
    t backdrop-brightness height compact close-label title on-close)
   :render
-  (etaf-ui--render-modal-surface
-   :open open :modal t :backdrop backdrop
-   :placement (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)
-   :width width :height height :compact compact :title title
-   :close-label close-label :backdrop-brightness backdrop-brightness
-   :keys keys :keymap keymap :on-direction on-direction
-   :animated animated :on-close on-close))
+  (let ((pl (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)))
+    (etaf-ui--render-modal-surface
+     :open open :modal t :backdrop backdrop
+     :placement pl :side (unless (eq pl 'center) pl)
+     :width width :height height :compact compact :title title
+     :close-label close-label :backdrop-brightness backdrop-brightness
+     :keys keys :keymap keymap :on-direction on-direction
+     :animated animated :on-close on-close)))
 
 (etaf-define-component etaf-ui-tooltip
     (&key open anchor text (placement 'top-start) on-close)
@@ -416,6 +430,8 @@ Tooltip visibility is controlled by OPEN; applications may toggle it from a
 button or another host event. It does not invent a second hover event system."
   :validate
   (progn
+    (etaf-check-prop :anchor anchor (etaf-ui--valid-anchor-p anchor)
+                     "a nonempty semantic ID" 'etaf-ui-tooltip)
     (etaf-check-prop :text text (stringp (etaf-ui--reactive-value text))
                      "a string or reactive string" 'etaf-ui-tooltip)
     (etaf-check-prop :on-close on-close (functionp on-close)
@@ -435,9 +451,14 @@ The caller owns OPEN and chooses when the toast is removed; VARIANT controls
 the message's semantic color. Anchored placement follows Popover."
   :validate
   (progn
+    (etaf-check-prop :anchor anchor (etaf-ui--valid-anchor-p anchor)
+                     "a nonempty semantic ID" 'etaf-ui-toast)
     (etaf-check-prop :message message (stringp (etaf-ui--reactive-value message))
                      "a string or reactive string" 'etaf-ui-toast)
     (etaf-check-prop :title title (stringp title) "a string" 'etaf-ui-toast)
+    (etaf-check-prop :variant variant
+                     (memq variant '(neutral success warning danger info))
+                     "neutral, success, warning, danger or info" 'etaf-ui-toast)
     (etaf-check-prop :on-close on-close (functionp on-close)
                      "a function" 'etaf-ui-toast))
   :render
@@ -452,13 +473,19 @@ the message's semantic color. Anchored placement follows Popover."
                                       (etaf-node 'etaf-ui-label
                                                  (list :text message) nil)))))))
 
-(defun etaf-ui--menu-entry (item iconic close on-select &optional menu-id)
+(defun etaf-ui--menu-entry (item iconic close on-select &optional menu-id item-refs)
   "Return the popover row selecting ITEM after CLOSE runs.
 ICONIC rows reserve an icon cell so labels align when ITEM has no :icon.
-MENU-ID namespaces each item's `:ref'."
+MENU-ID and ITEM-REFS provide stable uninterned per-item `:ref' symbols."
   (let* ((key (plist-get item :key))
          (disabled (plist-get item :disabled))
-         (item-ref (intern (format "%s-item-%s" (or menu-id "etaf-menu") key)))
+         (item-ref
+          (if item-refs
+              (or (gethash key item-refs)
+                  (puthash key (make-symbol (format "%s-item-%s"
+                                                    (or menu-id "etaf-menu") key))
+                           item-refs))
+            (make-symbol (format "%s-item-%s" (or menu-id "etaf-menu") key))))
          (press (lambda () (funcall close) (funcall on-select key))))
     (if (not iconic)
         (etaf-node 'etaf-ui-button
@@ -495,7 +522,8 @@ ICON makes the trigger that icon, with LABEL as its help and accessible name.
 Items may carry an :icon shown before the label.  PLACEMENT follows
 `etaf-ui-popover'."
   :bindings ((open (etaf-ref nil))
-             (anchor (symbol-name (gensym "etaf-menu-"))))
+             (anchor (symbol-name (gensym "etaf-menu-")))
+             (item-refs (make-hash-table :test #'equal)))
   :render
   (progn
     (etaf-ui--check-menu-items items 'etaf-ui-dropdown-menu)
@@ -525,7 +553,7 @@ Items may carry an :icon shown before the label.  PLACEMENT follows
          (list :open (and enabled (etaf-value open)) :anchor anchor :width width
                :placement placement :on-close close)
          (mapcar (lambda (item)
-                   (etaf-ui--menu-entry item iconic close on-select anchor))
+                   (etaf-ui--menu-entry item iconic close on-select anchor item-refs))
                  items)))))))
 
 (etaf-define-component etaf-ui-context-menu

@@ -289,6 +289,14 @@
       (cl-incf si))
     (nreverse cmds)))
 
+(defun etaf-ui--chart-index-at-x (type px pad-l pw cnt)
+  "Map logical X pixel PX in [PAD-L, PAD-L+PW] to data index for chart TYPE."
+  (if (memq type '(bar candlestick))
+      (min (1- cnt)
+           (max 0 (floor (* (/ (- px pad-l) (float pw)) cnt))))
+    (min (1- cnt)
+         (max 0 (round (* (/ (- px pad-l) (float pw)) (max 1 (1- cnt))))))))
+
 (defun etaf-ui--chart-hover-commands (type norm-series labels cnt hover-x layout colors)
   "Build hover crosshair, focus dot and tooltip commands at HOVER-X."
   (let ((pad-l (plist-get layout :pad-l))
@@ -300,8 +308,7 @@
       (let* ((bg (plist-get colors :bg))
              (fg (plist-get colors :fg))
              (accent (plist-get colors :accent))
-             (idx (min (1- cnt)
-                       (max 0 (round (* (/ (- hover-x pad-l) pw) (max 1 (1- cnt)))))))
+             (idx (etaf-ui--chart-index-at-x type hover-x pad-l pw cnt))
              (hx (if (memq type '(bar candlestick))
                      (+ pad-l (* (/ pw (float cnt)) (+ idx 0.5)))
                    (etaf-ui--chart-x-px idx cnt layout)))
@@ -398,39 +405,36 @@
                 hdr spark (etaf-ui--chart-fmt-num lo) (etaf-ui--chart-fmt-num hi)
                 (length nums))))))
 
-(defun etaf-ui--chart-click-handler (on-select norm lbls last-w eff-axes)
-  "Build the `:on-click' callback for `etaf-ui-chart' when ON-SELECT is set."
-  (when (functionp on-select)
-    (lambda (ev)
-      (let* ((px (float (or (plist-get ev :x) 0.0)))
-             (w (max 16.0 (car last-w)))
-             (pad-l (if eff-axes 50.0 12.0))
-             (pw (max 16.0 (- w pad-l 14.0)))
-             (first-d (plist-get (car norm) :data))
-             (cnt (length first-d)))
-        (when (and (> cnt 0) (>= px pad-l) (<= px (+ pad-l pw)))
-          (let ((idx (min (1- cnt)
-                          (max 0 (round (* (/ (- px pad-l) pw)
-                                           (max 1 (1- cnt))))))))
-            (funcall on-select
-                     (list :index idx
-                           :label (and lbls (< idx (length lbls)) (nth idx lbls))
-                           :datum (nth idx first-d)))))))))
+(defun etaf-ui--chart-click-handler (click-ctx last-w)
+  "Build a stable `:on-click' callback reading live state from CLICK-CTX."
+  (lambda (ev)
+    (let* ((ctx (car click-ctx))
+           (on-select (plist-get ctx :on-select)))
+      (when (functionp on-select)
+        (let* ((px (float (or (plist-get ev :x) 0.0)))
+               (w (max 16.0 (car last-w)))
+               (pad-l (if (plist-get ctx :axes) 50.0 12.0))
+               (pw (max 16.0 (- w pad-l 14.0)))
+               (first-d (plist-get (car (plist-get ctx :norm)) :data))
+               (cnt (length first-d)))
+          (when (and (> cnt 0) (>= px pad-l) (<= px (+ pad-l pw)))
+            (let ((idx (etaf-ui--chart-index-at-x
+                        (plist-get ctx :type) px pad-l pw cnt))
+                  (lbls (plist-get ctx :lbls)))
+              (funcall on-select
+                       (list :index idx
+                             :label (and lbls (< idx (length lbls)) (nth idx lbls))
+                             :datum (nth idx first-d))))))))))
 
 (etaf-define-component etaf-ui-chart
     (&key type series labels columns rows title (show-grid t) (show-axes t)
           (interactive t) on-select background palette corner-radius id ref class)
   "Render a theme-adaptive GPU vector chart (`line', `area', `bar', `candlestick')."
   :bindings
-  ((eff-type (or type 'line))
-   (eff-cols (or columns 60))
-   (eff-rows (or rows 16))
-   (eff-grid (and show-grid (not (eq show-grid 'none))))
-   (eff-axes (and show-axes (not (eq show-axes 'none))))
-   (eff-inter (and interactive (not (eq interactive 'none))))
-   (eff-corner (or corner-radius 6))
-   (hover-x (etaf-ref nil))
-   (last-w (list (* (or columns 60) 8.0))))
+  ((hover-x (etaf-ref nil))
+   (last-w (list (* (or columns 60) 8.0)))
+   (click-ctx (list nil))
+   (click-fn (etaf-ui--chart-click-handler click-ctx last-w)))
   :validate
   (progn
     (etaf-check-prop :type type
@@ -449,31 +453,43 @@
     (etaf-check-prop :on-select on-select
                      (or (null on-select) (functionp on-select))
                      "nil or a function" 'etaf-ui-chart))
-  :view
-  (let* ((norm (etaf-ui--chart-normalize-series eff-type series))
+  :render
+  (let* ((eff-type (or type 'line))
+         (eff-cols (or columns 60))
+         (eff-rows (or rows 16))
+         (eff-grid (and show-grid (not (eq show-grid 'none))))
+         (eff-axes (and show-axes (not (eq show-axes 'none))))
+         (eff-inter (and interactive (not (eq interactive 'none))))
+         (eff-corner (or corner-radius 6))
+         (norm (etaf-ui--chart-normalize-series eff-type series))
          (lbls (etaf-ui--reactive-value labels))
          (ttl (etaf-ui--reactive-value title))
          (colors (etaf-ui--chart-resolve-colors background palette))
          (hx (etaf-value hover-x))
          (fb (etaf-ui--chart-fallback-text eff-type norm ttl eff-cols)))
-    (etaf-canvas
-     :id id :ref ref :class (or class "etaf-chart")
-     :columns eff-cols :rows eff-rows
-     :corner-radius eff-corner
-     :background (plist-get colors :bg)
-     :fallback-text fb
-     :on-hover (when eff-inter
-                 (lambda (ev)
-                   (pcase (plist-get ev :type)
-                     ((or 'hover-enter 'hover-move)
-                      (etaf-set-value hover-x (plist-get ev :x)))
-                     ('hover-leave
-                      (etaf-set-value hover-x nil)))))
-     :on-click (etaf-ui--chart-click-handler on-select norm lbls last-w eff-axes)
-     :draw (lambda (w h)
-             (setcar last-w (max 16.0 (float w)))
-             (etaf-ui--chart-build-commands
-              eff-type norm lbls w h colors hx ttl eff-grid eff-axes)))))
+    (setcar click-ctx (list :type eff-type :on-select on-select
+                            :norm norm :lbls lbls :axes eff-axes
+                            :interactive eff-inter))
+    (etaf-view
+     (etaf-canvas
+      :id id :ref ref :class (or class "etaf-chart")
+      :columns eff-cols :rows eff-rows
+      :corner-radius eff-corner
+      :background (plist-get colors :bg)
+      :fallback-text fb
+      :on-hover (when eff-inter
+                  (lambda (ev)
+                    (when (plist-get (car click-ctx) :interactive)
+                      (pcase (plist-get ev :type)
+                        ((or 'hover-enter 'hover-move)
+                         (etaf-set-value hover-x (plist-get ev :x)))
+                        ('hover-leave
+                         (etaf-set-value hover-x nil))))))
+      :on-click (when on-select click-fn)
+      :draw (lambda (w h)
+              (setcar last-w (max 16.0 (float w)))
+              (etaf-ui--chart-build-commands
+               eff-type norm lbls w h colors hx ttl eff-grid eff-axes))))))
 
 (provide 'etaf-ui-chart)
 ;;; etaf-ui-chart.el ends here

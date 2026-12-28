@@ -98,14 +98,26 @@ editing.  ON-FOCUS, ON-BLUR, ON-SUBMIT, ON-CANCEL and KEYS follow
                      'etaf-ui-search-field)
     (etaf-check-prop :shortcut shortcut (or (null shortcut) (stringp shortcut))
                      "a string or nil" 'etaf-ui-search-field)
+    (etaf-check-prop :on-focus on-focus (or (null on-focus) (functionp on-focus))
+                     "a function or nil" 'etaf-ui-search-field)
     (etaf-check-prop :on-blur on-blur (or (null on-blur) (functionp on-blur))
+                     "a function or nil" 'etaf-ui-search-field)
+    (etaf-check-prop :on-submit on-submit
+                     (or (null on-submit) (functionp on-submit))
+                     "a function or nil" 'etaf-ui-search-field)
+    (etaf-check-prop :on-cancel on-cancel
+                     (or (null on-cancel) (functionp on-cancel))
                      "a function or nil" 'etaf-ui-search-field)
     (etaf-check-prop :on-clear on-clear (or (null on-clear) (functionp on-clear))
                      "a function or nil" 'etaf-ui-search-field))
   :render
   (let* ((input (etaf-ui--controlled-input 'etaf-ui-search-field :value
                                            bind value on-change))
-         (text (or (etaf-ui--reactive-value (car input)) ""))
+         (raw-text (etaf-ui--reactive-value (car input)))
+         (_ (etaf-check-prop :value raw-text
+                             (or (null raw-text) (stringp raw-text))
+                             "a string or nil" 'etaf-ui-search-field))
+         (text (or raw-text ""))
          (change (cdr input))
          (target (or ref field-ref))
          (cls (if (etaf-value focused)

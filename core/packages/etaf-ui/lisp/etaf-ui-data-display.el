@@ -38,7 +38,7 @@
      (column :class "etaf-statistic" :item-gap '(lh 0)
        (etaf-ui-label :text label :variant 'muted)
        (box :class "etaf-statistic-value" (expr display))
-       (expr (when trend
+       (expr (when (etaf-ui--reactive-value trend)
                (etaf-view (etaf-ui-label :text trend :variant 'success)))))))
   :styles
   (("&" :width stretch :padding ((lh 1) (ch 2))
@@ -54,8 +54,10 @@
 The panel owns its surface and spacing so a row of metrics lines up; the
 caller decides the width."
   :validate
-  (etaf-check-prop :trend trend (or (null trend) (stringp trend))
-                   "a string or nil" 'etaf-ui-statistic)
+  (etaf-check-prop :trend trend
+                   (or (null trend) (stringp trend)
+                       (etaf-ref-p trend) (etaf-computed-p trend))
+                   "a string, reactive source, or nil" 'etaf-ui-statistic)
   :render
   (if animated
       (etaf-view
@@ -65,7 +67,7 @@ caller decides the width."
        (etaf-ui-label :text label :variant 'muted)
        (box :class "etaf-statistic-value"
             (expr (etaf-ui--text-value value)))
-       (expr (when trend
+       (expr (when (etaf-ui--reactive-value trend)
                (etaf-view (etaf-ui-label :text trend :variant 'success)))))))
   :styles
   (("&" :width stretch :padding ((lh 1) (ch 2))
@@ -86,6 +88,9 @@ caller decides the width."
          (max 1 (cadr size)))
         (t (* 2 lines))))
 
+(defconst etaf-ui--avatar-max-photo-bytes (* 5 1024 1024)
+  "Maximum avatar photo file size in bytes (5 MiB).")
+
 (defun etaf-ui--avatar-photo (src)
   "Return (MIME . BASE64) for avatar photo SRC, or nil when unreadable."
   (let* ((descriptor (and (consp src) (eq (car src) 'image) (cdr src)))
@@ -93,12 +98,19 @@ caller decides the width."
          (data (and descriptor (plist-get descriptor :data)))
          (type (or (and descriptor (plist-get descriptor :type))
                    (and (stringp file) (image-supported-file-p file)))))
-    (when (and (null data) (stringp file) (file-readable-p file))
-      (setq data (with-temp-buffer
-                   (set-buffer-multibyte nil)
-                   (insert-file-contents-literally file)
-                   (buffer-string))))
-    (when (and (stringp data) (memq type '(png jpeg gif webp svg)))
+    (when (and (null data) (stringp file)
+               (file-regular-p file) (file-readable-p file))
+      (let ((size (file-attribute-size (file-attributes file))))
+        (when (and (integerp size) (> size 0)
+                   (<= size etaf-ui--avatar-max-photo-bytes))
+          (setq data (with-temp-buffer
+                       (set-buffer-multibyte nil)
+                       (insert-file-contents-literally
+                        file nil 0 etaf-ui--avatar-max-photo-bytes)
+                       (buffer-string))))))
+    (when (and (stringp data)
+               (<= (string-bytes data) etaf-ui--avatar-max-photo-bytes)
+               (memq type '(png jpeg gif webp svg)))
       (cons (format "image/%s" (if (eq type 'svg) "svg+xml" type))
             (base64-encode-string
              (if (multibyte-string-p data) (encode-coding-string data 'binary) data)
@@ -120,12 +132,15 @@ FOREGROUND on a BACKGROUND circle."
                  (body
                   (if photo
                       (format "<defs><clipPath id='c'><circle cx='%s' cy='%s' r='%s'/></clipPath></defs><image x='%s' y='%s' width='%d' height='%d' preserveAspectRatio='xMidYMid slice' clip-path='url(#c)' xlink:href='data:%s;base64,%s'/>"
-                              cx cy r (- cx r) (- cy r) d d (car photo) (cdr photo))
+                              cx cy r (- cx r) (- cy r) d d
+                              (xml-escape-string (car photo)) (cdr photo))
                     (format "<circle cx='%s' cy='%s' r='%s' fill='%s'/><text x='%s' y='%s' text-anchor='middle' dominant-baseline='central' font-family='%s' font-weight='bold' font-size='%s' fill='%s'>%s</text>"
-                            cx cy r background cx cy
+                            cx cy r (xml-escape-string (format "%s" background))
+                            cx cy
                             (xml-escape-string (or (face-attribute 'default :family nil t) "sans-serif"))
                             (round (* d (if (> (length initials) 1) 0.38 0.46)))
-                            foreground (xml-escape-string initials)))))
+                            (xml-escape-string (format "%s" foreground))
+                            (xml-escape-string initials)))))
             (when (> (hash-table-count etaf-ui--avatar-cache) 1024)
               (clrhash etaf-ui--avatar-cache))
             (puthash key
@@ -156,21 +171,18 @@ height; BACKGROUND replaces VARIANT's colors with white initials on it."
       (signal 'wrong-type-argument (list 'natnump lines)))
     (let* ((columns (etaf-ui--avatar-columns size lines))
            (keys (etaf-ui--feedback-keys variant))
-           ;; Only the avatar's own two colors are resolved: other palette
-           ;; entries may be deferred tokens (hover fills), which a palette
-           ;; resolution would reject as colors.
-           (palette (and (eq shape 'circle)
-                         (etaf-theme-resolve-palette
-                          (list (nth 0 keys) (plist-get etaf-ui--style-palette (nth 0 keys))
-                                (nth 1 keys) (plist-get etaf-ui--style-palette (nth 1 keys)))
-                          (etaf-theme-current-mode))))
+           (theme (and (eq shape 'circle) (etaf-ui--current-theme)))
+           (resolved-bg (and (eq shape 'circle)
+                             (or (and background
+                                      (etaf-ui--resolve-color background theme))
+                                 (etaf-ui--resolve-color (nth 1 keys) theme))))
+           (resolved-fg (and (eq shape 'circle)
+                             (if background "#FFFFFF"
+                               (etaf-ui--resolve-color (nth 0 keys) theme))))
            (image (and (eq shape 'circle)
                        (etaf-ui--avatar-image
                         (etaf-ui--reactive-value src) initials
-                        (if background "#FFFFFF"
-                          (plist-get palette (nth 0 keys)))
-                        (or background (plist-get palette (nth 1 keys)))
-                        columns lines))))
+                        resolved-fg resolved-bg columns lines))))
       (if image
           (etaf-view
            (box :class "etaf-avatar circle" :role 'img :aria-label name

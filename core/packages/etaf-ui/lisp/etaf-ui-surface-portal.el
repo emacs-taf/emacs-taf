@@ -65,6 +65,20 @@ terminal displays always render in-buffer.")
 (defvar etaf-ui--open-surfaces nil
   "Mounted floating panels as (RUNTIME PANEL . CLOSE-FN) entries, newest first.")
 
+(defvar etaf-ui--surface-z-counter 1000
+  "Monotonic base z-index counter for open floating surfaces.")
+
+(defun etaf-ui--next-surface-z ()
+  "Allocate and return `(BACKDROP-Z . PANEL-Z)' above existing surfaces."
+  (let ((base etaf-ui--surface-z-counter))
+    (setq etaf-ui--surface-z-counter (+ base 2))
+    (cons (1+ base) (+ base 2))))
+
+(defun etaf-ui--release-surface-z ()
+  "Reset `etaf-ui--surface-z-counter' when no floating surfaces remain open."
+  (unless etaf-ui--open-surfaces
+    (setq etaf-ui--surface-z-counter 1000)))
+
 (defun etaf-ui--resolve-backdrop-brightness (override)
   "Resolve modal backdrop brightness OVERRIDE or default to `[0.0, 1.0]'."
   (let ((raw (if (numberp override) override etaf-ui-modal-backdrop-brightness)))
@@ -234,7 +248,7 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
         (etaf-node 'box '(:class "etaf-surface-footer-air") nil))))))
 
 (etaf-define-component etaf-ui--modal-backdrop
-    (&key ref level target-brightness use-portal on-close)
+    (&key ref level target-brightness use-portal z-index on-close)
   "Leaf backdrop scrim isolated so animation ticks never re-render the dialog."
   :render
   (let* ((target (etaf-ui--resolve-backdrop-brightness target-brightness))
@@ -246,6 +260,7 @@ MODAL, CENTER, ANCHOR and SIDE select placement bounds."
     (etaf-node 'box
                (list :ref ref
                      :class "etaf-modal-backdrop"
+                     :z-index (or z-index 1001)
                      :backdrop-filter (list 'brightness brightness)
                      :role 'presentation :tab-index -1
                      :focus-scope (when use-portal 'modal)
@@ -496,7 +511,8 @@ BACKDROP-REF, RETURN-FOCUS and ON-CLOSE-PROP wire focus and dismissal."
        (funcall cleanup))
      (when-let* ((reg (etaf-ui--portal-ctrl-registration ctrl)))
        (setq etaf-ui--open-surfaces (delq reg etaf-ui--open-surfaces))
-       (setf (etaf-ui--portal-ctrl-registration ctrl) nil))
+       (setf (etaf-ui--portal-ctrl-registration ctrl) nil)
+       (etaf-ui--release-surface-z))
      (etaf-ui--restore-surface-focus buffer return-focus))))
 
 (etaf-define-component etaf-ui--modal-portal-bridge
@@ -505,6 +521,7 @@ BACKDROP-REF, RETURN-FOCUS and ON-CLOSE-PROP wire focus and dismissal."
   :bindings
   ((panel (etaf-local-ref 'panel))
    (backdrop-ref (etaf-local-ref 'backdrop))
+   (z-pair (etaf-ui--next-surface-z))
    (buffer (if-let* ((rt (etaf-current-runtime)))
                (etaf-runtime-buffer rt)
              (current-buffer)))
@@ -570,6 +587,7 @@ BACKDROP-REF, RETURN-FOCUS and ON-CLOSE-PROP wire focus and dismissal."
                                           :level backdrop-level
                                           :target-brightness target-brightness
                                           :use-portal t
+                                          :z-index (car z-pair)
                                           :on-close on-close)
                                     nil)))
       (etaf-node 'fragment nil nil))))

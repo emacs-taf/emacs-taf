@@ -212,13 +212,13 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
          (host-ref nil))
     (when interactive-p
       (unless (functionp on-row-press)
-        (error "ETAF Table :on-row-press must be a function"))
-      (when (and row-ref (not (functionp row-ref)))
+        (error "ETAF Table :on-row-press must be a function")))
+    (when row-ref
+      (unless (functionp row-ref)
         (error "ETAF Table :row-ref must be a function"))
-      (when row-ref
-        (setq host-ref (funcall row-ref row))
-        (unless host-ref
-          (error "ETAF Table :row-ref must return a non-nil stable ref"))))
+      (setq host-ref (funcall row-ref row))
+      (unless host-ref
+        (error "ETAF Table :row-ref must return a non-nil stable ref")))
     (etaf-node
      'row
      (append
@@ -226,7 +226,7 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
       (list :class (if selected-p "etaf-table-row selected" "etaf-table-row")
             :ref host-ref :role (when interactive-p 'button)
             :tab-index (when interactive-p 0)
-            :aria-selected (and interactive-p selected-p t)
+            :aria-selected (and selected-p t)
             :on-press
             (when interactive-p
               (lambda () (funcall callback row-value)))))
@@ -277,7 +277,7 @@ callbacks even with equal contents; its stable key preserves cell state."
   (column
    :class "etaf-table"
    (etaf-ui--table-header :columns columns)
-   (column :class "etaf-table-body" :focus-group 'vertical
+   (column :class "etaf-table-body" :focus-group (when on-row-press 'vertical)
      (etaf-ui--table-row
       :for (item (etaf-ui--table-rows rows row-key))
       :key (funcall row-key item)
@@ -321,7 +321,7 @@ callbacks even with equal contents; its stable key preserves cell state."
   (etaf-view
    (flex :class "etaf-list" :flex-direction 'column
          :align-items 'stretch :width 'stretch :gap '((lh 0) (ch 0))
-         :focus-group 'vertical
+         :focus-group (when on-select 'vertical)
      (expr
       (mapcar
        (lambda (item)
@@ -338,10 +338,13 @@ callbacks even with equal contents; its stable key preserves cell state."
                                (checked "idle done")
                                (t "idle"))
                          nil)
-                 :width 'stretch :role 'button :tab-index 0
+                 :width 'stretch
+                 :role (if on-select 'button 'listitem)
+                 :tab-index (when on-select 0)
+                 :aria-selected (and current t)
                  :aria-label (plist-get item :title)
-                 :on-press (and on-select
-                                (lambda () (funcall on-select key)))
+                 :on-press (when on-select
+                             (lambda () (funcall on-select key)))
               (expr (when checkbox
                       (etaf-view
                        (box :class (if (and current (not checked))

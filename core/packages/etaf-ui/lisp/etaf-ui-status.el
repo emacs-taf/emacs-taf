@@ -217,22 +217,35 @@
     (etaf-check-prop :interval interval (and (numberp interval) (> interval 0))
                      "a positive number" 'etaf-ui-spinner))
   :bindings
-  ((spec (or (cdr (assq style etaf-ui--spinner-styles))
-             (cdr (assq 'braille etaf-ui--spinner-styles))))
-   (frame (etaf-animation-frames
-           (cadr spec)
-           :interval (if (and (numberp interval) (> interval 0))
-                         interval 0.09)
-           :name 'etaf-ui-spinner)))
+  ((style-prop (etaf-prop :style))
+   (interval-prop (etaf-prop :interval))
+   (active-frame (etaf-ref nil :name 'etaf-ui-spinner-source)))
+  :setup
+  (etaf-watch
+   (lambda ()
+     (cons (etaf-value style-prop) (etaf-value interval-prop)))
+   (lambda (pair _old)
+     (let* ((spec (or (cdr (assq (car pair) etaf-ui--spinner-styles))
+                      (cdr (assq 'braille etaf-ui--spinner-styles))))
+            (iv (if (and (numberp (cdr pair)) (> (cdr pair) 0))
+                    (cdr pair) 0.09))
+            (anim (etaf-animation-frames
+                   (cadr spec) :interval iv :name 'etaf-ui-spinner)))
+       (etaf-set-value active-frame anim)
+       (lambda () (etaf-animation-stop anim))))
+   :immediate t :test #'equal)
   :render
-  (let ((glyph-width (car spec))
-        (glyph-cls (concat "etaf-spinner-glyph "
-                           (symbol-name (or variant 'info)))))
+  (let* ((spec (or (cdr (assq style etaf-ui--spinner-styles))
+                   (cdr (assq 'braille etaf-ui--spinner-styles))))
+         (glyph-width (car spec))
+         (glyph-cls (concat "etaf-spinner-glyph "
+                            (symbol-name (or variant 'info))))
+         (frame-source (etaf-value active-frame)))
     (etaf-view
      (row :class (format "etaf-spinner %s" style) :role 'status
           :item-gap '(ch 1) :cross-align 'center
        (box :class glyph-cls :width (list 'ch glyph-width)
-            (expr (etaf-value frame)))
+            (expr (if frame-source (etaf-value frame-source) (caadr spec))))
        (expr (when label
                (etaf-view (etaf-ui-label :text label :variant 'muted)))))))
   :styles

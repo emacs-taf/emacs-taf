@@ -34,6 +34,27 @@ Names the set does not contain fall through to the requested set.")
 (defvar etaf-ui--icon-cache (make-hash-table :test #'equal)
   "Cached fonts, faces and images, keyed by frame and default typography.")
 
+(defconst etaf-ui--icon-cache-limit 2048
+  "Maximum cached entries in `etaf-ui--icon-cache' before clearing.")
+
+(defun etaf-ui--icon-cache-put (key value)
+  "Store KEY -> VALUE in `etaf-ui--icon-cache', keeping it bounded."
+  (when (>= (hash-table-count etaf-ui--icon-cache) etaf-ui--icon-cache-limit)
+    (clrhash etaf-ui--icon-cache))
+  (puthash key value etaf-ui--icon-cache))
+
+(defun etaf-ui--icon-cleanup-frame (frame)
+  "Evict `etaf-ui--icon-cache' entries referencing deleted FRAME."
+  (let (stale)
+    (maphash (lambda (key _val)
+               (when (and (listp key) (memq frame key))
+                 (push key stale)))
+             etaf-ui--icon-cache)
+    (dolist (key stale)
+      (remhash key etaf-ui--icon-cache))))
+
+(add-hook 'delete-frame-functions #'etaf-ui--icon-cleanup-frame)
+
 (defconst etaf-ui--icon-fallback-typography
   '(nil :inherit default :height 1.0)
   "Fallback `(DEFAULT-INFO . SAFE-FACE)' without a graphic default font.")
@@ -68,11 +89,16 @@ Treat the stored SPEC as immutable; re-register to change it.  Return NAME."
                       (> (plist-get spec :height) 0)
                       (proper-list-p glyphs)
                       (cl-every (lambda (entry)
-                                  (and (consp entry) (symbolp (car entry))
-                                       (stringp (cdr entry))
-                                       (<= 1 (string-width (cdr entry)) 2)
-                                       (not (string-match-p "[\n\r\t]" (cdr entry)))
-                                       (> (string-to-char (cdr entry)) 32)))
+                                  (let ((g (and (consp entry) (cdr entry))))
+                                    (and (consp entry) (symbolp (car entry))
+                                         (stringp g)
+                                         (<= 1 (length g) 2)
+                                         (or (<= 1 (string-width g) 2)
+                                             (cl-every (lambda (ch)
+                                                         (<= #x2500 ch #x25FF))
+                                                       g))
+                                         (not (string-match-p "[\n\r\t]" g))
+                                         (> (string-to-char g) 32))))
                                 glyphs)))
           ('svg (let ((viewbox (plist-get spec :viewbox))
                       (inset (or (plist-get spec :inset) 2)))
@@ -150,11 +176,11 @@ invented from other sets; use the component for fallback lookup."
   (let* ((font (and (display-graphic-p frame) (face-font 'default frame)))
          (key (list 'default-font frame font)))
     (or (gethash key etaf-ui--icon-cache)
-        (puthash key
-                 (if-let* ((info (and font (font-info font frame))))
-                     (cons info (font-face-attributes font frame))
-                   etaf-ui--icon-fallback-typography)
-                 etaf-ui--icon-cache))))
+        (etaf-ui--icon-cache-put
+         key
+         (if-let* ((info (and font (font-info font frame))))
+             (cons info (font-face-attributes font frame))
+           etaf-ui--icon-fallback-typography)))))
 
 (defun etaf-ui--icon-default-info (frame)
   "Return the default font's native metrics on FRAME, or nil without one.
@@ -174,7 +200,7 @@ contract instead of asking `font-info' about a nil font."
                        (equal (downcase family)
                               (downcase (format "%s" (font-get entity :family)))))
               (let ((font (open-font entity pixels frame)))
-                (puthash key font etaf-ui--icon-cache))))))))
+                (etaf-ui--icon-cache-put key font))))))))
 
 (defun etaf-ui-icon-metrics (set &optional frame)
   "Report unclamped SET metrics relative to FRAME's standard line.
@@ -236,7 +262,7 @@ LINE is the canvas row height the glyph must fit."
                 (set-face-attribute face nil :font font :fontset fontset
                                     :weight 'normal :slant 'normal
                                     :underline nil :overline nil :box nil)
-                (puthash key (list face font) etaf-ui--icon-cache))))))))
+                (etaf-ui--icon-cache-put key (list face font)))))))))
 
 (defun etaf-ui--icon-theme-plist ()
   "Return the currently injected Theme plist, or nil when none is provided."
@@ -320,7 +346,7 @@ row boundaries by the caller."
                          extent height (/ (- height extent) 2.0) extent extent
                          (mapconcat #'number-to-string viewbox " ") body)
                  'svg t :ascent 'center :scale 1)))
-          (puthash key image etaf-ui--icon-cache)))))
+          (etaf-ui--icon-cache-put key image)))))
 
 (defun etaf-ui--icon-content (name set size lines paint)
   "Resolve NAME through SET and return SIZE/LINES text values with PAINT."
@@ -338,7 +364,10 @@ row boundaries by the caller."
            ;; A terminal cannot draw an SVG set; the registered terminal set is
            ;; its implementation there, so it goes first instead of the artwork.
            (if text-display
-               (if (and (eq set 'svg) (eq (plist-get requested :kind) 'svg))
+               (if (eq (plist-get (or requested
+                                      (etaf-ui-icon-set-spec etaf-ui-icon-default-set))
+                                  :kind)
+                       'svg)
                    (list terminal-set set etaf-ui-icon-default-set 'sys 'svg)
                  (list set terminal-set etaf-ui-icon-default-set 'sys 'svg))
              (list set etaf-ui-icon-default-set 'sys 'svg))))

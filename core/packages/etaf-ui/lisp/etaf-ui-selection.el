@@ -269,20 +269,80 @@ nil."
                               (round snapped)
                             snapped)))))))
 
+(defvar etaf-ui--range-rule-cache (make-hash-table :test #'equal)
+  "Cached single-row SVG rule strings keyed by `(WIDTH HEIGHT BAR-HEIGHT)'.")
+
+(defconst etaf-ui--range-rule-cache-limit 256
+  "Maximum cached SVG rule descriptors before clearing.")
+
 (defun etaf-ui--range-rule (bar-height)
   "Build the single-row SVG or Unicode rule string for BAR-HEIGHT percent."
   (if (plist-get (etaf-display-capabilities) :svg)
       (let* ((width (max 1 (ceiling (or (car (etaf-viewport))
                                         (frame-pixel-width)))))
              (height (cdr (etaf-ui--canvas-cell)))
-             (ink (max 1 (round (* height (/ bar-height 100.0)))))
-             (image
-              (create-image
-               (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect y='%d' width='%d' height='%d' fill='currentColor'/></svg>"
-                       width height (/ (- height ink) 2) width ink)
-               'svg t :ascent 'center :scale 1)))
-        (propertize " " 'display (list (list 'slice 0 0 width height) image)))
+             (key (list width height bar-height)))
+        (or (gethash key etaf-ui--range-rule-cache)
+            (let* ((ink (max 1 (round (* height (/ bar-height 100.0)))))
+                   (image
+                    (create-image
+                     (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect y='%d' width='%d' height='%d' fill='currentColor'/></svg>"
+                             width height (/ (- height ink) 2) width ink)
+                     'svg t :ascent 'center :scale 1))
+                   (rule (propertize " " 'display
+                                     (list (list 'slice 0 0 width height) image))))
+              (when (>= (hash-table-count etaf-ui--range-rule-cache)
+                        etaf-ui--range-rule-cache-limit)
+                (clrhash etaf-ui--range-rule-cache))
+              (puthash key rule etaf-ui--range-rule-cache))))
     (make-string 512 ?─)))
+
+(defun etaf-ui--range-handle-gesture
+    (gesture mode track-target value min max step drag on-change on-commit)
+  "Apply pointer GESTURE in MODE (`drag', `end', or `click') to a range."
+  (when-let* ((ratio (etaf-ui--range-ratio-at-gesture gesture track-target)))
+    (let* ((raw (etaf-ui--reactive-value value))
+           (bounds (etaf-ui--range-live-bounds min max))
+           (low (car bounds))
+           (high (cdr bounds))
+           (next (and (numberp low) (numberp high)
+                      (etaf-ui--range-value-at-ratio ratio low high step))))
+      (pcase mode
+        ('drag
+         (let ((live (cons ratio raw)))
+           (unless (equal (etaf-value drag) live)
+             (etaf-set-value drag live)))
+         (when (and next on-change) (funcall on-change next)))
+        ('end
+         (when (etaf-value drag) (etaf-set-value drag nil))
+         (when (and next on-commit) (funcall on-commit next)))
+        ('click
+         (when (etaf-value drag) (etaf-set-value drag nil))
+         (when (and next on-change) (funcall on-change next))
+         (when (and next on-commit) (funcall on-commit next)))))))
+
+(defun etaf-ui--range-key-step (move value min max step key-step on-change on-commit)
+  "Report keyboard MOVE (`min', `max', `-1', or `1') on a range."
+  (let* ((bounds (etaf-ui--range-live-bounds min max))
+         (low (car bounds))
+         (high (cdr bounds))
+         (raw (etaf-ui--reactive-value value)))
+    (when (and (numberp low) (numberp high))
+      (let* ((int-p (and (integerp low) (integerp high)
+                         (not (floatp step)) (not (floatp key-step))))
+             (raw-step (/ (- high low) 20.0))
+             (amount (or key-step step
+                         (if (and int-p (> (- high low) 0))
+                             (max 1 (round raw-step))
+                           raw-step)))
+             (current (if (numberp raw) raw low))
+             (next (pcase move
+                     ('min low)
+                     ('max high)
+                     (_ (max low (min high (+ current (* move amount))))))))
+        (when int-p (setq next (round next)))
+        (when on-change (funcall on-change next))
+        (when on-commit (funcall on-commit next))))))
 
 (etaf-define-component etaf-ui-range
     (&key value (min 0) (max 100) step key-step on-change on-commit disabled
@@ -356,39 +416,15 @@ defaults to STEP, else a twentieth of the span."
                                   0.0))
                           (live (etaf-value drag)))
                      (list '% (* 100.0 (if (and live (equal (cdr live) raw)) (car live) base))))))
-         (report (lambda (gesture commit)
-                   (when-let* ((ratio (etaf-ui--range-ratio-at-gesture gesture track-target)))
-                     (let* ((raw (etaf-ui--reactive-value value))
-                            (bounds (etaf-ui--range-live-bounds min max))
-                            (low (car bounds))
-                            (high (cdr bounds))
-                            (next (and (numberp low) (numberp high)
-                                       (etaf-ui--range-value-at-ratio ratio low high step)))
-                            (live (cons ratio raw)))
-                       (unless (equal (etaf-value drag) live)
-                         (etaf-set-value drag live))
-                       (if commit
-                           (when (and next on-commit) (funcall on-commit next))
-                         (when (and next on-change) (funcall on-change next)))))))
+         (report (lambda (gesture mode)
+                   (etaf-ui--range-handle-gesture
+                    gesture mode track-target value min max step drag
+                    on-change on-commit)))
          (key-report
           (lambda (move)
             (lambda ()
-              (let* ((bounds (etaf-ui--range-live-bounds min max))
-                     (low (car bounds))
-                     (high (cdr bounds))
-                     (raw (etaf-ui--reactive-value value)))
-                (when (and (numberp low) (numberp high))
-                  (let* ((amount (or key-step step (/ (- high low) 20.0)))
-                         (current (if (numberp raw) raw low))
-                         (next (pcase move
-                                 ('min low)
-                                 ('max high)
-                                 (_ (max low (min high (+ current (* move amount))))))))
-                    (when (and (integerp low) (integerp high)
-                               (not (floatp step)) (not (floatp key-step)))
-                      (setq next (round next)))
-                    (when on-change (funcall on-change next))
-                    (when on-commit (funcall on-commit next))))))))
+              (etaf-ui--range-key-step
+               move value min max step key-step on-change on-commit))))
          (keys (unless disabled
                  (list (list "<home>" (funcall key-report 'min) "Minimum")
                        (list "<end>" (funcall key-report 'max) "Maximum"))))
@@ -408,12 +444,16 @@ defaults to STEP, else a twentieth of the span."
            :on-press (and (not disabled)
                           (lambda (&optional gesture)
                             (when gesture
-                              (funcall report gesture nil)
-                              (funcall report gesture t))))
+                              (funcall report gesture 'click))))
            :on-drag (and (not disabled)
                          (lambda (gesture)
                            (unless (plist-get gesture :keyboard)
-                             (funcall report gesture (eq (plist-get gesture :phase) 'end)))))
+                             (pcase (plist-get gesture :phase)
+                               ('cancel
+                                (when (etaf-value drag)
+                                  (etaf-set-value drag nil)))
+                               ('end (funcall report gesture 'end))
+                               (_ (funcall report gesture 'drag))))))
            :ref track-target :id (symbol-name track-target)
        (box :class "etaf-range-track" :color track-color
          (text (expr rule)))

@@ -109,6 +109,41 @@
   "Return the deferred ETAF Theme value for private catalog token KEY."
   (etaf-theme-token key (plist-get etaf-ui--style-palette key)))
 
+(defun etaf-ui--current-theme ()
+  "Return the currently injected Theme plist, or nil when absent."
+  (let* ((raw (etaf-inject 'theme))
+         (val (if (or (etaf-ref-p raw) (etaf-computed-p raw))
+                  (etaf-value raw)
+                raw)))
+    (when (and (proper-list-p val) (zerop (% (length val) 2)))
+      val)))
+
+(defun etaf-ui--resolve-color (value &optional theme)
+  "Resolve deferred Theme token or token keyword VALUE to `#RRGGBB'.
+THEME defaults to the injected Theme plist, falling back to
+`etaf-ui--style-palette'."
+  (let* ((palette (or theme (etaf-ui--current-theme)))
+         (resolved
+          (cond
+           ((keywordp value)
+            (let ((raw (or (and palette (plist-get palette value))
+                           (plist-get etaf-ui--style-palette value))))
+              (if (etaf-theme-token-p raw)
+                  (etaf-ui--resolve-color raw palette)
+                raw)))
+           ((etaf-theme-token-p value)
+            (let* ((key (nth 1 value))
+                   (default (nth 2 value))
+                   (transform (nth 3 value))
+                   (raw (or (and palette (plist-get palette key))
+                            default
+                            (plist-get etaf-ui--style-palette key)))
+                   (val (etaf-ui--resolve-color raw palette)))
+              (if transform (funcall transform val) val)))
+           (t value))))
+    (or (and (stringp resolved) (etaf-color-hex resolved))
+        resolved)))
+
 (defun etaf-ui--color-hex (color)
   "Return COLOR as `#RRGGBB' via `etaf-color-hex'."
   (etaf-color-hex color))

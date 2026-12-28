@@ -619,7 +619,7 @@
 ;; state, does not assign z-order and does not implement a window manager.
 ;; FONT-SIZE and FONT-FAMILY default to nil, inheriting the surrounding
 ;; typography (the Emacs default font without an authored ancestor override).
-;; An explicit FONT-SIZE is a positive number in CSS reference pixels.
+;; An explicit FONT-SIZE is a body-relative size ratio from 0.3 to 4 (1 is body text).
 ;; Positioned content must fit its containing canvas's shared line height;
 ;; Ebox rejects a font whose resolved line height exceeds that canvas.
 
@@ -663,7 +663,7 @@
 ;; Actions
 ;; only request caller-owned state transitions; `actions' and default slots
 ;; append custom controls/content. TITLE-FONT-SIZE and FONT-FAMILY default to
-;; nil to inherit; an explicit size is a positive CSS reference pixel number.
+;; nil to inherit; an explicit size is a body-relative size ratio (0.3 to 4).
 ;; The title, traffic lights and custom controls share the title-bar typography.
 ;; Within a positioned window, the font must fit its canvas's shared line height;
 ;; Ebox rejects a larger resolved font before publishing the candidate.
@@ -723,7 +723,7 @@
 ;; bottom or bottom-right handle, one cell per press; the edge handles are
 ;; not Tab stops.
 ;; TITLE-FONT-SIZE and CONTENT-FONT-SIZE default to nil and inherit independently;
-;; positive CSS reference pixel numbers override only their own region.
+;; body-relative size ratios (0.3 to 4) override only their own region.
 ;; FONT-FAMILY defaults to nil and otherwise selects the family for both regions.
 ;; All positioned content must fit the containing canvas's shared line height.
 ;; A larger resolved font is rejected by Ebox before publication; the previous
@@ -1547,6 +1547,7 @@ nothing about where the package directory is.")
 (require 'etaf-ui-table)
 (require 'etaf-ui-data)
 (require 'etaf-ui-cell-line)
+(require 'etaf-ui-sheet-geom)
 (require 'etaf-ui-sheet)
 (require 'etaf-ui-date)
 (require 'etaf-ui-tree)

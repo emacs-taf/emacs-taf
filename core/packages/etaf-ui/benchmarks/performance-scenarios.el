@@ -158,7 +158,7 @@ the sidebar or the compact category picker."
                 ("toast" "显示通知" "保存完成" 100 overlay "菜单与浮层")
                 ("menu" "操作菜单" "复制内容" 100 overlay nil)
                 ("tooltip" "显示提示" "Tab 切换控件，Enter" 100 overlay "菜单与浮层")
-                ("key-help" "查看快捷键" "快捷键 · 只读" 100 overlay "菜单与浮层")))
+                ("key-help" "查看快捷键" "关闭帮助" 100 overlay "菜单与浮层")))
   (dolist (route '(callback keyboard mouse))
     (let ((label (nth 1 case)) (expected (nth 2 case)) (method route) (category (nth 5 case)))
       (taf-benchmark-register
@@ -209,10 +209,10 @@ the sidebar or the compact category picker."
  :setup (lambda (mode)
           (etaf-ui-benchmark--gallery
            nil nil 'keyboard mode
-           '((:keys "?" :text "快捷键 · 只读" :visible t)
+           '((:keys "?" :text "关闭帮助" :visible t)
              (:keys "/ ?" :text "查看快捷键" :visible t)
              (:keys "<escape>" :text "关闭帮助" :visible t)
-             (:keys "<escape>" :text "快捷键 · 只读" :visible nil)))))
+             (:keys "<escape>" :text "关闭帮助" :visible nil)))))
 
 (taf-benchmark-register
  "gallery.range.steady.keyboard"

@@ -78,9 +78,22 @@ Each item has a unique scalar :key, nonempty string :label and optional
      nil)))
 
 (defun etaf-ui--input-date-p (value)
-  "Return non-nil when VALUE is an ISO date string."
+  "Return non-nil when VALUE is a valid ISO calendar date string."
   (and (stringp value)
-       (string-match-p "\\`[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\\'" value)))
+       (string-match "\\`\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)\\'"
+                     value)
+       (let* ((year (string-to-number (match-string 1 value)))
+              (month (string-to-number (match-string 2 value)))
+              (day (string-to-number (match-string 3 value)))
+              (leap (and (zerop (% year 4))
+                         (or (not (zerop (% year 100)))
+                             (zerop (% year 400)))))
+              (max-day (pcase month
+                         ((or 1 3 5 7 8 10 12) 31)
+                         ((or 4 6 9 11) 30)
+                         (2 (if leap 29 28))
+                         (_ 0))))
+         (and (<= 1 month 12) (<= 1 day max-day)))))
 
 (defun etaf-ui--input-field (label hide-label controls &optional ref row-props)
   "Return one field row holding LABEL and CONTROLS.
@@ -263,7 +276,16 @@ property."
                    (when callback (funcall callback next))))
          (step (lambda (delta)
                  (lambda ()
-                   (funcall accept (+ (or current-value 0) delta))))))
+                   (let* ((raw-next (+ (or current-value 0) delta))
+                          (next (if current-value
+                                    raw-next
+                                  (let ((lo (and minimum (ceiling minimum)))
+                                        (hi (and maximum (floor maximum))))
+                                    (cond
+                                     ((and lo (< raw-next lo)) lo)
+                                     ((and hi (> raw-next hi)) hi)
+                                     (t raw-next))))))
+                     (funcall accept next))))))
     (etaf-check-prop :value current-value (or (null current-value) (integerp current-value))
                      "an integer or nil" 'etaf-ui-number-input)
     (etaf-ui--input-field

@@ -75,14 +75,15 @@ of its siblings, and the guide a line-drawing caller puts before its label."
                    (when on-toggle
                      (funcall on-toggle
                               (if open (delete key (copy-sequence expanded))
-                                (cons key (copy-sequence expanded))))))))
-    (if (and lines (null on-toggle) (null on-select))
+                                (cons key (copy-sequence expanded)))))))
+         (interactive-p (if branch on-toggle on-select)))
+    (if (not interactive-p)
         (etaf-view (etaf-ui-label :text caption :variant 'default))
       (etaf-view
        (etaf-ui-button
-        :label caption :variant 'ghost :aria-selected (and open t)
+        :label caption :variant 'ghost
         :aria-label label
-        :aria-expanded (and branch (if open t 'false))
+        :aria-expanded (when branch (if open t 'false))
         ;; Right opens and left closes a branch in place.
         :on-direction
         (when (and branch on-toggle)
@@ -121,7 +122,7 @@ document can show a directory without adding tab stops."
          (flat (etaf-ui--tree-items items expanded)))
     (etaf-view
      (column :class "etaf-tree"
-             :focus-group (unless (and lines (null on-toggle)) 'vertical)
+             :focus-group (when (or on-toggle on-select) 'vertical)
        (expr
         (mapcar (lambda (entry)
                   (etaf-ui--tree-entry-view

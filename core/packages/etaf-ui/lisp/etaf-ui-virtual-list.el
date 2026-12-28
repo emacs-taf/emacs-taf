@@ -273,19 +273,52 @@
                    state applied vp item-height estimate-height rev)
               (etaf-set-value scroll-ref applied))))))))
 
+(defun etaf-ui--vlist-measure-rows (rt state estimate-height rev cur-off)
+  "Measure live row refs in STATE; return `(CHANGED TOP-DELTA BOTTOM-DELTA)'."
+  (let* ((heights (etaf-ui--vlist-state-heights state))
+         (key-to-idx (etaf-ui--vlist-state-key-to-idx state))
+         (offs (etaf-ui--vlist-ensure-offsets state estimate-height rev))
+         (bottom-edge (+ cur-off (max 1 (etaf-ui--vlist-state-viewport-rows state))))
+         (changed nil)
+         (top-delta 0)
+         (bottom-delta 0))
+    (dolist (entry (etaf-ui--vlist-state-row-refs state))
+      (let* ((k (car entry))
+             (rref (cdr entry))
+             (sz (and (etaf-host-ref-live-p rt rref)
+                      (etaf-host-ref-size rt rref)))
+             (measured (and sz (cdr sz))))
+        (when (and (integerp measured) (> measured 0))
+          (let ((old (or (gethash k heights) estimate-height)))
+            (unless (= measured old)
+              (when-let* ((idx (gethash k key-to-idx)))
+                (let ((delta (- measured old))
+                      (row-top (aref offs idx)))
+                  (when (< row-top cur-off)
+                    (setq top-delta (+ top-delta delta)))
+                  (when (< row-top bottom-edge)
+                    (setq bottom-delta (+ bottom-delta delta)))))
+              (puthash k measured heights)
+              (setq changed t))))))
+    (list changed top-delta bottom-delta)))
+
 (defun etaf-ui--vlist-measure
     (state container-ref fixed-height item-height estimate-height
            scroll-anchor measure-rev-ref scroll-ref)
   "Measure container viewport height and dynamic row heights post-commit."
   (let ((rt (etaf-current-runtime)))
     (when (and rt (etaf-runtime-mounted-p rt))
-      (let ((live-container-p (etaf-host-ref-live-p rt container-ref)))
+      (let ((live-container-p (etaf-host-ref-live-p rt container-ref))
+            (next-scroll nil)
+            (bump-rev nil))
         (when-let* ((pending (etaf-ui--vlist-state-pending-scroll-to state)))
           (setf (etaf-ui--vlist-state-pending-scroll-to state) nil)
           (let ((applied (if live-container-p
                              (etaf-scroll-to rt container-ref pending)
                            pending)))
-            (setf (etaf-ui--vlist-state-scroll-offset state) applied)))
+            (setf (etaf-ui--vlist-state-scroll-offset state) applied)
+            (unless (= applied (etaf-value scroll-ref))
+              (setq next-scroll applied))))
         (unless fixed-height
           (when-let* ((sz (and live-container-p
                                (etaf-host-ref-size rt container-ref)))
@@ -293,43 +326,41 @@
             (when (and (integerp rows) (> rows 0)
                        (/= rows (etaf-ui--vlist-state-viewport-rows state)))
               (setf (etaf-ui--vlist-state-viewport-rows state) rows)
-              (etaf-set-value measure-rev-ref
-                              (1+ (etaf-value measure-rev-ref))))))
+              (setq bump-rev t))))
         (unless item-height
-          (let* ((heights (etaf-ui--vlist-state-heights state))
-                 (key-to-idx (etaf-ui--vlist-state-key-to-idx state))
-                 (rev (etaf-value measure-rev-ref))
-                 (offs (etaf-ui--vlist-ensure-offsets state estimate-height rev))
+          (let* ((rev (etaf-value measure-rev-ref))
                  (cur-off (if live-container-p
                               (etaf-scroll-offset rt container-ref)
                             (etaf-ui--vlist-state-scroll-offset state)))
-                 (changed nil)
-                 (anchor-delta 0))
-            (dolist (entry (etaf-ui--vlist-state-row-refs state))
-              (let* ((k (car entry))
-                     (rref (cdr entry))
-                     (sz (and (etaf-host-ref-live-p rt rref)
-                              (etaf-host-ref-size rt rref)))
-                     (measured (and sz (cdr sz))))
-                (when (and (integerp measured) (> measured 0))
-                  (let ((old (or (gethash k heights) estimate-height)))
-                    (unless (= measured old)
-                      (when-let* ((idx (gethash k key-to-idx)))
-                        (when (< (aref offs idx) cur-off)
-                          (setq anchor-delta (+ anchor-delta (- measured old)))))
-                      (puthash k measured heights)
-                      (setq changed t))))))
+                 (res (etaf-ui--vlist-measure-rows
+                       rt state estimate-height rev cur-off))
+                 (changed (nth 0 res))
+                 (delta (pcase scroll-anchor
+                          ('top (nth 1 res))
+                          ('bottom (nth 2 res))
+                          (_ 0))))
             (when changed
-              (let ((next-rev (1+ rev)))
-                (etaf-ui--vlist-ensure-offsets state estimate-height next-rev)
-                (when (and (eq scroll-anchor 'top) (/= anchor-delta 0))
-                  (let* ((next-off (max 0 (+ cur-off anchor-delta)))
-                         (applied (if (etaf-host-ref-live-p rt container-ref)
-                                      (etaf-scroll-to rt container-ref next-off)
-                                    next-off)))
+              (setq bump-rev t)
+              (let* ((next-rev (1+ rev))
+                     (new-offs (etaf-ui--vlist-ensure-offsets
+                                state estimate-height next-rev))
+                     (vp (max 1 (etaf-ui--vlist-state-viewport-rows state)))
+                     (max-off (max 0 (- (aref new-offs (1- (length new-offs)))
+                                        vp))))
+                (when (/= delta 0)
+                  (let* ((target (min max-off (max 0 (+ cur-off delta))))
+                         (applied (if live-container-p
+                                      (etaf-scroll-to rt container-ref target)
+                                    target)))
                     (setf (etaf-ui--vlist-state-scroll-offset state) applied)
-                    (etaf-set-value scroll-ref applied)))
-                (etaf-set-value measure-rev-ref next-rev)))))))))
+                    (setq next-scroll applied)))))))
+        (when (or next-scroll bump-rev)
+          (etaf-batch
+            (when next-scroll
+              (etaf-set-value scroll-ref next-scroll))
+            (when bump-rev
+              (etaf-set-value measure-rev-ref
+                              (1+ (etaf-value measure-rev-ref))))))))))
 
 (defun etaf-ui--vlist-step
     (state container-ref selected-key-prop on-select
@@ -435,10 +466,35 @@ Arrow keys are routed through `:on-direction' per ETAF's key contract."
                    (or (null label) (stringp label))
                    "a string or nil" 'etaf-ui-virtual-list))
 
+(defun etaf-ui--vlist-follow-selected
+    (state cur-selected offset vp item-height estimate-height rev)
+  "Update STATE when CUR-SELECTED changed; return effective scroll offset."
+  (let ((off offset))
+    (unless (equal cur-selected
+                   (etaf-ui--vlist-state-last-selected-key state))
+      (setf (etaf-ui--vlist-state-last-selected-key state) cur-selected)
+      (when-let* ((cur-selected cur-selected)
+                  (sidx (gethash cur-selected
+                                 (etaf-ui--vlist-state-key-to-idx state))))
+        (let* ((cur-off (etaf-ui--vlist-state-scroll-offset state))
+               (b (etaf-ui--vlist-row-bounds
+                   state sidx item-height estimate-height rev))
+               (top (car b))
+               (bot (cdr b))
+               (target (cond
+                        ((< top cur-off) top)
+                        ((> bot (+ cur-off vp)) (max 0 (- bot vp)))
+                        (t nil))))
+          (when target
+            (setq off target)
+            (setf (etaf-ui--vlist-state-scroll-offset state) target
+                  (etaf-ui--vlist-state-pending-scroll-to state) target)))))
+    off))
+
 (etaf-define-component etaf-ui-virtual-list
     (&key items item-key render-item item-height estimate-height overscan
           height width selected-key on-select on-activate on-scroll
-          scroll-anchor empty-view empty-label keys region focus-group
+          (scroll-anchor 'top) empty-view empty-label keys region focus-group
           ref class label)
   "Render a windowed virtual list keeping DOM size O(viewport).
 
@@ -465,7 +521,7 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                                    (etaf-value height-prop)))
                               (ih (etaf-value item-height-prop))
                               (eh (or (etaf-value estimate-prop) 1))
-                              (anc (or (etaf-value anchor-prop) 'top)))
+                              (anc (etaf-value anchor-prop)))
                          (etaf-ui--vlist-measure
                           state href fh ih eh anc measure-rev scroll-ref)))))
                 (etaf-on-mounted run-measure)
@@ -492,29 +548,11 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
     (etaf-ui--vlist-sync-items state raw-items item-key)
     (let* ((vec (etaf-ui--vlist-state-vec state))
            (keys-vec (etaf-ui--vlist-state-keys-vec state))
-           (kmap (etaf-ui--vlist-state-key-to-idx state))
            (n (length vec))
            (vp (etaf-ui--vlist-state-viewport-rows state))
            (eff-offset
-            (let ((off offset))
-              (when (and cur-selected
-                         (not (equal cur-selected
-                                     (etaf-ui--vlist-state-last-selected-key state))))
-                (setf (etaf-ui--vlist-state-last-selected-key state) cur-selected)
-                (when-let* ((sidx (gethash cur-selected kmap)))
-                  (let* ((b (etaf-ui--vlist-row-bounds
-                             state sidx item-height estimate-height rev))
-                         (top (car b))
-                         (bot (cdr b))
-                         (target (cond
-                                  ((< top off) top)
-                                  ((> bot (+ off vp)) (max 0 (- bot vp)))
-                                  (t nil))))
-                    (when target
-                      (setq off target)
-                      (setf (etaf-ui--vlist-state-scroll-offset state) target
-                            (etaf-ui--vlist-state-pending-scroll-to state) target)))))
-              off))
+            (etaf-ui--vlist-follow-selected
+             state cur-selected offset vp item-height estimate-height rev))
            (win (etaf-ui--vlist-compute-window
                  state eff-offset vp item-height estimate-height overscan rev))
            (first (nth 0 win))
@@ -552,6 +590,8 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                     item-height estimate-height measure-rev scroll-ref -1)
                    'handled)
                   (_ 'release)))))
+           (height-css (etaf-ui--vlist-height-css height))
+           (stretch-p (eq height-css 'stretch))
            (container-props
             (append
              (list :class (if class
@@ -559,9 +599,9 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
                             "etaf-virtual-list")
                    :ref container-ref
                    :width width
-                   :height (etaf-ui--vlist-height-css height)
-                   :flex-grow (when (eq height 'stretch) 1)
-                   :flex-basis (when (eq height 'stretch) '(lh 0))
+                   :height height-css
+                   :flex-grow (when stretch-p 1)
+                   :flex-basis (when stretch-p '(lh 0))
                    :role 'listbox
                    :aria-label label
                    :tab-index 0

@@ -181,17 +181,20 @@ A value's dot column follows its index across the chart, and its dot row
 follows its distance from MIN at the top to MAX at the bottom.  Both axes count
 dots, because one cell holds two dot columns and four dot rows."
   (let* ((count (length values))
-         (vmin (float (or min (apply #'min values))))
-         (vmax (float (or max (apply #'max values))))
-         (span (if (= vmax vmin) 1 (- vmax vmin)))
+         (data-min (apply #'min values))
+         (data-max (apply #'max values))
+         (vmin (float (or min (if max (min max data-min) data-min))))
+         (vmax (float (or max (if min (max min data-max) data-max))))
+         (span (if (<= vmax vmin) 1.0 (- vmax vmin)))
          (columns (1- (* 2 width)))
          (rows (1- (* 4 height))))
     (cl-loop for value in values
              for index from 0
+             for clamped = (max vmin (min vmax (float value)))
              for x = (if (> count 1)
                          (round (/ (* index columns) (1- count)))
                        0)
-             for y = (round (* (/ (- vmax value) span) rows))
+             for y = (max 0 (min rows (round (* (/ (- vmax clamped) span) rows))))
              collect (cons x y))))
 
 (defun etaf-ui--braille-line (from to)
@@ -271,7 +274,15 @@ them the series' own range is used.  LABEL names the chart above it."
     (etaf-check-prop :width width (and (integerp width) (> width 0))
                      "a positive cell count" 'etaf-ui-braille-chart)
     (etaf-check-prop :height height (and (integerp height) (> height 0))
-                     "a positive row count" 'etaf-ui-braille-chart))
+                     "a positive row count" 'etaf-ui-braille-chart)
+    (etaf-check-prop :min min (or (null min) (numberp min))
+                     "a number or nil" 'etaf-ui-braille-chart)
+    (etaf-check-prop :max max (or (null max) (numberp max))
+                     "a number or nil" 'etaf-ui-braille-chart)
+    (when (and (numberp min) (numberp max))
+      (etaf-check-prop :max max (<= min max)
+                       "a number greater than or equal to :min"
+                       'etaf-ui-braille-chart)))
   :render
   (let ((mono (or (face-attribute 'fixed-pitch :family nil t) "monospace")))
     (etaf-node

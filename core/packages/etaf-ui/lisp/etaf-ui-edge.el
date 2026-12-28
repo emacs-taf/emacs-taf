@@ -21,11 +21,6 @@
 (require 'cl-lib)
 (require 'etaf-ui-style)
 
-(defun etaf-ui--edge-colors ()
-  "Return the panel colours these components paint with."
-  (etaf-ui--style-tokens :ui-panel-fg :ui-panel-bg :ui-panel-border
-                         :ui-accent :ui-accent-soft-bg :ui-muted-fg))
-
 (etaf-define-component etaf-ui-edge-panel
     (&key title status (variant 'default) focus accent background
           (width 'stretch) margin-top ref)
@@ -108,7 +103,10 @@ caller's default slot is the pane under the rule."
                               items)
                      "a key present in :items" 'etaf-ui-edge-tabs))
   :render
-  (let* ((colours (etaf-ui--edge-colors))
+  (let* ((palette (etaf-ui--current-theme))
+         (panel-bg (etaf-ui--resolve-color :ui-panel-bg palette))
+         (tab-bg (etaf-ui--resolve-color (or accent :ui-accent) palette))
+         (selected-fg (etaf-color-legible panel-bg tab-bg))
          (hover-bg (etaf-theme-token :ui-panel-bg "#F6F7F9"
                                      #'etaf-ui--state-hover-shift))
          (root-props
@@ -145,9 +143,7 @@ caller's default slot is the pane under the rule."
               ;; is: the accent paints the cell and the page ink sits on it.
               (when selected
                 (append
-                 (list :color (etaf-color-legible
-                               (plist-get colours :ui-panel-bg)
-                               (or accent (plist-get colours :ui-accent))))
+                 (list :color selected-fg)
                  (when accent (list :background-color accent)))))
              (list (etaf-node 'text nil
                               (list (or (plist-get item :label) "")))))))

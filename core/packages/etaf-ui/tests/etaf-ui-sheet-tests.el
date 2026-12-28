@@ -248,7 +248,7 @@
                                    :on-commit #'ignore)
                              (list :rows 1 :columns 1 :height 1 :widths (vector 3)
                                    :cell-text #'ignore :cursor (etaf-ref (cons 0 0))
-                                   :on-commit nil)
+                                   :on-commit 42)
                              (list :rows 1 :columns 1 :height 1 :widths (vector 3)
                                    :cell-text #'ignore :cursor (etaf-ref (cons 0 0))
                                    :on-commit #'ignore :header 42)))

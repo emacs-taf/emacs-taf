@@ -230,11 +230,9 @@ ref directly; it owns no state or subscription of its own."
                                   keys))
                    "a nonempty list of strings" 'etaf-ui-kbd)
   :render
-  (let* ((theme (etaf-ui--reactive-value (etaf-inject 'theme)))
-         (bg (or (plist-get theme :ui-panel-bg)
-                 (plist-get etaf-ui--style-palette :ui-panel-bg)))
-         (fg (or (plist-get theme :ui-panel-fg)
-                 (plist-get etaf-ui--style-palette :ui-panel-fg)))
+  (let* ((theme (etaf-ui--current-theme))
+         (bg (etaf-ui--resolve-color :ui-panel-bg theme))
+         (fg (etaf-ui--resolve-color :ui-panel-fg theme))
          (fill (etaf-color-mix bg fg 0.06))
          (edge (etaf-color-mix bg fg 0.18)))
     (etaf-view
@@ -303,14 +301,12 @@ ref directly; it owns no state or subscription of its own."
   "Keycap sizes: an action key is one row high, a region key is a square.")
 
 (defun etaf-ui--keycap-paint (level variant active disabled)
-  "Compute `(FILL EDGE INK CAPTION-INK)' tokens for a keycap."
-  (let* ((theme (etaf-ui--feedback-theme 'neutral))
-         (fg (nth 0 theme))
-         (bg (nth 1 theme))
-         (muted (etaf-theme-token :ui-muted-fg
-                                  (plist-get etaf-ui--style-palette :ui-muted-fg)))
-         (accent (etaf-theme-token :ui-accent
-                                   (plist-get etaf-ui--style-palette :ui-accent)))
+  "Compute `(FILL EDGE INK CAPTION-INK)' colors for a keycap."
+  (let* ((palette (etaf-ui--current-theme))
+         (fg (etaf-ui--resolve-color :ui-fg palette))
+         (bg (etaf-ui--resolve-color :ui-bg palette))
+         (muted (etaf-ui--resolve-color :ui-muted-fg palette))
+         (accent (etaf-ui--resolve-color :ui-accent palette))
          (regionp (eq level 'region))
          (outlinep (eq variant 'outline))
          (dim-fg (and disabled (etaf-color-mix fg bg 0.45)))
@@ -324,7 +320,8 @@ ref directly; it owns no state or subscription of its own."
                           ((and regionp active) accent)
                           (t (etaf-color-mix bg fg 0.22)))))
          (ink (cond (disabled dim-fg)
-                    ((and regionp active) (if outlinep accent bg))
+                    ((and regionp active)
+                     (if outlinep accent (etaf-color-legible bg accent)))
                     (regionp fg)
                     (t muted))))
     (list fill edge ink (if disabled dim-fg muted))))

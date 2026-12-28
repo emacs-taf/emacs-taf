@@ -15,12 +15,6 @@
 (require 'cl-lib)
 (require 'etaf-ui-style)
 
-(defun etaf-ui--pane-colours ()
-  "Return the colours the workspace bar components paint with."
-  (etaf-ui--style-tokens :ui-panel-fg :ui-panel-bg :ui-panel-border
-                         :ui-muted-fg :ui-accent :ui-success-fg
-                         :ui-warning-fg :ui-danger-fg))
-
 (defun etaf-ui--log-level-class (level)
   "Return semantic class suffix for log LEVEL."
   (pcase (and level (downcase (format "%s" level)))
@@ -100,10 +94,10 @@ The bar owns no frame: it reads as the bottom edge of the window."
     (etaf-check-prop :mode mode (or (null mode) (stringp mode))
                      "a string or nil" 'etaf-ui-status-bar))
   :render
-  (let* ((colours (etaf-ui--pane-colours))
+  (let* ((palette (etaf-ui--current-theme))
          (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace"))
-         (surface (plist-get colours :ui-panel-bg))
-         (accent (plist-get colours :ui-accent)))
+         (surface (etaf-ui--resolve-color :ui-panel-bg palette))
+         (accent (etaf-ui--resolve-color :ui-accent palette)))
     (etaf-node
      'flex
      (append '(:class "etaf-status-bar")

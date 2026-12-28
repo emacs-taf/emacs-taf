@@ -33,21 +33,6 @@
                                             #'etaf-state-hover-shift)))
   "Cached `:hover-style' plist for enabled unselected ghost buttons.")
 
-(defun etaf-ui--button-hover-bg (variant surface fallback disabled selected)
-  "Return the hover fill for VARIANT over SURFACE, or FALLBACK.
-A caller-provided #RRGGBB SURFACE derives its own fill: a filled variant
-deepens it so light labels stay readable, a tonal or ghost variant shifts it
-away from its own lightness.  DISABLED or SELECTED controls do not hover; a
-surface in another color spelling falls back to the variant token."
-  (cond
-   ((or disabled selected) nil)
-   ((and (stringp surface)
-         (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" surface))
-    (if (eq (or variant 'primary) 'primary)
-        (etaf-state-hover-deepen surface)
-      (etaf-state-hover-shift surface)))
-   (t fallback)))
-
 (defun etaf-ui--button-hover-style (variant surface disabled selected)
   "Return `:hover-style' for VARIANT, SURFACE, DISABLED and SELECTED, or nil."
   (unless (or disabled selected)

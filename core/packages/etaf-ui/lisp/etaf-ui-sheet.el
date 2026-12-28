@@ -21,262 +21,10 @@
 (require 'etaf)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-cell-line)
-
-(defconst etaf-ui--sheet-overscan 8
-  "Rows built beyond each edge of a sheet's viewport.")
-
-(defconst etaf-ui--sheet-cache-limit 200000
-  "Cell texts a sheet keeps before dropping its cache.")
-
-(defvar etaf-ui--sheet-caches (make-hash-table :test 'eq)
-  "Cell text cache of each mounted sheet, keyed by its reference.")
-
-(defvar etaf-ui--sheet-faces (make-hash-table :test 'equal)
-  "Cached cell faces, keyed by kind, rule and palette.")
-
-(defvar etaf-ui--sheet-stripes (make-hash-table :test 'equal)
-  "Cached separators, keyed by stripe and colour.")
+(require 'etaf-ui-sheet-geom)
 
 (defvar etaf-ui--sheet-drag nil
   "Transient state of the sheet gesture in flight.")
-
-(defun etaf-ui--sheet-prop-value (value)
-  "Return VALUE, reading it when it is a reactive source."
-  (if (or (etaf-ref-p value) (etaf-computed-p value))
-      (etaf-value value)
-    value))
-
-;;; Geometry
-
-(defun etaf-ui--sheet-height (heights row)
-  "Return how many lines ROW takes, from HEIGHTS."
-  (1+ (or (and heights (gethash row heights)) 0)))
-
-(defun etaf-ui--sheet-offset (heights row)
-  "Return the first line of ROW, from HEIGHTS."
-  (let ((line row))
-    (when heights
-      (maphash (lambda (other extra)
-                 (when (< other row) (cl-incf line extra)))
-               heights))
-    line))
-
-(defun etaf-ui--sheet-total (heights rows)
-  "Return how many lines ROWS rows take, from HEIGHTS."
-  (etaf-ui--sheet-offset heights rows))
-
-(defun etaf-ui--sheet-span (heights rows height start)
-  "Return the built rows (FIRST . END) of ROWS shown for HEIGHT lines from START."
-  (let* ((first (max 0 (min start (1- rows))))
-         (end first)
-         (lines 0)
-         (target (+ height (* 2 etaf-ui--sheet-overscan))))
-    (while (and (< end rows) (< lines target))
-      (cl-incf lines (etaf-ui--sheet-height heights end))
-      (cl-incf end))
-    (cons first end)))
-
-(defun etaf-ui--sheet-head-width (rows)
-  "Return the row number column's content width in characters."
-  (max 3 (1+ (length (number-to-string rows)))))
-
-(defun etaf-ui--sheet-cell-px (width char-width)
-  "Return the pixels column content WIDTH takes, separator included."
-  (+ (* (+ (* 2 etaf-ui-cell-line-padding) width) char-width) 1))
-
-(defun etaf-ui--sheet-head-px (state char-width)
-  "Return the pixels STATE's row number column takes, separator included."
-  (+ (* (+ 2 (etaf-ui--sheet-head-width (plist-get state :rows))) char-width) 1))
-
-(defun etaf-ui--sheet-avail (state &optional runtime)
-  "Return the pixels STATE has for columns right of its row numbers."
-  (let ((metrics (if runtime (etaf-display-metrics runtime) (etaf-display-metrics)))
-        (viewport (if runtime (etaf-runtime-viewport runtime) (etaf-viewport))))
-    (- (car viewport) (etaf-ui--sheet-head-px state (plist-get metrics :char-width)))))
-
-(defun etaf-ui--sheet-visible-cols (state char-width avail &optional left)
-  "Return the columns of STATE shown in AVAIL pixels from LEFT."
-  (let* ((widths (etaf-ui--sheet-prop-value (plist-get state :widths)))
-         (columns (length widths))
-         (used 0)
-         (col (or left 0))
-         shown)
-    (while (and (< col columns)
-                (<= (+ used (etaf-ui--sheet-cell-px (aref widths col) char-width))
-                    avail))
-      (push col shown)
-      (cl-incf used (etaf-ui--sheet-cell-px (aref widths col) char-width))
-      (cl-incf col))
-    (or (nreverse shown) (and (> columns 0) (list 0)))))
-
-;;; Paint
-
-(defconst etaf-ui--sheet-dark-colors
-  '(:border "#4b515a" :rule "#4b515a" :selected "#2c4166" :selected-fg nil
-    :head "#262a31" :muted "#7c8797" :accent "#5b9cf5")
-  "Sheet colours for a dark frame, where the catalog palette is too bright.")
-
-(defun etaf-ui--sheet-palette (&optional colors)
-  "Return the colours a sheet paints with, overridden by COLORS.
-The catalog palette supplies a light frame; a dark frame gets the sheet's own
-dark colours, and the caller's COLORS win over either."
-  (append colors
-          (if (eq (etaf-theme-current-mode) 'dark)
-              etaf-ui--sheet-dark-colors
-            (list :border (plist-get etaf-ui--style-palette :ui-table-border)
-                  :rule (plist-get etaf-ui--style-palette :ui-table-border)
-                  :selected (plist-get etaf-ui--style-palette :ui-table-selected-bg)
-                  :selected-fg (plist-get etaf-ui--style-palette :ui-table-selected-fg)
-                  :head (plist-get etaf-ui--style-palette :ui-panel-bg)
-                  :muted (plist-get etaf-ui--style-palette :ui-muted-fg)
-                  :accent (plist-get etaf-ui--style-palette :ui-accent)))))
-
-(defun etaf-ui--sheet-face (kind under palette)
-  "Return the face of a cell of KIND with the row rule when UNDER."
-  (let ((key (list kind under palette)))
-    (or (gethash key etaf-ui--sheet-faces)
-        (puthash key
-                 (let ((rule (list :color (plist-get palette :rule) :position t)))
-                   (append
-                    (pcase kind
-                      ('normal nil)
-                      ('selected (append (list :background (plist-get palette :selected))
-                                         (and (plist-get palette :selected-fg)
-                                              (list :foreground
-                                                    (plist-get palette :selected-fg)))))
-                      ('cursor (list :overline (plist-get palette :accent)))
-                      ('head (list :background (plist-get palette :head)
-                                   :foreground (plist-get palette :muted)))
-                      ('head-selected (list :background (plist-get palette :selected)
-                                            :weight 'bold)))
-                    (when under (list :underline rule))))
-                 etaf-ui--sheet-faces))))
-
-(defun etaf-ui--sheet-stripe (colour stripe)
-  "Return the separator painted with COLOUR for STRIPE."
-  (let ((key (list colour stripe)))
-    (or (gethash key etaf-ui--sheet-stripes)
-        (puthash key (etaf-ui--cell-line-stripe colour stripe)
-                 etaf-ui--sheet-stripes))))
-
-(defun etaf-ui--sheet-cell-text (state row col)
-  "Return the text of the cell at ROW and COL in STATE, from its cache."
-  (let* ((self (plist-get state :self))
-         (version (etaf-ui--sheet-prop-value (plist-get state :version)))
-         (entry (gethash self etaf-ui--sheet-caches)))
-    (unless (and entry (equal (car entry) version))
-      (setq entry (cons version (make-hash-table :test 'equal)))
-      (puthash self entry etaf-ui--sheet-caches))
-    (let* ((table (cdr entry))
-           (key (cons row col))
-           (cached (gethash key table)))
-      (unless cached
-        (when (> (hash-table-count table) etaf-ui--sheet-cache-limit)
-          (clrhash table))
-        (setq cached (or (funcall (plist-get state :cell-text) row col) ""))
-        (puthash key cached table))
-      cached)))
-
-(defun etaf-ui--sheet-region (state)
-  "Return STATE's selection as (TOP BOTTOM LEFT RIGHT)."
-  (let* ((cursor (etaf-value (plist-get state :cursor)))
-         (region-ref (plist-get state :region))
-         (region (and region-ref (etaf-value region-ref))))
-    (if (null region)
-        (list (car cursor) (car cursor) (cdr cursor) (cdr cursor))
-      (list (min (car cursor) (car region)) (max (car cursor) (car region))
-            (min (cdr cursor) (cdr region)) (max (cdr cursor) (cdr region))))))
-
-(defun etaf-ui--sheet-cells (state row line)
-  "Return the cells of ROW's LINE as `etaf-ui-cell-line' cell plists."
-  (let* ((widths (etaf-ui--sheet-prop-value (plist-get state :widths)))
-         (heights (plist-get state :heights))
-         (palette (plist-get state :palette))
-         (cursor (etaf-value (plist-get state :cursor)))
-         (region (etaf-ui--sheet-region state))
-         (left (etaf-value (plist-get state :left)))
-         (char-width (plist-get (etaf-display-metrics) :char-width))
-         (columns (etaf-ui--sheet-visible-cols
-                   state char-width (etaf-ui--sheet-avail state) left))
-         (under (= line (1- (etaf-ui--sheet-height heights row))))
-         (blank (> line 0))
-         (top-row (nth 0 region))
-         (bottom-row (nth 1 region))
-         (left-col (nth 2 region))
-         (right-col (nth 3 region))
-         (in-row (<= top-row row bottom-row))
-         (head (plist-get state :row-head))
-         (border (plist-get palette :border))
-         (accent (plist-get palette :accent))
-         (cells nil))
-    (when head
-      (push (list :width (etaf-ui--sheet-head-width (plist-get state :rows))
-                  :text (unless blank
-                          (pcase head
-                            ('t (number-to-string (1+ row)))
-                            (_ (funcall head row))))
-                  :align 'right
-                  :face (etaf-ui--sheet-face
-                         (if in-row 'head-selected 'head) under palette)
-                  :edge (if (eql (cdr cursor) left) accent border))
-            cells))
-    (dolist (col columns)
-      (let ((kind (cond ((and (eql col (cdr cursor)) (eql row (car cursor))) 'cursor)
-                        ((and in-row (<= left-col col right-col)) 'selected)
-                        (t 'normal))))
-        (push (list :width (aref widths col)
-                    :text (unless blank
-                            (etaf-ui--sheet-cell-text state row col))
-                    :align (let ((align (plist-get state :cell-align)))
-                             (if align (funcall align row col) 'left))
-                    :face (let ((own (and (plist-get state :cell-face)
-                                          (funcall (plist-get state :cell-face)
-                                                   row col))))
-                            (if own
-                                (list own (etaf-ui--sheet-face kind under palette))
-                              (etaf-ui--sheet-face kind under palette)))
-                    :edge (if (or (eql col (cdr cursor))
-                                  (eql (1+ col) (cdr cursor)))
-                              accent border))
-              cells)))
-    (nreverse cells)))
-
-(defun etaf-ui--sheet-line (state row line &optional part)
-  "Return ROW's LINE of STATE as styled text.
-PART `before' or `after' stops at the edited cell, which is a Host of its own."
-  (let ((cells (etaf-ui--sheet-cells state row line))
-        (editing (and (plist-get state :editing)
-                      (etaf-value (plist-get state :editing))))
-        (left (etaf-value (plist-get state :left)))
-        (palette (plist-get state :palette)))
-    (when (and editing (eql (car editing) row))
-      (let* ((head (if (plist-get state :row-head) 1 0))
-             (index (+ head (- (cdr editing) left)))
-             (index (max 0 (min index (1- (length cells))))))
-        (setq cells (pcase part
-                      ('before (cl-subseq cells 0 index))
-                      ('after (cl-subseq cells (1+ index)))
-                      (_ cells)))))
-    (etaf-ui-cell-line cells
-                    :stripe (if (plist-get (etaf-display-capabilities) :graphic)
-                                'px 'glyph)
-                    :border-color (plist-get palette :border)
-                    :rule t
-                    :rule-color (plist-get palette :rule)
-                    :leading-edge (if (and (plist-get state :row-head)
-                                           (eql (cdr (etaf-value
-                                                      (plist-get state :cursor)))
-                                                left))
-                                      (plist-get palette :accent)
-                                    (plist-get palette :border)))))
-
-(defun etaf-ui--sheet-row-text (state row)
-  "Return ROW's whole text in STATE, filling its extra lines with cells."
-  (let ((height (etaf-ui--sheet-height (plist-get state :heights) row))
-        (lines nil))
-    (dotimes (line height)
-      (push (etaf-ui--sheet-line state row line) lines))
-    (mapconcat #'identity (nreverse lines) "\n")))
 
 ;;; Header
 
@@ -291,14 +39,20 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
     name))
 
 (defun etaf-ui--sheet-column-ref (state col)
-  "Return the Host reference of STATE's heading for COL."
-  (let ((self (plist-get state :self)))
-    (intern (format "%s-header-%d" self col))))
+  "Return the uninterned Host reference of STATE's heading for COL."
+  (let ((table (plist-get state :col-refs)))
+    (or (gethash col table)
+        (progn
+          (when (> (hash-table-count table) 512) (clrhash table))
+          (puthash col (make-symbol (format "%s-header-%d"
+                                            (plist-get state :self) col))
+                   table)))))
 
 (defun etaf-ui--sheet-header-children (state)
   "Return STATE's column header as a list of Hosts."
   (let* ((palette (plist-get state :palette))
          (header (plist-get state :header))
+         (row-head (plist-get state :row-head))
          (left (etaf-value (plist-get state :left)))
          (cursor (etaf-value (plist-get state :cursor)))
          (region (etaf-ui--sheet-region state))
@@ -309,43 +63,53 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
          (head-width (etaf-ui--sheet-head-width (plist-get state :rows)))
          (border (plist-get palette :border))
          (accent (plist-get palette :accent))
+         (stripe (if (plist-get (etaf-display-capabilities) :graphic) 'px 'glyph))
          (head-face (etaf-ui--sheet-face 'head t palette))
-         (children (list (etaf-node 'text (list :key 'leading)
-                                    (list (etaf-ui--sheet-stripe border 'px)))
-                         (etaf-node 'text (list :key 'corner)
-                                    (list (concat (propertize
-                                                   (make-string (+ 2 head-width) ?\s)
-                                                   'face head-face)
-                                                  (etaf-ui--sheet-stripe border 'px))))))
+         (children nil)
          (left-col (nth 2 region))
          (right-col (nth 3 region)))
-    (when (null header)
-      (setq children nil))
-    (dolist (col (if header columns nil))
-      (let* ((width (aref widths col))
-             (face (etaf-ui--sheet-face
-                    (if (<= left-col col right-col) 'head-selected 'head)
-                    t palette))
-             (name (pcase header
-                     ('t (etaf-ui--sheet-column-name col))
-                     (_ (funcall header col))))
-             (pad (/ (max 0 (- (1+ width) (length name))) 2))
-             (text (concat " " (make-string pad ?\s) name
-                           (make-string (max 0 (- width pad (length name))) ?\s)
-                           " ")))
-        (push (etaf-node 'box (list :ref (etaf-ui--sheet-column-ref state col)
-                                    :class "etaf-sheet-header-cell"
-                                    :on-drag (lambda (gesture)
-                                               (etaf-ui--sheet-resize-column
-                                                state gesture col))
-                                    :width (list 'ch (+ 2 width)))
-                         (list (etaf-node 'text nil
-                                          (list (propertize text 'face face)))))
-              children)
-        (push (etaf-node 'text nil
-                         (list (etaf-ui--sheet-stripe
-                                (if (eql col (cdr cursor)) accent border) 'px)))
-              children)))
+    (when header
+      (push (etaf-node 'text (list :key 'leading)
+                       (list (etaf-ui--sheet-stripe
+                              (if (and (not row-head) (eql (cdr cursor) left))
+                                  accent border)
+                              stripe)))
+            children)
+      (when row-head
+        (push (etaf-node 'text (list :key 'corner)
+                         (list (concat (propertize
+                                        (make-string (+ 2 head-width) ?\s)
+                                        'face head-face)
+                                       (etaf-ui--sheet-stripe
+                                        (if (eql (cdr cursor) left) accent border)
+                                        stripe))))
+              children))
+      (dolist (col columns)
+        (let* ((width (aref widths col))
+               (face (etaf-ui--sheet-face
+                      (if (<= left-col col right-col) 'head-selected 'head)
+                      t palette))
+               (name (pcase header
+                       ('t (etaf-ui--sheet-column-name col))
+                       (_ (funcall header col))))
+               (pad (/ (max 0 (- (1+ width) (length name))) 2))
+               (text (concat " " (make-string pad ?\s) name
+                             (make-string (max 0 (- width pad (length name))) ?\s)
+                             " ")))
+          (push (etaf-node 'box (list :ref (etaf-ui--sheet-column-ref state col)
+                                      :class "etaf-sheet-header-cell"
+                                      :on-drag (lambda (gesture)
+                                                 (etaf-ui--sheet-resize-column
+                                                  state gesture col))
+                                      :width (list 'ch (+ 2 width)))
+                           (list (etaf-node 'text nil
+                                            (list (propertize text 'face face)))))
+                children)
+          (push (etaf-node 'text nil
+                           (list (etaf-ui--sheet-stripe
+                                  (if (eql col (cdr cursor)) accent border)
+                                  stripe)))
+                children))))
     (nreverse children)))
 
 ;;; Rows
@@ -369,11 +133,24 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
 (defun etaf-ui--sheet-row-children (state row)
   "Return ROW's children in STATE: its text, or text around the edited cell."
   (let ((editing (and (plist-get state :editing)
-                      (etaf-value (plist-get state :editing)))))
+                      (etaf-value (plist-get state :editing))))
+        (row-height (etaf-ui--sheet-height (plist-get state :heights) row)))
     (if (and editing (eql (car editing) row))
-        (list (etaf-view (text (expr (etaf-ui--sheet-line state row 0 'before))))
-              (etaf-ui--sheet-editor state row (cdr editing))
-              (etaf-view (text (expr (etaf-ui--sheet-line state row 0 'after)))))
+        (let ((first-line
+               (list (etaf-view (text (expr (etaf-ui--sheet-line state row 0 'before))))
+                     (etaf-ui--sheet-editor state row (cdr editing))
+                     (etaf-view (text (expr (etaf-ui--sheet-line state row 0 'after)))))))
+          (if (> row-height 1)
+              (list (etaf-node
+                     'column '(:class "etaf-sheet-edit-row"
+                               :width stretch :item-gap (lh 0))
+                     (list (etaf-node 'row '(:class "etaf-sheet-edit-line"
+                                             :height (lh 1) :wrap-mode none
+                                             :overflow hidden)
+                                      first-line)
+                           (etaf-view
+                            (text (expr (etaf-ui--sheet-row-text state row 1)))))))
+            first-line))
       (list (etaf-view (text (expr (etaf-ui--sheet-row-text state row))))))))
 
 ;;; View
@@ -479,7 +256,8 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
 
 (defun etaf-ui--sheet-begin-edit-now (state)
   "Begin editing STATE's cursor cell."
-  (when-let* ((editing (plist-get state :editing))
+  (when-let* (((plist-get state :editable))
+              (editing (plist-get state :editing))
               (cell (etaf-value (plist-get state :cursor))))
     (etaf-set-value editing cell)
     (etaf-text-input-begin (etaf-current-runtime) (plist-get state :editor))))
@@ -502,16 +280,20 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
 ;;; Pointer
 
 (defun etaf-ui--sheet-row-ref (state row)
-  "Return the Host reference of STATE's ROW."
-  (let ((ref (intern (format "%s-row-%d" (plist-get state :self) row))))
-    (put ref 'etaf-sheet-row row)
-    ref))
+  "Return the uninterned Host reference of STATE's ROW."
+  (let ((table (plist-get state :row-refs)))
+    (or (gethash row table)
+        (progn
+          (when (> (hash-table-count table) 2048) (clrhash table))
+          (let ((ref (make-symbol (format "%s-row-%d" (plist-get state :self) row))))
+            (put ref 'etaf-sheet-row row)
+            (puthash row ref table))))))
 
-(defun etaf-ui--sheet-line-at (_state y)
-  "Return the row the sheet paints at Y."
+(defun etaf-ui--sheet-line-at (_state x y)
+  "Return the row the sheet paints at window coordinates X and Y."
   (when-let* ((runtime (etaf-current-runtime))
               (window (get-buffer-window (current-buffer) t))
-              (position (posn-point (posn-at-x-y 1 y window)))
+              (position (posn-point (posn-at-x-y (or x 1) y window)))
               (ref (etaf-host-ref-at
                     runtime position
                     (lambda (reference)
@@ -527,13 +309,16 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
               (widths (etaf-ui--sheet-prop-value (plist-get state :widths)))
               (columns (etaf-ui--sheet-visible-cols
                         state char-width avail (etaf-value (plist-get state :left)))))
-    (let ((relative (- x (etaf-ui--sheet-head-px state char-width)))
-          (used 0)
-          (col nil))
-      (dolist (candidate columns)
-        (when (null col)
-          (cl-incf used (etaf-ui--sheet-cell-px (aref widths candidate) char-width))
-          (when (< relative used) (setq col candidate))))
+    (let* ((geo (etaf-host-ref-geometry runtime (plist-get state :self)))
+           (sheet-x (or (and geo (plist-get geo :x)) 0))
+           (relative (- x sheet-x (etaf-ui--sheet-head-px state char-width)))
+           (used 0)
+           (col nil))
+      (when (>= relative 0)
+        (dolist (candidate columns)
+          (when (null col)
+            (cl-incf used (etaf-ui--sheet-cell-px (aref widths candidate) char-width))
+            (when (< relative used) (setq col candidate)))))
       col)))
 
 (defun etaf-ui--sheet-drag (state gesture)
@@ -550,7 +335,7 @@ cursor by whole cells from wherever the cursor was when the gesture started."
             (row-head (and position (plist-get state :row-head) (< x head-px))))
        (setq etaf-ui--sheet-drag
              (list :mode (if row-head 'row 'select)
-                   :row (and row-head (etaf-ui--sheet-line-at state y))
+                   :row (and row-head (etaf-ui--sheet-line-at state x y))
                    :anchor (etaf-value (plist-get state :cursor))))
        (unless row-head
          (if (null position)
@@ -558,7 +343,7 @@ cursor by whole cells from wherever the cursor was when the gesture started."
              (when-let* ((region (plist-get state :region)))
                (etaf-set-value region (etaf-value (plist-get state :cursor))))
            (when-let* ((col (etaf-ui--sheet-col-at state x))
-                       (row (etaf-ui--sheet-line-at state y)))
+                       (row (etaf-ui--sheet-line-at state x y)))
              (etaf-set-value (plist-get state :cursor) (cons row col))
              (when-let* ((region (plist-get state :region)))
                (etaf-set-value region (cons row col))))))))
@@ -584,9 +369,9 @@ cursor by whole cells from wherever the cursor was when the gesture started."
                                 state (cons (+ (car anchor) lines)
                                             (+ (cdr anchor) columns)))))
            (when-let* ((col (etaf-ui--sheet-col-at state (car position)))
-                       (row (etaf-ui--sheet-line-at state (cdr position))))
+                       (row (etaf-ui--sheet-line-at state (car position) (cdr position))))
              (etaf-set-value (plist-get state :cursor) (cons row col)))))))
-    ('end (setq etaf-ui--sheet-drag nil))))
+    ((or 'end 'cancel) (setq etaf-ui--sheet-drag nil))))
 
 (defun etaf-ui--sheet-resize-column (state gesture &optional own-col)
   "Resize a column of STATE from its heading GESTURE through the caller.
@@ -595,32 +380,48 @@ gesture finds the column under it."
   (let ((resize (plist-get state :resize-column))
         (phase (plist-get gesture :phase))
         (position (plist-get gesture :position)))
-    (when (and resize (memq phase '(start move end)))
+    (when (and resize (memq phase '(start move end cancel)))
       (let* ((char-width (plist-get (etaf-display-metrics) :char-width))
              (col (or own-col
                       (if position
                           (etaf-ui--sheet-col-at state (car position))
                         (plist-get etaf-ui--sheet-drag :col))))
              (widths (etaf-ui--sheet-prop-value (plist-get state :widths))))
-        (when col
-          (if (eq phase 'start)
-              (setq etaf-ui--sheet-drag (list :mode 'column :col col
-                                              :width (aref widths col)))
-            (let* ((start-width (plist-get etaf-ui--sheet-drag :width))
-                   (width (max 2 (+ (or start-width (aref widths col))
-                                    (round (car (plist-get gesture :delta))
-                                           char-width)))))
-              (unless (= width (aref widths col))
-                (funcall resize col width)))))))))
+        (pcase phase
+          ('start
+           (when col
+             (setq etaf-ui--sheet-drag (list :mode 'column :col col
+                                             :width (aref widths col)))))
+          ((or 'move 'end)
+           (when col
+             (let* ((start-width (plist-get etaf-ui--sheet-drag :width))
+                    (width (max 2 (+ (or start-width (aref widths col))
+                                     (round (car (plist-get gesture :delta))
+                                            char-width)))))
+               (unless (= width (aref widths col))
+                 (funcall resize col width))))
+           (when (eq phase 'end)
+             (setq etaf-ui--sheet-drag nil)))
+          ('cancel
+           (let ((start-width (plist-get etaf-ui--sheet-drag :width))
+                 (drag-col (or (plist-get etaf-ui--sheet-drag :col) col)))
+             (setq etaf-ui--sheet-drag nil)
+             (when (and drag-col start-width (/= start-width (aref widths drag-col)))
+               (funcall resize drag-col start-width)))))))))
 
 (defun etaf-ui--sheet-wheel-columns (state)
   "Scroll STATE's columns with the horizontal wheel."
   (let* ((event last-command-event)
-         (delta (ignore-errors (event-line-count event)))
-         (dx (and (consp delta) (car delta)))
+         (delta (and (fboundp 'event-line-count) (consp event)
+                     (event-line-count event)))
+         (dx (cond ((consp delta) (car delta))
+                   ((and (integerp delta) (consp event))
+                    (pcase (event-basic-type event)
+                      ('wheel-left (- (* delta 14)))
+                      ('wheel-right (* delta 14))))))
          (left-ref (plist-get state :left))
          (left (etaf-value left-ref)))
-    (when dx
+    (when (and (numberp dx) (/= dx 0))
       (let* ((steps (max 1 (round (abs dx) 14)))
              (direction (if (eq mouse-wheel-flip-direction t) (- dx) dx))
              (next (if (> direction 0) (+ left steps) (- left steps))))
@@ -679,7 +480,7 @@ gesture finds the column under it."
           (plist-put state :cell-at
                      (lambda (xy)
                        (let ((col (etaf-ui--sheet-col-at state (car xy)))
-                             (row (etaf-ui--sheet-line-at state (cdr xy))))
+                             (row (etaf-ui--sheet-line-at state (car xy) (cdr xy))))
                          (and col row (cons row col))))))
     (setq state
           (plist-put state :scroll
@@ -693,15 +494,30 @@ gesture finds the column under it."
     (setq state
           (plist-put state :follow
                      (lambda (offset)
-                       (let* ((height (plist-get state :height))
+                       (let* ((heights (plist-get state :heights))
+                              (rows (plist-get state :rows))
+                              (height (plist-get state :height))
                               (span (etaf-ui--sheet-span
-                                     (plist-get state :heights)
-                                     (plist-get state :rows) height
-                                     (etaf-value start))))
-                         (when (or (< offset (car span))
-                                   (> (+ offset height) (cdr span)))
-                           (setf (etaf-value start)
-                                 (max 0 (- offset etaf-ui--sheet-overscan))))))))
+                                     heights rows height (etaf-value start)))
+                              (first (car span))
+                              (end (cdr span))
+                              (first-line (etaf-ui--sheet-offset heights first))
+                              (end-line (etaf-ui--sheet-offset heights end)))
+                         (when (or (and (> first 0) (< offset first-line))
+                                   (and (< end rows) (> (+ offset height) end-line)))
+                           (let* ((cand (etaf-ui--sheet-row-at-line
+                                         heights rows
+                                         (max 0 (- offset etaf-ui--sheet-overscan))))
+                                  (cand-span (etaf-ui--sheet-span
+                                              heights rows height cand))
+                                  (cand-end (etaf-ui--sheet-offset
+                                             heights (cdr cand-span))))
+                             (setf (etaf-value start)
+                                   (if (and (< (cdr cand-span) rows)
+                                            (< cand-end (+ offset height)))
+                                       (etaf-ui--sheet-row-at-line
+                                        heights rows offset)
+                                     cand))))))))
     (setq state
           (plist-put state :drag
                      (lambda (gesture) (etaf-ui--sheet-drag state gesture))))
@@ -740,8 +556,8 @@ gesture finds the column under it."
                    "a writable ref or nil" 'etaf-ui-sheet)
   (etaf-check-prop :editing editing (or (null editing) (etaf-ref-p editing))
                    "a writable ref or nil" 'etaf-ui-sheet)
-  (etaf-check-prop :on-commit on-commit (functionp on-commit)
-                   "a function of row, column and text" 'etaf-ui-sheet)
+  (etaf-check-prop :on-commit on-commit (or (null on-commit) (functionp on-commit))
+                   "a function of row, column and text, or nil" 'etaf-ui-sheet)
   (etaf-check-prop :header header
                    (or (null header) (eq header t) (functionp header))
                    "t, a function or nil" 'etaf-ui-sheet)
@@ -787,36 +603,44 @@ The sheet builds one text Host per visible row, so its cost follows the
 viewport rather than the sheet.  It owns no cells, no caller data and no
 formulas: every cell it paints comes from CELL-TEXT, and every change goes
 back through the caller's callbacks."
-  :bindings ((local (etaf-local-ref 'sheet))
+  :bindings ((runtime (etaf-current-runtime))
+             (local (etaf-local-ref 'sheet))
              (self (or ref local))
              (start (etaf-ref 0))
              (left (etaf-ref 0))
              (body (etaf-local-ref 'sheet-body))
              (header-host (etaf-local-ref 'sheet-header))
+             (row-refs (make-hash-table :test 'eql))
+             (col-refs (make-hash-table :test 'eql))
              (editor (if ref (intern (format "%s-editor" ref))
                        (etaf-local-ref 'sheet-editor)))
              (edit-cell (or editing (etaf-ref nil :test #'equal)))
              (revision (or version (etaf-ref 0))))
   :setup
-  (etaf-on-unmounted (lambda () (remhash self etaf-ui--sheet-caches)))
+  (etaf-on-unmounted
+   (lambda ()
+     (remhash (cons runtime self) etaf-ui--sheet-caches)
+     (clrhash row-refs)
+     (clrhash col-refs)))
   :validate
   (etaf-ui--sheet-validate
    rows columns widths height cell-text cell-align cell-face heights
    cursor region editing on-commit header row-head keys colors label)
   :render
   (etaf-ui--sheet-build
-   (list :self self :rows rows :columns columns
+   (list :runtime runtime :self self :rows rows :columns columns
          :widths widths :heights heights :version revision
          :cell-text cell-text :cell-face cell-face :cell-align cell-align
          :cell-edit-text cell-edit-text
          :header header :row-head row-head
          :cursor cursor :region region :editing edit-cell
+         :editable (and (or editing on-commit) t)
          :height height :editor editor :body body :header-host header-host
+         :row-refs row-refs :col-refs col-refs
          :start start :left left
          :colors colors :label (or label "Sheet")
          :keys keys :on-commit on-commit :on-edit-cancel on-edit-cancel
-         :resize-row on-resize-row :resize-column on-resize-column
-         :on-commit on-commit))
+         :resize-row on-resize-row :resize-column on-resize-column))
   :styles
   ((".etaf-sheet-header, .etaf-sheet-row"
     :wrap-mode none :overflow hidden)

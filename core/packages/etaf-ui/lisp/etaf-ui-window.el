@@ -778,14 +778,31 @@ divider so callers can focus or address it."
       (etaf-check-prop :bound bound (or (null bound) (numberp bound))
                        "a pixel count or nil" 'etaf-ui-pane-resizer)))
   :render
-  (let ((width (lambda (gesture)
-                 (let* ((dx (car (plist-get gesture :delta)))
-                        (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
-                   (round (min (or max next) (max (or min next) next))))))
-        (cls (concat "etaf-pane-resizer "
-                     (if line
-                         (if (eq side 'right) "line-right" "line-left")
-                       "no-line"))))
+  (let* ((clamp (lambda (val)
+                  (round (min (or max val) (max (or min val) val)))))
+         (width (lambda (gesture)
+                  (let* ((dx (car (plist-get gesture :delta)))
+                         (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
+                    (funcall clamp next))))
+         (direction
+          (when (or on-change on-end)
+            (lambda (dir)
+              (pcase dir
+                ((or 'left 'right)
+                 (let ((cur (etaf-ui--reactive-value size)))
+                   (when (numberp cur)
+                     (let* ((cell (max 1 (car (etaf-ui--canvas-cell))))
+                            (dx (if (eq dir 'right) cell (- cell)))
+                            (next (funcall clamp
+                                           (+ cur (if (eq side 'right) dx (- dx))))))
+                       (when on-change (funcall on-change next))
+                       (when on-end (funcall on-end next)))))
+                 'handled)
+                (_ 'release)))))
+         (cls (concat "etaf-pane-resizer "
+                      (if line
+                          (if (eq side 'right) "line-right" "line-left")
+                        "no-line"))))
     (etaf-node
      'box
      (append
@@ -795,6 +812,7 @@ divider so callers can focus or address it."
             :aria-orientation 'vertical
             :tab-index (when (or on-change on-end) 0)
             :width (if (> (car (etaf-ui--canvas-cell)) 1) '(px 5) '(px 1))
+            :on-direction direction
             :on-drag
             (lambda (gesture)
               (pcase (plist-get gesture :phase)
