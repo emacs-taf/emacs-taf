@@ -394,6 +394,8 @@ the picture this one asked for."
                       (lambda (&optional _frame) 40))
                      ((symbol-function 'display-graphic-p)
                       (lambda (&optional _frame) t))
+                     ((symbol-function 'image-type)
+                      (lambda (_data &optional type _data-p) (or type 'svg)))
                      ((symbol-function 'image-type-available-p)
                       (lambda (_type) t))
                      ((symbol-function 'create-image)

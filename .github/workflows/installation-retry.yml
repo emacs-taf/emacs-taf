@@ -1,7 +1,7 @@
 name: Retry unacquired installation runners
 on:
   workflow_run:
-    workflows: ["Package installation"]
+    workflows: ["Package installation", "Prebuilt native modules"]
     types: [completed]
 permissions:
   actions: write
@@ -11,7 +11,7 @@ jobs:
     name: Retry unacquired hosted runner jobs
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.run_attempt <= 3
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

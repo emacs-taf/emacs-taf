@@ -225,6 +225,7 @@ A frame image is many character rows tall while a buffer line holds one row,
 so publishing it whole would push every line below the canvas past the
 window edge.  The canvas must occupy exactly the rows it declares, which is
 what lets a caller place chrome under it."
+  (skip-unless (and (fboundp 'font-info) (fboundp 'image-size)))
   (let ((name " *etaf-video-image-rows*")
         (log (etaf-video-tests--log))
         (columns 16)
@@ -1099,11 +1100,11 @@ clock's media position instead of drifting ahead during ffplay cold start."
   "`etaf-video-state' reports `:render-backend' and `etaf-video-gpu-available-p' is safe."
   (should (memq (etaf-video-gpu-available-p) '(nil t)))
   (let* ((name " *etaf-video-backend-state*")
-         (etaf-video-engine 'ffmpeg)
+         (log (etaf-video-tests--log))
          (etaf-video-render-backend 'image)
          (handle nil))
     (unwind-protect
-        (progn
+        (etaf-video-tests--with-fixture log nil
           (setq handle (etaf-video-tests--mount
                         name (list :src nil :mode 'ascii
                                    :columns 16 :rows 6 :autoplay nil)))
@@ -1111,16 +1112,17 @@ clock's media position instead of drifting ahead during ffplay cold start."
             (should (eq 'ffmpeg (plist-get state :engine)))
             (should (eq 'image (plist-get state :render-backend)))
             (should (eq 'ascii (plist-get state :mode)))))
-      (etaf-video-tests--cleanup name))))
+      (etaf-video-tests--cleanup name)
+      (when (file-exists-p log) (delete-file log)))))
 
 (ert-deftest etaf-video-kitty-backend-falls-back-cleanly-in-batch ()
   "Requesting the `kitty' render backend degrades cleanly in batch sessions."
-  (let ((etaf-video-engine 'ffmpeg)
-        (etaf-video-render-backend 'kitty)
+  (let ((etaf-video-render-backend 'kitty)
+        (log (etaf-video-tests--log))
         (name "*etaf-video-test-kitty-fallback*")
         handle)
     (unwind-protect
-        (progn
+        (etaf-video-tests--with-fixture log nil
           (setq handle (etaf-video-tests--mount
                         name (list :src nil :mode 'image
                                    :columns 16 :rows 6 :autoplay nil)))
@@ -1128,7 +1130,8 @@ clock's media position instead of drifting ahead during ffplay cold start."
             (should (eq 'ffmpeg (plist-get state :engine)))
             (should (eq 'image (plist-get state :render-backend)))
             (should (eq 'ascii (plist-get state :mode)))))
-      (etaf-video-tests--cleanup name))))
+      (etaf-video-tests--cleanup name)
+      (when (file-exists-p log) (delete-file log)))))
 
 (ert-deftest etaf-media-tests-probe-and-fit-grid ()
   "`etaf-media-probe', `etaf-media-kind' and `etaf-media-fit-grid' cover all media."

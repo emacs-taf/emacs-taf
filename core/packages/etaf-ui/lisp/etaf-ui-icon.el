@@ -178,7 +178,10 @@ invented from other sets; use the component for fallback lookup."
     (or (gethash key etaf-ui--icon-cache)
         (etaf-ui--icon-cache-put
          key
-         (if-let* ((info (and font (font-info font frame))))
+         (if-let* ((info (and font
+                              (fboundp 'font-info)
+                              (fboundp 'font-face-attributes)
+                              (font-info font frame))))
              (cons info (font-face-attributes font frame))
            etaf-ui--icon-fallback-typography)))))
 
@@ -191,7 +194,10 @@ contract instead of asking `font-info' about a nil font."
 
 (defun etaf-ui--icon-font (spec pixels frame)
   "Open SPEC's exact family at PIXELS on FRAME, without font substitution."
-  (when (display-graphic-p frame)
+  (when (and (display-graphic-p frame)
+             (fboundp 'find-font)
+             (fboundp 'font-spec)
+             (fboundp 'open-font))
     (let* ((family (plist-get spec :family))
            (key (list 'font family pixels frame)))
       (or (gethash key etaf-ui--icon-cache)

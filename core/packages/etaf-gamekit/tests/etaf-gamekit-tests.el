@@ -557,6 +557,7 @@
 
 (ert-deftest etaf-gamekit-frame-canvas-shows-changed-strips ()
   "A published frame shows strip images and replaces only changed rows."
+  (skip-unless (image-type-available-p 'png))
   (let* ((directory (make-temp-file "gamekit-frame-" t))
          (frame (etaf-ref nil))
          (geometry (etaf-ref (list :graphic t :density 1 :device-block 16 :device-line 16
@@ -591,6 +592,7 @@
 
 (ert-deftest etaf-gamekit-frame-canvas-accepts-raw-frames-with-fallback ()
   "A raw frame description degrades cleanly without GPU and switches back to strips."
+  (skip-unless (image-type-available-p 'png))
   (let* ((directory (make-temp-file "gamekit-raw-canvas-" t))
          (frame (etaf-ref nil))
          (geometry (etaf-ref (list :graphic t :density 1 :device-block 16 :device-line 16
@@ -877,6 +879,7 @@
 
 (ert-deftest etaf-gamekit-frame-canvas-switches-gui-and-tty-cleanly ()
   "`etaf-gamekit-frame-canvas' switches cleanly between graphical strips and TTY text."
+  (skip-unless (image-type-available-p 'png))
   (let* ((dir (make-temp-file "gamekit-switch-" t))
          (frame (etaf-ref nil))
          (text (etaf-ref "tty-initial"))

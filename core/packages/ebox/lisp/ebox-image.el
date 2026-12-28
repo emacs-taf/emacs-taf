@@ -616,7 +616,8 @@ Repeat after source or frame/font changes; identical preparations are cached."
                (kitty-term (and kitty-caps (frame-terminal frame)))
                (bg (or (ebox--ctx-image-background) ebox-image--background))
                (key (list identity columns rows adapter metrics inset bg
-                          (and metrics image-types) kitty-term kitty-caps
+                          (and metrics (bound-and-true-p image-types))
+                          kitty-term kitty-caps
                           (copy-tree converters)))
                (cached (ebox-image--cache-take key)))
     (or cached
