@@ -9,6 +9,7 @@
 | `lisp/etaf-doc-markdown-parse.el` | CommonMark / GFM / ETAF Markdown block and inline parser |
 | `lisp/etaf-doc-highlight.el` | Syntax highlighting across major modes and built-in lexers |
 | `lisp/etaf-doc-markdown.el` | Markdown AST to ETAF View block/inline renderer |
+| `lisp/etaf-doc-svg.el` | Pure XML/DOM SVG sanitizer and safe cache-key validator |
 | `lisp/etaf-doc-cache.el` | Bounded LRU disk pruning and async HTTP(S) remote image cache |
 | `lisp/etaf-doc-qrcode.el` | Asynchronous `qrencode` PNG generator and cache attachment |
 | `lisp/etaf-doc-typeset.el` | Shared QuickJS (`etaf-doc-typeset-native`) worker for Mermaid and MathJax SVGs |

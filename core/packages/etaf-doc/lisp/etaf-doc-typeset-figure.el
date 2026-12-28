@@ -24,11 +24,32 @@
 
 (defun etaf-doc-typeset--normalize-external-kind (kind)
   "Normalize external diagram KIND to `dot' or `plantuml', or nil."
-  (let ((sym (if (symbolp kind) kind (intern (downcase (format "%s" kind))))))
-    (pcase sym
-      ((or 'dot 'graphviz) 'dot)
-      ('plantuml 'plantuml)
+  (let ((name (downcase (if (symbolp kind) (symbol-name kind) (format "%s" kind)))))
+    (pcase name
+      ((or "dot" "graphviz") 'dot)
+      ("plantuml" 'plantuml)
       (_ nil))))
+
+(defun etaf-doc-typeset--unsafe-external-source-p (norm source)
+  "Return error message when external diagram SOURCE of NORM has unsafe directives."
+  (let ((case-fold-search t))
+    (pcase norm
+      ('plantuml
+       (cond
+        ((string-match-p
+          "^[ \t]*!\\(?:include\\(?:_many\\|_once\\|url\\|sub\\)?\\|import\\)\\b"
+          source)
+         "plantuml source contains forbidden !include/!import directive")
+        ((string-match-p
+          "%\\(?:load_json\\|getenv\\|file_exists\\|dirpath\\|filename\\)\\b"
+          source)
+         "plantuml source contains forbidden filesystem/env preprocessor call")))
+      ('dot
+       (cond
+        ((string-match-p "\\b\\(?:image\\|shapefile\\)[ \t\r\n]*=" source)
+         "graphviz source contains forbidden image/shapefile attribute")
+        ((string-match-p "<img\\b[^>]*\\bsrc[ \t\r\n]*=" source)
+         "graphviz source contains forbidden HTML <img> src attribute"))))))
 
 (defun etaf-doc-typeset-external-available-p (kind)
   "Return non-nil when external diagram engine KIND is on `exec-path'.
@@ -89,28 +110,37 @@ records a 120s TTL failure and invokes `(ON-ERROR MESSAGE)'.  OPTIONS accepts
                (or (null live-p) (funcall live-p))
                (not (gethash key etaf-doc-typeset--external-running))
                (or force (not (etaf-doc-typeset-failed-p key))))
-      (make-directory dir t)
-      (puthash key t etaf-doc-typeset--external-running)
-      (let* ((colors (etaf-doc-typeset-page-colors palette))
-             (ink (plist-get colors :ink))
-             (page-bg (plist-get colors :page))
-             (tmpdir (make-temp-file "etaf-doc-diag-" t))
-             (src-file (expand-file-name
-                        (if (eq norm 'plantuml) "diagram.puml" "diagram.dot")
-                        tmpdir))
-             (args (if (eq norm 'dot)
-                       (list prog "-Tsvg" src-file)
-                     (list prog "-tsvg" "-o" tmpdir src-file))))
-        (with-temp-file src-file (insert source))
-        (etaf-process-run
-         args
-         :name (format "etaf-doc-%s" norm)
-         :timeout (or (plist-get options :timeout) 20)
-         :callback
-         (lambda (res)
-           (remhash key etaf-doc-typeset--external-running)
-           (etaf-doc-typeset--finish-external
-            key norm dir tmpdir ink page-bg live-p on-done on-error res)))))))
+      (if-let* ((reason (etaf-doc-typeset--unsafe-external-source-p norm source)))
+          (progn
+            (etaf-doc-typeset-record-failure key reason)
+            (when (functionp on-error) (funcall on-error reason))
+            nil)
+        (make-directory dir t)
+        (puthash key t etaf-doc-typeset--external-running)
+        (let* ((colors (etaf-doc-typeset-page-colors palette))
+               (ink (plist-get colors :ink))
+               (page-bg (plist-get colors :page))
+               (tmpdir (make-temp-file "etaf-doc-diag-" t))
+               (src-file (expand-file-name
+                          (if (eq norm 'plantuml) "diagram.puml" "diagram.dot")
+                          tmpdir))
+               (args (if (eq norm 'dot)
+                         (list prog "-Tsvg" src-file)
+                       (list prog "-DPLANTUML_SECURITY_PROFILE=SANDBOX"
+                             "-tsvg" "-o" tmpdir src-file)))
+               (env-vars (when (eq norm 'plantuml)
+                           '("PLANTUML_SECURITY_PROFILE=SANDBOX"))))
+          (with-temp-file src-file (insert source))
+          (etaf-process-run
+           args
+           :name (format "etaf-doc-%s" norm)
+           :timeout (or (plist-get options :timeout) 20)
+           :environment env-vars
+           :callback
+           (lambda (res)
+             (remhash key etaf-doc-typeset--external-running)
+             (etaf-doc-typeset--finish-external
+              key norm dir tmpdir ink page-bg live-p on-done on-error res))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Unified cached formula / diagram figure View
@@ -121,7 +151,8 @@ records a 120s TTL failure and invokes `(ON-ERROR MESSAGE)'.  OPTIONS accepts
 OPTIONS accepts `:width', `:viewport-width', `:scale', `:pixels', `:max-rows',
 `:cell-metrics', `:palette', `:eq-number', `:caption', `:on-activate' and
 `:help-echo'."
-  (let* ((sym (if (symbolp kind) kind (intern (downcase (format "%s" kind)))))
+  (let* ((kind-name (downcase (if (symbolp kind) (symbol-name kind) (format "%s" kind))))
+         (sym (or (intern-soft kind-name) kind-name))
          (measure (max 24 (or (plist-get options :width) 88)))
          (vp (or (plist-get options :viewport-width) measure))
          (max-w (if (eq sym 'math) measure (max measure (min 148 (- vp 4)))))

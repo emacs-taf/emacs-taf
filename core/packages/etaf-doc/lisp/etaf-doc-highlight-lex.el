@@ -207,13 +207,22 @@
   "Built-in zero-dependency lightweight lexer specs for fallback highlighting.")
 
 (defun etaf-doc-highlight--push-run (runs slice props)
-  "Prepend SLICE with PROPS onto reversed RUNS, coalescing equal PROPS."
-  (if (and runs (equal (plist-get (car runs) :props) props))
+  "Prepend SLICE with PROPS onto reversed chunk-list RUNS in O(1)."
+  (if (and runs (equal (caar runs) props))
       (progn
-        (setcar runs (list :text (concat (plist-get (car runs) :text) slice)
-                           :props props))
+        (push slice (cdar runs))
         runs)
-    (cons (list :text slice :props props) runs)))
+    (cons (cons props (list slice)) runs)))
+
+(defun etaf-doc-highlight--finish-runs (runs)
+  "Finalize reversed chunk-list RUNS into `(:text STRING :props PLIST)' list."
+  (mapcar (lambda (entry)
+            (let ((slices (cdr entry)))
+              (list :text (if (cdr slices)
+                              (apply #'concat (nreverse slices))
+                            (car slices))
+                    :props (car entry))))
+          (nreverse runs)))
 
 (defun etaf-doc-highlight--scan-quoted (text i len quote)
   "Return end index after a QUOTE-delimited string starting at I in TEXT."
@@ -407,7 +416,7 @@
                     runs (substring text i next)
                     (when role (list :role role))))
         (setq i next)))
-    (nreverse runs)))
+    (etaf-doc-highlight--finish-runs runs)))
 
 (defconst etaf-doc-highlight--shell-langs
   '("sh" "bash" "zsh" "shell" "console" "shell-session")
@@ -486,7 +495,7 @@ of all `:text' remains identical."
                            out (substring txt i next)
                            (when role (list :role role))))
                 (setq i next at-bol next-bol expect-cmd next-cmd)))))))
-    (nreverse out)))
+    (etaf-doc-highlight--finish-runs out)))
 
 (provide 'etaf-doc-highlight-lex)
 ;;; etaf-doc-highlight-lex.el ends here

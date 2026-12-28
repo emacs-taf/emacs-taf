@@ -78,6 +78,26 @@ def download(url: str, dest: Path, expected_sha256: str | None = None) -> Path:
     return dest
 
 
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_extractall(tf: tarfile.TarFile, dest: Path) -> None:
+    """Extract tar archive safely, using Python 3.12+ data filter when available."""
+    if hasattr(tarfile, "data_filter"):
+        tf.extractall(dest, filter="data")
+        return
+    dest_resolved = dest.resolve()
+    members = tf.getmembers()
+    for member in members:
+        if member.isdev() or member.issym() or member.islnk():
+            raise RuntimeError(f"Refusing unsafe tar member: {member.name}")
+        target = (dest_resolved / member.name).resolve()
+        if dest_resolved != target and dest_resolved not in target.parents:
+            raise RuntimeError(f"Refusing tar path traversal member: {member.name}")
+    tf.extractall(dest, members=members)
+
+
 def validate_lock(lock: dict) -> list[str]:
     errors = []
     if lock.get("schema") != 1:
@@ -85,6 +105,12 @@ def validate_lock(lock: dict) -> list[str]:
     deps = lock.get("dependencies")
     if not isinstance(deps, dict):
         return errors + ["vendor-lock.json: missing dependencies object"]
+    cache = cache_dir()
+    archive_names = {
+        "pele": lambda e: f"pele-{e['version']}.tgz",
+        "quickjs": lambda e: f"quickjs-{e['version']}.tar.gz",
+        "mathjax": lambda e: f"mathjax-full-{e['version']}.tgz",
+    }
     for name in ("pele", "quickjs", "mathjax"):
         entry = deps.get(name)
         if not isinstance(entry, dict):
@@ -94,6 +120,15 @@ def validate_lock(lock: dict) -> list[str]:
             errors.append(f"vendor-lock.json: {name}: url must use HTTPS")
         if not entry.get("version"):
             errors.append(f"vendor-lock.json: {name}: missing version")
+        expected_arch = entry.get("archive_sha256")
+        if expected_arch and entry.get("version"):
+            cached_arch = cache / archive_names[name](entry)
+            if cached_arch.is_file():
+                actual_arch = sha256_file(cached_arch)
+                if actual_arch != expected_arch:
+                    errors.append(
+                        f"{cached_arch}: SHA-256 mismatch (got {actual_arch}, expected {expected_arch})"
+                    )
         for out_rel, expected in (entry.get("outputs_sha256") or {}).items():
             out_path = ROOT / out_rel
             if out_path.is_file():
@@ -104,9 +139,12 @@ def validate_lock(lock: dict) -> list[str]:
 
 
 def materialize_pele(entry: dict, cache: Path) -> None:
-    target = ROOT / "vendor/pele/pele.global.js"
-    expected = entry["outputs_sha256"]["vendor/pele/pele.global.js"]
-    if target.is_file() and sha256_file(target) == expected:
+    outputs = entry.get("outputs_sha256") or {}
+    extract_paths = [ROOT / rel for rel in entry["extract"].values()]
+    if (all(p.is_file() for p in extract_paths)
+            and outputs
+            and all((ROOT / rel).is_file() and sha256_file(ROOT / rel) == expected
+                    for rel, expected in outputs.items())):
         return
     archive = download(entry["url"], cache / f"pele-{entry['version']}.tgz",
                        entry.get("archive_sha256"))
@@ -118,15 +156,14 @@ def materialize_pele(entry: dict, cache: Path) -> None:
             if member is None:
                 raise RuntimeError(f"Missing {member_name} in {archive}")
             dest.write_bytes(member.read())
-    actual = sha256_file(target)
-    if actual != expected:
-        raise RuntimeError(f"pele.global.js SHA-256 mismatch: {actual} != {expected}")
+    for out_rel, expected in outputs.items():
+        actual = sha256_file(ROOT / out_rel)
+        if actual != expected:
+            raise RuntimeError(f"{out_rel} SHA-256 mismatch: {actual} != {expected}")
 
 
 def materialize_quickjs(entry: dict, cache: Path) -> None:
     dest_dir = ROOT / entry["dest_dir"]
-    if all((dest_dir / name).is_file() for name in entry["files"]):
-        return
     archive = download(entry["url"], cache / f"quickjs-{entry['version']}.tar.gz",
                        entry.get("archive_sha256"))
     prefix = entry["strip_prefix"]
@@ -136,13 +173,16 @@ def materialize_quickjs(entry: dict, cache: Path) -> None:
             member = tf.extractfile(prefix + fname)
             if member is None:
                 raise RuntimeError(f"Missing {prefix + fname} in {archive}")
-            (dest_dir / fname).write_bytes(member.read())
+            data = member.read()
+            out_path = dest_dir / fname
+            if not out_path.is_file() or sha256_file(out_path) != sha256_bytes(data):
+                out_path.write_bytes(data)
 
 
 def materialize_mathjax(entry: dict, cache: Path) -> None:
     target = ROOT / "vendor/mathjax/mathjax-tex-svg.global.js"
     expected = (entry.get("outputs_sha256") or {}).get("vendor/mathjax/mathjax-tex-svg.global.js")
-    if target.is_file() and (not expected or sha256_file(target) == expected):
+    if target.is_file() and expected and sha256_file(target) == expected:
         return
     archive = download(entry["url"], cache / f"mathjax-full-{entry['version']}.tgz",
                        entry.get("archive_sha256"))
@@ -154,7 +194,7 @@ def materialize_mathjax(entry: dict, cache: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="etaf-mathjax-") as tmp:
         work = Path(tmp)
         with tarfile.open(archive, "r:gz") as tf:
-            tf.extractall(work)
+            safe_extractall(tf, work)
         pkg_dir = work / "package"
         entry_file = pkg_dir / "_etaf_entry.mjs"
         entry_file.write_text(MATHJAX_ENTRY, encoding="utf-8")

@@ -16,6 +16,7 @@
 (require 'json)
 (require 'etaf)
 (require 'etaf-doc-theme)
+(require 'etaf-doc-svg)
 (require 'etaf-doc-cache)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
@@ -41,6 +42,9 @@
 
 (defconst etaf-doc-typeset--failed-ttl 120
   "Default seconds before a failed typeset cache key expires for retry.")
+
+(defconst etaf-doc-typeset--max-failed 512
+  "Maximum entries retained in `etaf-doc-typeset--failed'.")
 
 (defconst etaf-doc-typeset--fonts
   '("LXGW WenKai" "LXGW WenKai Mono" "PingFang SC" "Hiragino Sans GB"
@@ -95,11 +99,29 @@ Automatically evicts expired entries and returns nil when KEY may retry."
         (remhash key etaf-doc-typeset--failed)
         nil))))
 
+(defun etaf-doc-typeset--prune-failed (now)
+  "Evict expired or excess entries from `etaf-doc-typeset--failed' at NOW."
+  (when (>= (hash-table-count etaf-doc-typeset--failed)
+            etaf-doc-typeset--max-failed)
+    (let ((expired nil))
+      (maphash (lambda (k v)
+                 (when (or (not (consp v))
+                           (>= (- now (car v)) etaf-doc-typeset--failed-ttl))
+                   (push k expired)))
+               etaf-doc-typeset--failed)
+      (dolist (k expired)
+        (remhash k etaf-doc-typeset--failed)))
+    (when (>= (hash-table-count etaf-doc-typeset--failed)
+              etaf-doc-typeset--max-failed)
+      (clrhash etaf-doc-typeset--failed))))
+
 (defun etaf-doc-typeset-record-failure (key &optional message)
   "Record failure MESSAGE for typeset cache KEY with current timestamp."
   (when key
-    (let ((msg (or message "typeset renderer failed")))
-      (puthash key (cons (float-time) msg) etaf-doc-typeset--failed)
+    (let ((now (float-time))
+          (msg (or message "typeset renderer failed")))
+      (etaf-doc-typeset--prune-failed now)
+      (puthash key (cons now msg) etaf-doc-typeset--failed)
       msg)))
 
 (defun etaf-doc-typeset-clear-failed (&optional key)
@@ -157,9 +179,9 @@ Automatically evicts expired entries and returns nil when KEY may retry."
     (setq etaf-doc-typeset--timer nil)))
 
 (defun etaf-doc-typeset--sync-timer ()
-  "Run the drain timer only while active in-flight jobs exist."
-  (if (and (> etaf-doc-typeset--in-flight 0)
-           (> (hash-table-count etaf-doc-typeset--requests) 0))
+  "Run the drain timer while submitted or active native jobs exist."
+  (if (or (> (hash-table-count etaf-doc-typeset--submitted) 0)
+          (> (hash-table-count etaf-doc-typeset--requests) 0))
       (unless (timerp etaf-doc-typeset--timer)
         (setq etaf-doc-typeset--timer
               (run-at-time 0.02 0.04 #'etaf-doc-typeset--drain)))
@@ -188,39 +210,9 @@ Automatically evicts expired entries and returns nil when KEY may retry."
     (dolist (id stale)
       (etaf-doc-typeset--cancel-id id))))
 
-(defun etaf-doc-typeset--strip-tag-blocks (svg tag)
-  "Remove all `<TAG ...>...</TAG>' and self-closing `<TAG .../>' from SVG."
-  (with-temp-buffer
-    (insert svg)
-    (let ((case-fold-search t)
-          (open-re (format "<%s\\b[^>]*>" tag))
-          (close-str (format "</%s>" tag)))
-      (goto-char (point-min))
-      (while (re-search-forward open-re nil t)
-        (let ((beg (match-beginning 0))
-              (end (match-end 0))
-              (self-closing (string-suffix-p "/>" (match-string 0))))
-          (if self-closing
-              (delete-region beg end)
-            (if (search-forward close-str nil t)
-                (delete-region beg (point))
-              (delete-region beg (point-max))))
-          (goto-char beg))))
-    (buffer-string)))
-
 (defun etaf-doc-typeset--sanitize-svg (svg)
   "Strip active elements, event handlers, and unsafe URI links from SVG."
-  (let ((case-fold-search t)
-        (out (etaf-doc-typeset--strip-tag-blocks
-              (etaf-doc-typeset--strip-tag-blocks svg "script")
-              "foreignObject")))
-    (setq out (replace-regexp-in-string
-               "[ \t\r\n]+on[a-z]+[ \t\r\n]*=[ \t\r\n]*\\(?:\"[^\"]*\"\\|'[^']*'\\)"
-               "" out t t))
-    (setq out (replace-regexp-in-string
-               "[ \t\r\n]+\\(?:xlink:\\)?href[ \t\r\n]*=[ \t\r\n]*\\(?:\"[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^\"]*\"\\|'[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^']*'\\)"
-               "" out t t))
-    out))
+  (etaf-doc-svg--sanitize svg))
 
 (defun etaf-doc-typeset-sanitize-svg (svg)
   "Return sanitized UTF-8 SVG text with active elements and unsafe links stripped."
@@ -250,12 +242,17 @@ Automatically evicts expired entries and returns nil when KEY may retry."
 
 (defun etaf-doc-typeset--write-svg (cache-dir key svg)
   "Write UTF-8 SVG text atomically into CACHE-DIR/KEY.svg and return that path."
-  (let ((dir (or cache-dir (etaf-doc-cache-directory 'typeset))))
+  (etaf-doc-svg--validate-key key)
+  (let ((dir (file-name-as-directory
+              (expand-file-name
+               (or cache-dir (etaf-doc-cache-directory 'typeset))))))
     (make-directory dir t)
     (let* ((target (expand-file-name (concat key ".svg") dir))
            (tmp (make-temp-file (expand-file-name ".typeset-" dir) nil ".svg"))
            (coding-system-for-write 'utf-8-unix)
            (safe-svg (etaf-doc-typeset--sanitize-svg svg)))
+      (unless (file-in-directory-p target dir)
+        (error "Typeset SVG path escapes cache directory: %S" key))
       (unwind-protect
           (progn
             (with-temp-file tmp (insert safe-svg))
@@ -382,9 +379,16 @@ Automatically evicts expired entries and returns nil when KEY may retry."
                      :buffer nil
                      :noquery t
                      :coding 'no-conversion
-                     :filter (lambda (_p _text) (etaf-doc-typeset--drain)))))
-          (setq etaf-doc-typeset--channel proc)
-          (etaf-doc--native-channel proc)))
+                     :filter (lambda (_p _text) (etaf-doc-typeset--drain))))
+              (attached nil))
+          (unwind-protect
+              (progn
+                (etaf-doc--native-channel proc)
+                (setq etaf-doc-typeset--channel proc
+                      attached t))
+            (unless attached
+              (when (process-live-p proc)
+                (delete-process proc))))))
       t)))
 
 (defun etaf-doc-typeset--shutdown ()
@@ -440,8 +444,10 @@ called with each request plist, or `all'.  Return cancelled count."
       (dolist (id ids)
         (when (etaf-doc-typeset--cancel-id id)
           (cl-incf cancelled)))
-      (etaf-doc-typeset--dispatch)
-      (etaf-doc-typeset--sync-timer)
+      (if (> cancelled 0)
+          (etaf-doc-typeset--drain)
+        (etaf-doc-typeset--dispatch)
+        (etaf-doc-typeset--sync-timer))
       cancelled)))
 
 (defun etaf-doc-typeset-request (key kind source options-json cache-dir on-done

@@ -840,6 +840,7 @@
 (require 'etaf-doc-markdown-code)
 (require 'etaf-doc-markdown-table)
 (require 'etaf-doc-markdown)
+(require 'etaf-doc-svg)
 (require 'etaf-doc-cache)
 (require 'etaf-doc-qrcode)
 (require 'etaf-doc-typeset)

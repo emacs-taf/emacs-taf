@@ -24,6 +24,15 @@
 (defvar etaf-doc-markdown--abbreviations nil
   "Abbreviation definitions of the document being parsed.")
 
+(defvar etaf-doc-markdown--abbr-index nil
+  "First-character hash index over `etaf-doc-markdown--abbreviations'.")
+
+(defvar etaf-doc-markdown--bracket-pairs nil
+  "Hash table mapping matched `[' indices to closing `]' in current inline.")
+
+(defvar etaf-doc-markdown--last-rbracket nil
+  "Index of last `]' in current inline text, or -1 when absent.")
+
 (defvar etaf-doc-markdown--annotations nil
   "Annotation definitions of the document being parsed.")
 
@@ -574,6 +583,55 @@ becomes `√(x)', and `^{}' and `_{}' become Unicode script characters."
     (setq text (string-replace "\0L" "{" text))
     (setq text (string-replace "\0R" "}" text))
     (string-trim (replace-regexp-in-string "[ \t]+" " " text))))
+
+(defun etaf-doc-markdown--index-brackets (text)
+  "Return `(PAIRS . LAST-RBRACKET)' for `['/`]' positions in TEXT in O(N)."
+  (if (not (string-search "[" text))
+      (cons nil -1)
+    (let ((stack nil)
+          (pairs (make-hash-table :test #'eql))
+          (last-rb -1)
+          (i 0)
+          (end (length text)))
+      (while (< i end)
+        (let ((ch (aref text i)))
+          (cond
+           ((eq ch ?\\) (setq i (1+ i)))
+           ((eq ch ?\[) (push i stack))
+           ((eq ch ?\])
+            (setq last-rb i)
+            (when stack
+              (puthash (pop stack) i pairs)))))
+        (setq i (1+ i)))
+      (cons pairs last-rb))))
+
+(defun etaf-doc-markdown--build-abbr-index (table)
+  "Build first-char hash index of `(WORD . TITLE)' sorted longest-first."
+  (let ((idx (make-hash-table :test #'eql)))
+    (maphash (lambda (word title)
+               (when (> (length word) 0)
+                 (let ((ch (aref word 0)))
+                   (puthash ch (cons (cons word title) (gethash ch idx)) idx))))
+             table)
+    (maphash (lambda (ch items)
+               (puthash ch
+                        (sort items (lambda (a b)
+                                      (> (length (car a)) (length (car b)))))
+                        idx))
+             idx)
+    idx))
+
+(defconst etaf-doc-markdown--bare-url-prefixes
+  '("https://" "http://" "www.")
+  "Prefixes that begin a GFM bare URL, longest first per length.")
+
+(defun etaf-doc-markdown--bare-url-prefix-p (text position end)
+  "Return non-nil when a bare URL prefix starts at POSITION in TEXT."
+  (cl-some (lambda (prefix)
+             (let ((finish (+ position (length prefix))))
+               (and (<= finish end)
+                    (eq t (compare-strings prefix nil nil text position finish)))))
+           etaf-doc-markdown--bare-url-prefixes))
 
 (provide 'etaf-doc-markdown-syntax)
 ;;; etaf-doc-markdown-syntax.el ends here

@@ -175,6 +175,7 @@ static struct {
     bool exit_cond_monotonic;
 #endif
     atomic_bool stopping;
+    atomic_bool abandoned;
     job *head;
     job *tail;
     job *active;
@@ -320,7 +321,7 @@ typedef struct {
     bool ready;
 } text_engine;
 
-static atomic_bool pango_dlopen_active = false;
+static atomic_int pango_dlopen_state = 0;
 
 static void close_pango_dlopen(text_engine *text) {
     if (text->layout && text->g_object_unref) text->g_object_unref(text->layout);
@@ -346,12 +347,17 @@ static bool init_pango_dlopen(text_engine *text) {
     text->lib_gobject = dlopen("libgobject-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
     if (!text->lib_pangocairo || !text->lib_pango || !text->lib_cairo || !text->lib_gobject) {
         close_pango_dlopen(text);
+        atomic_store(&pango_dlopen_state, -1);
         return false;
     }
-#define LOAD_SYM(handle, field, sym)                                      \
-    do {                                                                  \
-        *(void **)(&text->field) = dlsym(handle, sym);                    \
-        if (!text->field) { close_pango_dlopen(text); return false; }     \
+#define LOAD_SYM(handle, field, sym)                                                  \
+    do {                                                                              \
+        *(void **)(&text->field) = dlsym(handle, sym);                                \
+        if (!text->field) {                                                           \
+            close_pango_dlopen(text);                                                 \
+            atomic_store(&pango_dlopen_state, -1);                                    \
+            return false;                                                             \
+        }                                                                             \
     } while (0)
     LOAD_SYM(text->lib_pangocairo, pango_cairo_font_map_new, "pango_cairo_font_map_new");
     LOAD_SYM(text->lib_pangocairo, pango_cairo_context_set_resolution, "pango_cairo_context_set_resolution");
@@ -377,6 +383,7 @@ static bool init_pango_dlopen(text_engine *text) {
     text->fonts = text->pango_cairo_font_map_new();
     if (!text->fonts) {
         close_pango_dlopen(text);
+        atomic_store(&pango_dlopen_state, -1);
         return false;
     }
     /* Optional fontconfig fallback when system fonts.conf is missing. */
@@ -424,6 +431,7 @@ static bool init_pango_dlopen(text_engine *text) {
     text->context = text->pango_font_map_create_context(text->fonts);
     if (!text->context) {
         close_pango_dlopen(text);
+        atomic_store(&pango_dlopen_state, -1);
         return false;
     }
     text->pango_cairo_context_set_resolution(text->context, 96.0);
@@ -437,10 +445,11 @@ static bool init_pango_dlopen(text_engine *text) {
     text->layout = text->pango_layout_new(text->context);
     if (!text->layout) {
         close_pango_dlopen(text);
+        atomic_store(&pango_dlopen_state, -1);
         return false;
     }
     text->ready = true;
-    atomic_store(&pango_dlopen_active, true);
+    atomic_store(&pango_dlopen_state, 1);
     return true;
 }
 #endif
@@ -646,6 +655,32 @@ static void win32_find_face(HDC hdc, const char *family, wchar_t out[LF_FACESIZE
 #endif
 
 #if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_PANGO_DLOPEN) || defined(ETAF_DOC_USE_CORETEXT) || defined(ETAF_DOC_USE_WIN32_GDI)
+static double estimate_text_width(const char *label, size_t length, double size, int32_t style) {
+    double units = 0.0;
+    size_t i = 0;
+    while (i < length) {
+        unsigned char c = (unsigned char)label[i];
+        if (c < 0x80) {
+            units += (style & 4) ? 0.6 : 0.58;
+            i += 1;
+        } else if ((c & 0xE0) == 0xC0 && i + 1 < length) {
+            units += 0.65;
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < length) {
+            units += 1.0;
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < length) {
+            units += 1.0;
+            i += 4;
+        } else {
+            units += 0.6;
+            i += 1;
+        }
+    }
+    if (style & 1) units *= 1.05;
+    return units * size;
+}
+
 static JSValue measure_text(JSContext *context, JSValueConst this_value,
                             int argc, JSValueConst *args) {
     (void)this_value;
@@ -668,9 +703,12 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
         JS_FreeCString(context, label);
         return JS_EXCEPTION;
     }
+    double width = -1.0;
+    if (length == 0) {
+        width = 0.0;
+    } else {
 #ifdef ETAF_DOC_USE_PANGO_DLOPEN
     text_engine *text = JS_GetContextOpaque(context);
-    double width = -1.0;
     if (text && text->layout && length <= (size_t)INT_MAX) {
         void *font = text->pango_font_description_new();
         if (font) {
@@ -690,7 +728,6 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     }
 #elif defined(ETAF_DOC_USE_PANGO)
     text_engine *text = JS_GetContextOpaque(context);
-    double width = -1.0;
     if (text && text->layout && length <= (size_t)INT_MAX) {
         PangoFontDescription *font = pango_font_description_new();
         if (font) {
@@ -708,10 +745,7 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     }
 #elif defined(ETAF_DOC_USE_WIN32_GDI)
     text_engine *text = JS_GetContextOpaque(context);
-    double width = -1.0;
-    if (length == 0) {
-        width = 0.0;
-    } else if (text && text->hdc && length <= (size_t)INT_MAX) {
+    if (text && text->hdc && length <= (size_t)INT_MAX) {
         int scale = (size <= 512.0) ? 16 : 1;
         LOGFONTW lf;
         memset(&lf, 0, sizeof(lf));
@@ -748,8 +782,7 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
 #else
     CFStringRef string = CFStringCreateWithBytes(
         NULL, (const UInt8 *)label, (CFIndex)length, kCFStringEncodingUTF8, false);
-    CTFontRef font = find_font(family, size, style);
-    double width = -1;
+    CTFontRef font = string ? find_font(family, size, style) : NULL;
     if (string && font) {
         const void *key = kCTFontAttributeName;
         const void *value = font;
@@ -772,11 +805,13 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     if (font) CFRelease(font);
     if (string) CFRelease(string);
 #endif
+    }
+    if (width < 0.0) {
+        width = estimate_text_width(label, length, size, style);
+    }
     JS_FreeCString(context, family);
     JS_FreeCString(context, label);
-    return width < 0
-        ? JS_ThrowInternalError(context, "Could not measure label")
-        : JS_NewFloat64(context, width);
+    return JS_NewFloat64(context, width);
 }
 #endif
 
@@ -789,6 +824,11 @@ static void free_job(job *item) {
 }
 
 static void complete(job *item, char *json) {
+    if (atomic_load_explicit(&engine.abandoned, memory_order_acquire)) {
+        free(json);
+        free_job(item);
+        return;
+    }
     result *output = item->output;
     item->output = NULL;
     output->id = item->id;
@@ -799,12 +839,76 @@ static void complete(job *item, char *json) {
     if (engine.done_tail) engine.done_tail->next = output;
     else engine.done_head = output;
     engine.done_tail = output;
-    if (engine.notify_fd >= 0 && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
-        ptrdiff_t written = (ptrdiff_t)etaf_write_fd(engine.notify_fd, ".", 1);
+    int notify_fd = atomic_load_explicit(&engine.stopping, memory_order_acquire)
+        ? -1
+        : engine.notify_fd;
+    etaf_mutex_unlock(&engine.mutex);
+    if (notify_fd >= 0) {
+        ptrdiff_t written = (ptrdiff_t)etaf_write_fd(notify_fd, ".", 1);
         (void)written;
     }
-    etaf_mutex_unlock(&engine.mutex);
     free_job(item);
+}
+
+static JSContext *init_js_context(JSRuntime *runtime, void *text_opaque,
+                                  JSValue *render_out, char **error_out) {
+    *render_out = JS_UNDEFINED;
+    *error_out = NULL;
+    if (!runtime) {
+        *error_out = strdup("Could not create the JavaScript runtime");
+        return NULL;
+    }
+    engine.timed_out = false;
+    engine.deadline = milliseconds() + 15000;
+    JSContext *context = JS_NewContext(runtime);
+    if (!context) {
+        *error_out = strdup("Could not create the JavaScript runtime");
+        return NULL;
+    }
+#if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_PANGO_DLOPEN) || defined(ETAF_DOC_USE_WIN32_GDI)
+    if (text_opaque) {
+        JS_SetContextOpaque(context, text_opaque);
+        JSValue global = JS_GetGlobalObject(context);
+        JS_SetPropertyStr(
+            context, global, "__etafDocMeasureText",
+            JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
+        JS_FreeValue(context, global);
+    }
+#elif defined(ETAF_DOC_USE_CORETEXT)
+    (void)text_opaque;
+    {
+        JSValue global = JS_GetGlobalObject(context);
+        JS_SetPropertyStr(
+            context, global, "__etafDocMeasureText",
+            JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
+        JS_FreeValue(context, global);
+    }
+#else
+    (void)text_opaque;
+#endif
+    if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+        JSValue value = JS_Eval(
+            context, (const char *)etaf_doc_pele_bundle, etaf_doc_pele_bundle_len,
+            "pele.global.js", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(value)) *error_out = exception_message(context);
+        JS_FreeValue(context, value);
+    }
+    if (!*error_out && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+        JSValue value = JS_Eval(
+            context, (const char *)etaf_doc_bridge_bundle, etaf_doc_bridge_bundle_len,
+            "bridge.js", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(value)) *error_out = exception_message(context);
+        JS_FreeValue(context, value);
+    }
+    if (!*error_out && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+        JSValue global = JS_GetGlobalObject(context);
+        *render_out = JS_GetPropertyStr(context, global, "__etafDocRender");
+        JS_FreeValue(context, global);
+        if (!JS_IsFunction(context, *render_out)) {
+            *error_out = strdup("etaf-doc render entry point is missing");
+        }
+    }
+    return context;
 }
 
 static void run_worker(void) {
@@ -820,30 +924,18 @@ static void run_worker(void) {
 #if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_PANGO_DLOPEN) || defined(ETAF_DOC_USE_WIN32_GDI)
     text_engine text = {0};
 #endif
+    void *text_opaque = NULL;
     JSValue render = JS_UNDEFINED;
     char *initialization_error = NULL;
     bool mathjax_loaded = false;
     char *mathjax_error = NULL;
 
-    engine.deadline = milliseconds() + 15000;
     if (runtime) {
         JS_SetMemoryLimit(runtime, MEMORY_LIMIT);
         JS_SetMaxStackSize(runtime, 4u * 1024u * 1024u);
         JS_SetInterruptHandler(runtime, interrupted, NULL);
-        context = JS_NewContext(runtime);
-    }
-    if (!context) {
-        initialization_error = strdup("Could not create the JavaScript runtime");
-    } else {
 #ifdef ETAF_DOC_USE_PANGO_DLOPEN
-        if (init_pango_dlopen(&text)) {
-            JS_SetContextOpaque(context, &text);
-            JSValue global = JS_GetGlobalObject(context);
-            JS_SetPropertyStr(
-                context, global, "__etafDocMeasureText",
-                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
-            JS_FreeValue(context, global);
-        }
+        if (init_pango_dlopen(&text)) text_opaque = &text;
 #elif defined(ETAF_DOC_USE_PANGO)
         text.fonts = pango_cairo_font_map_new();
         if (text.fonts) {
@@ -863,57 +955,16 @@ static void run_worker(void) {
             pango_context_set_round_glyph_positions(text.context, false);
             text.layout = pango_layout_new(text.context);
         }
-        if (text.layout) {
-            JS_SetContextOpaque(context, &text);
-            JSValue global = JS_GetGlobalObject(context);
-            JS_SetPropertyStr(
-                context, global, "__etafDocMeasureText",
-                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
-            JS_FreeValue(context, global);
-        }
+        if (text.layout) text_opaque = &text;
 #elif defined(ETAF_DOC_USE_WIN32_GDI)
         text.hdc = CreateCompatibleDC(NULL);
-        if (text.hdc) {
-            JS_SetContextOpaque(context, &text);
-            JSValue global = JS_GetGlobalObject(context);
-            JS_SetPropertyStr(
-                context, global, "__etafDocMeasureText",
-                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
-            JS_FreeValue(context, global);
-        }
-#elif defined(ETAF_DOC_USE_CORETEXT)
-        JSValue global = JS_GetGlobalObject(context);
-        JS_SetPropertyStr(
-            context, global, "__etafDocMeasureText",
-            JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
-        JS_FreeValue(context, global);
+        if (text.hdc) text_opaque = &text;
 #endif
-        if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
-            JSValue value = JS_Eval(
-                context, (const char *)etaf_doc_pele_bundle, etaf_doc_pele_bundle_len,
-                "pele.global.js", JS_EVAL_TYPE_GLOBAL);
-            if (JS_IsException(value)) initialization_error = exception_message(context);
-            JS_FreeValue(context, value);
-        }
-
-        if (!initialization_error && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
-            JSValue value = JS_Eval(
-                context, (const char *)etaf_doc_bridge_bundle, etaf_doc_bridge_bundle_len,
-                "bridge.js", JS_EVAL_TYPE_GLOBAL);
-            if (JS_IsException(value)) initialization_error = exception_message(context);
-            JS_FreeValue(context, value);
-        }
-        if (!initialization_error && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
-            JSValue global = JS_GetGlobalObject(context);
-            render = JS_GetPropertyStr(context, global, "__etafDocRender");
-            JS_FreeValue(context, global);
-            if (!JS_IsFunction(context, render)) {
-                initialization_error = strdup("etaf-doc render entry point is missing");
-            }
-        }
     }
+    context = init_js_context(runtime, text_opaque, &render, &initialization_error);
 
     for (;;) {
+        if (atomic_load_explicit(&engine.abandoned, memory_order_acquire)) break;
         etaf_mutex_lock(&engine.mutex);
         while (!engine.head && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
             etaf_cond_wait(&engine.condition, &engine.mutex);
@@ -944,12 +995,25 @@ static void run_worker(void) {
                     context, (const char *)etaf_doc_mathjax_bundle, etaf_doc_mathjax_bundle_len,
                     "mathjax-tex-svg.global.js", JS_EVAL_TYPE_GLOBAL);
                 if (JS_IsException(mj)) {
-                    if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)
-                        && !atomic_load_explicit(&item->cancelled, memory_order_acquire)) {
+                    bool stopping = atomic_load_explicit(&engine.stopping, memory_order_acquire);
+                    bool cancelled = atomic_load_explicit(&item->cancelled, memory_order_acquire);
+                    if (!stopping && !cancelled) {
                         mathjax_error = exception_message(context);
                     } else {
                         JSValue ignored = JS_GetException(context);
                         JS_FreeValue(context, ignored);
+                        if (!stopping) {
+                            /* Recreate JSContext so partial MathJax eval never taints later jobs. */
+                            JS_FreeValue(context, render);
+                            render = JS_UNDEFINED;
+                            JS_FreeContext(context);
+                            context = NULL;
+                            JS_RunGC(runtime);
+                            free(initialization_error);
+                            initialization_error = NULL;
+                            context = init_js_context(
+                                runtime, text_opaque, &render, &initialization_error);
+                        }
                     }
                 } else {
                     mathjax_loaded = true;
@@ -959,6 +1023,8 @@ static void run_worker(void) {
             if (atomic_load_explicit(&engine.stopping, memory_order_acquire)
                 || atomic_load_explicit(&item->cancelled, memory_order_acquire)) {
                 json = failure("cancelled", "Rendering was cancelled");
+            } else if (initialization_error) {
+                json = failure("engine", initialization_error);
             } else if (strcmp(item->kind, "math") == 0 && mathjax_error) {
                 json = failure("engine", mathjax_error);
             } else {
@@ -1029,10 +1095,12 @@ static void run_worker(void) {
     free(initialization_error);
     free(mathjax_error);
 
-    etaf_mutex_lock(&engine.mutex);
-    engine.exited = true;
-    etaf_cond_signal(&engine.exit_cond);
-    etaf_mutex_unlock(&engine.mutex);
+    if (!atomic_load_explicit(&engine.abandoned, memory_order_acquire)) {
+        etaf_mutex_lock(&engine.mutex);
+        engine.exited = true;
+        etaf_cond_signal(&engine.exit_cond);
+        etaf_mutex_unlock(&engine.mutex);
+    }
 }
 
 #ifdef _WIN32
@@ -1088,6 +1156,7 @@ static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t
 }
 
 static int start_worker(void) {
+    if (atomic_load_explicit(&engine.abandoned, memory_order_acquire)) return 1;
     if (engine.running) return 0;
 #if !defined(_WIN32) && !defined(__APPLE__)
     if (!engine.exit_cond_inited) {
@@ -1255,6 +1324,10 @@ static void stop_worker_impl(bool bounded) {
         CloseHandle(engine.thread);
         engine.thread = NULL;
     } else {
+        atomic_store_explicit(&engine.abandoned, true, memory_order_release);
+        CloseHandle(engine.thread);
+        engine.thread = NULL;
+        engine.running = false;
         return;
     }
 #else
@@ -1285,6 +1358,9 @@ static void stop_worker_impl(bool bounded) {
 #endif
         }
         bool joined = engine.exited;
+        if (!joined) {
+            atomic_store_explicit(&engine.abandoned, true, memory_order_release);
+        }
         etaf_mutex_unlock(&engine.mutex);
         if (!joined) {
             /* Do not hang process teardown if an OS/font call blocks past the budget. */
@@ -1338,7 +1414,8 @@ static emacs_value engine_info(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
 #elif defined(ETAF_DOC_USE_WIN32_GDI)
     const char *backend = "gdi";
 #elif defined(ETAF_DOC_USE_PANGO_DLOPEN)
-    const char *backend = atomic_load(&pango_dlopen_active) ? "pango" : "pango-dlopen";
+    int dl_state = atomic_load(&pango_dlopen_state);
+    const char *backend = dl_state > 0 ? "pango" : (dl_state < 0 ? "estimate" : "pango-dlopen");
 #elif defined(ETAF_DOC_USE_PANGO)
     const char *backend = "pango";
 #else

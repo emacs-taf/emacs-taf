@@ -27,14 +27,26 @@
         ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[character]
     );
 
+  const MAX_CSS_VAR_EXPANSIONS = 1024;
+  const MAX_CSS_VALUE_LENGTH = 131072;
+
   // Pele emits presentation attributes and inline CSS, not stylesheet rules.
   // Resolve scoped custom properties statically before handing SVG to librsvg.
-  function resolve(value, variables, seen = new Set()) {
+  function resolve(value, variables, seen = new Set(), budget = { remaining: MAX_CSS_VAR_EXPANSIONS }) {
     let output = "";
     let offset = 0;
     while (offset < value.length) {
       const start = value.indexOf("var(", offset);
-      if (start < 0) return output + value.slice(offset);
+      if (start < 0) {
+        const tail = output + value.slice(offset);
+        if (tail.length > MAX_CSS_VALUE_LENGTH) {
+          throw new Error("Resolved CSS value length limit exceeded");
+        }
+        return tail;
+      }
+      if (--budget.remaining < 0) {
+        throw new Error("CSS variable expansion limit exceeded");
+      }
       output += value.slice(offset, start);
       let depth = 1;
       let end = start + 4;
@@ -52,7 +64,10 @@
         !seen.has(key) && Object.hasOwn(variables, key)
           ? (next.add(key), variables[key])
           : fallback;
-      output += resolve(replacement, variables, next);
+      output += resolve(replacement, variables, next, budget);
+      if (output.length > MAX_CSS_VALUE_LENGTH) {
+        throw new Error("Resolved CSS value length limit exceeded");
+      }
       offset = end;
     }
     return output;
@@ -188,17 +203,240 @@
     };
   }
 
-  // MathJax 3's bundled `html' TeX extension allows \href and \style; strip
-  // active content and dangerous URI schemes so exported SVGs stay safe.
-  function sanitizeMathSvg(markup) {
-    return String(markup)
-      .replace(/<(?:script|foreignObject)\b[^>]*>[\s\S]*?<\/(?:script|foreignObject)>/gi, "")
-      .replace(/<(?:script|foreignObject)\b[^>]*\/\s*>/gi, "")
-      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      .replace(
-        /\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi,
-        ""
+  const BANNED_SVG_TAGS = new Set([
+    "script",
+    "iframe",
+    "object",
+    "embed",
+    "foreignobject",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+    "set",
+    "feimage",
+    "handler",
+    "listener",
+    "meta",
+    "base",
+    "link",
+  ]);
+  const URI_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "data"]);
+  const COLOR_ATTRS = new Set([
+    "fill",
+    "stroke",
+    "color",
+    "stop-color",
+    "flood-color",
+    "lighting-color",
+    "style",
+  ]);
+  const NAMED_ENTITIES = {
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    colon: ":",
+    tab: "\t",
+    newline: "\n",
+    nbsp: " ",
+  };
+
+  function localXmlName(name) {
+    const lower = String(name || "").toLowerCase();
+    const idx = lower.lastIndexOf(":");
+    return idx >= 0 ? lower.slice(idx + 1) : lower;
+  }
+
+  function decodeHtmlEntities(value) {
+    let cur = String(value || "");
+    for (let pass = 0; pass < 4; pass++) {
+      const next = cur.replace(
+        /&(?:#x([0-9a-fA-F]+);?|#([0-9]+);?|([a-zA-Z]+);)/g,
+        (match, hex, dec, named) => {
+          if (hex) {
+            const cp = Number.parseInt(hex, 16);
+            if (cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+              return String.fromCodePoint(cp);
+            }
+            return "";
+          }
+          if (dec) {
+            const cp = Number.parseInt(dec, 10);
+            if (cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+              return String.fromCodePoint(cp);
+            }
+            return "";
+          }
+          const hit = NAMED_ENTITIES[named.toLowerCase()];
+          return hit !== undefined ? hit : match;
+        }
       );
+      if (next === cur) break;
+      cur = next;
+    }
+    return cur;
+  }
+
+  function isUnsafeUri(value) {
+    const compact = decodeHtmlEntities(value)
+      .replace(/[\x00-\x20\x7f]+/g, "")
+      .toLowerCase();
+    return (
+      compact.startsWith("javascript:") ||
+      compact.startsWith("vbscript:") ||
+      compact.startsWith("data:") ||
+      compact.startsWith("file:")
+    );
+  }
+
+  function sanitizeCss(css) {
+    let out = decodeHtmlEntities(css);
+    out = out.replace(/\/\*[\s\S]*?\*\//g, "");
+    out = out.replace(/@import\b[^;]*;?/gi, "");
+    out = out.replace(/expression\s*\(/gi, "blocked(");
+    out = out.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, (m, a, b, c) => {
+      const target = a ?? b ?? c ?? "";
+      return isUnsafeUri(target) ? "none" : m;
+    });
+    return out;
+  }
+
+  function parseTagAttrs(body) {
+    const attrs = [];
+    let i = 0;
+    const len = body.length;
+    while (i < len) {
+      while (i < len && /[\s/]/.test(body[i])) i++;
+      const nameStart = i;
+      while (i < len && !/[\s=/>]/.test(body[i])) i++;
+      if (i > nameStart) {
+        const name = body.slice(nameStart, i);
+        let val = "";
+        while (i < len && /\s/.test(body[i])) i++;
+        if (i < len && body[i] === "=") {
+          i++;
+          while (i < len && /\s/.test(body[i])) i++;
+          if (i < len) {
+            const q = body[i];
+            if (q === '"' || q === "'") {
+              i++;
+              const vStart = i;
+              while (i < len && body[i] !== q) i++;
+              val = body.slice(vStart, i);
+              if (i < len) i++;
+            } else {
+              const vStart = i;
+              while (i < len && !/[\s>]/.test(body[i])) i++;
+              val = body.slice(vStart, i);
+            }
+          }
+        }
+        attrs.push([name, val]);
+      }
+    }
+    return attrs;
+  }
+
+  function stripDoctypes(markup) {
+    let out = "";
+    let i = 0;
+    while (i < markup.length) {
+      const idx = markup.slice(i).search(/<!(?:doctype|entity|element|attlist|notation)\b/i);
+      if (idx < 0) {
+        out += markup.slice(i);
+        break;
+      }
+      out += markup.slice(i, i + idx);
+      let j = i + idx + 2;
+      let bracket = 0;
+      let quote = "";
+      while (j < markup.length) {
+        const ch = markup[j++];
+        if (quote) {
+          if (ch === quote) quote = "";
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === "[") {
+          bracket++;
+        } else if (ch === "]" && bracket > 0) {
+          bracket--;
+        } else if (ch === ">" && bracket === 0) {
+          break;
+        }
+      }
+      i = j;
+    }
+    return out;
+  }
+
+  // MathJax 3's bundled `html' TeX extension allows \href and \style; strip
+  // active content and dangerous URI schemes to a fixed point.
+  function sanitizeMathSvg(markup) {
+    let cur = String(markup ?? "");
+    const tagAlt = Array.from(BANNED_SVG_TAGS).join("|");
+    const pairedRe = new RegExp(
+      `<(?:[a-z0-9_-]+:)?(${tagAlt})(?:[\\s/][^>]*)?>[\\s\\S]*?<\\/(?:[a-z0-9_-]+:)?\\1\\s*>`,
+      "gi"
+    );
+    const selfRe = new RegExp(`<(?:[a-z0-9_-]+:)?(?:${tagAlt})(?:[\\s/][^>]*)?\\/\\s*>`, "gi");
+    const openOrCloseRe = new RegExp(
+      `<\\/?(?:[a-z0-9_-]+:)?(?:${tagAlt})(?:[\\s/][^>]*)?>`,
+      "gi"
+    );
+    for (let pass = 0; pass < 16; pass++) {
+      let next = cur
+        .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+        .replace(/<\?[\s\S]*?(?:\?>|$)/g, "");
+      next = stripDoctypes(next);
+      next = next.replace(pairedRe, "").replace(selfRe, "").replace(openOrCloseRe, "");
+      next = next.replace(/<([a-zA-Z][a-zA-Z0-9_:-]*)((?:[\s/][^<>]*)?)>/g, (_m, tag, rawBody) => {
+        if (BANNED_SVG_TAGS.has(localXmlName(tag))) return "";
+        const selfClose = /\/\s*$/.test(rawBody);
+        const body = selfClose ? rawBody.replace(/\/\s*$/, "") : rawBody;
+        const kept = [];
+        for (const [name, rawVal] of parseTagAttrs(body)) {
+          const local = localXmlName(name);
+          if (!local || local.startsWith("on")) continue;
+          const decoded = decodeHtmlEntities(rawVal);
+          if (URI_ATTRS.has(local)) {
+            if (isUnsafeUri(decoded)) continue;
+            kept.push(`${name}="${escape(decoded)}"`);
+          } else if (local === "style") {
+            const cleanCss = sanitizeCss(decoded).trim();
+            if (cleanCss) kept.push(`${name}="${escape(cleanCss)}"`);
+          } else if (/url\s*\(/i.test(decoded)) {
+            kept.push(`${name}="${escape(sanitizeCss(decoded))}"`);
+          } else {
+            kept.push(`${name}="${escape(decoded)}"`);
+          }
+        }
+        const attrText = kept.length ? " " + kept.join(" ") : "";
+        return `<${tag}${attrText}${selfClose ? "/>" : ">"}`;
+      });
+      next = next.replace(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi, (_m, a, css) => {
+        return `<style${a}>${sanitizeCss(css)}</style>`;
+      });
+      if (next === cur) break;
+      cur = next;
+    }
+    return cur;
+  }
+
+  function replaceCurrentColorInTags(markup, ink) {
+    return markup.replace(/<([a-zA-Z][a-zA-Z0-9_:-]*)((?:[\s/][^<>]*)?)>/g, (_m, tag, rawBody) => {
+      const selfClose = /\/\s*$/.test(rawBody);
+      const body = selfClose ? rawBody.replace(/\/\s*$/, "") : rawBody;
+      const attrs = parseTagAttrs(body).map(([name, rawVal]) => {
+        const decoded = decodeHtmlEntities(rawVal);
+        const val = COLOR_ATTRS.has(localXmlName(name))
+          ? decoded.replace(/\bcurrentColor\b/g, ink)
+          : decoded;
+        return `${name}="${escape(val)}"`;
+      });
+      const attrText = attrs.length ? " " + attrs.join(" ") : "";
+      return `<${tag}${attrText}${selfClose ? "/>" : ">"}`;
+    });
   }
 
   function renderMath(source, options) {
@@ -240,7 +478,7 @@
     const dy = (frameH - natH) / 2;
 
     let inner = sanitizeMathSvg(raw.slice(openMatch[0].length, closeIndex));
-    inner = inner.replaceAll("currentColor", escape(ink));
+    inner = replaceCurrentColorInTags(inner, ink);
     inner = inner.replace(/\bfont-family="serif"/g, `font-family="${escape(fontFamily)}"`);
 
     const scaledW = Math.max(1, Math.round(frameW * pixelScale));

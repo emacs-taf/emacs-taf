@@ -84,16 +84,19 @@
   (or (etaf-doc-ctx-color ctx :faint) (etaf-doc-ctx-muted ctx)))
 
 (defun etaf-doc-ctx-mono (ctx)
-  "Return monospace font family configured on CTX, or theme `:font-mono'."
-  (or (etaf-doc-ctx-mono-family ctx)
-      (let ((family (etaf-theme-token :font-mono nil)))
-        (and (stringp family) (not (string-empty-p family)) family))))
+  "Return monospace font family configured on CTX, palette, or active Theme."
+  (let ((family (or (etaf-doc-ctx-mono-family ctx)
+                    (etaf-doc-ctx-color ctx :font-mono)
+                    (etaf-theme-value :font-mono nil))))
+    (and (stringp family) (not (string-empty-p family)) family)))
 
 (defun etaf-doc-ctx-surface (ctx word)
   "Return surface color for semantic WORD in CTX, or nil for `none'."
   (if-let* ((fn (etaf-doc-ctx-surface-fn ctx)))
       (funcall fn ctx word)
-    (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
+    (let ((sym (if (symbolp word)
+                   word
+                 (intern-soft (downcase (format "%s" word))))))
       (pcase sym
         ('none nil)
         ('page (etaf-doc-ctx-color ctx :bg))
@@ -111,7 +114,9 @@
   "Return accent foreground (or SOFT background) color for WORD in CTX."
   (if-let* ((fn (etaf-doc-ctx-accent-fn ctx)))
       (funcall fn ctx word soft)
-    (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
+    (let ((sym (if (symbolp word)
+                   word
+                 (intern-soft (downcase (format "%s" word))))))
       (if soft
           (pcase sym
             ('primary (etaf-doc-ctx-color ctx :accent-soft))

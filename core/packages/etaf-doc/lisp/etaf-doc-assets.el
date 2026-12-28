@@ -55,21 +55,39 @@ Searches upward for `.git' or `.jj', falling back to DIR itself."
         (puthash base resolved etaf-doc-assets--root-cache)
         resolved))))
 
+(defun etaf-doc-assets--resolve-path (path)
+  "Resolve PATH by calling `file-truename' on its deepest existing ancestor."
+  (let ((cur (directory-file-name (expand-file-name path)))
+        (tail nil))
+    (while (and (not (file-exists-p cur))
+                (not (file-symlink-p cur)))
+      (let ((parent (directory-file-name (file-name-directory cur))))
+        (if (equal parent cur)
+            (setq cur nil)
+          (push (file-name-nondirectory cur) tail)
+          (setq cur parent))))
+    (when cur
+      (let ((resolved (or (etaf-doc-assets--safe-truename cur) cur)))
+        (dolist (part tail)
+          (setq resolved (expand-file-name part resolved)))
+        resolved))))
+
 (defun etaf-doc-assets-safe-path (dir relpath)
   "Resolve RELPATH relative to DIR strictly inside its workspace root.
-Follows symlinks via `file-truename' before checking containment and returns
-nil when RELPATH escapes the workspace root."
-  (when (and (stringp relpath) (not (string-blank-p relpath)))
+Walks up to the deepest existing ancestor and resolves symlinks via
+`file-truename' before checking containment, returning nil on escape."
+  (when (and (stringp relpath)
+             (not (string-blank-p relpath))
+             (not (string-search "\0" relpath)))
     (let* ((base (expand-file-name (or dir default-directory)))
            (root (etaf-doc-assets-workspace-root base))
            (candidate (expand-file-name (string-trim relpath) base))
-           (resolved (if (file-exists-p candidate)
-                         (file-truename candidate)
-                       candidate))
+           (resolved (etaf-doc-assets--resolve-path candidate))
            (root-true (if (file-exists-p root) (file-truename root) root)))
-      (when (or (equal (file-name-as-directory resolved)
-                       (file-name-as-directory root-true))
-                (file-in-directory-p resolved root-true))
+      (when (and resolved
+                 (or (equal (file-name-as-directory resolved)
+                            (file-name-as-directory root-true))
+                     (file-in-directory-p resolved root-true)))
         candidate))))
 
 (defun etaf-doc-assets-lang-for-path (path)
@@ -102,11 +120,37 @@ nil when RELPATH escapes the workspace root."
 ;;; Bounded source reading & slicing
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-doc-assets--trim-incomplete-utf8 (bytes)
+  "Trim an incomplete trailing UTF-8 sequence from unibyte string BYTES."
+  (let ((len (length bytes)))
+    (if (= len 0)
+        bytes
+      (let ((i (1- len))
+            (limit (max 0 (- len 4)))
+            (trimmed nil))
+        (while (and (>= i limit) (not trimmed))
+          (let ((b (aref bytes i)))
+            (cond
+             ((< b #x80) (setq trimmed bytes))
+             ((>= b #xc0)
+              (let ((need (cond ((>= b #xf0) 4)
+                                ((>= b #xe0) 3)
+                                (t 2)))
+                    (have (- len i)))
+                (setq trimmed (if (< have need) (substring bytes 0 i) bytes))))
+             (t (setq i (1- i))))))
+        (or trimmed bytes)))))
+
 (defun etaf-doc-assets--read-lines (path max-bytes)
-  "Read up to MAX-BYTES of PATH as a list of lines."
+  "Read up to MAX-BYTES of PATH as UTF-8 lines with CRLF normalized."
   (with-temp-buffer
-    (insert-file-contents path nil 0 max-bytes)
-    (split-string (buffer-string) "\n")))
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally path nil 0 max-bytes)
+    (let* ((raw (buffer-substring-no-properties (point-min) (point-max)))
+           (safe-bytes (etaf-doc-assets--trim-incomplete-utf8 raw))
+           (decoded (decode-coding-string safe-bytes 'utf-8))
+           (norm (replace-regexp-in-string "\r\n?" "\n" decoded t t)))
+      (split-string norm "\n"))))
 
 (defun etaf-doc-assets--parse-line-range (spec total max-lines)
   "Parse SPEC (`12-40', `-10', `10-' or `12') clamped to 1..TOTAL -> `(BEG . END)'."
@@ -195,21 +239,51 @@ form via `forward-sexp' so closing parentheses are never clipped."
                       e))))
         (cons beg (min total (+ end ctx)))))))
 
+(defun etaf-doc-assets--find-region-range (lines region total)
+  "Find `#region REGION'..`#endregion' line range in LINES, or nil if missing."
+  (let ((re-start (format "#region[ \t]+%s\\b" (regexp-quote region)))
+        (re-end "#endregion\\b")
+        (b nil)
+        (e nil))
+    (cl-loop for line in lines for idx from 1 do
+             (cond
+              ((and (null b) (string-match-p re-start line))
+               (setq b (1+ idx)))
+              ((and b (null e) (string-match-p re-end line))
+               (setq e (1- idx)))))
+    (when b
+      (cons b (or e total)))))
+
+(defun etaf-doc-assets--find-section-range (lines section total)
+  "Find Markdown heading SECTION line range in LINES, or nil if missing."
+  (let ((b nil) (e nil) (level 0))
+    (cl-loop for line in lines for idx from 1 do
+             (when (string-match "\\`\\(#+\\)[ \t]+\\(.+\\)\\'" line)
+               (let ((lv (length (match-string 1 line)))
+                     (title (string-trim (match-string 2 line))))
+                 (cond
+                  ((and (null b) (equal title section))
+                   (setq b idx level lv))
+                  ((and b (null e) (<= lv level))
+                   (setq e (1- idx)))))))
+    (when b
+      (cons b (or e total)))))
+
 (defun etaf-doc-assets-read-slice (dir relpath &optional options)
   "Safely read a bounded source slice from RELPATH under DIR's workspace root.
 OPTIONS is a plist supporting `:lines', `:region', `:section', `:symbol',
 `:context', `:lang', `:default-lines', `:max-bytes' and `:max-lines'.
-Returns a plist with `:ok t' and slice metadata, or `(:error MESSAGE)'."
+Returns a plist with `:ok t' and slice metadata, or `(:ok nil :error MESSAGE)'."
   (if (or (null relpath) (not (stringp relpath)) (string-blank-p relpath))
-      (list :error "缺少源文件路径")
+      (list :ok nil :error "缺少源文件路径")
     (let ((path (etaf-doc-assets-safe-path dir relpath)))
       (cond
        ((null path)
-        (list :error (format "路径超出工作区范围：%s" relpath)))
+        (list :ok nil :error (format "路径超出工作区范围：%s" relpath)))
        ((not (file-readable-p path))
-        (list :error (format "找不到文件：%s" relpath)))
+        (list :ok nil :error (format "找不到文件：%s" relpath)))
        ((file-directory-p path)
-        (list :error (format "目标是目录而非文件：%s" relpath)))
+        (list :ok nil :error (format "目标是目录而非文件：%s" relpath)))
        (t
         (let* ((max-bytes (or (plist-get options :max-bytes)
                               etaf-doc-assets--default-max-file-bytes))
@@ -229,40 +303,33 @@ Returns a plist with `:ok t' and slice metadata, or `(:error MESSAGE)'."
                           ((and (stringp raw-ctx) (string-match-p "\\`[0-9]+\\'" raw-ctx))
                            (string-to-number raw-ctx))
                           (t 0)))
+               (mode nil)
                (range
                 (cond
                  ((and (stringp sym) (not (string-blank-p sym)))
+                  (setq mode 'symbol)
                   (etaf-doc-assets--find-symbol-range lines sym ctx lang))
                  ((and (stringp region) (not (string-blank-p region)))
-                  (let ((re-start (format "#region[ \t]+%s\\b" (regexp-quote region)))
-                        (re-end "#endregion\\b")
-                        (b nil) (e nil))
-                    (cl-loop for line in lines for idx from 1 do
-                             (cond
-                              ((and (null b) (string-match-p re-start line))
-                               (setq b (1+ idx)))
-                              ((and b (null e) (string-match-p re-end line))
-                               (setq e (1- idx)))))
-                    (if b (cons b (or e total))
-                      (cons 1 (min total default-lines)))))
+                  (setq mode 'region)
+                  (etaf-doc-assets--find-region-range lines region total))
                  ((and (stringp section) (not (string-blank-p section)))
-                  (let ((b nil) (e nil) (level 0))
-                    (cl-loop for line in lines for idx from 1 do
-                             (when (string-match "\\`\\(#+\\)[ \t]+\\(.+\\)\\'" line)
-                               (let ((lv (length (match-string 1 line)))
-                                     (title (string-trim (match-string 2 line))))
-                                 (cond
-                                  ((and (null b) (equal title section))
-                                   (setq b idx level lv))
-                                  ((and b (null e) (<= lv level))
-                                   (setq e (1- idx)))))))
-                    (if b (cons b (or e total))
-                      (cons 1 (min total default-lines)))))
+                  (setq mode 'section)
+                  (etaf-doc-assets--find-section-range lines section total))
                  (line-spec
                   (etaf-doc-assets--parse-line-range line-spec total max-lines))
                  (t (cons 1 (min total default-lines))))))
-          (if (null range)
-              (list :error (format "在 %s 中未找到符号 %s" relpath sym))
+          (cond
+           ((null range)
+            (list :ok nil
+                  :error (pcase mode
+                           ('region (format "在 %s 中未找到区域 %s" relpath region))
+                           ('section (format "在 %s 中未找到章节 %s" relpath section))
+                           (_ (format "在 %s 中未找到符号 %s" relpath sym)))))
+           ((and (eq mode 'region) (< (cdr range) (car range)))
+            (list :ok t :path path :rel relpath :symbol sym :lang lang
+                  :start-line (car range) :end-line (cdr range)
+                  :total-lines total :truncated nil :content ""))
+           (t
             (let ((sliced (etaf-doc-assets--slice-lines lines (car range) (cdr range) max-lines)))
               (list :ok t
                     :path path
@@ -273,7 +340,7 @@ Returns a plist with `:ok t' and slice metadata, or `(:error MESSAGE)'."
                     :end-line (plist-get sliced :end)
                     :total-lines total
                     :truncated (plist-get sliced :truncated)
-                    :content (plist-get sliced :content))))))))))
+                    :content (plist-get sliced :content)))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Live Emacs symbol introspection
@@ -583,22 +650,36 @@ OPTIONS accepts `:path', `:range' (or `:rev') and `:max-lines' (default 400)."
 ;;; L2 explicit Runbook command confirmation & async execution
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-doc-assets--sanitize-prompt-text (text)
+  "Escape newlines and control characters in TEXT for safe confirmation prompts."
+  (replace-regexp-in-string
+   "[\x00-\x1f\x7f]"
+   (lambda (m)
+     (pcase (aref m 0)
+       (?\n "\\n")
+       (?\r "\\r")
+       (?\t "\\t")
+       (ch (format "\\x%02x" ch))))
+   (or text "") t t))
+
 (defun etaf-doc-assets--confirm-command (policy confirm-fn trimmed run-dir)
   "Check trust POLICY (`ask', `t' or nil) or CONFIRM-FN for TRIMMED in RUN-DIR."
-  (cond
-   ((eq policy t) t)
-   ((null policy)
-    (message "可执行动作已禁用：%s" trimmed)
-    nil)
-   ((functionp confirm-fn)
-    (funcall confirm-fn
-             (format "允许在 %s 中执行 `%s'？" run-dir trimmed)
-             trimmed run-dir))
-   (noninteractive
-    (message "非交互模式下跳过需确认的命令：%s" trimmed)
-    nil)
-   (t
-    (yes-or-no-p (format "允许在 %s 中执行命令 `%s'？ " run-dir trimmed)))))
+  (let ((safe-cmd (etaf-doc-assets--sanitize-prompt-text trimmed))
+        (safe-dir (etaf-doc-assets--sanitize-prompt-text run-dir)))
+    (cond
+     ((eq policy t) t)
+     ((null policy)
+      (message "可执行动作已禁用：%s" safe-cmd)
+      nil)
+     ((functionp confirm-fn)
+      (funcall confirm-fn
+               (format "允许在 %s 中执行 `%s'？" safe-dir safe-cmd)
+               trimmed run-dir))
+     (noninteractive
+      (message "非交互模式下跳过需确认的命令：%s" safe-cmd)
+      nil)
+     (t
+      (yes-or-no-p (format "允许在 %s 中执行命令 `%s'？ " safe-dir safe-cmd))))))
 
 (defun etaf-doc-assets--format-run-result (res start max-lines)
   "Format finished process RES since START into a Runbook `:result' plist."
@@ -661,8 +742,10 @@ nil), `:confirm-fn', `:on-action', `:timeout' (default 25), `:max-lines'
      ((and (functionp on-action)
            (funcall on-action 'run (list :command trimmed :cwd run-dir)))
       t)
-     ((null run-dir)
-      (let ((msg (format "工作目录超出工作区范围：%s" cwd))
+     ((or (null run-dir) (not (file-directory-p run-dir)))
+      (let ((msg (if (null run-dir)
+                     (format "工作目录超出工作区范围：%s" cwd)
+                   (format "工作目录不存在或不是目录：%s" (or cwd run-dir))))
             (now (format-time-string "%H:%M:%S")))
         (when (functionp on-state)
           (funcall on-state

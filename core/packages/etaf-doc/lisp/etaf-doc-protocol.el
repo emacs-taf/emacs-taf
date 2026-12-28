@@ -47,7 +47,11 @@
 
 (defun etaf-doc-protocol--declaration (decls key)
   "Return KEY's declaration plist among normalized DECLS."
-  (cdr (assq (etaf-doc-protocol--attr-key key) decls)))
+  (when-let* ((k (cond
+                  ((keywordp key) key)
+                  ((symbolp key) (intern-soft (format ":%s" key)))
+                  ((stringp key) (intern-soft (format ":%s" key))))))
+    (cdr (assq k decls))))
 
 (defun etaf-doc-protocol--domain (type)
   "Return TYPE's closed semantic domain word list, or nil."
@@ -80,8 +84,9 @@ TYPE is one of `string', `number', `boolean', `length', `surface', `accent',
                    ((and (consp value) (memq (car value) '(ch lh %)))
                     value)))
     ((or 'surface 'accent 'align 'enum)
-     (and (or (symbolp value) (stringp value))
-          (intern (downcase (format "%s" value)))))
+     (cond ((symbolp value) (intern-soft (downcase (symbol-name value))))
+           ((stringp value) (intern-soft (downcase value)))
+           (t nil)))
     ('color (cond ((stringp value) value)
                   ((symbolp value) (symbol-name value))))
     (_ nil)))
@@ -219,9 +224,7 @@ Supports `:name', `:summary', `:attrs', `:derived', `:accepts', `:child-syntax',
 replaces any prior record and captures a `:shipped' snapshot."
   (unless (symbolp type)
     (signal error-symbol (list (format "A type name is a symbol: %S" type))))
-  (when shipped-p
-    (remhash type registry))
-  (let* ((old (gethash type registry))
+  (let* ((old (unless shipped-p (gethash type registry)))
          (extends (plist-get args :extends))
          (replace (plist-get args :replace))
          (added (etaf-doc-protocol--declarations (plist-get args :attrs)))

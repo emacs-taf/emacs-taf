@@ -164,12 +164,12 @@ Supports `:shipped', `:extends', `:replace', `:name', `:summary', `:attrs',
           (let ((restored (copy-tree shipped)))
             (setq restored (plist-put restored :shipped (copy-tree shipped)))
             (puthash type restored defs))
-        (remhash type defs)
-        (setf (etaf-doc-registry-style-entries registry)
-              (cl-remove-if
-               (lambda (entry)
-                 (eq (plist-get (nth 1 entry) :tag) type))
-               (etaf-doc-registry-style-entries registry))))
+        (remhash type defs))
+      (setf (etaf-doc-registry-style-entries registry)
+            (cl-remove-if
+             (lambda (entry)
+               (eq (plist-get (nth 1 entry) :tag) type))
+             (etaf-doc-registry-style-entries registry)))
       (cl-incf (etaf-doc-registry-rev registry))))
   t)
 
@@ -192,7 +192,8 @@ Supports `:shipped', `:extends', `:replace', `:name', `:summary', `:attrs',
     (cond
      ((symbolp type-or-name) (gethash type-or-name defs))
      ((stringp type-or-name)
-      (or (gethash (intern (downcase type-or-name)) defs)
+      (or (when-let* ((sym (intern-soft (downcase type-or-name))))
+            (gethash sym defs))
           (cdr (etaf-doc-registry-find-by-name registry type-or-name))))
      (t nil))))
 
@@ -249,7 +250,8 @@ ARGS accepts `:style-keys' and `:replace'.  Passing nil FUNCTION restores
               (setq copy (plist-put copy :attrs
                                     (append (plist-get copy :attrs)
                                             (list entry)))))))
-        (unless (plist-get args :replace)
+        (unless (or (plist-get args :replace)
+                    (plist-get copy :default-view))
           (setq copy (plist-put copy :default-view (plist-get copy :view))))
         (setq copy (plist-put copy :view function))
         (puthash type copy defs)
@@ -490,14 +492,27 @@ ARGS accepts `:style-keys' and `:replace'.  Passing nil FUNCTION restores
          (dtype (plist-get decl :type))
          (actual (etaf-doc-registry--selector-raw-attr registry node def key)))
     (cond
-     ((and (listp actual) (not (listp want)))
+     ((and actual (listp actual) (not (listp want)))
       (or (member want actual)
-          (and (stringp want) (memq (intern want) actual))
+          (and (stringp want)
+               (when-let* ((sym (intern-soft want))) (memq sym actual)))
           (member (format "%s" want) (mapcar (lambda (x) (format "%s" x)) actual))))
+     ((eq dtype 'boolean)
+      (and (etaf-doc-protocol--converts-p 'boolean actual)
+           (etaf-doc-protocol--converts-p 'boolean want)
+           (eq (etaf-doc-protocol-convert 'boolean actual)
+               (etaf-doc-protocol-convert 'boolean want))))
+     ((memq dtype '(surface accent align enum))
+      (and (not (null actual))
+           (or (symbolp actual) (stringp actual))
+           (or (symbolp want) (stringp want))
+           (equal (downcase (format "%s" actual))
+                  (downcase (format "%s" want)))))
      (dtype
       (and (not (null actual))
-           (equal (etaf-doc-registry--convert dtype actual)
-                  (etaf-doc-registry--convert dtype want))))
+           (let ((ca (etaf-doc-registry--convert dtype actual))
+                 (cw (etaf-doc-registry--convert dtype want)))
+             (and (not (null ca)) (not (null cw)) (equal ca cw)))))
      (t
       (or (equal actual want)
           (and actual want
@@ -615,6 +630,10 @@ shipped default) -> explicit document attribute -> declaration `:default'."
       (while tail
         (cl-pushnew (etaf-doc-protocol--attr-key (car tail)) keys)
         (setq tail (cddr tail))))
+    (dolist (entry (etaf-doc-registry-style-entries registry))
+      (when (etaf-doc-registry--selector-match-p registry (nth 1 entry) node)
+        (dolist (pair (nth 2 entry))
+          (cl-pushnew (car pair) keys))))
     (dolist (k (nreverse keys))
       (let ((val (etaf-doc-registry-resolve-attr
                   registry node k parent-node)))

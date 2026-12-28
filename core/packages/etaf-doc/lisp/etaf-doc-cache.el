@@ -19,6 +19,7 @@
 (require 'url)
 (require 'url-parse)
 (require 'etaf)
+(require 'etaf-doc-svg)
 
 (defun etaf-doc-cache-directory (&optional subdir)
   "Return the unified `~/.cache/etaf-doc/' root or SUBDIR directory path.
@@ -69,6 +70,9 @@ Honors `XDG_CACHE_HOME' when set and non-empty."
 (defconst etaf-doc-cache--failed-ttl 300
   "Seconds before a failed remote image URL may be retried.")
 
+(defconst etaf-doc-cache--max-failed 512
+  "Maximum entries retained in `etaf-doc-cache--failed'.")
+
 (defconst etaf-doc-cache--user-agent
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
   "User-Agent header used when downloading remote images.")
@@ -78,6 +82,9 @@ Honors `XDG_CACHE_HOME' when set and non-empty."
 
 (defvar etaf-doc-cache--running (make-hash-table :test #'equal)
   "Remote image URLs currently being downloaded, mapped to cancel functions.")
+
+(defvar etaf-doc-cache--waiters (make-hash-table :test #'equal)
+  "Pending `(LIVE-P . ON-READY)' listener lists keyed by remote image URL.")
 
 (defvar etaf-doc-cache--failed (make-hash-table :test #'equal)
   "Remote image URLs that failed recently, mapped to failure timestamp.")
@@ -276,14 +283,32 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
                                (and (>= status 300) (< status 400)))
                            (looking-at "HTTP/[0-9.]+[ \t]+[0-9]\\{3\\}"))
                   (setq more t)))))
-          (when (and (>= status 200) (< status 400))
+          (when (and (>= status 200) (<= status 299))
             (list :status status
                   :content-type content-type
                   :body (buffer-substring-no-properties body-start (point-max)))))))))
 
+(defun etaf-doc-cache--prepare-payload (bytes ext mime limit)
+  "Return validated payload bytes for EXT and MIME under LIMIT, or nil.
+Sanitizes SVG payloads through `etaf-doc-svg--sanitize' before writing."
+  (let ((svg-p (or (equal ext "svg")
+                   (and mime (string-prefix-p "image/svg" mime)))))
+    (if (not svg-p)
+        (and (<= (length bytes) limit) bytes)
+      (let* ((decoded (decode-coding-string bytes 'utf-8))
+             (clean (etaf-doc-svg--sanitize decoded))
+             (encoded (encode-coding-string clean 'utf-8-unix)))
+        (when (and (> (length encoded) 0)
+                   (<= (length encoded) limit)
+                   (let ((case-fold-search t))
+                     (string-match-p "<svg\\b" clean)))
+          encoded)))))
+
 (defun etaf-doc-cache--save-image (url resp directory max-bytes max-files)
   "Validate parsed HTTP RESP and write image for URL atomically into DIRECTORY."
-  (let* ((dir (or directory etaf-doc-cache--default-image-directory))
+  (let* ((dir (file-name-as-directory
+               (expand-file-name
+                (or directory etaf-doc-cache--default-image-directory))))
          (ct (plist-get resp :content-type))
          (mime (and (stringp ct) (downcase (string-trim ct))))
          (bytes (plist-get resp :body))
@@ -295,85 +320,144 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
                          (or (string-prefix-p "text/html" mime)
                              (string-prefix-p "video/" mime)
                              (string-prefix-p "audio/" mime)))))
-      (make-directory dir t)
       (let* ((ext (etaf-doc-cache--image-extension url ct))
-             (dest (expand-file-name
-                    (format "%s.%s" (secure-hash 'sha1 url) ext)
-                    dir))
-             (tmp (make-temp-file "etaf-doc-img-" nil (concat "." ext))))
-        (unwind-protect
-            (progn
-              (let ((coding-system-for-write 'no-conversion))
-                (with-temp-file tmp
-                  (set-buffer-multibyte nil)
-                  (insert bytes)))
-              (rename-file tmp dest t)
-              (puthash url dest etaf-doc-cache--images)
-              (etaf-doc-cache-prune-directory dir max-bytes max-files)
-              dest)
-          (when (file-exists-p tmp)
-            (condition-case _
-                (delete-file tmp)
-              (file-error nil))))))))
+             (payload (etaf-doc-cache--prepare-payload bytes ext mime limit)))
+        (when payload
+          (make-directory dir t)
+          (let* ((dest (expand-file-name
+                        (format "%s.%s" (secure-hash 'sha1 url) ext)
+                        dir))
+                 (tmp (make-temp-file (expand-file-name ".img-" dir)
+                                      nil (concat "." ext))))
+            (unwind-protect
+                (progn
+                  (let ((coding-system-for-write 'no-conversion))
+                    (with-temp-file tmp
+                      (set-buffer-multibyte nil)
+                      (insert payload)))
+                  (rename-file tmp dest t)
+                  (puthash url dest etaf-doc-cache--images)
+                  (etaf-doc-cache-prune-directory dir max-bytes max-files)
+                  dest)
+              (when (file-exists-p tmp)
+                (condition-case _
+                    (delete-file tmp)
+                  (file-error nil))))))))))
+
+(defun etaf-doc-cache--save-raw-http (url raw directory max-bytes max-files)
+  "Parse bounded RAW HTTP response for URL and save image into DIRECTORY."
+  (when (and (stringp raw)
+             (<= (length raw) (+ etaf-doc-cache--max-animation-bytes 65536)))
+    (when-let* ((resp (etaf-doc-cache--parse-http-response raw)))
+      (etaf-doc-cache--save-image url resp directory max-bytes max-files))))
+
+(defun etaf-doc-cache--fetch-curl (url directory max-bytes max-files callback)
+  "Fetch remote image URL via `curl'; return cancel thunk."
+  (let* ((cap (etaf-doc-cache--url-max-bytes url))
+         (args (append
+                (list "curl" "-sS" "-L" "-i"
+                      "--proto" "=http,https"
+                      "--proto-redir" "=http,https"
+                      "--max-time" (number-to-string etaf-doc-cache--fetch-timeout)
+                      "--connect-timeout" "10"
+                      "--max-filesize" (number-to-string cap)
+                      "-A" etaf-doc-cache--user-agent)
+                (when (null url-proxy-services)
+                  (list "--noproxy" "*"))
+                (list "--" url)))
+         (cancelled nil)
+         (job nil))
+    (setq job
+          (etaf-process-run
+           args
+           :name "etaf-doc-image-fetch"
+           :timeout (+ etaf-doc-cache--fetch-timeout 2)
+           :coding 'no-conversion
+           :environment (etaf-doc-cache--no-proxy-env)
+           :callback
+           (lambda (res)
+             (unless cancelled
+               (let ((path (when (and (eq (plist-get res :status) 'exit)
+                                      (eql (plist-get res :exit) 0))
+                             (etaf-doc-cache--save-raw-http
+                              url (plist-get res :output)
+                              directory max-bytes max-files))))
+                 (funcall callback path))))))
+    (lambda ()
+      (setq cancelled t)
+      (when job (etaf-process-cancel job)))))
+
+(defun etaf-doc-cache--fetch-url-retrieve (url directory max-bytes max-files callback)
+  "Fetch remote image URL via `url-retrieve'; return cancel thunk."
+  (let ((cancelled nil)
+        (url-show-status nil)
+        (url-automatic-caching nil))
+    (condition-case nil
+        (url-retrieve
+         url
+         (lambda (status)
+           (let ((buf (current-buffer)))
+             (unwind-protect
+                 (unless cancelled
+                   (let ((path (unless (plist-get status :error)
+                                 (set-buffer-multibyte nil)
+                                 (etaf-doc-cache--save-raw-http
+                                  url (buffer-substring-no-properties
+                                       (point-min) (point-max))
+                                  directory max-bytes max-files))))
+                     (funcall callback path)))
+               (when (buffer-live-p buf) (kill-buffer buf)))))
+         nil t t)
+      (error
+       (run-at-time 0 nil callback nil)))
+    (lambda () (setq cancelled t))))
 
 (defun etaf-doc-cache--fetch-async (url directory max-bytes max-files callback)
   "Download remote image URL asynchronously into DIRECTORY; invoke CALLBACK."
   (if (executable-find "curl")
-      (let* ((args (append
-                    (list "curl" "-sS" "-L" "-i"
-                          "--max-time" (number-to-string etaf-doc-cache--fetch-timeout)
-                          "--connect-timeout" "10"
-                          "--max-filesize"
-                          (number-to-string (etaf-doc-cache--url-max-bytes url))
-                          "-A" etaf-doc-cache--user-agent)
-                    (when (null url-proxy-services)
-                      (list "--noproxy" "*"))
-                    (list url)))
-             (cancelled nil)
-             (job nil))
-        (setq job
-              (etaf-process-run
-               args
-               :name "etaf-doc-image-fetch"
-               :timeout (+ etaf-doc-cache--fetch-timeout 2)
-               :coding 'no-conversion
-               :environment (etaf-doc-cache--no-proxy-env)
-               :callback
-               (lambda (res)
-                 (unless cancelled
-                   (let ((path (when (and (eq (plist-get res :status) 'exit)
-                                          (eql (plist-get res :exit) 0))
-                                 (when-let* ((resp (etaf-doc-cache--parse-http-response
-                                                    (plist-get res :output))))
-                                   (etaf-doc-cache--save-image
-                                    url resp directory max-bytes max-files)))))
-                     (funcall callback path))))))
-        (lambda ()
-          (setq cancelled t)
-          (when job (etaf-process-cancel job))))
-    (let ((cancelled nil)
-          (url-show-status nil)
-          (url-automatic-caching nil))
-      (condition-case nil
-          (url-retrieve
-           url
-           (lambda (status)
-             (let ((buf (current-buffer)))
-               (unwind-protect
-                   (unless cancelled
-                     (let ((path (unless (plist-get status :error)
-                                   (set-buffer-multibyte nil)
-                                   (when-let* ((resp (etaf-doc-cache--parse-http-response
-                                                      (buffer-substring-no-properties
-                                                       (point-min) (point-max)))))
-                                     (etaf-doc-cache--save-image
-                                      url resp directory max-bytes max-files)))))
-                       (funcall callback path)))
-                 (when (buffer-live-p buf) (kill-buffer buf)))))
-           nil t t)
-        (error
-         (run-at-time 0 nil callback nil)))
-      (lambda () (setq cancelled t)))))
+      (etaf-doc-cache--fetch-curl url directory max-bytes max-files callback)
+    (etaf-doc-cache--fetch-url-retrieve url directory max-bytes max-files callback)))
+
+(defun etaf-doc-cache--record-failure (url)
+  "Record download failure timestamp for URL, keeping cache bounded."
+  (let ((now (float-time)))
+    (when (>= (hash-table-count etaf-doc-cache--failed) etaf-doc-cache--max-failed)
+      (let ((expired nil))
+        (maphash (lambda (k ts)
+                   (when (>= (- now ts) etaf-doc-cache--failed-ttl)
+                     (push k expired)))
+                 etaf-doc-cache--failed)
+        (dolist (k expired)
+          (remhash k etaf-doc-cache--failed)))
+      (when (>= (hash-table-count etaf-doc-cache--failed) etaf-doc-cache--max-failed)
+        (clrhash etaf-doc-cache--failed)))
+    (puthash url now etaf-doc-cache--failed)))
+
+(defun etaf-doc-cache--add-waiter (url live-p on-ready)
+  "Register `(LIVE-P . ON-READY)' listener for in-flight or queued URL."
+  (when (functionp on-ready)
+    (let ((existing (gethash url etaf-doc-cache--waiters)))
+      (unless (cl-some (lambda (w)
+                         (and (eq (car w) live-p) (eq (cdr w) on-ready)))
+                       existing)
+        (puthash url (cons (cons live-p on-ready) existing)
+                 etaf-doc-cache--waiters)))))
+
+(defun etaf-doc-cache--any-waiter-live-p (url)
+  "Return non-nil when at least one listener for URL is still live."
+  (let ((waiters (gethash url etaf-doc-cache--waiters)))
+    (or (null waiters)
+        (cl-some (lambda (w) (or (null (car w)) (funcall (car w))))
+                 waiters))))
+
+(defun etaf-doc-cache--notify-waiters (url)
+  "Invoke and clear all live listeners registered for URL."
+  (let ((waiters (nreverse (gethash url etaf-doc-cache--waiters))))
+    (remhash url etaf-doc-cache--waiters)
+    (dolist (w waiters)
+      (when (and (or (null (car w)) (funcall (car w)))
+                 (functionp (cdr w)))
+        (funcall (cdr w))))))
 
 (defun etaf-doc-cache--failed-recently-p (url)
   "Return non-nil when URL failed within `etaf-doc-cache--failed-ttl' seconds."
@@ -391,31 +475,33 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
            (url (plist-get item :url))
            (dir (plist-get item :directory))
            (max-bytes (plist-get item :max-bytes))
-           (max-files (plist-get item :max-files))
-           (live-p (plist-get item :live-p))
-           (on-ready (plist-get item :on-ready)))
-      (when (and (or (null live-p) (funcall live-p))
-                 (not (etaf-doc-cache-image-path url))
-                 (not (gethash url etaf-doc-cache--running))
-                 (not (etaf-doc-cache--failed-recently-p url)))
-        (if (etaf-doc-cache--existing-on-disk url dir)
-            (when (functionp on-ready) (funcall on-ready))
-          (setq etaf-doc-cache--in-flight (1+ etaf-doc-cache--in-flight))
-          (let ((cancel nil))
-            (setq cancel
-                  (etaf-doc-cache--fetch-async
-                   url dir max-bytes max-files
-                   (lambda (path)
-                     (remhash url etaf-doc-cache--running)
-                     (setq etaf-doc-cache--in-flight
-                           (max 0 (1- etaf-doc-cache--in-flight)))
-                     (if path
-                         (when (and (or (null live-p) (funcall live-p))
-                                    (functionp on-ready))
-                           (funcall on-ready))
-                       (puthash url (float-time) etaf-doc-cache--failed))
-                     (etaf-doc-cache--pump))))
-            (puthash url cancel etaf-doc-cache--running)))))))
+           (max-files (plist-get item :max-files)))
+      (cond
+       ((not (etaf-doc-cache--any-waiter-live-p url))
+        (remhash url etaf-doc-cache--waiters))
+       ((etaf-doc-cache-image-path url)
+        (etaf-doc-cache--notify-waiters url))
+       ((or (gethash url etaf-doc-cache--running)
+            (etaf-doc-cache--failed-recently-p url))
+        nil)
+       ((etaf-doc-cache--existing-on-disk url dir)
+        (etaf-doc-cache--notify-waiters url))
+       (t
+        (setq etaf-doc-cache--in-flight (1+ etaf-doc-cache--in-flight))
+        (let ((cancel nil))
+          (setq cancel
+                (etaf-doc-cache--fetch-async
+                 url dir max-bytes max-files
+                 (lambda (path)
+                   (remhash url etaf-doc-cache--running)
+                   (setq etaf-doc-cache--in-flight
+                         (max 0 (1- etaf-doc-cache--in-flight)))
+                   (if path
+                       (etaf-doc-cache--notify-waiters url)
+                     (remhash url etaf-doc-cache--waiters)
+                     (etaf-doc-cache--record-failure url))
+                   (etaf-doc-cache--pump))))
+          (puthash url cancel etaf-doc-cache--running)))))))
 
 (defun etaf-doc-cache-request-urls (urls on-ready &optional options)
   "Queue asynchronous downloads for uncached remote image URLS.
@@ -441,9 +527,11 @@ downloading.  OPTIONS is an optional plist supporting `:directory',
            ((etaf-doc-cache-image-path url) nil)
            ((etaf-doc-cache--existing-on-disk url dir)
             (setq found-on-disk t))
+           ((etaf-doc-cache--failed-recently-p url) nil)
            ((or (gethash url etaf-doc-cache--running)
-                (etaf-doc-cache--failed-recently-p url))
-            nil)
+                (cl-some (lambda (item) (equal (plist-get item :url) url))
+                         etaf-doc-cache--queue))
+            (etaf-doc-cache--add-waiter url live-p on-ready))
            (t
             (setq count (1+ count))
             (push url wanted)))))
@@ -451,6 +539,7 @@ downloading.  OPTIONS is an optional plist supporting `:directory',
         (funcall on-ready))
       (when wanted
         (dolist (url (nreverse wanted))
+          (etaf-doc-cache--add-waiter url live-p on-ready)
           (unless (cl-some (lambda (item) (equal (plist-get item :url) url))
                            etaf-doc-cache--queue)
             (setq etaf-doc-cache--queue
@@ -458,9 +547,7 @@ downloading.  OPTIONS is an optional plist supporting `:directory',
                          (list (list :url url
                                      :directory dir
                                      :max-bytes max-bytes
-                                     :max-files max-files
-                                     :live-p live-p
-                                     :on-ready on-ready))))))
+                                     :max-files max-files))))))
         (etaf-doc-cache--pump)))))
 
 (defun etaf-doc-cache-schedule-refresh (session on-refresh

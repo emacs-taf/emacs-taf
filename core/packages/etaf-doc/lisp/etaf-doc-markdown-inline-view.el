@@ -38,9 +38,12 @@
     (or (and palette (etaf-doc-theme-color palette key))
         (etaf-doc-markdown--env-color env fallback-key))))
 
-(defun etaf-doc-markdown--mono-family ()
+(defun etaf-doc-markdown--mono-family (&optional env)
   "Return the family code spans paint with, or nil for the body family."
-  (let ((family (etaf-theme-token :font-mono nil)))
+  (let* ((pal (and (consp env) (plist-get env :palette)))
+         (family (or (and (consp env) (plist-get env :font-mono))
+                     (and pal (etaf-doc-theme--raw-get pal :font-mono))
+                     (etaf-theme-value :font-mono nil))))
     (and (stringp family) (not (string-empty-p family)) family)))
 
 (defun etaf-doc-markdown--heading-ratio (level)
@@ -124,7 +127,7 @@
     (when (plist-get run :code)
       (setq props (plist-put props :background-color
                              (etaf-doc-markdown--code-color env)))
-      (let ((mono (etaf-doc-markdown--mono-family)))
+      (let ((mono (etaf-doc-markdown--mono-family env)))
         (when mono (setq props (plist-put props :font-family mono)))))
     (when (plist-get run :link)
       (setq props (plist-put props :color (etaf-doc-markdown--env-color env :accent)))
@@ -314,7 +317,7 @@
   "Return clickable Emacs symbol chip View for NODE in ENV."
   (let* ((name (or (plist-get node :name) ""))
          (span (plist-get node :source-span))
-         (mono (etaf-doc-markdown--mono-family))
+         (mono (etaf-doc-markdown--mono-family env))
          (accent (etaf-doc-markdown--env-color env :accent))
          (panel (etaf-doc-markdown--env-color-or env :panel2 :panel))
          (hover (etaf-doc-markdown--hover-fill env))
@@ -517,7 +520,7 @@
     ('comment nil)
     ('color-chip
      (let* ((hex (plist-get node :color))
-            (mono (etaf-doc-markdown--mono-family))
+            (mono (etaf-doc-markdown--mono-family env))
             (panel (etaf-doc-markdown--code-color env))
             (p (plist-put (copy-sequence inherited) :code t)))
        (when mono (setq p (plist-put p :font-family mono)))

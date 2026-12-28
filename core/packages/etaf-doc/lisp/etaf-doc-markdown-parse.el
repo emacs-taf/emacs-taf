@@ -701,18 +701,29 @@ Return (BLOCKS . ORDER) where ORDER holds labels in first-reference order."
     (nreverse outline)))
 
 (defun etaf-doc-markdown--collect-doc-tables (body)
-  "Pre-collect link references, abbreviations and annotations from BODY."
+  "Pre-collect link references, abbreviations and annotations from BODY.
+Skips fenced code blocks so definitions inside code never leak globally."
   (let ((refs (make-hash-table :test #'equal))
         (abbrs (make-hash-table :test #'equal))
         (ann-raw (when (etaf-doc-markdown-extension-p 'annotation)
                    (etaf-doc-markdown--collect-annotations body)))
-        (anns (make-hash-table :test #'equal)))
+        (anns (make-hash-table :test #'equal))
+        (fence-char nil)
+        (fence-len 0))
     (dolist (line (split-string body "\n"))
-      (when-let* ((def (etaf-doc-markdown--reference-definition line)))
-        (puthash (car def) (cons (nth 1 def) (nth 2 def)) refs))
-      (when (etaf-doc-markdown-extension-p 'abbreviation)
-        (when-let* ((def (etaf-doc-markdown--abbreviation-definition line)))
-          (puthash (car def) (cdr def) abbrs))))
+      (cond
+       (fence-char
+        (when (etaf-doc-markdown--fence-close-p line fence-char fence-len)
+          (setq fence-char nil fence-len 0)))
+       ((when-let* ((f (etaf-doc-markdown--fence-start line)))
+          (setq fence-char (nth 1 f) fence-len (nth 2 f))
+          t))
+       (t
+        (when-let* ((def (etaf-doc-markdown--reference-definition line)))
+          (puthash (car def) (cons (nth 1 def) (nth 2 def)) refs))
+        (when (etaf-doc-markdown-extension-p 'abbreviation)
+          (when-let* ((def (etaf-doc-markdown--abbreviation-definition line)))
+            (puthash (car def) (cdr def) abbrs))))))
     (dolist (entry ann-raw)
       (puthash (car entry) (cdr entry) anns))
     (list refs abbrs anns ann-raw)))
@@ -732,6 +743,9 @@ the default), a feature plist overriding it, or nil."
          (tables (etaf-doc-markdown--collect-doc-tables body))
          (etaf-doc-markdown--refs (nth 0 tables))
          (etaf-doc-markdown--abbreviations (nth 1 tables))
+         (etaf-doc-markdown--abbr-index
+          (when (> (hash-table-count (nth 1 tables)) 0)
+            (etaf-doc-markdown--build-abbr-index (nth 1 tables))))
          (etaf-doc-markdown--annotations (nth 2 tables))
          (annotation-raw (nth 3 tables))
          (etaf-doc-markdown--footnotes nil)

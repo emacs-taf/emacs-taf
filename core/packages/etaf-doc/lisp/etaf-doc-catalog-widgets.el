@@ -27,13 +27,13 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-catalog--breadcrumb-item (part)
-  "Parse single breadcrumb token PART (Markdown or Org link) into plist/cons."
+  "Parse single breadcrumb token PART (Markdown or Org link) into `(LABEL . URL)'."
   (let ((s (string-trim (or part ""))))
     (cond
      ((string-match "\\`\\[\\[\\([^]]+\\)\\]\\[\\([^]]+\\)\\]\\]\\'" s)
       (let ((href (match-string 1 s))
             (lbl (match-string 2 s)))
-        (list :label (string-trim lbl) :href (string-trim href))))
+        (cons (string-trim lbl) (string-trim href))))
      ((string-match "\\`\\[\\([^]]+\\)\\](\\([^)]+\\))\\'" s)
       (let ((lbl (match-string 1 s))
             (href (match-string 2 s)))

@@ -270,8 +270,8 @@
 
 (defun etaf-doc-markdown--alert-spec (kind env)
   "Return (LABEL COLOR-KEY SOFT-KEY ICON) for alert KIND in ENV, or nil."
-  (let* ((name (intern (downcase kind)))
-         (spec (cdr (assq name etaf-doc-markdown--alert-defaults))))
+  (let* ((name (intern-soft (downcase kind)))
+         (spec (and name (cdr (assq name etaf-doc-markdown--alert-defaults)))))
     (when spec
       (if-let* ((label (cdr (assq name (plist-get env :alert-labels)))))
           (cons label (cdr spec))

@@ -136,19 +136,18 @@ Return (START END LENGTH) of the closing delimiter run, or nil."
 
 (defun etaf-doc-markdown--find-closing-bracket (text from end)
   "Return the index of the `]' matching the `[' before FROM, or nil."
-  (let ((depth 0)
-        (index from)
-        (found nil))
-    (while (and (< index end) (not found))
-      (let ((char (aref text index)))
-        (cond ((eq char ?\[) (setq depth (1+ depth)))
-              ((eq char ?\])
-               (if (= depth 0)
-                   (setq found index)
-                 (setq depth (1- depth))))
-              ((eq char ?\\) (setq index (1+ index)))))
-      (setq index (1+ index)))
-    found))
+  (if (and (hash-table-p etaf-doc-markdown--bracket-pairs) (> from 0))
+      (let ((hit (gethash (1- from) etaf-doc-markdown--bracket-pairs)))
+        (and hit (< hit end) hit))
+    (let ((depth 0) (index from) (found nil))
+      (while (and (< index end) (not found))
+        (let ((char (aref text index)))
+          (cond ((eq char ?\[) (setq depth (1+ depth)))
+                ((eq char ?\])
+                 (if (= depth 0) (setq found index) (setq depth (1- depth))))
+                ((eq char ?\\) (setq index (1+ index)))))
+        (setq index (1+ index)))
+      found)))
 
 (defun etaf-doc-markdown--parse-destination (text from end)
   "Parse a link destination at FROM in TEXT up to END.
@@ -208,54 +207,56 @@ Return (URL TITLE NEXT) or nil."
 (defun etaf-doc-markdown--try-bracket (text position end)
   "Parse a link, image or footnote reference at POSITION in TEXT.
 Return (NODE . NEXT) or nil."
-  (cond
-   ((and (etaf-doc-markdown--feature-p :footnotes)
-         (< (1+ position) end)
-         (eq (aref text (1+ position)) ?^))
-    (let* ((close (cl-position ?\] text :start (+ position 2) :end end))
-           (label (and close (substring text (+ position 2) close))))
-      (when (and close (>= (length label) 1))
-        (cons (etaf-doc-markdown--with-span
-               (list :type 'footnote-ref :label label) position (1+ close))
-              (1+ close)))))
-   (t
-    (let* ((image (and (> position 0) (eq (aref text (1- position)) ?!)))
-           (close (etaf-doc-markdown--find-closing-bracket text (1+ position) end)))
-      (when close
-        (let ((label (substring text (1+ position) close))
-              (label-pos (1+ position))
-              (after (1+ close))
-              (node nil)
-              (next nil))
-          (cond
-           ((and (< after end) (eq (aref text after) ?\())
-            (when-let* ((dest (etaf-doc-markdown--parse-destination text after end)))
-              (setq next (nth 2 dest)
-                    node (etaf-doc-markdown--make-link-or-image
-                          image (nth 0 dest) (nth 1 dest) label label-pos))))
-           ((and (< after end) (eq (aref text after) ?\[))
-            (when-let* ((ref-close (etaf-doc-markdown--find-closing-bracket
-                                    text (1+ after) end))
-                        (ref-label (substring text (1+ after) ref-close))
-                        (key (downcase (string-trim
-                                        (if (string-empty-p ref-label) label ref-label))))
-                        (def (gethash key etaf-doc-markdown--refs)))
-              (setq next (1+ ref-close)
-                    node (etaf-doc-markdown--make-link-or-image
-                          image (car def) (cdr def) label label-pos))))
-           (t
-            (when-let* ((key (downcase (string-trim label)))
-                        (def (gethash key etaf-doc-markdown--refs)))
-              (setq next after
-                    node (if image
-                             (list :type 'image :url (car def)
-                                   :title (cdr def) :alt label)
-                           (etaf-doc-markdown--make-link-or-image
-                            nil (car def) (cdr def) label label-pos))))))
-          (when (and node next)
-            (cons (etaf-doc-markdown--with-span
-                   node (if image (1- position) position) next)
-                  next))))))))
+  (unless (and (integerp etaf-doc-markdown--last-rbracket)
+               (<= etaf-doc-markdown--last-rbracket position))
+    (cond
+     ((and (etaf-doc-markdown--feature-p :footnotes)
+           (< (1+ position) end)
+           (eq (aref text (1+ position)) ?^))
+      (let* ((close (cl-position ?\] text :start (+ position 2) :end end))
+             (label (and close (substring text (+ position 2) close))))
+        (when (and close (>= (length label) 1))
+          (cons (etaf-doc-markdown--with-span
+                 (list :type 'footnote-ref :label label) position (1+ close))
+                (1+ close)))))
+     (t
+      (let* ((image (and (> position 0) (eq (aref text (1- position)) ?!)))
+             (close (etaf-doc-markdown--find-closing-bracket text (1+ position) end)))
+        (when close
+          (let ((label (substring text (1+ position) close))
+                (label-pos (1+ position))
+                (after (1+ close))
+                (node nil)
+                (next nil))
+            (cond
+             ((and (< after end) (eq (aref text after) ?\())
+              (when-let* ((dest (etaf-doc-markdown--parse-destination text after end)))
+                (setq next (nth 2 dest)
+                      node (etaf-doc-markdown--make-link-or-image
+                            image (nth 0 dest) (nth 1 dest) label label-pos))))
+             ((and (< after end) (eq (aref text after) ?\[))
+              (when-let* ((ref-close (etaf-doc-markdown--find-closing-bracket
+                                      text (1+ after) end))
+                          (ref-label (substring text (1+ after) ref-close))
+                          (key (downcase (string-trim
+                                          (if (string-empty-p ref-label) label ref-label))))
+                          (def (gethash key etaf-doc-markdown--refs)))
+                (setq next (1+ ref-close)
+                      node (etaf-doc-markdown--make-link-or-image
+                            image (car def) (cdr def) label label-pos))))
+             (t
+              (when-let* ((key (downcase (string-trim label)))
+                          (def (gethash key etaf-doc-markdown--refs)))
+                (setq next after
+                      node (if image
+                               (list :type 'image :url (car def)
+                                     :title (cdr def) :alt label)
+                             (etaf-doc-markdown--make-link-or-image
+                              nil (car def) (cdr def) label label-pos))))))
+            (when (and node next)
+              (cons (etaf-doc-markdown--with-span
+                     node (if image (1- position) position) next)
+                    next)))))))))
 
 (defun etaf-doc-markdown--try-code-span (text position end)
   "Parse a code span at POSITION in TEXT up to END.
@@ -283,21 +284,11 @@ Return (NODE . NEXT) or nil."
                (list :type 'code :text code) code-beg code-end)
               (+ found run))))))
 
-(defconst etaf-doc-markdown--bare-url-prefixes
-  '("https://" "http://" "www.")
-  "Prefixes that begin a GFM bare URL, longest first per length.")
-
-(defun etaf-doc-markdown--bare-url-prefix-p (text position end)
-  "Return non-nil when a bare URL prefix starts at POSITION in TEXT."
-  (cl-some (lambda (prefix)
-             (let ((finish (+ position (length prefix))))
-               (and (<= finish end)
-                    (eq t (compare-strings prefix nil nil text position finish)))))
-           etaf-doc-markdown--bare-url-prefixes))
-
 (defun etaf-doc-markdown--try-bare-url (text position end)
   "Parse a GFM bare URL at POSITION in TEXT up to END."
-  (when (and (etaf-doc-markdown--bare-url-prefix-p text position end)
+  (when (and (or (= position 0)
+                 (not (etaf-doc-markdown--word-char-p (aref text (1- position)))))
+             (etaf-doc-markdown--bare-url-prefix-p text position end)
              (string-match "[^ \t\n<>]+" text position)
              (= (match-beginning 0) position))
     (let* ((matched (match-string 0 text))
@@ -312,16 +303,19 @@ Return (NODE . NEXT) or nil."
                   (> (cl-count ?\) matched) (cl-count ?\( matched)))
         (setq matched (substring matched 0 -1)
               finish (1- finish)))
-      (when (and (> (length matched) 3) (> start 0))
-        (cons (list :type 'link
-                    :url (if (string-prefix-p "www." matched)
-                             (concat "http://" matched)
-                           matched)
-                    :title nil
-                    :children (list (etaf-doc-markdown--with-span
-                                     (list :type 'text :text matched)
-                                     start finish)))
-              finish)))))
+      (let ((min-len (cond ((string-prefix-p "https://" matched) 8)
+                           ((string-prefix-p "http://" matched) 7)
+                           (t 4))))
+        (when (> (length matched) min-len)
+          (cons (list :type 'link
+                      :url (if (string-prefix-p "www." matched)
+                               (concat "http://" matched)
+                             matched)
+                      :title nil
+                      :children (list (etaf-doc-markdown--with-span
+                                       (list :type 'text :text matched)
+                                       start finish)))
+                finish))))))
 
 (defun etaf-doc-markdown--find-double-delimiter (text from char end)
   "Return offset of closing CHAR+CHAR in TEXT from FROM up to END, or nil."
@@ -613,7 +607,9 @@ Return (NODE . NEXT) or nil."
 
 (defun etaf-doc-markdown--try-wiki-link (text position end)
   "Return (NODE . NEXT) for `[[target#anchor|alias]]' at POSITION in TEXT."
-  (when (and (<= (+ position 4) end)
+  (when (and (not (and (integerp etaf-doc-markdown--last-rbracket)
+                       (<= etaf-doc-markdown--last-rbracket (1+ position))))
+             (<= (+ position 4) end)
              (eq (aref text position) ?\[)
              (eq (aref text (1+ position)) ?\[))
     (let* ((start (+ position 2))
@@ -645,7 +641,9 @@ Return (NODE . NEXT) or nil."
 
 (defun etaf-doc-markdown--try-annotation (text position end)
   "Return (NODE . NEXT) for a defined `[+label]' annotation at POSITION."
-  (when (and (<= (+ position 3) end)
+  (when (and (not (and (integerp etaf-doc-markdown--last-rbracket)
+                       (<= etaf-doc-markdown--last-rbracket position)))
+             (<= (+ position 3) end)
              (eq (aref text position) ?\[)
              (eq (aref text (1+ position)) ?+))
     (let ((close (cl-position ?\] text :start (+ position 2) :end end)))
@@ -720,17 +718,20 @@ Return (NODE . NEXT) or nil."
                (or (= position 0)
                    (not (etaf-doc-markdown--word-char-p
                          (aref text (1- position))))))
-      (maphash (lambda (word title)
-                 (let ((stop (+ position (length word))))
-                   (when (and (<= stop end)
-                              (or (null best)
-                                  (> (length word) (length (car best))))
-                              (string-prefix-p word (substring text position stop))
-                              (or (= stop end)
-                                  (not (etaf-doc-markdown--word-char-p
-                                        (aref text stop)))))
-                     (setq best (cons word title)))))
-               table))
+      (let* ((idx (or etaf-doc-markdown--abbr-index
+                      (setq etaf-doc-markdown--abbr-index
+                            (etaf-doc-markdown--build-abbr-index table))))
+             (bucket (gethash (aref text position) idx)))
+        (while (and bucket (not best))
+          (let* ((entry (pop bucket))
+                 (word (car entry))
+                 (stop (+ position (length word))))
+            (when (and (<= stop end)
+                       (eq t (compare-strings word 0 nil text position stop))
+                       (or (= stop end)
+                           (not (etaf-doc-markdown--word-char-p
+                                 (aref text stop)))))
+              (setq best entry))))))
     (when best
       (let ((stop (+ position (length (car best)))))
         (cons (etaf-doc-markdown--with-span
@@ -781,11 +782,14 @@ Return (NODE . NEXT) or nil."
   "Parse markdown inline TEXT into a list of inline nodes.
 When BASE-OFFSET is an integer, attaches 0-based `:source-span (BEG . END)'
 provenance to every parsed inline node."
-  (let ((etaf-doc-markdown--inline-base base-offset)
-        (nodes nil)
-        (position 0)
-        (literal 0)
-        (end (length text)))
+  (let* ((bidx (etaf-doc-markdown--index-brackets text))
+         (etaf-doc-markdown--bracket-pairs (car bidx))
+         (etaf-doc-markdown--last-rbracket (cdr bidx))
+         (etaf-doc-markdown--inline-base base-offset)
+         (nodes nil)
+         (position 0)
+         (literal 0)
+         (end (length text)))
     (cl-labels
         ((push-node (node)
            (if (etaf-doc-markdown--merge-text-p (car nodes) node)

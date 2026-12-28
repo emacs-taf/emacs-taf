@@ -24,6 +24,8 @@
   watches
   timers
   deadlines
+  aliases
+  retry-timers
   (frame-delay 0.016)
   (max-wait 0.060)
   (retry-delay 0.20)
@@ -59,6 +61,8 @@ OPTS accepts `:frame-delay', `:max-wait', `:retry-delay', `:max-attempts',
               :watches (make-hash-table :test #'equal)
               :timers (make-hash-table :test #'equal)
               :deadlines (make-hash-table :test #'equal)
+              :aliases (make-hash-table :test #'equal)
+              :retry-timers (make-hash-table :test #'equal)
               :frame-delay (or (plist-get opts :frame-delay) 0.016)
               :max-wait (or (plist-get opts :max-wait) 0.060)
               :retry-delay (or (plist-get opts :retry-delay) 0.20)
@@ -73,9 +77,32 @@ OPTS accepts `:frame-delay', `:max-wait', `:retry-delay', `:max-attempts',
           (lambda () (etaf-doc-live--on-visit hub)))
     hub))
 
+(defun etaf-doc-live--resolve-key (hub file &optional session)
+  "Resolve FILE (or SESSION owner) to its registered canonical key in HUB."
+  (let* ((sessions (etaf-doc-live-hub-sessions hub))
+         (aliases (etaf-doc-live-hub-aliases hub))
+         (exp (and (stringp file) (not (string-empty-p file))
+                   (expand-file-name file)))
+         (canon (etaf-doc-live-canonical-file file)))
+    (or (and canon (gethash canon sessions) canon)
+        (and exp
+             (let ((mapped (gethash exp aliases)))
+               (and mapped (gethash mapped sessions) mapped)))
+        (and canon
+             (let ((mapped (gethash canon aliases)))
+               (and mapped (gethash mapped sessions) mapped)))
+        (when session
+          (let ((found nil))
+            (maphash (lambda (k v)
+                       (when (and (null found) (eq v session))
+                         (setq found k)))
+                     sessions)
+            found))
+        canon)))
+
 (defun etaf-doc-live-lookup (hub file)
   "Return the registered session in HUB for FILE, or nil."
-  (when-let* ((key (etaf-doc-live-canonical-file file)))
+  (when-let* ((key (etaf-doc-live--resolve-key hub file)))
     (gethash key (etaf-doc-live-hub-sessions hub))))
 
 (defun etaf-doc-live-hub-tables (hub)
@@ -115,11 +142,14 @@ Ignores stale events from removed watches even when OS reuses the descriptor."
 
 (defun etaf-doc-live--rearm (hub file attempts)
   "Re-arm watch on FILE in HUB, retrying ATTEMPTS times while missing."
+  (remhash file (etaf-doc-live-hub-retry-timers hub))
   (when (gethash file (etaf-doc-live-hub-sessions hub))
     (unless (etaf-doc-live-watch-file hub file)
       (when (> attempts 0)
-        (run-with-timer (etaf-doc-live-hub-retry-delay hub) nil
-                        #'etaf-doc-live--rearm hub file (1- attempts))))))
+        (puthash file
+                 (run-with-timer (etaf-doc-live-hub-retry-delay hub) nil
+                                 #'etaf-doc-live--rearm hub file (1- attempts))
+                 (etaf-doc-live-hub-retry-timers hub))))))
 
 (defun etaf-doc-live-watch-file (hub file)
   "Arm or re-arm FILE's `filenotify' watch in HUB with a unique identity token.
@@ -163,7 +193,11 @@ Return the watch descriptor, or nil when FILE cannot currently be watched."
 (defun etaf-doc-live-register-file (hub file session)
   "Register SESSION for canonical FILE in HUB, arming file watch and hooks."
   (when-let* ((key (etaf-doc-live-canonical-file file)))
-    (puthash key session (etaf-doc-live-hub-sessions hub))
+    (let ((aliases (etaf-doc-live-hub-aliases hub))
+          (exp (expand-file-name file)))
+      (puthash key session (etaf-doc-live-hub-sessions hub))
+      (puthash exp key aliases)
+      (puthash key key aliases))
     (etaf-doc-live-watch-file hub key)
     (add-hook 'after-save-hook (etaf-doc-live-hub-save-hook-fn hub) t)
     (add-hook 'find-file-hook (etaf-doc-live-hub-visit-hook-fn hub))
@@ -171,8 +205,10 @@ Return the watch descriptor, or nil when FILE cannot currently be watched."
 
 (defun etaf-doc-live-unregister-file (hub file &optional session)
   "Stop watching FILE in HUB; when SESSION is given, only if still owner."
-  (when-let* ((key (etaf-doc-live-canonical-file file)))
-    (let ((sessions (etaf-doc-live-hub-sessions hub)))
+  (when-let* ((key (etaf-doc-live--resolve-key hub file session)))
+    (let ((sessions (etaf-doc-live-hub-sessions hub))
+          (aliases (etaf-doc-live-hub-aliases hub))
+          (retry-timers (etaf-doc-live-hub-retry-timers hub)))
       (when (or (null session) (eq (gethash key sessions) session))
         (when-let* ((entry (gethash key (etaf-doc-live-hub-watches hub))))
           (etaf-doc-live--rm-watch (car entry))
@@ -180,8 +216,18 @@ Return the watch descriptor, or nil when FILE cannot currently be watched."
         (when-let* ((timer (gethash key (etaf-doc-live-hub-timers hub))))
           (cancel-timer timer)
           (remhash key (etaf-doc-live-hub-timers hub)))
+        (when-let* ((rtimer (gethash key retry-timers)))
+          (cancel-timer rtimer)
+          (remhash key retry-timers))
         (remhash key (etaf-doc-live-hub-deadlines hub))
         (remhash key sessions)
+        (let ((dead-aliases nil))
+          (maphash (lambda (alias target)
+                     (when (equal target key)
+                       (push alias dead-aliases)))
+                   aliases)
+          (dolist (alias dead-aliases)
+            (remhash alias aliases)))
         (when (zerop (hash-table-count sessions))
           (remove-hook 'after-save-hook (etaf-doc-live-hub-save-hook-fn hub))
           (remove-hook 'find-file-hook (etaf-doc-live-hub-visit-hook-fn hub)))))))
@@ -210,7 +256,7 @@ Return the watch descriptor, or nil when FILE cannot currently be watched."
   "Schedule coalesced repaint for FILE in HUB.
 When IMMEDIATE is non-nil, clears the defer deadline.  DELAY overrides the
 hub's `:frame-delay'."
-  (when-let* ((key (etaf-doc-live-canonical-file file)))
+  (when-let* ((key (etaf-doc-live--resolve-key hub file)))
     (when (gethash key (etaf-doc-live-hub-sessions hub))
       (when immediate
         (puthash key 0 (etaf-doc-live-hub-deadlines hub)))

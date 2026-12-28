@@ -40,7 +40,7 @@ default.  ENV's `:render-code-block' is consulted first."
       (etaf-doc-markdown--default-code-block-node block env)))
 
 (defconst etaf-doc-markdown--code-mark-regexp
-  "[ \t]*\\(?://\\|#\\|;\\|<!--\\)?[ \t]*\\[!code \\([^]]+\\)\\][ \t]*\\(?:-->[ \t]*\\)?$"
+  "[ \t]*\\(?:\\(?://\\|#\\|;\\|<!--\\)[ \t]*\\)?\\[!code \\([^]]+\\)\\][ \t]*\\(?:-->[ \t]*\\)?\\'"
   "Trailing marker a code line uses to state how it is painted.")
 
 (defun etaf-doc-markdown--code-numbers (spec)
@@ -115,7 +115,8 @@ default.  ENV's `:render-code-block' is consulted first."
       (let ((state nil)
             (count 0)
             (words nil))
-        (while (string-match etaf-doc-markdown--code-mark-regexp line)
+        (while (and (string-search "[!code " line)
+                    (string-match etaf-doc-markdown--code-mark-regexp line))
           (let ((word (match-string 1 line)))
             (setq line (substring line 0 (match-beginning 0)))
             (cond
@@ -125,7 +126,9 @@ default.  ENV's `:render-code-block' is consulted first."
              ((equal word "warning") (setq state 'warning))
              ((equal word "error") (setq state 'error))
              ((string-match "\\`word:\\(.+\\)\\'" word)
-              (push (string-trim (match-string 1 word)) words))
+              (let ((term (string-trim (match-string 1 word))))
+                (unless (string-empty-p term)
+                  (push term words))))
              ((string-match "\\`focus\\(?::\\([0-9]+\\)\\)?\\'" word)
               (setq state 'focus)
               (setq count (if (match-string 1 word)
@@ -141,30 +144,33 @@ default.  ENV's `:render-code-block' is consulted first."
 
 (defun etaf-doc-markdown--code-highlight-words (runs words word-fill)
   "Split RUNS so every occurrence of WORDS carries `:word-highlight' WORD-FILL."
-  (if (null words)
-      runs
-    (let ((regexp (mapconcat #'regexp-quote words "\\|")))
-      (cl-loop
-       for run in runs
-       append
-       (let ((text (or (plist-get run :text) ""))
-             (props (plist-get run :props))
-             (pos 0)
-             (out nil))
-         (while (and (< pos (length text))
-                     (string-match regexp text pos))
-           (let ((mb (match-beginning 0))
-                 (me (match-end 0)))
-             (when (> mb pos)
-               (push (list :text (substring text pos mb) :props props) out))
-             (push (list :text (substring text mb me)
-                         :props (plist-put (copy-sequence props)
-                                           :word-highlight word-fill))
-                   out)
-             (setq pos (max (1+ pos) me))))
-         (when (< pos (length text))
-           (push (list :text (substring text pos) :props props) out))
-         (nreverse out))))))
+  (let ((clean-words (cl-remove-if
+                      (lambda (w) (or (not (stringp w)) (string-empty-p w)))
+                      words)))
+    (if (null clean-words)
+        runs
+      (let ((regexp (mapconcat #'regexp-quote clean-words "\\|")))
+        (cl-loop
+         for run in runs
+         append
+         (let ((text (or (plist-get run :text) ""))
+               (props (plist-get run :props))
+               (pos 0)
+               (out nil))
+           (while (and (< pos (length text))
+                       (string-match regexp text pos))
+             (let ((mb (match-beginning 0))
+                   (me (match-end 0)))
+               (when (> mb pos)
+                 (push (list :text (substring text pos mb) :props props) out))
+               (push (list :text (substring text mb me)
+                           :props (plist-put (copy-sequence props)
+                                             :word-highlight word-fill))
+                     out)
+               (setq pos (max (1+ pos) me))))
+           (when (< pos (length text))
+             (push (list :text (substring text pos) :props props) out))
+           (nreverse out)))))))
 
 (defun etaf-doc-markdown--code-decorate-run (run state whitespace indent-guides faint)
   "Decorate one code RUN mutating cons STATE `(IN-INDENT . COL)'; return runs."
@@ -382,7 +388,7 @@ default.  ENV's `:render-code-block' is consulted first."
                  (list " 复制 "))))))
 
 (defun etaf-doc-markdown--code-fold-footer (line-count collapsed-limit expanded
-                                                      env border accent hover)
+                                                      fold-key env border accent hover)
   "Return collapsible expand/collapse footer View for a long code block."
   (let ((hidden (- line-count collapsed-limit)))
     (etaf-node
@@ -400,7 +406,7 @@ default.  ENV's `:render-code-block' is consulted first."
               :help-echo (if expanded "收起代码块" "展开完整代码")
               :on-press (lambda ()
                           (etaf-doc-markdown--set-block-state
-                           env 'code-expanded (not expanded))))
+                           env fold-key (not expanded))))
         (when hover
           (list :hover-style (list :background-color hover))))
        (list (if expanded
@@ -419,9 +425,25 @@ default.  ENV's `:render-code-block' is consulted first."
                     (push (+ index offset) focus-lines))))
     focus-lines))
 
+(defun etaf-doc-markdown--code-colour-resolver (dark ink)
+  "Return memoized color resolver closure for code runs in DARK theme with INK."
+  (let ((cache (make-hash-table :test #'equal)))
+    (lambda (props surface dim)
+      (let* ((role (plist-get props :role))
+             (raw (or (etaf-doc-highlight-color props dark)
+                      (plist-get props :color)
+                      ink))
+             (ckey (list role raw surface dim)))
+        (or (gethash ckey cache)
+            (puthash ckey
+                     (etaf-color-legible
+                      (if dim (etaf-color-mix raw surface 0.55) raw)
+                      surface)
+                     cache))))))
+
 (defun etaf-doc-markdown--default-code-block-node (block env)
   "Return the default fenced code block View of BLOCK in ENV."
-  (let* ((mono (etaf-doc-markdown--mono-family))
+  (let* ((mono (etaf-doc-markdown--mono-family env))
          (frame (or (not (plist-member block :frame)) (plist-get block :frame)))
          (border (etaf-doc-markdown--env-color env :border))
          (info (etaf-doc-markdown--code-info block))
@@ -454,27 +476,19 @@ default.  ENV's `:render-code-block' is consulted first."
          (number-width (length (number-to-string
                                 (+ (or numbers 1) (max 0 (1- (length texts)))))))
          (focus-lines (etaf-doc-markdown--code-focus-lines states focus-any))
-         (colour-cache (make-hash-table :test #'equal))
-         (dark (etaf-doc-markdown--dark-page-p env))
          (line-count (length texts))
          (collapsible (and collapsed-limit (> line-count collapsed-limit)))
+         (fold-key (cons 'code-expanded
+                         (or (plist-get block :begin)
+                             (plist-get block :id)
+                             (secure-hash 'sha1 clean))))
          (expanded (or (not collapsible)
-                       (etaf-doc-markdown--block-state env 'code-expanded nil)))
+                       (etaf-doc-markdown--block-state env fold-key nil)))
          (visible-count (if expanded line-count collapsed-limit))
          (hover (etaf-doc-markdown--hover-fill env))
          (resolve-colour
-          (lambda (props surface dim)
-            (let* ((role (plist-get props :role))
-                   (raw (or (etaf-doc-highlight-color props dark)
-                            (plist-get props :color)
-                            ink))
-                   (ckey (list role raw surface dim)))
-              (or (gethash ckey colour-cache)
-                  (puthash ckey
-                           (etaf-color-legible
-                            (if dim (etaf-color-mix raw surface 0.55) raw)
-                            surface)
-                           colour-cache)))))
+          (etaf-doc-markdown--code-colour-resolver
+           (etaf-doc-markdown--dark-page-p env) ink))
          (rows
           (cl-loop for line-runs in run-lines
                    for state in states
@@ -509,7 +523,7 @@ default.  ENV's `:render-code-block' is consulted first."
          (fold-footer
           (when collapsible
             (etaf-doc-markdown--code-fold-footer
-             line-count collapsed-limit expanded env border accent hover))))
+             line-count collapsed-limit expanded fold-key env border accent hover))))
     (etaf-node 'box
                (append (list :width 'stretch :translate 'no :background-color code-bg)
                        (when frame (list :border (list '(px 1) 'solid border))))

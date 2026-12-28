@@ -287,8 +287,10 @@ Signals ERROR-SYMBOL (default `user-error') for unknown theme symbols."
                      (etaf-runtime-for-buffer (current-buffer))
                      (etaf-display-metrics))
                 (etaf-display-capabilities)))
-         (cw (and (listp m) (plist-get m :cell-width)))
-         (ch (and (listp m) (plist-get m :cell-height))))
+         (cw (and (listp m) (or (plist-get m :char-width)
+                                (plist-get m :cell-width))))
+         (ch (and (listp m) (or (plist-get m :line-height)
+                                (plist-get m :cell-height)))))
     (cons (max 1 (if (and (numberp cw) (> cw 1)) cw 8))
           (max 1 (if (and (numberp ch) (> ch 1)) ch 16)))))
 

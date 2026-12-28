@@ -41,11 +41,17 @@ one colour instead of turning typing into a fontification run.")
 (defconst etaf-doc-highlight--cache-size 256
   "Code blocks kept in the highlight cache.")
 
+(defconst etaf-doc-highlight--max-buffers 6
+  "Maximum reusable scratch mode buffers kept alive in interactive sessions.")
+
 (defvar etaf-doc-highlight--cache (make-hash-table :test #'equal)
-  "Highlighted runs by (LANGUAGE . TEXT).")
+  "Highlighted runs keyed by language, text, and active appearance.")
 
 (defvar etaf-doc-highlight--buffers (make-hash-table :test #'eq)
   "Reusable hidden scratch buffers keyed by major mode.")
+
+(defvar etaf-doc-highlight--buffer-order nil
+  "LRU-ordered list of major modes with live cached scratch buffers.")
 
 (defconst etaf-doc-highlight-languages
   '(("elisp" . emacs-lisp-mode) ("emacs-lisp" . emacs-lisp-mode)
@@ -344,15 +350,30 @@ run: a page of code is a handful of text nodes, not one per character."
                       cached))
              (next (or (next-single-property-change index 'face text end) end)))
         (when (> next index)
-          (let ((run (list :text (substring-no-properties text index next)
-                           :props props)))
-            (if (and runs (equal (plist-get run :props) (plist-get (car runs) :props)))
-                (setcar runs (list :text (concat (plist-get (car runs) :text)
-                                                 (plist-get run :text))
-                                   :props (plist-get run :props)))
-              (push run runs))))
+          (setq runs (etaf-doc-highlight--push-run
+                      runs (substring-no-properties text index next) props)))
         (setq index next)))
-    (nreverse runs)))
+    (etaf-doc-highlight--finish-runs runs)))
+
+(defun etaf-doc-highlight--cache-key (lang plain-text)
+  "Build appearance-sensitive cache key for LANG and PLAIN-TEXT."
+  (list lang
+        plain-text
+        (frame-parameter nil 'background-mode)
+        (and (facep 'default) (face-foreground 'default nil t))
+        (and (facep 'font-lock-keyword-face)
+             (face-foreground 'font-lock-keyword-face nil t))))
+
+(defun etaf-doc-highlight--clear-buffers ()
+  "Kill all cached highlight scratch buffers and clear the pool."
+  (maphash (lambda (_mode buf)
+             (when (buffer-live-p buf)
+               (kill-buffer buf)))
+           etaf-doc-highlight--buffers)
+  (clrhash etaf-doc-highlight--buffers)
+  (setq etaf-doc-highlight--buffer-order nil))
+
+(add-hook 'kill-emacs-hook #'etaf-doc-highlight--clear-buffers)
 
 (defun etaf-doc-highlight-code (language text)
   "Return runs colouring TEXT as LANGUAGE, or nil when it cannot be coloured.
@@ -362,16 +383,20 @@ with PLIST an Ebox style plist; nil means paint the block in one colour."
              (stringp language)
              (<= (length text) etaf-doc-highlight--max-chars)
              (<= (cl-count ?\n text) etaf-doc-highlight--max-lines))
-    (let* ((plain-text (substring-no-properties text))
-           (key (cons (downcase language) plain-text))
+    (let* ((lang (downcase language))
+           (plain-text (substring-no-properties text))
+           (key (etaf-doc-highlight--cache-key lang plain-text))
            (cached (gethash key etaf-doc-highlight--cache 'miss)))
       (if (not (eq cached 'miss))
           cached
-        (let ((runs (etaf-doc-highlight--compute language plain-text)))
-          (when (> (hash-table-count etaf-doc-highlight--cache)
-                   etaf-doc-highlight--cache-size)
-            (clrhash etaf-doc-highlight--cache))
-          (puthash key runs etaf-doc-highlight--cache)
+        (let* ((res (etaf-doc-highlight--compute lang plain-text))
+               (errored (eq res 'etaf-doc-highlight--error))
+               (runs (unless errored res)))
+          (unless errored
+            (when (> (hash-table-count etaf-doc-highlight--cache)
+                     etaf-doc-highlight--cache-size)
+              (clrhash etaf-doc-highlight--cache))
+            (puthash key runs etaf-doc-highlight--cache))
           runs)))))
 
 (defun etaf-doc-highlight--ts-shell-p ()
@@ -380,38 +405,67 @@ with PLIST an Ebox style plist; nil means paint the block in one colour."
        (or (not (fboundp 'treesit-parser-list))
            (null (treesit-parser-list)))))
 
+(defun etaf-doc-highlight--create-mode-buffer (mode)
+  "Create and initialize a hidden scratch buffer in MODE, or return nil."
+  (let ((buf (generate-new-buffer (format " *etaf-doc-md-hl-%s*" mode)))
+        (inhibit-message t)
+        (message-log-max nil)
+        (warning-minimum-level :emergency)
+        (mode-ok nil))
+    (with-current-buffer buf
+      (setq-local buffer-undo-list t)
+      (condition-case err
+          (let ((treesit-auto-install-grammar 'never))
+            (delay-mode-hooks (funcall mode))
+            (setq mode-ok (and (not (eq major-mode 'fundamental-mode))
+                               (not (etaf-doc-highlight--ts-shell-p)))))
+        (error (setq mode-ok (and err nil))))
+      (if mode-ok
+          (progn
+            (setq-local font-lock-verbose nil)
+            (set-buffer-modified-p nil)
+            buf)
+        (kill-buffer buf)
+        nil))))
+
+(defun etaf-doc-highlight--evict-buffers ()
+  "Keep cached highlight buffers within `etaf-doc-highlight--max-buffers'."
+  (while (> (length etaf-doc-highlight--buffer-order)
+            etaf-doc-highlight--max-buffers)
+    (let* ((oldest (car (last etaf-doc-highlight--buffer-order)))
+           (old-buf (gethash oldest etaf-doc-highlight--buffers)))
+      (setq etaf-doc-highlight--buffer-order
+            (delq oldest etaf-doc-highlight--buffer-order))
+      (remhash oldest etaf-doc-highlight--buffers)
+      (when (buffer-live-p old-buf)
+        (kill-buffer old-buf)))))
+
 (defun etaf-doc-highlight--buffer (mode)
   "Return a live hidden scratch buffer initialized in MODE, or nil.
-Reusing one buffer per major mode avoids paying mode setup on every keystroke
-while editing inside a fenced code block."
-  (let ((existing (gethash mode etaf-doc-highlight--buffers)))
-    (if (and (buffer-live-p existing)
-             (with-current-buffer existing
-               (and (not (eq major-mode 'fundamental-mode))
-                    (not (etaf-doc-highlight--ts-shell-p)))))
-        existing
-      (when (buffer-live-p existing)
-        (remhash mode etaf-doc-highlight--buffers)
-        (kill-buffer existing))
-      (let ((buf (generate-new-buffer (format " *etaf-doc-md-hl-%s*" mode)))
-            (inhibit-message t)
-            (message-log-max nil)
-            (warning-minimum-level :emergency))
-        (with-current-buffer buf
-          (setq-local buffer-undo-list t)
-          (condition-case nil
-              (let ((treesit-auto-install-grammar 'never))
-                (delay-mode-hooks (funcall mode)))
-            (error nil))
-          (if (and (not (eq major-mode 'fundamental-mode))
-                   (not (etaf-doc-highlight--ts-shell-p)))
-              (progn
-                (setq-local font-lock-verbose nil)
-                (set-buffer-modified-p nil)
-                (puthash mode buf etaf-doc-highlight--buffers)
-                buf)
-            (kill-buffer buf)
-            nil))))))
+In interactive sessions caches up to `etaf-doc-highlight--max-buffers' LRU
+buffers; in batch mode creates a temporary buffer for the caller to kill."
+  (if noninteractive
+      (etaf-doc-highlight--create-mode-buffer mode)
+    (let ((existing (gethash mode etaf-doc-highlight--buffers)))
+      (if (and (buffer-live-p existing)
+               (with-current-buffer existing
+                 (and (not (eq major-mode 'fundamental-mode))
+                      (not (etaf-doc-highlight--ts-shell-p)))))
+          (progn
+            (setq etaf-doc-highlight--buffer-order
+                  (cons mode (delq mode etaf-doc-highlight--buffer-order)))
+            existing)
+        (when (buffer-live-p existing)
+          (remhash mode etaf-doc-highlight--buffers)
+          (setq etaf-doc-highlight--buffer-order
+                (delq mode etaf-doc-highlight--buffer-order))
+          (kill-buffer existing))
+        (when-let* ((buf (etaf-doc-highlight--create-mode-buffer mode)))
+          (puthash mode buf etaf-doc-highlight--buffers)
+          (setq etaf-doc-highlight--buffer-order
+                (cons mode (delq mode etaf-doc-highlight--buffer-order)))
+          (etaf-doc-highlight--evict-buffers)
+          buf)))))
 
 (defvar-local etaf-doc-highlight--last-text nil
   "Last source text fontified in this scratch highlight buffer.")
@@ -460,7 +514,7 @@ while editing inside a fenced code block."
                 (error
                  (setq etaf-doc-highlight--last-text nil)
                  (set-buffer-modified-p nil)
-                 nil)))
+                 'etaf-doc-highlight--error)))
           (delete-all-overlays)
           (erase-buffer)
           (insert text)
@@ -475,19 +529,27 @@ while editing inside a fenced code block."
             (error
              (setq etaf-doc-highlight--last-text nil)
              (set-buffer-modified-p nil)
-             nil)))))))
+             'etaf-doc-highlight--error)))))))
 
 (defun etaf-doc-highlight--compute (language text)
-  "Return the highlighted runs of TEXT as LANGUAGE, or nil."
+  "Return highlighted runs of TEXT as LANGUAGE, nil, or an error token."
   (let* ((lang (and (stringp language) (downcase language)))
          (mode (and lang (etaf-doc-highlight--mode lang)))
          (buf (and mode (etaf-doc-highlight--buffer mode)))
+         (ephemeral (and buf noninteractive))
+         (mode-res (unwind-protect
+                       (when buf (etaf-doc-highlight--fontify-buffer buf text))
+                     (when (and ephemeral (buffer-live-p buf))
+                       (kill-buffer buf))))
+         (fontify-err (eq mode-res 'etaf-doc-highlight--error))
          (runs
           (cond
-           (buf (etaf-doc-highlight--fontify-buffer buf text))
+           ((and mode-res (not fontify-err)) mode-res)
            ((when-let* ((spec (cdr (assoc lang etaf-doc-highlight--lex-specs))))
-              (etaf-doc-highlight--lex spec text))))))
-    (if (and runs (member lang etaf-doc-highlight--shell-langs))
+              (etaf-doc-highlight--lex spec text)))
+           (fontify-err 'etaf-doc-highlight--error)
+           (t nil))))
+    (if (and (consp runs) (member lang etaf-doc-highlight--shell-langs))
         (etaf-doc-highlight--enhance-shell runs)
       runs)))
 

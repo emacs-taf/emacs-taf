@@ -97,19 +97,20 @@ Functions are called with `(PROPS CHILDREN CTX)'; component symbols construct
 
 (defun etaf-doc-components-icon-text (name &optional ctx components)
   "Return printable glyph string for icon NAME via registry or Unicode table."
-  (let* ((sym (cond ((and name (symbolp name)) name)
-                    ((and (stringp name) (not (string-empty-p name)))
-                     (intern (downcase name)))
+  (let* ((raw-str (and (stringp name) (not (string-empty-p name)) (downcase name)))
+         (sym (cond ((and name (symbolp name)) name)
+                    (raw-str (intern-soft raw-str))
                     (t nil)))
-         (renderer (and sym (etaf-doc-components--lookup 'icon ctx components)))
+         (renderer (and (or sym raw-str)
+                        (etaf-doc-components--lookup 'icon ctx components)))
          (custom (when (functionp renderer)
-                   (funcall renderer (list :name sym) nil ctx))))
+                   (funcall renderer (list :name (or sym raw-str)) nil ctx))))
     (cond
      ((stringp custom) custom)
      ((and (consp custom) (stringp (car custom))) (car custom))
-     ((null sym) "")
-     ((cdr (assq sym etaf-doc-components--icon-glyphs)))
-     (t (format "[%s]" (symbol-name sym))))))
+     ((and (null sym) (null raw-str)) "")
+     ((and sym (cdr (assq sym etaf-doc-components--icon-glyphs))))
+     (t (format "[%s]" (if sym (symbol-name sym) raw-str))))))
 
 (defun etaf-doc-components--palette-val (palette key fallback)
   "Look up KEY in PALETTE (alist or plist), returning FALLBACK when absent."
