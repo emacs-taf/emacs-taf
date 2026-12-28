@@ -177,7 +177,10 @@
   "Open read-only key help inside mounted RUNTIME's existing buffer."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf-next-tick (lambda () (etaf--help-open runtime)))
+  (etaf-next-tick
+   (lambda ()
+     (when (etaf-runtime-mounted-p runtime)
+       (etaf--help-open runtime))))
   (etaf-runtime-buffer runtime))
 
 (defun etaf--help-open (runtime)
@@ -322,9 +325,13 @@
         (dolist (group (plist-get hdata :groups))
           (dolist (entry (plist-get group :entries))
             (when-let* ((ev (plist-get entry :events)))
-              (let ((hit (lookup-key help-guard ev t)))
-                (unless (and hit (not (numberp hit)))
-                  (define-key help-guard ev #'ignore))))))
+              (when (and (vectorp ev) (> (length ev) 0))
+                (let ((hit (lookup-key help-guard ev t)))
+                  (when (or (null hit)
+                            (and (numberp hit)
+                                 (null (lookup-key help-guard
+                                                   (cl-subseq ev 0 hit) t))))
+                    (define-key help-guard ev #'ignore)))))))
         help-guard))))
 
 (defun etaf--help-unmount (runtime)

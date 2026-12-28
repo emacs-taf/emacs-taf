@@ -505,7 +505,7 @@ before popping any caret or modal layer."
   "Switch back to ASCII input when RUNTIME returns to `navigation' state."
   (when (and runtime
              (etaf-runtime-mounted-p runtime)
-             (eq (or (etaf-runtime-ext-get runtime 'key-state) 'navigation)
+             (eq (or (etaf-runtime-key-state runtime) 'navigation)
                  'navigation))
     (when etaf-key-auto-ascii-on-navigation
       (let ((buf (etaf-runtime-buffer runtime)))

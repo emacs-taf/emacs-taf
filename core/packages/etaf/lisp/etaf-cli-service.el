@@ -29,7 +29,7 @@
                                        (:copier nil))
   "One in-flight CLI invocation tracked by an `etaf-cli-service'."
   id key command job deferred
-  on-success on-error (settled nil))
+  on-success on-error (settled nil) (cancelled nil) (allow-disposed nil))
 
 (defun etaf-cli-service--candidate-dirs (file)
   "Return candidate package root directories derived from FILE."
@@ -107,7 +107,7 @@ default timeout.  DECODE-FN decodes stdout text; nil uses UTF-8 JSON."
           :env env
           :timeout-seconds timeout-seconds
           :decode-fn decode-fn
-          :in-flight (make-hash-table :test #'eql)
+          :in-flight (make-hash-table :test #'equal)
           :by-key (make-hash-table :test #'equal))))
     (when (etaf-current-effect-scope)
       (etaf-on-scope-dispose
@@ -187,11 +187,18 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
         (key (etaf-cli-service--entry-key entry))
         (by-key (etaf-cli-service-by-key service)))
     (remhash id (etaf-cli-service-in-flight service))
-    (when (and key (eql (gethash key by-key) id))
+    (when (and key (equal (gethash key by-key) id))
       (remhash key by-key)))
   (when-let* ((deferred (etaf-cli-service--entry-deferred entry)))
     (cancel-timer deferred)
     (setf (etaf-cli-service--entry-deferred entry) nil)))
+
+(defun etaf-cli-service--can-deliver-p (service entry fn)
+  "Return non-nil when FN may still run for ENTRY on SERVICE."
+  (and fn
+       (not (etaf-cli-service--entry-cancelled entry))
+       (or (etaf-cli-service--entry-allow-disposed entry)
+           (not (etaf-cli-service-disposed service)))))
 
 (defun etaf-cli-service--invoke-later (service entry fn payload)
   "Invoke FN with PAYLOAD for ENTRY, deferring out of render/tracking passes."
@@ -201,16 +208,15 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
              0 nil
              (lambda ()
                (setf (etaf-cli-service--entry-deferred entry) nil)
-               (when (and fn (not (etaf-cli-service-disposed service)))
-                 (funcall fn payload)))))
-    (when (and fn (not (etaf-cli-service-disposed service)))
+               (etaf-cli-service--invoke-later service entry fn payload))))
+    (etaf-cli-service--detach service entry)
+    (when (etaf-cli-service--can-deliver-p service entry fn)
       (funcall fn payload))))
 
 (defun etaf-cli-service--deliver-error (service entry err-plist)
   "Settle ENTRY as error with ERR-PLIST and invoke `:on-error' once."
   (unless (etaf-cli-service--entry-settled entry)
     (setf (etaf-cli-service--entry-settled entry) t)
-    (etaf-cli-service--detach service entry)
     (etaf-cli-service--invoke-later
      service entry (etaf-cli-service--entry-on-error entry) err-plist)))
 
@@ -218,7 +224,6 @@ Return `(:ok t :value VAL)' or `(:ok nil :message MSG)'."
   "Settle ENTRY as success with VALUE and invoke `:on-success' once."
   (unless (etaf-cli-service--entry-settled entry)
     (setf (etaf-cli-service--entry-settled entry) t)
-    (etaf-cli-service--detach service entry)
     (etaf-cli-service--invoke-later
      service entry (etaf-cli-service--entry-on-success entry) value)))
 
@@ -264,8 +269,11 @@ Return `(:ok t :value VAL :exit 0 :stderr STDERR)' or an error plist."
 
 (defun etaf-cli-service--cancel-entry (service entry)
   "Silently cancel ENTRY and stop its underlying `etaf-process' job."
-  (unless (etaf-cli-service--entry-settled entry)
-    (setf (etaf-cli-service--entry-settled entry) t)
+  (when (and (not (etaf-cli-service--entry-cancelled entry))
+             (or (not (etaf-cli-service--entry-settled entry))
+                 (timerp (etaf-cli-service--entry-deferred entry))))
+    (setf (etaf-cli-service--entry-settled entry) t
+          (etaf-cli-service--entry-cancelled entry) t)
     (etaf-cli-service--detach service entry)
     (when-let* ((job (etaf-cli-service--entry-job entry)))
       (etaf-process-cancel job))
@@ -297,7 +305,7 @@ Return an opaque call id."
     (signal 'wrong-type-argument (list 'stringp input)))
   (when key
     (etaf-cli-service-cancel service key))
-  (let* ((id (cl-incf (etaf-cli-service-counter service)))
+  (let* ((id (cons 'etaf-cli-call-id (cl-incf (etaf-cli-service-counter service))))
          (name (etaf-cli-service-name service))
          (eff-timeout (or timeout (etaf-cli-service-timeout-seconds service)))
          (entry (etaf-cli-service--entry-make
@@ -306,8 +314,10 @@ Return an opaque call id."
     (when key
       (puthash key id (etaf-cli-service-by-key service)))
     (if (etaf-cli-service-disposed service)
-        (etaf-cli-service--schedule-failure
-         service entry "CLI service has been disposed")
+        (progn
+          (setf (etaf-cli-service--entry-allow-disposed entry) t)
+          (etaf-cli-service--schedule-failure
+           service entry "CLI service has been disposed"))
       (condition-case err
           (let* ((cmd (etaf-cli-service--build-command service args))
                  (cwd (etaf-cli-service--resolve-cwd service))
@@ -347,7 +357,8 @@ When KEY is nil, cancel every in-flight request.  Return cancelled count."
       (etaf-cli-service-cancel-all service)
     (let* ((by-key (etaf-cli-service-by-key service))
            (in-flight (etaf-cli-service-in-flight service))
-           (id (or (gethash key by-key) (and (integerp key) key)))
+           (id (or (gethash key by-key)
+                   (and (eq (car-safe key) 'etaf-cli-call-id) key)))
            (entry (and id (gethash id in-flight))))
       (if (and entry (etaf-cli-service--cancel-entry service entry))
           1

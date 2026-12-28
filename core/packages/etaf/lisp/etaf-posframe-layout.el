@@ -494,13 +494,15 @@ Works on headerless panels without `:title'.  When the pointer moves more than
         (track-mouse
           (let ((done nil)
                 (end-ev nil))
-            (while (not done)
+            (while (and (not done) (frame-live-p frame) (frame-live-p parent))
               (let ((ev (if (or noninteractive (display-graphic-p)
                                 (not (bound-and-true-p xterm-mouse-mode)))
                             (read-event)
                           (read-key nil t))))
                 (cond
-                 ((mouse-movement-p ev)
+                 ((and (mouse-movement-p ev)
+                       (frame-live-p frame)
+                       (frame-live-p parent))
                   (let* ((mp (mouse-absolute-pixel-position))
                          (dx (- (or (car-safe mp) mx0) mx0))
                          (dy (- (or (cdr-safe mp) my0) my0)))
@@ -521,7 +523,7 @@ Works on headerless panels without `:title'.  When the pointer moves more than
                         done t)))))
             (when (and (not moved) end-ev)
               (push end-ev unread-command-events))))
-        (when moved
+        (when (and moved (etaf-posframe-live-p panel))
           (etaf-posframe--pin-position panel cur-x cur-y)
           (when-let* ((win (get-buffer-window (etaf-posframe--panel-buffer panel) t)))
             (etaf-posframe--remember-size panel win))

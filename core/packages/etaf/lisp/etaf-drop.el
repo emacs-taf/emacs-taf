@@ -32,7 +32,7 @@ ACCENT overrides the preview ink and REF attaches the Host reference."
   (let* ((surface (or (etaf-theme-value :ui-panel-bg) "#FFFDF8"))
          (panel-fg (or (etaf-theme-value :ui-panel-fg) "#252A2E"))
          (accent (or accent (etaf-theme-value :ui-warning-fg) "#B45309"))
-         (fill (etaf-color-mix accent surface 0.18))
+         (fill (etaf-color-mix surface accent 0.18))
          (ink (etaf-color-legible
                (etaf-color-mix panel-fg fill 0.35)
                fill))
@@ -148,7 +148,7 @@ ACCENT overrides the preview ink and REF attaches the Host reference."
                         (etaf-drop--block
                          (etaf-drop--rows lines (- frame-rows 2) rest-rows)
                          cols frame-rows label border ink fill mono))))
-      ((or 'left 'right)
+      ('left
        (let ((frame (etaf-drop--block
                      (etaf-drop--slice lines 0 (- frame-cols 2) rows)
                      frame-cols rows label border ink fill mono))
@@ -157,9 +157,17 @@ ACCENT overrides the preview ink and REF attaches the Host reference."
                     rest-cols ink)))
          (etaf-node 'flex (list :width (list 'ch cols) :height (list 'lh rows)
                                 :column-gap '(ch 0) :overflow 'hidden)
-                    (if (eq side 'left)
-                        (list frame rest)
-                      (list rest frame)))))
+                    (list frame rest))))
+      ('right
+       (let ((rest (etaf-drop--lines-node
+                    (etaf-drop--slice lines 0 rest-cols rows)
+                    rest-cols ink))
+             (frame (etaf-drop--block
+                     (etaf-drop--slice lines rest-cols (- frame-cols 2) rows)
+                     frame-cols rows label border ink fill mono)))
+         (etaf-node 'flex (list :width (list 'ch cols) :height (list 'lh rows)
+                                :column-gap '(ch 0) :overflow 'hidden)
+                    (list rest frame))))
       (_
        (etaf-node 'box (list :width (list 'ch cols) :height (list 'lh rows)
                              :overflow 'hidden)

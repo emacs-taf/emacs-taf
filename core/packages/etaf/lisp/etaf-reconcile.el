@@ -95,10 +95,17 @@
         (etaf--pb-holder bucket)
       (etaf--seg-node seg))))
 
+(defsubst etaf--phys-host-data (phys)
+  "Return the `etaf--host' record for Host or presentation PHYS, or nil."
+  (pcase (etaf--seg-kind phys)
+    ('host (etaf--seg-data phys))
+    ('pres (let ((o (etaf--seg-data phys)))
+             (and (etaf--seg-p o) (eq (etaf--seg-kind o) 'host) (etaf--seg-data o))))))
+
 (defun etaf--pres-pin-companion-inside (phys parent)
   "Keep PHYS's `companion-inside' slots ordered at the tail of PARENT.
 Return non-nil when any slot moved."
-  (let* ((host (and (eq (etaf--seg-kind phys) 'host) (etaf--seg-data phys)))
+  (let* ((host (etaf--phys-host-data phys))
          (bucket (and host (etaf--host-presentation host)))
          (slots (and bucket
                      (cl-loop for entry in (etaf--pb-companions bucket)
@@ -260,13 +267,6 @@ For a Host SEG, place its kids' nodes from the start of its node."
    ((etaf--slot-projection-p item) 'slot)
    (t (signal 'etaf-renderer-error
               (list (format "Unresolved View item: %S" item))))))
-
-(defun etaf--explicit-key-p (item)
-  "Return non-nil when ITEM carries an explicit `:key'."
-  (cond
-   ((etaf--view-node-p item) (plist-get (etaf--view-node-props item) :key))
-   ((etaf--component-call-p item)
-    (plist-get (etaf--component-call-props item) :key))))
 
 (define-hash-table-test 'etaf--identity-key
   #'etaf--key-match-p
@@ -595,25 +595,25 @@ property computation: keys, metadata, Behaviors or the Theme changed."
         (when (and ok (null a) (null b))
           (setf (etaf--host-rprops host) props)
           (when changed
-            (let ((new (copy-sequence eprops)))
-              (dolist (entry changed) (plist-put new (car entry) (cdr entry)))
-              (setf (etaf--host-props host) (etaf--resolve-theme-plist props theme)
-                    (etaf--host-eprops host) new)
+            (let ((new (copy-sequence eprops)) (hprops (copy-sequence (etaf--host-props host))))
+              (dolist (entry changed)
+                (setq new (plist-put new (car entry) (cdr entry))
+                      hprops (plist-put hprops (car entry) (cdr entry))))
+              (setf (etaf--host-props host) hprops (etaf--host-eprops host) new)
               (etaf--node-set-props node new eprops)
               (etaf--runtime-changed runtime)))
           t)))))
 
 (defun etaf--host-bind-props (seg)
   "Bind Host SEG's properties, retaining a per-Host effect only when dynamic."
-  (let* ((ctx (etaf--seg-ctx seg))
-         (props (etaf--view-node-props (etaf--seg-src seg))))
+  (let* ((ctx (etaf--seg-ctx seg)) (props (etaf--view-node-props (etaf--seg-src seg))))
     (if (etaf--host-props-dynamic-p props)
-        (progn
-          (etaf--host-unwatch-theme seg)
-          (setf (etaf--seg-effect seg)
-                (etaf--effect ctx seg (lambda () (etaf--host-sync seg)))))
+        (progn (etaf--host-unwatch-theme seg)
+               (setf (etaf--seg-effect seg)
+                     (etaf--effect ctx seg (lambda () (etaf--host-sync seg)))))
       (etaf--host-watch-theme seg props ctx)
-      (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg)))))
+      (let ((etaf--active-seg seg))
+        (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg))))))
 
 (defun etaf--text-value (value)
   "Return Text payload VALUE as one string."
@@ -636,17 +636,18 @@ property computation: keys, metadata, Behaviors or the Theme changed."
              (runtime (etaf--seg-runtime seg)))
         (setf (etaf--host-text host) text)
         (when bucket
-          (let ((remaining
-                 (cl-remove-if #'etaf--pres-text-override
-                               (etaf--pb-overrides bucket))))
-            (unless (eq (length remaining) (length (etaf--pb-overrides bucket)))
-              (setf (etaf--pb-overrides bucket) remaining)
-              (when (and (etaf--pb-active-override bucket)
-                         (etaf--pres-text-override (etaf--pb-active-override bucket)))
-                (setf (etaf--pb-active-override bucket) (car remaining)))))
+          (let* ((old-ov (etaf--pb-overrides bucket))
+                 (old-act (etaf--pb-active-override bucket))
+                 (rem (cl-remove-if #'etaf--pres-text-override old-ov)))
+            (unless (= (length rem) (length old-ov))
+              (let ((b bucket))
+                (etaf--journal (lambda () (setf (etaf--pb-overrides b) old-ov
+                                                (etaf--pb-active-override b) old-act))))
+              (setf (etaf--pb-overrides bucket) rem)
+              (when (and old-act (etaf--pres-text-override old-act))
+                (setf (etaf--pb-active-override bucket) (car rem)))))
           (when (etaf--pb-empty-p bucket)
-            (setf (etaf--host-presentation host) nil
-                  bucket nil)
+            (setf (etaf--host-presentation host) nil bucket nil)
             (when-let* ((pres (and runtime (etaf-runtime-ext-get runtime 'presentations))))
               (etaf--jremhash seg pres))))
         (let ((desired (if bucket
@@ -662,58 +663,48 @@ property computation: keys, metadata, Behaviors or the Theme changed."
          (children (etaf--view-node-children (etaf--seg-src seg)))
          (payload (car children)))
     (when (cdr children)
-      (signal 'etaf-renderer-error
-              (list "Text requires exactly one string or expr payload")))
+      (signal 'etaf-renderer-error '("Text requires exactly one string or expr payload")))
     (if (etaf--expr-p payload)
         (setf (etaf--host-payload host)
               (etaf--effect (etaf--seg-ctx seg) seg
                             (lambda ()
-                              (etaf--text-set
-                               seg (etaf--text-value
-                                    (funcall (etaf--expr-thunk payload)))))))
+                              (etaf--text-set seg (etaf--text-value
+                                                   (funcall (etaf--expr-thunk payload)))))))
       (etaf--text-set seg (etaf--text-value payload)))))
 
 (defun etaf--host-init (seg)
   "Build Host SEG's binding, children and node."
-  (let* ((item (etaf--seg-src seg))
-         (name (etaf--view-node-name item))
+  (let* ((item (etaf--seg-src seg)) (name (etaf--view-node-name item))
          (ctx (etaf--seg-ctx seg))
-         (host (etaf--host-make :id (etaf--next-id (etaf--ictx-runtime ctx))
-                               :txn etaf--txn)))
+         (host (etaf--host-make :id (etaf--next-id (etaf--ictx-runtime ctx)) :txn etaf--txn)))
     (setf (etaf--seg-data seg) host)
     (unless (memq name '(text box row column flex grid image))
       (signal 'etaf-renderer-error
               (list (format "Expected text, image, box, row, column, flex, or grid Host; received %S"
                             name))))
     (etaf--host-bind-props seg)
-    (cond
-     ((eq name 'text)
-      (etaf--text-bind seg)
-      (setf (etaf--seg-node seg)
-            (ebox-text-create (etaf--host-text host) (etaf--host-eprops host))))
-     (t
+    (if (eq name 'text)
+        (progn
+          (etaf--text-bind seg)
+          (setf (etaf--seg-node seg)
+                (ebox-text-create (etaf--host-text host) (etaf--host-eprops host))))
       (when (and (eq name 'image) (etaf--view-node-children item))
-        (signal 'etaf-renderer-error (list "Image Host takes no children")))
+        (signal 'etaf-renderer-error '("Image Host takes no children")))
       (setf (etaf--seg-kids seg)
             (etaf--build-list (etaf--flatten (etaf--view-node-children item))
-                              seg (etaf--ctx-inner ctx)))
-      (setf (etaf--seg-node seg)
-            (ebox-node-create name (etaf--host-eprops host)
-                              (etaf--kids-nodes seg)))))
+                              seg (etaf--ctx-inner ctx))
+            (etaf--seg-node seg)
+            (ebox-node-create name (etaf--host-eprops host) (etaf--kids-nodes seg))))
     (etaf--host-commit seg)))
 
 (defun etaf--host-patch (seg item)
   "Make live Host SEG render ITEM."
-  (let* ((old (etaf--seg-src seg))
-         (host (etaf--seg-data seg))
-         (old-props (etaf--view-node-props old))
-         (new-props (etaf--view-node-props item))
-         (eff (etaf--seg-effect seg))
-         (ctx (etaf--seg-ctx seg)))
+  (let* ((old (etaf--seg-src seg)) (host (etaf--seg-data seg))
+         (old-props (etaf--view-node-props old)) (new-props (etaf--view-node-props item))
+         (eff (etaf--seg-effect seg)) (ctx (etaf--seg-ctx seg)))
     (setf (etaf--seg-src seg) item)
     (unless (and (null eff) (eq old-props new-props))
-      (etaf--stop eff)
-      (setf (etaf--seg-effect seg) nil)
+      (etaf--stop eff) (setf (etaf--seg-effect seg) nil)
       (etaf--host-bind-props seg))
     (if (eq (etaf--view-node-name item) 'text)
         (unless (equal-including-properties (etaf--view-node-children old)
@@ -762,8 +753,10 @@ property computation: keys, metadata, Behaviors or the Theme changed."
       (when (if (plist-get props :sticky)
                 (not (equal ref (etaf-runtime-ext-get runtime 'sticky)))
               (equal ref (etaf-runtime-ext-get runtime 'sticky)))
-        (etaf-runtime-ext-put runtime 'sticky
-                              (and (plist-get props :sticky) ref))
+        (let ((old-s (etaf-runtime-ext-get runtime 'sticky)))
+          (etaf--journal (lambda () (if old-s (etaf-runtime-ext-put runtime 'sticky old-s)
+                                      (etaf-runtime-ext-rem runtime 'sticky)))))
+        (etaf-runtime-ext-put runtime 'sticky (and (plist-get props :sticky) ref))
         (etaf--runtime-changed runtime))
       (etaf--host-sync-behaviors seg))))
 
@@ -797,7 +790,7 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                                              (cons ref (etaf--behavior-install
                                                         runtime (car entry) props ref)))))
                             (when etaf--txn
-                              (push state (etaf--txn-installs etaf--txn)))
+                              (push (cons runtime state) (etaf--txn-installs etaf--txn)))
                             state))
                       states))
             ((error quit)
@@ -839,23 +832,24 @@ property computation: keys, metadata, Behaviors or the Theme changed."
 
 (defun etaf--row-build (seg key item itemfn)
   "Build one keyed row of list SEG for ITEM with KEY using ITEMFN."
-  (let* ((ctx (etaf--seg-ctx seg))
-         (cell (etaf--ref-create :value item))
+  (let* ((ctx (etaf--seg-ctx seg)) (cell (etaf--ref-create :value item))
          (row (etaf--seg-make :kind 'row :parent seg :ctx ctx :src item
                               :key key :data cell :txn etaf--txn)))
     (condition-case err
         (progn
           (setf (etaf--seg-kids row)
-                (etaf--build-list (etaf--flatten (funcall itemfn cell)) row ctx)
+                (etaf--build-list (etaf--row-items-with-key
+                                   (etaf--flatten (funcall itemfn cell)) key)
+                                  row ctx)
                 (etaf--seg-live row) t)
           row)
-      ((error quit)
-       (etaf--dispose row nil)
-       (signal (car err) (cdr err))))))
+      ((error quit) (etaf--dispose row nil) (signal (car err) (cdr err))))))
 
 (defun etaf--row-repatch (row itemfn)
   "Patch ROW's kids against ITEMFN's View of its cell."
-  (etaf--patch-kids row (etaf--flatten (funcall itemfn (etaf--seg-data row)))
+  (etaf--patch-kids row (etaf--row-items-with-key
+                         (etaf--flatten (funcall itemfn (etaf--seg-data row)))
+                         (etaf--seg-key row))
                     (etaf--seg-ctx row)))
 
 (defmacro etaf--row-src (row)
@@ -978,7 +972,7 @@ stays proportional to the change."
                   (etaf--seg-next-node seg))))
     (if (and node (eq (ebox-node-parent node) parent))
         node
-      (when-let* ((host (and (eq (etaf--seg-kind phys) 'host) (etaf--seg-data phys)))
+      (when-let* ((host (etaf--phys-host-data phys))
                   (bucket (etaf--host-presentation host)))
         (let (first-slot first-idx)
           (dolist (entry (etaf--pb-companions bucket) first-slot)
@@ -1150,17 +1144,18 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
 (defun etaf--comp-attrs (inst)
   "Return INST's fallthrough Host attrs, evaluated in the caller's context."
   (let ((attrs (etaf--component-call-attrs (etaf--instance-call inst)))
-        (pctx (etaf--instance-pctx inst)))
-    (if (not (cl-loop for (_key value) on attrs by #'cddr
-                      thereis (etaf--expr-p value)))
+        (pctx (etaf--instance-pctx inst))
+        (pseg (etaf--seg-parent (etaf--instance-seg inst))))
+    (if (not (cl-loop for (_k v) on attrs by #'cddr thereis (etaf--expr-p v)))
         attrs
-      (cl-loop for (key value) on attrs by #'cddr
-               append (list key
-                            (if (etaf--expr-p value)
-                                (let ((thunk (etaf--expr-thunk value)))
-                                  (etaf--expr-create
-                                   :thunk (lambda () (etaf--ctx-call pctx thunk))))
-                              value))))))
+      (cl-loop for (k v) on attrs by #'cddr
+               append (list k (if (etaf--expr-p v)
+                                  (let ((thunk (etaf--expr-thunk v)))
+                                    (etaf--expr-create
+                                     :thunk (lambda ()
+                                              (let ((etaf--active-seg pseg))
+                                                (etaf--ctx-call pctx thunk)))))
+                                v))))))
 
 (defun etaf--comp-show (seg view)
   "Show Component SEG's rendered VIEW."
@@ -1187,12 +1182,13 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
          (render (etaf--component-spec-render spec))
          (cells (etaf--instance-cells inst)))
     (if (etaf--component-spec-view-p spec)
-        (etaf--comp-show
-         seg (etaf-untracked
-               (etaf--ctx-call
-                ctx (lambda ()
-                      (funcall render cells (etaf--component-call-slots
-                                             (etaf--instance-call inst)))))))
+        (let ((etaf--active-seg seg))
+          (etaf--comp-show
+           seg (etaf-untracked
+                 (etaf--ctx-call
+                  ctx (lambda ()
+                        (funcall render cells (etaf--component-call-slots
+                                               (etaf--instance-call inst))))))))
       (setf (etaf--seg-effect seg)
             (etaf--effect
              ctx seg
@@ -1264,7 +1260,10 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
       (etaf--cell-install ref slots))
     (unless (etaf--value-same-p (etaf--component-call-attrs old)
                                 (etaf--component-call-attrs call))
-      (etaf--comp-show seg (etaf--instance-view inst)))))
+      (let ((eff (etaf--seg-effect seg)))
+        (if (and eff (etaf-effect-active eff) (> (etaf-effect-state eff) 0))
+            (when (= (etaf-effect-state eff) 1) (setf (etaf-effect-state eff) 2))
+          (etaf--comp-show seg (etaf--instance-view inst)))))))
 
 (defun etaf--comp-dispose (seg detach)
   "Dispose Component SEG, detaching its nodes when DETACH."
@@ -1279,6 +1278,7 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
           (let ((stop (lambda ()
                         (let ((errors (etaf--with-render-phase nil
                                         (etaf-scope-stop scope))))
+                          (dolist (err errors) (etaf--warn-error 'scope-dispose err))
                           (when runtime
                             (setf (etaf-runtime-errors runtime)
                                   (append errors (etaf-runtime-errors runtime))))))))

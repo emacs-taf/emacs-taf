@@ -75,6 +75,18 @@ Refs for other loaded items are created when a row first asks for them."
   (dolist (identity (etaf-data--controller-selection-snapshot controller))
     (etaf-data--ensure-selected-ref controller identity)))
 
+(defun etaf-data--prune-selected-refs (controller items)
+  "Drop stale unselected refs from CONTROLLER when table exceeds 256."
+  (let ((refs (etaf-data--controller-selected-refs controller)))
+    (when (> (hash-table-count refs) 256)
+      (let ((keep (make-hash-table :test #'equal)) stale)
+        (dolist (id (etaf-data--controller-selection-snapshot controller))
+          (puthash id t keep))
+        (dolist (item items)
+          (puthash (etaf-data--item-identity controller item) t keep))
+        (maphash (lambda (id _r) (unless (gethash id keep) (push id stale))) refs)
+        (dolist (id stale) (remhash id refs))))))
+
 (defun etaf-data--make-load-key (controller &optional normalized)
   "Return CONTROLLER auto-load key, using NORMALIZED page metadata when present."
   (list (etaf-value (etaf-data--controller-query controller))
@@ -170,6 +182,7 @@ envelope; any other return value is wrapped as a committed outcome."
   (when (= request-id (etaf-data--controller-request-id controller))
     (let ((normalized (etaf-data--normalize-result result)))
       (etaf-data--prepare-selected-refs controller)
+      (etaf-data--prune-selected-refs controller (plist-get normalized :items))
       (etaf-batch
         (when token
           (etaf-data--token-put token :state 'reconciled)
@@ -274,6 +287,16 @@ envelope; any other return value is wrapped as a committed outcome."
         (etaf-value (etaf-data--controller-page-size controller)))))
     envelope))
 
+(defun etaf-data--auto-load-maybe (controller key)
+  "Trigger auto-load for CONTROLLER on KEY unless stopped or mutating."
+  (when (and (etaf-data--controller-auto-load-p controller)
+             (not (etaf-data--controller-stopped-p controller))
+             (not (and (eq (etaf-data--controller-request-kind controller) 'mutate)
+                       (etaf--load-task-pending-p
+                        (etaf-data--controller-request controller))))
+             (not (equal key (etaf-data--controller-last-load-key controller))))
+    (etaf-data-load controller)))
+
 ;;;###autoload
 (cl-defun etaf-data-controller
     (source &key query (page 1) (page-size 20) selection auto-load name
@@ -364,11 +387,7 @@ envelope; any other return value is wrapped as a committed outcome."
         (when auto-load
           (etaf-watch
            (lambda () (etaf-data--make-load-key controller))
-           (lambda (key _old)
-             (when (and (etaf-data--controller-auto-load-p controller)
-                        (not (etaf-data--controller-stopped-p controller))
-                        (not (equal key (etaf-data--controller-last-load-key controller))))
-               (etaf-data-load controller)))
+           (lambda (key _old) (etaf-data--auto-load-maybe controller key))
            :immediate t
            :test #'equal
            :name 'etaf-data-auto-load))
@@ -758,26 +777,24 @@ envelope; any other return value is wrapped as a committed outcome."
   "Return a short inspection preview string when VALUE is a Data Controller."
   (when (etaf-data-controller-p value)
     (format "#<etaf-data %s>"
-            (condition-case nil
-                (etaf-untracked (etaf-value (etaf-data-status value)))
-              (etaf-data-stopped-error 'stopped)))))
+            (if (etaf-data--controller-stopped-p value) 'stopped
+              (etaf-untracked (etaf-value (etaf-data-status value)))))))
 
 (defun etaf-data--inspect-binding (name value)
   "Return a Component inspection binding entry when VALUE is a Data Controller."
   (when (etaf-data-controller-p value)
-    (let ((status (etaf-untracked (etaf-value (etaf-data-status value))))
-          (total (etaf-untracked (etaf-value (etaf-data-total value))))
-          (page (etaf-untracked (etaf-value (etaf-data-page value))))
-          (page-size (etaf-untracked (etaf-value (etaf-data-page-size value)))))
-      (list :name name
-            :kind 'data-controller
-            :status status
-            :total total
-            :page page
-            :page-size page-size
-            :value-preview (format "page %s · total %s · %s"
-                                   page total status)
-            :editable-p nil))))
+    (if (etaf-data--controller-stopped-p value)
+        (list :name name :kind 'data-controller :status 'stopped
+              :total 0 :page 1 :page-size 0
+              :value-preview "stopped" :editable-p nil)
+      (let ((status (etaf-untracked (etaf-value (etaf-data-status value))))
+            (total (etaf-untracked (etaf-value (etaf-data-total value))))
+            (page (etaf-untracked (etaf-value (etaf-data-page value))))
+            (page-size (etaf-untracked (etaf-value (etaf-data-page-size value)))))
+        (list :name name :kind 'data-controller :status status :total total
+              :page page :page-size page-size
+              :value-preview (format "page %s · total %s · %s" page total status)
+              :editable-p nil)))))
 
 (add-hook 'etaf-inspect-value-preview-functions #'etaf-data--inspect-value-preview)
 (add-hook 'etaf-inspect-binding-format-functions #'etaf-data--inspect-binding)

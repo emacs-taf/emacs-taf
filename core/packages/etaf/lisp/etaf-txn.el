@@ -270,6 +270,9 @@ structural wrappers managed idempotently across all active owners."
          (etaf--render-phase-p nil))
      ,@body))
 
+(defvar etaf--active-seg nil
+  "Retained segment currently evaluating, or nil.")
+
 (defvar etaf--dirty-runtimes nil
   "Runtimes with work for the next drain commit.")
 
@@ -284,6 +287,9 @@ structural wrappers managed idempotently across all active owners."
 
 (defvar-local etaf--mount-text-selection nil
   "Text-selection state a mounted View replaced, as (HAD-LOCAL . VALUE).")
+
+(defvar-local etaf--mount-read-only nil
+  "Read-only state a mounted View replaced, as (HAD-LOCAL . VALUE).")
 
 (defvar-local etaf--cursor-hidden nil
   "Whether the input modality, not the application, hid this buffer's cursor.")
@@ -643,32 +649,36 @@ Return `(IN-LIS . LIS-LEN)' where IN-LIS is a boolean vector of length M."
          (t (aset (car entry) (cadr entry) (cddr entry)))))
       (dolist (effect (etaf--txn-created txn))
         (etaf-reactive-effect-stop effect t))
-      (dolist (state (etaf--txn-installs txn))
-        (when-let* ((cleanup (cddr state)))
+      (dolist (entry (etaf--txn-installs txn))
+        (when-let* ((cleanup (cddr (cdr entry))))
           (condition-case err
-              (etaf-untracked (funcall cleanup))
+              (if (car entry)
+                  (etaf--with-runtime-frame (car entry) (etaf-untracked (funcall cleanup)))
+                (etaf-untracked (funcall cleanup)))
             (error (etaf--warn-error 'txn-rollback err)))))
       (dolist (inst (etaf--txn-instances txn))
-        (when-let* ((scope (etaf--instance-scope inst)))
-          (etaf-scope-stop scope)))
-      (dolist (effect (etaf--txn-stopped txn))
-        (unless (etaf-effect-active effect)
-          (setf (etaf-effect-active effect) t)
-          (etaf--park effect)))
+        (when-let* ((scope (etaf--instance-scope inst))) (etaf-scope-stop scope)))
+      (dolist (entry (etaf--txn-stopped txn))
+        (let ((effect (car entry)) (deps (cdr entry)))
+          (unless (etaf-effect-active effect)
+            (setf (etaf-effect-active effect) t)
+            (when deps (etaf--set-deps effect deps nil))
+            (etaf--park effect))))
       ;; Post effects observed committed output; only earlier phases re-run.
       (dolist (effect (car (etaf--txn-ran txn)))
-        (when (< (etaf-effect-phase effect) 2)
-          (etaf--park effect)))
+        (when (< (etaf-effect-phase effect) 2) (etaf--park effect)))
       (let (cells)
         (dolist (entry (etaf--txn-cells txn))
           (etaf--ref-install (car entry) (cdr entry))
           (push (car entry) cells))
         (dolist (cell cells) (etaf--notify cell 2)))
-      ;; Work queued by the restored cells waits with the parked effects.
+      ;; Work queued by restored cells waits with parked effects;
+      ;; discard phase-2 post watchers for the rolled-back render.
       (dotimes (phase 2)
-        (dolist (effect (aref etaf--queues phase))
-          (etaf--park effect))
+        (dolist (effect (aref etaf--queues phase)) (etaf--park effect))
         (aset etaf--queues phase nil))
+      (dolist (effect (aref etaf--queues 2)) (setf (etaf-effect-state effect) 0))
+      (aset etaf--queues 2 nil)
       (dolist (runtime etaf--dirty-runtimes)
         (setf (etaf-runtime-dirty runtime) nil))
       (let ((dirty (etaf--txn-dirty txn)))
@@ -872,8 +882,8 @@ states are cleaned when the transaction commits."
   (when etaf--txn
     (let ((fresh (etaf--txn-installs etaf--txn)) now later)
       (dolist (state states)
-        (if (memq state fresh)
-            (progn (setq fresh (delq state fresh)) (push state now))
+        (if-let* ((hit (rassq state fresh)))
+            (progn (setq fresh (delq hit fresh)) (push state now))
           (push state later)))
       (setf (etaf--txn-installs etaf--txn) fresh)
       (when later
@@ -885,7 +895,9 @@ states are cleaned when the transaction commits."
       (condition-case err
           (etaf--with-runtime-frame runtime
             (etaf-untracked (funcall cleanup)))
-        ((error quit) (push err (etaf-runtime-errors runtime)))))))
+        ((error quit)
+         (etaf--warn-error 'behavior-cleanup err)
+         (push err (etaf-runtime-errors runtime)))))))
 
 (defun etaf--behavior-install (runtime spec props ref)
   "Install Behavior SPEC for Host PROPS with REF; return its cleanup."

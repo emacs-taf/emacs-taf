@@ -146,56 +146,45 @@ accepts a name from this alist or any function directly.")
 
 (defun etaf-animation--srgb-to-linear (channel)
   "Convert sRGB CHANNEL in [0, 1] to linear light."
-  (if (<= channel 0.04045)
-      (/ channel 12.92)
+  (if (<= channel 0.04045) (/ channel 12.92)
     (expt (/ (+ channel 0.055) 1.055) 2.4)))
 
 (defun etaf-animation--linear-to-srgb (channel)
   "Convert linear light CHANNEL to clamped sRGB in [0, 1]."
   (let ((c (etaf-animation--clamp-unit channel)))
-    (if (<= c 0.0031308)
-        (* 12.92 c)
+    (if (<= c 0.0031308) (* 12.92 c)
       (- (* 1.055 (expt c (/ 1.0 2.4))) 0.055))))
 
 (defun etaf-animation--cbrt (value)
   "Return the real cube root of VALUE."
-  (cond
-   ((= value 0.0) 0.0)
-   ((< value 0.0) (- (expt (- value) (/ 1.0 3.0))))
-   (t (expt value (/ 1.0 3.0)))))
+  (cond ((= value 0.0) 0.0)
+        ((< value 0.0) (- (expt (- value) (/ 1.0 3.0))))
+        (t (expt value (/ 1.0 3.0)))))
 
 (defun etaf-animation--rgb-to-oklab (r g b)
   "Convert sRGB triple R, G, B in [0, 1] to OKLab list (L A B)."
   (let* ((lr (etaf-animation--srgb-to-linear r))
          (lg (etaf-animation--srgb-to-linear g))
          (lb (etaf-animation--srgb-to-linear b))
-         (l (etaf-animation--cbrt (+ (* 0.4122214708 lr)
-                                     (* 0.5363325363 lg)
-                                     (* 0.0514459929 lb))))
-         (m (etaf-animation--cbrt (+ (* 0.2119034982 lr)
-                                     (* 0.6806995451 lg)
-                                     (* 0.1073969566 lb))))
-         (s (etaf-animation--cbrt (+ (* 0.0883024619 lr)
-                                     (* 0.2817188376 lg)
-                                     (* 0.6299787005 lb)))))
+         (l (etaf-animation--cbrt (+ (* 0.4122214708 lr) (* 0.5363325363 lg) (* 0.0514459929 lb))))
+         (m (etaf-animation--cbrt (+ (* 0.2119034982 lr) (* 0.6806995451 lg) (* 0.1073969566 lb))))
+         (s (etaf-animation--cbrt (+ (* 0.0883024619 lr) (* 0.2817188376 lg) (* 0.6299787005 lb)))))
     (list (+ (* 0.2104542553 l) (* 0.7936177850 m) (* -0.0040720468 s))
           (+ (* 1.9779984951 l) (* -2.4285922050 m) (* 0.4505937099 s))
           (+ (* 0.0259040371 l) (* 0.7827717662 m) (* -0.8086757660 s)))))
 
 (defun etaf-animation--oklab-to-hex (lightness a b)
-  "Convert OKLab LIGHTNESS, A, B back to a clamped hex color string."
+  "Convert OKLab LIGHTNESS, A, B back to a clamped 6-digit hex color string."
   (let* ((l_ (+ lightness (* 0.3963377774 a) (* 0.2158037573 b)))
          (m_ (+ lightness (* -0.1055613458 a) (* -0.0638541728 b)))
          (s_ (+ lightness (* -0.0894841775 a) (* -1.2914855480 b)))
-         (l (* l_ l_ l_))
-         (m (* m_ m_ m_))
-         (s (* s_ s_ s_))
+         (l (* l_ l_ l_)) (m (* m_ m_ m_)) (s (* s_ s_ s_))
          (lr (+ (* 4.0767416621 l) (* -3.3077115913 m) (* 0.2309699292 s)))
          (lg (+ (* -1.2684380046 l) (* 2.6097574011 m) (* -0.3413193965 s)))
          (lb (+ (* -0.0041960863 l) (* -0.7034186147 m) (* 1.7076147010 s))))
     (color-rgb-to-hex (etaf-animation--linear-to-srgb lr)
                       (etaf-animation--linear-to-srgb lg)
-                      (etaf-animation--linear-to-srgb lb))))
+                      (etaf-animation--linear-to-srgb lb) 2)))
 
 (defun etaf-animation--blend-colors (from to progress)
   "Blend color strings FROM and TO at PROGRESS in `etaf-animation-color-space'."
@@ -206,7 +195,7 @@ accepts a name from this alist or any function directly.")
        (color-rgb-to-hex
         (etaf-animation--clamp-unit (+ r1 (* (- r2 r1) progress)))
         (etaf-animation--clamp-unit (+ g1 (* (- g2 g1) progress)))
-        (etaf-animation--clamp-unit (+ b1 (* (- b2 b1) progress)))))
+        (etaf-animation--clamp-unit (+ b1 (* (- b2 b1) progress))) 2))
       ('oklab
        (pcase-let* ((`(,l1 ,a1 ,k1) (etaf-animation--rgb-to-oklab r1 g1 b1))
                     (`(,l2 ,a2 ,k2) (etaf-animation--rgb-to-oklab r2 g2 b2)))
@@ -214,8 +203,7 @@ accepts a name from this alist or any function directly.")
           (+ l1 (* (- l2 l1) progress))
           (+ a1 (* (- a2 a1) progress))
           (+ k1 (* (- k2 k1) progress)))))
-      (other
-       (signal 'etaf-animation-error (list "Unknown color space" other))))))
+      (other (signal 'etaf-animation-error (list "Unknown color space" other))))))
 
 (defun etaf-animation--registered-interpolation (from to progress)
   "Return (t . VALUE) from the first registered interpolator, or nil."
@@ -387,8 +375,9 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
   "Return non-nil when ANIMATION should hold because its buffer is hidden."
   (when etaf-animation-pause-hidden
     (let ((buffer (etaf-animation-owner-buffer animation)))
-      (and (buffer-live-p buffer)
-           (null (get-buffer-window buffer t))))))
+      (and buffer
+           (or (not (buffer-live-p buffer))
+               (null (get-buffer-window buffer t)))))))
 
 (defun etaf-animation--shift-clock (animation delta)
   "Advance ANIMATION's stored clock anchors by DELTA so hidden time freezes."
@@ -408,15 +397,21 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
     (push (float value) (car channels))
     'number)
    ((etaf-animation--color-p value)
-    (pcase-let ((`(,r ,g ,b) (color-name-to-rgb value)))
-      (push (float r) (car channels))
-      (push (float g) (car channels))
-      (push (float b) (car channels)))
-    'color)
+    (unless (memq etaf-animation-color-space '(rgb oklab))
+      (signal 'etaf-animation-error
+              (list "Unknown color space" etaf-animation-color-space)))
+    (pcase-let* ((`(,r ,g ,b) (color-name-to-rgb value))
+                 (oklab-p (eq etaf-animation-color-space 'oklab))
+                 (`(,c0 ,c1 ,c2) (if oklab-p
+                                     (etaf-animation--rgb-to-oklab r g b)
+                                   (list r g b))))
+      (push (float c0) (car channels))
+      (push (float c1) (car channels))
+      (push (float c2) (car channels))
+      (if oklab-p 'oklab-color 'color)))
    ((proper-list-p value)
     (cons 'list
-          (mapcar (lambda (item)
-                    (etaf-animation--spring-extract-1 item channels))
+          (mapcar (lambda (item) (etaf-animation--spring-extract-1 item channels))
                   value)))
    ((vectorp value)
     (cons 'vector
@@ -429,16 +424,13 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
   (let* ((channels (list nil))
          (shape (etaf-animation--spring-extract-1 value channels))
          (values (nreverse (car channels))))
-    (when values
-      (cons shape (vconcat values)))))
+    (when values (cons shape (vconcat values)))))
 
 (defun etaf-animation--spring-rebuild-1 (shape vec cursor)
   "Rebuild value matching SHAPE from VEC starting at CURSOR cons cell."
   (cond
    ((eq shape 'number)
-    (let ((idx (car cursor)))
-      (setcar cursor (1+ idx))
-      (aref vec idx)))
+    (let ((idx (car cursor))) (setcar cursor (1+ idx)) (aref vec idx)))
    ((eq shape 'color)
     (let* ((idx (car cursor))
            (r (etaf-animation--clamp-unit (aref vec idx)))
@@ -446,15 +438,19 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
            (b (etaf-animation--clamp-unit (aref vec (+ idx 2)))))
       (setcar cursor (+ idx 3))
       (color-rgb-to-hex r g b 2)))
-   ((eq (car-safe shape) 'literal)
-    (cdr shape))
+   ((eq shape 'oklab-color)
+    (let ((idx (car cursor)))
+      (setcar cursor (+ idx 3))
+      (etaf-animation--oklab-to-hex
+       (etaf-animation--clamp-unit (aref vec idx))
+       (aref vec (+ idx 1)) (aref vec (+ idx 2)))))
+   ((eq (car-safe shape) 'literal) (cdr shape))
    ((eq (car-safe shape) 'list)
     (mapcar (lambda (sub) (etaf-animation--spring-rebuild-1 sub vec cursor))
             (cdr shape)))
    ((eq (car-safe shape) 'vector)
-    (vconcat
-     (mapcar (lambda (sub) (etaf-animation--spring-rebuild-1 sub vec cursor))
-             (cdr shape))))))
+    (vconcat (mapcar (lambda (sub) (etaf-animation--spring-rebuild-1 sub vec cursor))
+                     (cdr shape))))))
 
 (defun etaf-animation--spring-rebuild (shape vec)
   "Reconstruct a value of SHAPE from float vector VEC."
@@ -462,20 +458,30 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
 
 (defun etaf-animation--spring-resolve (stiffness damping mass preset)
   "Resolve and validate spring parameters (STIFFNESS DAMPING MASS)."
-  (let ((defaults (when preset
-                    (or (cdr (assq preset etaf-animation-spring-presets))
-                        (signal 'etaf-animation-error
-                                (list "Unknown spring preset" preset))))))
-    (let ((k (or stiffness (plist-get defaults :stiffness) 180.0))
-          (c (or damping (plist-get defaults :damping) 22.0))
-          (m (or mass (plist-get defaults :mass) 1.0)))
-      (unless (and (numberp k) (> k 0))
-        (signal 'etaf-animation-error (list "Invalid spring stiffness" k)))
-      (unless (and (numberp c) (> c 0))
-        (signal 'etaf-animation-error (list "Invalid spring damping" c)))
-      (unless (and (numberp m) (> m 0))
-        (signal 'etaf-animation-error (list "Invalid spring mass" m)))
-      (list (float k) (float c) (float m)))))
+  (let* ((defaults (when preset
+                     (or (cdr (assq preset etaf-animation-spring-presets))
+                         (signal 'etaf-animation-error
+                                 (list "Unknown spring preset" preset)))))
+         (k (or stiffness (plist-get defaults :stiffness) 180.0))
+         (c (or damping (plist-get defaults :damping) 22.0))
+         (m (or mass (plist-get defaults :mass) 1.0)))
+    (unless (and (numberp k) (> k 0))
+      (signal 'etaf-animation-error (list "Invalid spring stiffness" k)))
+    (unless (and (numberp c) (> c 0))
+      (signal 'etaf-animation-error (list "Invalid spring damping" c)))
+    (unless (and (numberp m) (> m 0))
+      (signal 'etaf-animation-error (list "Invalid spring mass" m)))
+    (list (float k) (float c) (float m))))
+
+(defun etaf-animation--spring-snap (animation target)
+  "Snap spring ANIMATION immediately to TARGET and signal completion."
+  (setf (etaf-animation-spring-vel animation) nil
+        (etaf-animation-spring-pos animation) nil
+        (etaf-animation-spring-target animation) nil
+        (etaf-animation-spring-shape animation) nil)
+  (etaf-animation--deactivate animation)
+  (etaf-set-value (etaf-animation-shown animation) target)
+  (etaf-animation--complete animation))
 
 (defun etaf-animation--spring-retarget (animation target)
   "Retarget spring ANIMATION to TARGET, preserving velocity across changes."
@@ -488,12 +494,7 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
      ((and same (not (etaf-animation-active animation)))
       (etaf-animation--deactivate animation))
      ((or (not etaf-animation-enabled) (null extracted))
-      (setf (etaf-animation-spring-vel animation) nil
-            (etaf-animation-spring-pos animation) nil
-            (etaf-animation-spring-target animation) nil
-            (etaf-animation-spring-shape animation) nil)
-      (etaf-animation--deactivate animation)
-      (etaf-set-value shown target))
+      (etaf-animation--spring-snap animation target))
      ((and (etaf-animation-active animation)
            (equal (car extracted) (etaf-animation-spring-shape animation)))
       ;; Preserve live position and velocity for momentum-continuous retarget.
@@ -510,12 +511,7 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
                     (etaf-animation-spring-target animation) (cdr extracted))
               (etaf-animation--activate animation)
               (setf (etaf-animation-last-time animation) etaf-animation--clock-time))
-          (setf (etaf-animation-spring-vel animation) nil
-                (etaf-animation-spring-pos animation) nil
-                (etaf-animation-spring-target animation) nil
-                (etaf-animation-spring-shape animation) nil)
-          (etaf-animation--deactivate animation)
-          (etaf-set-value shown target)))))))
+          (etaf-animation--spring-snap animation target)))))))
 
 (defun etaf-animation--sample-spring (animation now)
   "Advance damped spring ANIMATION to clock time NOW."
@@ -524,38 +520,39 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
          (pos (etaf-animation-spring-pos animation))
          (vel (etaf-animation-spring-vel animation))
          (target (etaf-animation-spring-target animation))
-         (stiffness (etaf-animation-spring-stiffness animation))
-         (damping (etaf-animation-spring-damping animation))
-         (mass (etaf-animation-spring-mass animation))
+         (k (etaf-animation-spring-stiffness animation))
+         (c (etaf-animation-spring-damping animation))
+         (m (etaf-animation-spring-mass animation))
          (precision (etaf-animation-spring-precision animation))
-         (vel-eps (* precision 5.0))
-         (count (length pos)))
+         (vel-eps (* precision 5.0)) (count (length pos)))
     (setf (etaf-animation-last-time animation) now)
     (when (> dt 0.0)
-      (let* ((steps (max 1 (min 32 (ceiling (/ dt 0.004)))))
+      (let* ((omega (sqrt (/ k m))) (gamma (/ c m))
+             (max-h (min 0.004 (/ 0.5 (max 1.0 omega)) (/ 0.5 (max 1.0 gamma))))
+             (steps (max 1 (min 256 (ceiling (/ dt max-h)))))
              (h (/ dt (float steps))))
-        (dotimes (_ steps)
-          (dotimes (i count)
-            (let* ((p (aref pos i))
-                   (v (aref vel i))
-                   (goal (aref target i))
-                   (acc (/ (- (* stiffness (- goal p)) (* damping v)) mass))
-                   (nv (+ v (* acc h)))
-                   (np (+ p (* nv h))))
-              (aset vel i nv)
-              (aset pos i np))))))
+        (if (> (* h (max omega gamma)) 1.0)
+            (dotimes (i count) (aset pos i (aref target i)) (aset vel i 0.0))
+          (dotimes (_ steps)
+            (dotimes (i count)
+              (let* ((p (aref pos i)) (v (aref vel i)) (goal (aref target i))
+                     (nv (+ v (* (/ (- (* k (- goal p)) (* c v)) m) h)))
+                     (np (+ p (* nv h))))
+                (if (or (isnan np) (isnan nv)
+                        (not (< (abs np) 1.0e+INF)) (not (< (abs nv) 1.0e+INF)))
+                    (progn (aset pos i goal) (aset vel i 0.0))
+                  (aset vel i nv) (aset pos i np))))))))
     (let ((settled t))
       (dotimes (i count)
         (when (or (> (abs (- (aref target i) (aref pos i))) precision)
                   (> (abs (aref vel i)) vel-eps))
           (setq settled nil)))
       (if settled
-          (progn
-            (dotimes (i count) (aset vel i 0.0))
-            (etaf-set-value (etaf-animation-shown animation)
-                            (etaf-animation-to animation))
-            (etaf-animation--deactivate animation)
-            (etaf-animation--complete animation))
+          (progn (dotimes (i count) (aset vel i 0.0))
+                 (etaf-set-value (etaf-animation-shown animation)
+                                 (etaf-animation-to animation))
+                 (etaf-animation--deactivate animation)
+                 (etaf-animation--complete animation))
         (etaf-set-value (etaf-animation-shown animation)
                         (etaf-animation--spring-rebuild
                          (etaf-animation-spring-shape animation) pos))))))
@@ -615,11 +612,10 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
      (dolist (child (plist-get step :children))
        (etaf-animation--timeline-reset-step child)))))
 
-(defun etaf-animation--timeline-advance-step (step elapsed)
-  "Advance compiled STEP at ELAPSED seconds; return non-nil when complete."
+(defun etaf-animation--timeline-advance-step (animation step elapsed)
+  "Advance compiled STEP of ANIMATION at ELAPSED seconds; return non-nil when done."
   (pcase (plist-get step :kind)
-    ('delay
-     (>= elapsed (plist-get step :duration)))
+    ('delay (>= elapsed (plist-get step :duration)))
     ('call
      (unless (plist-get step :done)
        (plist-put step :done t)
@@ -639,25 +635,21 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
     ('parallel
      (let ((all-done t))
        (dolist (child (plist-get step :children))
-         (unless (etaf-animation--timeline-advance-step child elapsed)
-           (setq all-done nil)))
-       all-done))))
+         (when (etaf-animation-active animation)
+           (unless (etaf-animation--timeline-advance-step animation child elapsed)
+             (setq all-done nil))))
+       (and (etaf-animation-active animation) all-done)))))
 
 (defun etaf-animation--timeline-finish-step (step)
   "Apply final state of compiled STEP immediately if not yet done."
   (pcase (plist-get step :kind)
     ('delay nil)
-    ('call
-     (unless (plist-get step :done)
-       (plist-put step :done t)
-       (funcall (plist-get step :fn))))
-    ('run
-     (unless (plist-get step :done)
-       (plist-put step :done t)
-       (funcall (plist-get step :fn) 1.0)))
-    ('parallel
-     (dolist (child (plist-get step :children))
-       (etaf-animation--timeline-finish-step child)))))
+    ('call (unless (plist-get step :done)
+             (plist-put step :done t) (funcall (plist-get step :fn))))
+    ('run (unless (plist-get step :done)
+            (plist-put step :done t) (funcall (plist-get step :fn) 1.0)))
+    ('parallel (dolist (child (plist-get step :children))
+                 (etaf-animation--timeline-finish-step child)))))
 
 (defun etaf-animation--timeline-finish-remaining (animation)
   "Complete every remaining step of timeline ANIMATION in order."
@@ -680,7 +672,8 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
              (step (nth idx steps))
              (step-start (etaf-animation-timeline-step-start animation))
              (step-elapsed (max 0.0 (- now step-start))))
-        (if (etaf-animation--timeline-advance-step step step-elapsed)
+        (if (and (etaf-animation--timeline-advance-step animation step step-elapsed)
+                 (etaf-animation-active animation))
             (let* ((step-dur (etaf-animation--timeline-step-duration step))
                    (next-start (min now (+ step-start step-dur)))
                    (next-idx (1+ idx)))
@@ -690,12 +683,10 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
               (when (>= next-idx count)
                 (if (etaf-animation-loop animation)
                     (progn
-                      (dolist (s steps)
-                        (etaf-animation--timeline-reset-step s))
+                      (dolist (s steps) (etaf-animation--timeline-reset-step s))
                       (setf (etaf-animation-timeline-index animation) 0
                             (etaf-animation-timeline-step-start animation) now)
                       (etaf-set-value (etaf-animation-shown animation) 0)
-                      ;; Guard against zero-duration loops spinning in one tick.
                       (setq keep-going nil))
                   (etaf-animation--deactivate animation)
                   (etaf-animation--complete animation)
@@ -773,6 +764,12 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
      (etaf-set-value (etaf-animation-shown animation)
                      (etaf-animation-to animation))
      (etaf-animation--complete animation))
+    ('frames
+     (unless (etaf-animation-loop animation)
+       (let ((frames (etaf-animation-sequence animation)))
+         (etaf-set-value (etaf-animation-shown animation)
+                         (elt frames (1- (length frames)))))
+       (etaf-animation--complete animation)))
     ('timeline
      (unless (etaf-animation-loop animation)
        (etaf-animation--timeline-finish-remaining animation)
@@ -785,57 +782,49 @@ It advances by the wall time between ticks times `etaf-animation-speed'.")
   (cond
    ((not etaf-animation-enabled)
     (etaf-batch
-      (dolist (animation (copy-sequence etaf-animation--running))
-        (etaf-animation--freeze animation)))
+      (dolist (a (copy-sequence etaf-animation--running))
+        (condition-case err (etaf-animation--freeze a)
+          (error (etaf-animation--stop a) (etaf--warn-error 'animation err)))))
     (etaf-animation--drop-clock))
    (etaf-animation-paused
-    ;; Freezing the animation clock here resumes exactly where the pause
-    ;; started; the timer keeps running so a later unpause needs no restart.
     (setq etaf-animation--clock-stamp (float-time)))
    (t
     (let* ((wall (float-time))
-           (scale (etaf-animation--time-scale))
-           (delta (* scale (max 0.0 (- wall etaf-animation--clock-stamp))))
-           (now (+ etaf-animation--clock-time delta))
-           (failure nil))
-      (setq etaf-animation--clock-stamp wall
-            etaf-animation--clock-time now)
+           (delta (* (etaf-animation--time-scale)
+                     (max 0.0 (- wall etaf-animation--clock-stamp))))
+           (now (+ etaf-animation--clock-time delta)))
+      (setq etaf-animation--clock-stamp wall etaf-animation--clock-time now)
       (etaf-batch
-        (dolist (animation (copy-sequence etaf-animation--running))
-          (if (etaf-animation--hidden-p animation)
-              (etaf-animation--shift-clock animation delta)
-            (condition-case error
-                (etaf-animation--sample animation now)
-              ((error quit)
-               (etaf-animation--deactivate animation)
-               (unless failure (setq failure error)))))))
-      (when failure
-        (signal (car failure) (cdr failure)))))))
+        (dolist (a (copy-sequence etaf-animation--running))
+          (let ((owner (etaf-animation-owner-buffer a)))
+            (cond
+             ((and owner (not (buffer-live-p owner))) (etaf-animation--stop a))
+             ((etaf-animation--hidden-p a) (etaf-animation--shift-clock a delta))
+             (t (condition-case err (etaf-animation--sample a now)
+                  (error (etaf-animation--stop a)
+                         (etaf--warn-error 'animation err))))))))))))
 
 (defun etaf-animation--tick ()
   "Publish one sample, then yield a full period to the Emacs event loop."
   (setq etaf-animation--timer nil)
-  (let (failure)
+  (let ((quitted nil) (clock-err nil))
     (let ((etaf-animation--ticking t))
-      (condition-case error
+      (condition-case err
           (etaf-animation--publish)
-        ((error quit) (setq failure error))))
-    (condition-case error
-        (if failure
-            (progn
-              (dolist (animation (copy-sequence etaf-animation--running))
-                (etaf-animation--stop animation))
-              (etaf-animation--drop-clock))
-          (if etaf-animation--running
-              (etaf-animation--ensure-clock)
-            (etaf-animation--drop-clock)))
-      ((error quit)
-       ;; Invalid live clock settings must not create a repeating error storm.
-       (dolist (animation (copy-sequence etaf-animation--running))
-         (etaf-animation--stop animation))
+        (quit (setq quitted t))
+        (error (setq clock-err err))))
+    (condition-case err
+        (cond
+         (clock-err
+          (mapc #'etaf-animation--stop (copy-sequence etaf-animation--running))
+          (etaf-animation--drop-clock))
+         (etaf-animation--running (etaf-animation--ensure-clock))
+         (t (etaf-animation--drop-clock)))
+      (error
+       (mapc #'etaf-animation--stop (copy-sequence etaf-animation--running))
        (etaf-animation--drop-clock)
-       (unless failure (setq failure error))))
-    (when failure (signal (car failure) (cdr failure)))))
+       (unless clock-err (setq clock-err err))))
+    (when (and clock-err (not quitted)) (signal (car clock-err) (cdr clock-err)))))
 
 (defun etaf-animation--retarget (animation target)
   "Move ANIMATION's shown value toward TARGET.
@@ -849,13 +838,12 @@ apply TARGET now."
     (setf (etaf-animation-from animation) current
           (etaf-animation-to animation) target)
     (cond
-     (same
-      (etaf-animation--deactivate animation))
+     (same (etaf-animation--deactivate animation))
      ((or (not etaf-animation-enabled)
-          (and (<= (etaf-animation-duration animation) 0)
-               (<= delay 0)))
+          (and (<= (etaf-animation-duration animation) 0) (<= delay 0)))
       (etaf-animation--deactivate animation)
-      (etaf-set-value shown target))
+      (etaf-set-value shown target)
+      (etaf-animation--complete animation))
      (t
       (etaf-animation--activate animation)
       (setf (etaf-animation-start animation)
@@ -966,9 +954,13 @@ call `etaf-animation-stop' yourself.  NAME labels the ref in diagnostics."
                      :on-complete on-complete
                      :owner-buffer (etaf-animation--owner-buffer))))
     (puthash shown animation etaf-animation--registry)
-    (when etaf-animation-enabled
-      (etaf-animation--activate animation)
-      (setf (etaf-animation-start animation) etaf-animation--clock-time))
+    (if etaf-animation-enabled
+        (progn
+          (etaf-animation--activate animation)
+          (setf (etaf-animation-start animation) etaf-animation--clock-time))
+      (unless loop
+        (etaf-set-value shown (elt frames (1- (length frames))))
+        (etaf-animation--complete animation)))
     (etaf-animation--own animation scope)
     shown))
 

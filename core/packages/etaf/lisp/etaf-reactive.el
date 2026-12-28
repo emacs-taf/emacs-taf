@@ -114,6 +114,9 @@
 (defvar etaf--ticks nil
   "Functions queued by `etaf-next-tick', most recent first.")
 
+(defvar etaf--running-ticks nil
+  "Non-nil while `etaf--run-ticks' is executing queued callbacks.")
+
 (defvar etaf--drain-errors nil
   "Conditions collected by the current drain.")
 
@@ -199,24 +202,18 @@ by identity; other values use `equal'."
   "Drop SOURCE's observers that no longer depend on it."
   (let* ((subs (etaf--source-subs source))
          (seen (make-hash-table :test #'eq :size (max 16 (etaf--source-nsubs source))))
-         kept
-         (count 0))
+         kept (count 0))
     (dolist (node subs)
-      (when (and (etaf--node-live-p node source)
-                 (not (gethash node seen)))
-        (puthash node t seen)
-        (push node kept)
-        (setq count (1+ count))))
+      (when (and (etaf--node-live-p node source) (not (gethash node seen)))
+        (puthash node t seen) (push node kept) (setq count (1+ count))))
     (setf (etaf--source-subs source) (nreverse kept)
-          (etaf--source-nsubs source) count
-          (etaf--source-dead source) 0)))
+          (etaf--source-nsubs source) count (etaf--source-dead source) 0)))
 
 (defun etaf--unsubscribe (source node)
   "Stop SOURCE from notifying NODE."
   (if (<= (etaf--source-nsubs source) 16)
       (let ((subs (delq node (etaf--source-subs source))))
-        (setf (etaf--source-subs source) subs
-              (etaf--source-nsubs source) (length subs)))
+        (setf (etaf--source-subs source) subs (etaf--source-nsubs source) (length subs)))
     (cl-incf (etaf--source-dead source))
     (when (> (* 2 (etaf--source-dead source)) (etaf--source-nsubs source))
       (etaf--prune source))))
@@ -234,39 +231,33 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
   (let ((old (etaf--node-deps node)))
     ;; Fast path: identical reads in the same order with no duplicates.
     (let ((a old) (b new))
-      (while (and a b (eq (car a) (car b)))
-        (setq a (cdr a) b (cdr b)))
+      (while (and a b (eq (car a) (car b))) (setq a (cdr a) b (cdr b)))
       (unless (and (null a) (null b))
-        (let ((stamp (cl-incf etaf--stamp))
-              (dedup nil))
+        (let ((stamp (cl-incf etaf--stamp)) dedup removed)
           (dolist (s new)
             (unless (eq (etaf--source-dmark s) stamp)
-              (setf (etaf--source-dmark s) stamp)
-              (push s dedup)))
+              (setf (etaf--source-dmark s) stamp) (push s dedup)))
           (setq dedup (nreverse dedup))
           (dolist (s old)
             (if (eq (etaf--source-dmark s) stamp)
                 (setf (etaf--source-dmark s) 0)
               (if failed
-                  (unless (eq (etaf--source-dmark s) stamp)
-                    (setf (etaf--source-dmark s) 0)
-                    (push s dedup))
-                (etaf--unsubscribe s node))))
-          (dolist (s dedup)
-            (when (eq (etaf--source-dmark s) stamp)
-              (setf (etaf--source-dmark s) 0)
-              (etaf--subscribe s node)))
+                  (progn (setf (etaf--source-dmark s) 0) (push s dedup))
+                (push s removed))))
           (if (etaf-effect-p node)
               (setf (etaf-effect-deps node) dedup)
-            (setf (etaf-computed-deps node) dedup)))))))
+            (setf (etaf-computed-deps node) dedup))
+          (dolist (s removed) (etaf--unsubscribe s node))
+          (dolist (s dedup)
+            (when (eq (etaf--source-dmark s) stamp)
+              (setf (etaf--source-dmark s) 0) (etaf--subscribe s node))))))))
 
 (defun etaf--release-deps (node)
   "Unsubscribe NODE from all its dependencies."
-  (dolist (s (etaf--node-deps node))
-    (etaf--unsubscribe s node))
-  (if (etaf-effect-p node)
-      (setf (etaf-effect-deps node) nil)
-    (setf (etaf-computed-deps node) nil)))
+  (let ((deps (etaf--node-deps node)))
+    (if (etaf-effect-p node) (setf (etaf-effect-deps node) nil)
+      (setf (etaf-computed-deps node) nil))
+    (dolist (s deps) (etaf--unsubscribe s node))))
 
 (defmacro etaf--with-observer (node &rest body)
   "Run BODY collecting reads as NODE's dependencies; return BODY's value."
@@ -278,7 +269,10 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
            (,ok nil) ,result)
        (unwind-protect
            (setq ,result (progn ,@body) ,ok t)
-         (etaf--set-deps etaf--observer (nreverse etaf--observed) (not ,ok)))
+         (when (if (etaf-effect-p etaf--observer)
+                   (etaf-effect-active etaf--observer)
+                 (etaf-computed-active etaf--observer))
+           (etaf--set-deps etaf--observer (nreverse etaf--observed) (not ,ok))))
        ,result)))
 
 (defmacro etaf-untracked (&rest body)
@@ -296,16 +290,17 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
 (defun etaf--stale (node state)
   "Raise observer NODE to STATE (1 check, 2 dirty) and propagate."
   (if (etaf-effect-p node)
-      (let ((old (etaf-effect-state node)))
+      (when (etaf-effect-active node)
+        (let ((old (etaf-effect-state node)))
+          (when (< old state)
+            (setf (etaf-effect-state node) state)
+            (when (and (= old 0) (not (etaf-effect-running node)))
+              (etaf--enqueue node)))))
+    (when (etaf-computed-active node)
+      (let ((old (etaf-computed-state node)))
         (when (< old state)
-          (setf (etaf-effect-state node) state)
-          (when (and (= old 0) (not (etaf-effect-running node)))
-            (etaf--enqueue node))))
-    (let ((old (etaf-computed-state node)))
-      (when (< old state)
-        (setf (etaf-computed-state node) state)
-        (when (= old 0)
-          (etaf--notify node 1))))))
+          (setf (etaf-computed-state node) state)
+          (when (= old 0) (etaf--notify node 1)))))))
 
 (defun etaf--notify (source state)
   "Raise SOURCE's observers to STATE."
@@ -376,7 +371,8 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
         (ok nil) result)
     (unwind-protect
         (setq result (funcall (etaf-effect-fn effect)) ok t)
-      (etaf--set-deps effect (nreverse etaf--observed) (not ok))
+      (when (etaf-effect-active effect)
+        (etaf--set-deps effect (nreverse etaf--observed) (not ok)))
       (setf (etaf-effect-running effect) nil)
       ;; A dependency changed while the effect ran: run it again.
       (when (and (/= 0 (etaf-effect-state effect)) (etaf-effect-active effect))
@@ -436,12 +432,14 @@ When KEEP-SCOPE is nil, also remove EFFECT from its owning Scope."
   "Return non-nil when effect A was created before B."
   (< (etaf-effect-id a) (etaf-effect-id b)))
 
+(defconst etaf--drain-max-iterations 1000
+  "Maximum drain-loop steps before signaling a reactive cycle error.")
+
 (defun etaf--run-phase (phase)
   "Run the effects queued in PHASE."
   (let ((batch (aref etaf--queues phase)))
     (aset etaf--queues phase nil)
-    (when (cdr batch)
-      (setq batch (sort batch #'etaf--effect-before-p)))
+    (when (cdr batch) (setq batch (sort batch #'etaf--effect-before-p)))
     (dolist (effect batch)
       (condition-case err
           (etaf--effect-update effect)
@@ -449,51 +447,69 @@ When KEEP-SCOPE is nil, also remove EFFECT from its owning Scope."
          (setf (etaf-effect-state effect) 0)
          ;; A failed dependency refresh never reached the run itself.
          (when etaf--run-log (push effect (car etaf--run-log)))
-         (unless (and etaf--effect-error-function
-                      (funcall etaf--effect-error-function effect err))
-           (when (< phase 2) (setq etaf--drain-failed t))
-           (push err etaf--drain-errors)))))))
+         (let ((handled nil))
+           (when etaf--effect-error-function
+             (condition-case handler-err
+                 (setq handled (funcall etaf--effect-error-function effect err))
+               ((error quit)
+                (setq handled t)
+                (when (< phase 2) (setq etaf--drain-failed t))
+                (push handler-err etaf--drain-errors))))
+           (unless handled
+             (when (< phase 2) (setq etaf--drain-failed t))
+             (push err etaf--drain-errors))))))))
 
 (defun etaf--drain-loop ()
   "Run the queued phases and commits until nothing remains."
-  (let ((queues etaf--queues))
+  (let ((queues etaf--queues) (iterations 0))
     (while (cond ((aref queues 0) (etaf--run-phase 0) t)
                  ((aref queues 1) (etaf--run-phase 1) t)
                  ((and etaf--drain-commit-function
-                       (condition-case err
-                           (funcall etaf--drain-commit-function)
-                         ((error quit) (push err etaf--drain-errors) t))))
-                 ((aref queues 2) (etaf--run-phase 2) t)))))
+                       (condition-case err (funcall etaf--drain-commit-function)
+                         (quit (signal (car err) (cdr err)))
+                         (error (push err etaf--drain-errors) nil))))
+                 ((aref queues 2) (etaf--run-phase 2) t))
+      (when (>= (setq iterations (1+ iterations)) etaf--drain-max-iterations)
+        (dotimes (i 3)
+          (dolist (e (aref queues i)) (setf (etaf-effect-state e) 0))
+          (aset queues i nil))
+        (setq etaf--drain-failed t)
+        (signal 'etaf-reactive-error
+                '("Reactive drain exceeded iteration limit (possible cycle)"))))))
 
 (defun etaf--drain ()
   "Run queued effects until the graph is settled; re-signal the first error.
 Functions queued by `etaf-next-tick' run afterwards."
   (unless etaf--draining
-    (unwind-protect
-        (let ((etaf--draining t)
-              (etaf--drain-errors nil)
-              (etaf--drain-failed nil))
-          (if etaf--drain-around-function
-              (funcall etaf--drain-around-function #'etaf--drain-loop)
-            (etaf--drain-loop))
-          (when etaf--drain-errors
-            (let ((first (car (last etaf--drain-errors))))
-              (signal (car first) (cdr first)))))
-      (etaf--run-ticks))))
+    (let (drain-err)
+      (unwind-protect
+          (let ((etaf--draining t) (etaf--drain-errors nil) (etaf--drain-failed nil))
+            (condition-case err
+                (progn
+                  (if etaf--drain-around-function
+                      (funcall etaf--drain-around-function #'etaf--drain-loop)
+                    (etaf--drain-loop))
+                  (when etaf--drain-errors
+                    (setq drain-err (car (last etaf--drain-errors)))))
+              ((error quit) (setq drain-err err))))
+        (if drain-err
+            (condition-case tick-err (etaf--run-ticks)
+              (error (etaf--warn-error 'next-tick tick-err)))
+          (etaf--run-ticks)))
+      (when drain-err (signal (car drain-err) (cdr drain-err))))))
 
 (defun etaf--run-ticks ()
   "Run queued `etaf-next-tick' functions in order; re-signal the first error.
 Functions queued while these run join the same pass."
-  (let (failure)
-    (while etaf--ticks
-      (let ((ticks (nreverse etaf--ticks)))
-        (setq etaf--ticks nil)
-        (dolist (fn ticks)
-          (condition-case err
-              (funcall fn)
-            ((error quit) (unless failure (setq failure err)))))))
-    (when failure
-      (signal (car failure) (cdr failure)))))
+  (unless etaf--running-ticks
+    (let ((etaf--running-ticks t) failure)
+      (while etaf--ticks
+        (let ((ticks (nreverse etaf--ticks)))
+          (setq etaf--ticks nil)
+          (dolist (fn ticks)
+            (condition-case err (funcall fn)
+              ((error quit) (unless failure (setq failure err)))))))
+      (when failure (signal (car failure) (cdr failure))))))
 
 (defun etaf--settle ()
   "Drain queued effects unless a batch or drain is active."
@@ -523,7 +539,7 @@ Functions queued while these run join the same pass."
   (etaf--assert-not-rendering 'next-tick)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
-  (if (or (> etaf--batch-depth 0) etaf--draining)
+  (if (or (> etaf--batch-depth 0) etaf--draining etaf--running-ticks)
       (push function etaf--ticks)
     (funcall function))
   nil)
@@ -722,37 +738,38 @@ Compares with TEST (`eq', `eql' or `equal'); notifies only previous/new keys."
     (signal 'wrong-type-argument (list '(member eq eql equal) test)))
   (let* ((cells (make-hash-table :test test))
          (current (etaf-untracked (etaf-value source)))
-         (sweep 256))
+         (sweep 256)
+         (sweep-cells
+          (lambda ()
+            (when (> (hash-table-count cells) sweep)
+              (let (idle)
+                (maphash (lambda (key cell)
+                           (unless (cl-some (lambda (n) (etaf--node-live-p n cell))
+                                            (etaf--source-subs cell))
+                             (push key idle)))
+                         cells)
+                (dolist (key idle) (remhash key cells))
+                (setq sweep (max 256 (* 2 (hash-table-count cells)))))))))
     (etaf-watch
      source
      (lambda (new _old)
        (let ((previous current))
          (setq current new)
-         (when (> (hash-table-count cells) sweep)
-           (let (idle)
-             (maphash (lambda (key cell)
-                        (unless (cl-some (lambda (node)
-                                           (etaf--node-live-p node cell))
-                                         (etaf--source-subs cell))
-                          (push key idle)))
-                      cells)
-             (dolist (key idle) (remhash key cells))
-             (setq sweep (max 256 (* 2 (hash-table-count cells))))))
+         (funcall sweep-cells)
          (etaf-batch
-           (when-let* ((cell (gethash previous cells)))
-             (etaf-set-value cell nil))
-           (when-let* ((cell (gethash new cells)))
-             (etaf-set-value cell t)))))
-     :test (lambda (a b) (funcall test a b))
-     :name (or name 'selector))
+           (when-let* ((cell (gethash previous cells))) (etaf-set-value cell nil))
+           (when-let* ((cell (gethash new cells))) (etaf-set-value cell t)))))
+     :test (lambda (a b) (funcall test a b)) :name (or name 'selector))
     (lambda (key)
-      (let ((cell (gethash key cells)))
-        (unless cell
-          (setq cell (etaf--ref-create
-                      :value (and (funcall test key current) t)
-                      :name (or name 'selector)))
-          (puthash key cell cells))
-        (etaf-value cell)))))
+      (if (and etaf--observer etaf--tracking-enabled-p)
+          (let ((cell (gethash key cells)))
+            (unless cell
+              (funcall sweep-cells)
+              (setq cell (etaf--ref-create :value (and (funcall test key current) t)
+                                           :name (or name 'selector)))
+              (puthash key cell cells))
+            (etaf-value cell))
+        (and (funcall test key current) t)))))
 
 ;;;; Scopes
 
@@ -804,22 +821,21 @@ belong to SCOPE.  An inactive SCOPE signals `etaf-reactive-error'."
     (setf (etaf-effect-scope-active-p scope) nil)
     (let ((children (etaf-effect-scope-children scope))
           (nodes (etaf-effect-scope-effects scope))
+          (cleanups (etaf-effect-scope-cleanups scope))
           errors)
       (setf (etaf-effect-scope-children scope) nil
-            (etaf-effect-scope-effects scope) nil)
+            (etaf-effect-scope-effects scope) nil
+            (etaf-effect-scope-cleanups scope) nil)
       (dolist (child children)
-        (setq errors (nconc errors (etaf-scope-stop child))))
+        (dolist (err (etaf-scope-stop child)) (push err errors)))
       (dolist (node nodes)
         (condition-case err
-            (if (etaf-effect-p node)
-                (etaf-reactive-effect-stop node t)
+            (if (etaf-effect-p node) (etaf-reactive-effect-stop node t)
               (etaf--computed-stop node))
           ((error quit) (push err errors))))
-      (dolist (cleanup (etaf-effect-scope-cleanups scope))
-        (condition-case err
-            (funcall cleanup)
+      (dolist (cleanup cleanups)
+        (condition-case err (funcall cleanup)
           ((error quit) (push err errors))))
-      (setf (etaf-effect-scope-cleanups scope) nil)
       (when-let* ((parent (etaf-effect-scope-parent scope)))
         (setf (etaf-effect-scope-children parent)
               (delq scope (etaf-effect-scope-children parent))))
@@ -832,12 +848,20 @@ belong to SCOPE.  An inactive SCOPE signals `etaf-reactive-error'."
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
   (etaf--check-scope etaf--active-scope)
-  (let ((tm (apply #'run-at-time delay repeat function args)))
-    (when (etaf-current-effect-scope)
-      (etaf-on-scope-dispose
-       (lambda ()
-         (when (timerp tm)
-           (cancel-timer tm)))))
+  (let ((scope (etaf-current-effect-scope)) cleanup tm)
+    (if (and scope (null repeat))
+        (progn
+          (setq cleanup (lambda () (when (timerp tm) (cancel-timer tm) (setq tm nil)))
+                tm (run-at-time delay nil
+                                (lambda ()
+                                  (setq tm nil)
+                                  (setf (etaf-effect-scope-cleanups scope)
+                                        (delq cleanup (etaf-effect-scope-cleanups scope)))
+                                  (apply function args))))
+          (etaf-on-scope-dispose cleanup))
+      (setq tm (apply #'run-at-time delay repeat function args))
+      (when scope
+        (etaf-on-scope-dispose (lambda () (when (timerp tm) (cancel-timer tm))))))
     tm))
 
 ;;;###autoload
@@ -851,22 +875,16 @@ belong to SCOPE.  An inactive SCOPE signals `etaf-reactive-error'."
   (etaf--check-scope etaf--active-scope)
   (let ((cleanup
          (if local-buffer
-             (let ((buf (if (eq local-buffer t)
-                            (current-buffer)
-                          (get-buffer local-buffer))))
+             (let ((buf (if (eq local-buffer t) (current-buffer) (get-buffer local-buffer))))
                (unless (buffer-live-p buf)
                  (signal 'wrong-type-argument (list 'buffer-live-p local-buffer)))
-               (with-current-buffer buf
-                 (add-hook hook function depth t))
+               (with-current-buffer buf (add-hook hook function depth t))
                (lambda ()
                  (when (buffer-live-p buf)
-                   (with-current-buffer buf
-                     (remove-hook hook function t)))))
+                   (with-current-buffer buf (remove-hook hook function t)))))
            (add-hook hook function depth)
-           (lambda ()
-             (remove-hook hook function)))))
-    (when (etaf-current-effect-scope)
-      (etaf-on-scope-dispose cleanup))
+           (lambda () (remove-hook hook function)))))
+    (when (etaf-current-effect-scope) (etaf-on-scope-dispose cleanup))
     cleanup))
 
 (defvar etaf--transition-count 0
@@ -896,8 +914,10 @@ runs optional ON-COMPLETE after settling, and returns a cancel function."
   (etaf--assert-not-rendering 'start-transition)
   (unless (functionp function)
     (signal 'wrong-type-argument (list 'functionp function)))
-  (when (and pending (not (etaf-ref-p pending)))
-    (signal 'wrong-type-argument (list 'etaf-ref-p pending)))
+  (when pending
+    (unless (etaf-ref-p pending)
+      (signal 'wrong-type-argument (list 'etaf-ref-p pending)))
+    (etaf--check-value-write pending))
   (when (and on-complete (not (functionp on-complete)))
     (signal 'wrong-type-argument (list 'functionp on-complete)))
   (etaf--check-scope etaf--active-scope)
@@ -905,7 +925,7 @@ runs optional ON-COMPLETE after settling, and returns a cancel function."
          (wrapped-fn (etaf--effect-environment function))
          (wrapped-done (and on-complete (etaf--effect-environment on-complete)))
          (cell (etaf--transition-pending-cell))
-         (done nil) (timer nil) (cancel nil)
+         (done nil) (timer nil) (cancel nil) (armed nil)
          (finish
           (lambda ()
             (unless done
@@ -915,24 +935,31 @@ runs optional ON-COMPLETE after settling, and returns a cancel function."
                       (delq cancel (etaf-effect-scope-cleanups owner-scope))))
               (setq etaf--transition-count (max 0 (1- etaf--transition-count)))
               (etaf-batch
-                (when pending (etaf-set-value pending nil))
-                (when (= etaf--transition-count 0) (etaf-set-value cell nil)))))))
-    (cl-incf etaf--transition-count)
-    (etaf-batch (etaf-set-value cell t) (when pending (etaf-set-value pending t)))
-    (setq timer
-          (run-with-timer
-           0 nil
-           (lambda ()
-             (unless done
-               (setq timer nil)
-               (let ((ok nil))
-                 (unwind-protect (progn (etaf-call-with-batch wrapped-fn) (setq ok t))
-                   (funcall finish))
-                 (when (and ok wrapped-done) (funcall wrapped-done)))))))
-    (setq cancel (lambda ()
-                   (when (timerp timer) (cancel-timer timer) (setq timer nil))
-                   (funcall finish)))
-    (when owner-scope (etaf-on-scope-dispose cancel))
+                (when (= etaf--transition-count 0) (etaf-set-value cell nil))
+                (when pending (etaf-set-value pending nil)))))))
+    (unwind-protect
+        (progn
+          (cl-incf etaf--transition-count)
+          (etaf-batch (etaf-set-value cell t) (when pending (etaf-set-value pending t)))
+          (setq timer
+                (run-with-timer
+                 0 nil
+                 (lambda ()
+                   (unless done
+                     (setq timer nil)
+                     (let (ok)
+                       (unwind-protect (progn (etaf-call-with-batch wrapped-fn) (setq ok t))
+                         (funcall finish))
+                       (when (and ok wrapped-done) (funcall wrapped-done))))))
+                cancel (lambda ()
+                         (when (timerp timer) (cancel-timer timer) (setq timer nil))
+                         (funcall finish)))
+          (when owner-scope (etaf-on-scope-dispose cancel))
+          (setq armed t))
+      (unless armed
+        (when (timerp timer) (cancel-timer timer) (setq timer nil))
+        (condition-case err (funcall finish)
+          (error (etaf--warn-error 'start-transition err)))))
     cancel))
 
 (provide 'etaf-reactive)

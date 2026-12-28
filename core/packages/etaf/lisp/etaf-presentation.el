@@ -308,6 +308,20 @@ was live, or nil when absent."
         (setq p (1+ p)))
       idx)))
 
+(defun etaf--runtime-seg-by-node (runtime node)
+  "Return the live Host segment owning Ebox NODE in RUNTIME, or nil."
+  (or (gethash node (etaf-runtime-nodes runtime))
+      (let ((stack (append (delq nil (list (etaf-runtime-root runtime)))
+                           (mapcar #'cdr (etaf-runtime-overlay-entries runtime))))
+            found)
+        (while (and stack (not found))
+          (let ((seg (pop stack)))
+            (when (and seg (etaf--seg-live seg))
+              (if (and (eq (etaf--seg-kind seg) 'host) (eq (etaf--seg-node seg) node))
+                  (setq found seg)
+                (when-let* ((kids (etaf--seg-kids seg))) (setq stack (append kids stack)))))))
+        found)))
+
 ;;;###autoload
 (defun etaf-runtime-host-text-offset-at (runtime &optional position)
   "Return text Host offset and optional active region at POSITION in RUNTIME.
@@ -323,8 +337,7 @@ not on a text Host."
         (let* ((pos (or position (point)))
                (node (and (>= pos (point-min)) (<= pos (point-max))
                           (ebox-node-at pos buf)))
-               (nodes (etaf-runtime-nodes runtime))
-               (seg (and node (gethash node nodes))))
+               (seg (and node (etaf--runtime-seg-by-node runtime node))))
           (when (and seg (eq (etaf--seg-kind seg) 'host) (etaf--seg-live seg)
                      (eq (etaf--view-node-name (etaf--seg-src seg)) 'text))
             (let* ((host (etaf--seg-data seg))
@@ -648,7 +661,7 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
                 :runtime runtime
                 :context (etaf--ictx-context (etaf--seg-ctx seg))))
          (pseg (etaf--seg-make :kind 'pres :src view :ctx pctx
-                               :node container :live t)))
+                               :node container :data seg :live t)))
     (condition-case err
         (progn
           (etaf--patch-kids pseg (etaf--flatten view) pctx)
@@ -790,83 +803,73 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
               (ebox-node-insert node slot)))))
       (etaf--pres-pin-companion-inside seg node))))
 
+(defun etaf--pb-restore-holder (node bucket)
+  "Restore NODE's original children from BUCKET's holder and clear holder."
+  (when-let* ((holder (etaf--pb-holder bucket)))
+    (let ((back (ebox-node-children holder)))
+      (ebox-node-replace-children node nil)
+      (ebox-node-replace-children holder nil)
+      (ebox-node-replace-children node back)
+      (setf (etaf--pb-holder bucket) nil))))
+
 (defun etaf--pb-sync-override (runtime seg bucket)
   "Activate the top-priority override in BUCKET, or restore original content."
-  (let* ((host (etaf--seg-data seg))
-         (node (etaf--seg-node seg))
+  (let* ((host (etaf--seg-data seg)) (node (etaf--seg-node seg))
          (tag (etaf--view-node-name (etaf--seg-src seg)))
          (desired (car (etaf--pb-overrides bucket)))
          (prev (etaf--pb-active-override bucket)))
     (if (eq tag 'text)
-        (progn
-          (setf (etaf--pb-active-override bucket) desired)
-          (when node
-            (ebox-node-set-text node (etaf--pb-effective-text host bucket))))
+        (progn (setf (etaf--pb-active-override bucket) desired)
+               (when node (ebox-node-set-text node (etaf--pb-effective-text host bucket))))
       (unless (eq desired prev)
-        ;; Temporarily detach companion-inside slots while swapping children.
-        (let ((inside-slots
-               (cl-loop for c in (etaf--pb-companions bucket)
-                        when (eq (etaf--pres-mode c) 'companion-inside)
-                        collect (etaf--pres-slot c))))
-          (dolist (s inside-slots) (etaf--pb-detach-node s))
-          (when (and prev (etaf--pres-seg prev))
-            (etaf--dispose (etaf--pres-seg prev) nil)
-            (setf (etaf--pres-seg prev) nil))
-          (cond
-           (desired
-            (unless (etaf--pb-holder bucket)
-              (let ((orig (ebox-node-children node))
-                    (holder (ebox-node-create 'box nil nil)))
-                (ebox-node-replace-children node nil)
-                (ebox-node-replace-children holder orig)
-                (setf (etaf--pb-holder bucket) holder)))
-            (ebox-node-replace-children node nil)
-            (condition-case err
-                (let ((pseg (etaf--pres-build-pseg runtime seg node
-                                                   (etaf--pres-view desired))))
-                  (setf (etaf--pres-seg desired) pseg
-                        (etaf--pb-active-override bucket) desired))
-              ((error quit)
-               (ebox-node-replace-children node nil)
-               (setf (etaf--pb-overrides bucket)
-                     (delq desired (etaf--pb-overrides bucket)))
-               (setf (etaf--pb-active-override bucket) nil)
-               (when-let* ((holder (etaf--pb-holder bucket)))
-                 (let ((back (ebox-node-children holder)))
-                   (ebox-node-replace-children holder nil)
-                   (ebox-node-replace-children node back)
-                   (setf (etaf--pb-holder bucket) nil)))
-               (etaf--pb-sync-inside seg bucket)
-               (signal (car err) (cdr err)))))
-           (t
-            (setf (etaf--pb-active-override bucket) nil)
-            (when-let* ((holder (etaf--pb-holder bucket)))
-              (let ((back (ebox-node-children holder)))
-                (ebox-node-replace-children node nil)
-                (ebox-node-replace-children holder nil)
-                (ebox-node-replace-children node back)
-                (setf (etaf--pb-holder bucket) nil)))))
-          (etaf--pb-sync-inside seg bucket))))))
+        (dolist (c (etaf--pb-companions bucket))
+          (when (eq (etaf--pres-mode c) 'companion-inside)
+            (etaf--pb-detach-node (etaf--pres-slot c))))
+        (when (and prev (etaf--pres-seg prev))
+          (etaf--dispose (etaf--pres-seg prev) nil)
+          (setf (etaf--pres-seg prev) nil))
+        (cond
+         (desired
+          (unless (etaf--pb-holder bucket)
+            (let ((orig (ebox-node-children node)) (holder (ebox-node-create 'box nil nil)))
+              (ebox-node-replace-children node nil)
+              (ebox-node-replace-children holder orig)
+              (setf (etaf--pb-holder bucket) holder)))
+          (ebox-node-replace-children node nil)
+          (condition-case err
+              (let ((pseg (etaf--pres-build-pseg runtime seg node (etaf--pres-view desired))))
+                (setf (etaf--pres-seg desired) pseg (etaf--pb-active-override bucket) desired))
+            ((error quit)
+             (ebox-node-replace-children node nil)
+             (setf (etaf--pb-overrides bucket) (delq desired (etaf--pb-overrides bucket))
+                   (etaf--pb-active-override bucket) nil)
+             (if (etaf--pb-overrides bucket)
+                 (condition-case rerr (etaf--pb-sync-override runtime seg bucket)
+                   (error (etaf--warn-error 'presentation-restore rerr)
+                          (etaf--pb-restore-holder node bucket)))
+               (etaf--pb-restore-holder node bucket))
+             (etaf--pb-sync-inside seg bucket)
+             (signal (car err) (cdr err)))))
+         (t (setf (etaf--pb-active-override bucket) nil)
+            (etaf--pb-restore-holder node bucket)))
+        (etaf--pb-sync-inside seg bucket)))))
 
 (defun etaf--pb-remove-structural (runtime seg bucket key)
   "Remove KEY's companion or override entry from BUCKET; return non-nil if removed."
   (let ((comp (cl-find key (etaf--pb-companions bucket) :key #'etaf--pres-key))
         (ov (cl-find key (etaf--pb-overrides bucket) :key #'etaf--pres-key))
-        (changed nil))
+        changed)
     (when comp
-      (setf (etaf--pb-companions bucket)
-            (delq comp (etaf--pb-companions bucket)))
+      (setf (etaf--pb-companions bucket) (delq comp (etaf--pb-companions bucket)))
       (when-let* ((pseg (etaf--pres-seg comp)))
-        (etaf--dispose pseg nil)
-        (setf (etaf--pres-seg comp) nil))
+        (etaf--dispose pseg nil) (setf (etaf--pres-seg comp) nil))
       (etaf--pb-detach-node (etaf--pres-slot comp))
       (if (eq (etaf--pres-mode comp) 'companion-inside)
           (etaf--pb-sync-inside seg bucket)
         (etaf--pb-sync-wrappers runtime seg bucket))
       (setq changed t))
     (when ov
-      (setf (etaf--pb-overrides bucket)
-            (delq ov (etaf--pb-overrides bucket)))
+      (setf (etaf--pb-overrides bucket) (delq ov (etaf--pb-overrides bucket)))
       (etaf--pb-sync-override runtime seg bucket)
       (setq changed t))
     changed))
@@ -874,12 +877,10 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
 (defun etaf--pb-remove-decoration (seg bucket key)
   "Remove KEY's decoration entry from BUCKET; return non-nil if removed."
   (when-let* ((dec (cl-find key (etaf--pb-decorations bucket) :key #'etaf--pres-key)))
-    (setf (etaf--pb-decorations bucket)
-          (delq dec (etaf--pb-decorations bucket)))
-    (let ((host (etaf--seg-data seg))
-          (node (etaf--seg-node seg)))
-      (when (and node (eq (etaf--view-node-name (etaf--seg-src seg)) 'text))
-        (ebox-node-set-text node (etaf--pb-effective-text host bucket))))
+    (setf (etaf--pb-decorations bucket) (delq dec (etaf--pb-decorations bucket)))
+    (when-let* ((node (etaf--seg-node seg))
+                ((eq (etaf--view-node-name (etaf--seg-src seg)) 'text)))
+      (ebox-node-set-text node (etaf--pb-effective-text (etaf--seg-data seg) bucket)))
     t))
 
 (defun etaf--pb-cleanup-if-empty (runtime seg bucket)

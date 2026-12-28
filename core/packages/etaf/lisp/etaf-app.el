@@ -107,7 +107,9 @@ row the canvas would otherwise overshoot by."
     (run-at-time
      0 nil
      (lambda ()
-       (when (and (buffer-live-p buffer) (window-live-p window))
+       (when (and (buffer-live-p buffer)
+                  (window-live-p window)
+                  (eq (window-buffer window) buffer))
          (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
            (etaf-refit runtime window)))))))
 
@@ -156,6 +158,23 @@ the buffer alive."
   (when-let* ((failure (etaf-app--release (current-buffer))))
     (message "ETAF application %s: close failed: %s"
              (buffer-name) (error-message-string failure))))
+
+(defun etaf-app--merge-meta (raw-options meta)
+  "Merge META plist into RAW-OPTIONS `:meta', preserving explicit RAW-OPTIONS keys."
+  (if (not meta)
+      raw-options
+    (let* ((copy (copy-sequence raw-options))
+           (existing (plist-get copy :meta))
+           (merged (if (and (listp existing) (cl-evenp (length existing)))
+                       (let ((res (copy-sequence existing))
+                             (tail meta))
+                         (while tail
+                           (let ((k (pop tail)) (v (pop tail)))
+                             (unless (plist-member res k)
+                               (setq res (plist-put res k v)))))
+                         res)
+                     (or existing meta))))
+      (plist-put copy :meta merged))))
 
 ;;;###autoload
 (cl-defun etaf-app-open (name view &key app state on-fit on-close background foreground
@@ -232,9 +251,7 @@ propagates."
                                     (with-current-buffer buffer
                                       (funcall mount-options window))
                                   mount-options))
-                   (options (if (and meta (not (plist-member raw-options :meta)))
-                                (append (copy-sequence raw-options) (list :meta meta))
-                              raw-options))
+                   (options (etaf-app--merge-meta raw-options meta))
                    (options (if (and renderer (not (plist-member options :renderer)))
                                 (append (copy-sequence options) (list :renderer renderer))
                               options)))
@@ -334,13 +351,24 @@ sees the state."
        (zerop (% (length value) 2))
        (cl-loop for (k _v) on value by #'cddr always (keywordp k))))
 
+(defun etaf-app--copy-tree (value)
+  "Return a detached copy of VALUE while preserving function identity.
+On Emacs 29 interpreted closures are cons cells, so raw `copy-tree'
+would clone their lexical environments and break `eq' identity."
+  (cond
+   ((functionp value) value)
+   ((consp value)
+    (cons (etaf-app--copy-tree (car value))
+          (etaf-app--copy-tree (cdr value))))
+   (t value)))
+
 (defun etaf-app--copy-entry (entry)
   "Return a detached copy of application manifest ENTRY."
   (when entry
     (let ((copy (copy-sequence entry)))
       (dolist (key '(:hosts :session :window :panel :file-extensions :capabilities :theme))
         (when-let* ((val (plist-get copy key)))
-          (setq copy (plist-put copy key (copy-tree val)))))
+          (setq copy (plist-put copy key (etaf-app--copy-tree val)))))
       copy)))
 
 (defun etaf-app--validate-session (id session)
@@ -369,7 +397,7 @@ sees the state."
              do (signal 'etaf-runtime-error
                         (list (format "Unknown :session option %S for application %s" k id)
                               k))))
-  (copy-tree session))
+  (etaf-app--copy-tree session))
 
 (defun etaf-app--normalize-spec (id spec)
   "Validate and normalize application ID and SPEC into a registry plist."
@@ -464,12 +492,12 @@ sees the state."
           :hosts (delete-dups (copy-sequence hosts))
           :open open
           :session session
-          :window (and window (copy-tree window))
-          :panel (and panel (copy-tree panel))
+          :window (and window (etaf-app--copy-tree window))
+          :panel (and panel (etaf-app--copy-tree panel))
           :file-extensions (and exts (mapcar #'copy-sequence exts))
           :capabilities (and caps (copy-sequence caps))
           :doctor doctor
-          :theme (and theme (copy-tree theme)))))
+          :theme (and theme (etaf-app--copy-tree theme)))))
 
 ;;;###autoload
 (defun etaf-app-register (id &rest spec)
@@ -517,7 +545,7 @@ Optional HOST filters by `:hosts'; optional CATEGORY filters by `:category'."
 
 (defun etaf-app--close-or-quit ()
   "Close the current ETAF application buffer, or quit the window."
-  (if (etaf-app-state (current-buffer))
+  (if (etaf-app--live-record (current-buffer))
       (etaf-app-close (current-buffer))
     (quit-window)))
 

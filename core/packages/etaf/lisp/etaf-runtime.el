@@ -95,6 +95,18 @@
   (etaf--ictx-make :runtime runtime :root-p nil
                    :context (etaf--context-create :owner-id 0)))
 
+(defun etaf--unmount-driver (driver runtime buffer)
+  "Invoke optional `:unmount' callback on renderer DRIVER safely."
+  (when-let* ((fn (and driver (plist-get driver :unmount))) ((functionp fn)))
+    (condition-case err (funcall fn runtime buffer)
+      (error (etaf--warn-error 'renderer-unmount err)))))
+
+(defun etaf--restore-local-var (var saved)
+  "Restore buffer-local VAR from SAVED `(HAD-LOCAL . VALUE)' cons."
+  (when saved
+    (if (car saved) (set (make-local-variable var) (cdr saved))
+      (kill-local-variable var))))
+
 (defun etaf--root-sync (runtime)
   "Mount RUNTIME's top-level nodes when they changed."
   (when (etaf-runtime-root-dirty runtime)
@@ -140,10 +152,13 @@
           (ebox-node-remove desired))
         (when (buffer-live-p buffer)
           (let* ((viewport (etaf-runtime-ext-get runtime 'fixed-viewport))
+                 (prev-driver (etaf-runtime-ext-get runtime 'active-renderer))
                  (driver (etaf--resolve-renderer-driver
                           (etaf-runtime-ext-get runtime 'renderer) buffer))
                  (init-fn (and driver (plist-get driver :init)))
                  (pt (and (functionp init-fn) (funcall init-fn runtime buffer))))
+            (when (and prev-driver (or (null pt) (not (eq prev-driver driver))))
+              (etaf--unmount-driver prev-driver runtime buffer))
             (etaf-runtime-ext-put runtime 'active-renderer (and pt driver))
             ;; Root replacement preserves this Runtime's observation lifetime
             ;; and live renderer surface (avoiding native surface recreation
@@ -166,14 +181,13 @@
 
 (defun etaf--run-hooks (runtime hooks &optional inst)
   "Run lifecycle HOOKS in RUNTIME, collecting failures in the drain."
-  (let ((ctx (and inst (etaf--instance-ctx inst)))
-        (scope (and inst (or (etaf--instance-scope inst)
-                             (and (etaf--instance-ctx inst)
-                                  (etaf--ictx-scope (etaf--instance-ctx inst)))))))
+  (let* ((ctx (and inst (etaf--instance-ctx inst)))
+         (scope (and inst (or (etaf--instance-scope inst) (and ctx (etaf--ictx-scope ctx)))))
+         (live-scope (and scope (etaf-effect-scope-active-p scope) scope)))
     (dolist (hook (reverse hooks))
       (condition-case err
           (if ctx
-              (let ((etaf--active-scope (or scope etaf--active-scope)))
+              (let ((etaf--active-scope (or live-scope etaf--active-scope)))
                 (etaf--with-ctx ctx 'lifecycle (funcall hook)))
             (etaf--with-runtime-frame runtime (funcall hook)))
         ((error quit)
@@ -184,45 +198,38 @@
   "Synchronously commit RUNTIME's initial mount inside an active batch or drain."
   (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
   (setf (etaf-runtime-dirty runtime) nil)
-  (let ((etaf--drain-errors nil))
+  (let (etaf--drain-errors)
     (etaf--runtime-commit runtime)
     (when etaf--drain-errors
-      (let ((first (car (last etaf--drain-errors))))
-        (signal (car first) (cdr first))))))
+      (let ((first (car (last etaf--drain-errors)))) (signal (car first) (cdr first))))))
 
 (defun etaf--runtime-commit (runtime)
   "Bring RUNTIME's buffer up to date and run its lifecycle hooks."
   (etaf--root-sync runtime)
   (etaf-runtime-ext-rem runtime 'modal-cache)
-  (let ((did-commit nil)
-        (app-changed (etaf-runtime-app-changed runtime)))
+  (let ((did-commit nil) (app-changed (etaf-runtime-app-changed runtime)))
     (setf (etaf-runtime-app-changed runtime) nil)
     (when (etaf-runtime-changed runtime)
       (setf (etaf-runtime-changed runtime) nil)
       (ebox-flush)
       (when-let* ((drv (etaf-runtime-ext-get runtime 'active-renderer))
-                  (commit-fn (plist-get drv :commit)))
-        (when (functionp commit-fn)
-          (funcall commit-fn runtime)))
+                  (commit-fn (plist-get drv :commit)) ((functionp commit-fn)))
+        (funcall commit-fn runtime))
       (cl-incf (etaf-runtime-rev runtime))
       (etaf--sticky-refresh runtime)
       (when etaf--keys-sync-function (funcall etaf--keys-sync-function runtime))
       (setq did-commit t))
     (unless did-commit
-      ;; Semantic-only Host updates (e.g. `:keymap', `:pane', `:on-dismiss'
-      ;; or `:focus-scope') refresh the O(1) composed keymap without repainting.
+      ;; Semantic-only Host updates refresh the O(1) composed keymap without repainting.
       (when etaf--keys-sync-function (funcall etaf--keys-sync-function runtime)))
     (let ((mounted (etaf-runtime-new-instances runtime))
           (updated (etaf-runtime-updated-instances runtime))
           (retired (etaf-runtime-retired-instances runtime)))
-      (when (and (not did-commit) (or mounted updated))
-        (ebox-flush))
+      (when (and (not did-commit) (or mounted updated)) (ebox-flush))
       (etaf-runtime-ext-put runtime 'commit-counts
-                            (list :new (length mounted)
-                                  :updated (length updated)
+                            (list :new (length mounted) :updated (length updated)
                                   :retired (length retired)))
-      (setf (etaf-runtime-new-instances runtime) nil
-            (etaf-runtime-updated-instances runtime) nil
+      (setf (etaf-runtime-new-instances runtime) nil (etaf-runtime-updated-instances runtime) nil
             (etaf-runtime-retired-instances runtime) nil)
       (dolist (inst updated)
         (setf (etaf--instance-updated-p inst) nil)
@@ -235,7 +242,7 @@
         (unless (or (etaf--instance-dead inst) (memq inst mounted))
           (etaf--run-hooks runtime (etaf--instance-updated-hooks inst) inst)))
       (dolist (inst (reverse retired))
-        (etaf--run-hooks runtime (etaf--instance-unmounted-hooks inst))))
+        (etaf--run-hooks runtime (etaf--instance-unmounted-hooks inst) inst)))
     (when (and did-commit app-changed (> (etaf-runtime-rev runtime) 1)
                (etaf-runtime-mounted-p runtime))
       (etaf--run-runtime-hooks 'etaf-runtime-after-commit-functions runtime))))
@@ -249,15 +256,10 @@ When a pre or render effect failed, first roll back the transaction so
 only work committed before it remains."
   (let ((txn etaf--txn))
     (prog1
-        (if (and txn (null etaf--dirty-runtimes) (not etaf--drain-failed)
-                 (etaf--txn-pristine-p txn))
-            ;; Nothing ran since the last commit; keep its transaction.
-            nil
+        (unless (and txn (null etaf--dirty-runtimes) (not etaf--drain-failed)
+                     (etaf--txn-pristine-p txn))
           (etaf--drain-commit-1 txn))
-      ;; Flush any viewport refit queued by `ebox-refit' before post-flush
-      ;; effects and `etaf-next-tick' callbacks inspect layout geometry.
-      (when etaf--in-viewport-prepare
-        (ebox-flush)))))
+      (when etaf--in-viewport-prepare (ebox-flush)))))
 
 (defun etaf--txn-pristine-p (txn)
   "Return non-nil when TXN recorded nothing since it began."
@@ -268,32 +270,39 @@ only work committed before it remains."
 (defun etaf--drain-commit-1 (txn)
   "Finish TXN, commit every dirty Runtime and begin the next transaction."
   (setq etaf--txn nil etaf--run-log nil)
-  (when txn
-    (if etaf--drain-failed
-        (progn (setq etaf--drain-failed nil)
-               (etaf--txn-rollback txn))
-      (etaf--txn-commit txn)))
-  (prog1
-      (when etaf--dirty-runtimes
-        (let ((runtimes (nreverse etaf--dirty-runtimes)))
-          (setq etaf--dirty-runtimes nil)
-          (dolist (runtime runtimes)
-            (setf (etaf-runtime-dirty runtime) nil)
-            (when (etaf-runtime-mounted-p runtime)
-              (etaf--runtime-commit runtime)))
-          t))
-    (setq etaf--txn (etaf--txn-begin)
-          etaf--run-log (etaf--txn-ran etaf--txn))))
+  (unwind-protect
+      (progn
+        (when txn
+          (if etaf--drain-failed
+              (progn (setq etaf--drain-failed nil) (etaf--txn-rollback txn))
+            (etaf--txn-commit txn)))
+        (when etaf--dirty-runtimes
+          (let ((runtimes (nreverse etaf--dirty-runtimes)))
+            (setq etaf--dirty-runtimes nil)
+            (dolist (rt runtimes) (setf (etaf-runtime-dirty rt) nil))
+            (dolist (rt runtimes)
+              (when (etaf-runtime-mounted-p rt)
+                (condition-case err (etaf--runtime-commit rt)
+                  (error (push err etaf--drain-errors)))))
+            t)))
+    (setq etaf--txn (etaf--txn-begin) etaf--run-log (etaf--txn-ran etaf--txn))))
 
 (defun etaf--drain-around (loop)
   "Run the drain LOOP in one Ebox batch and one transaction per commit."
   (when (and etaf--parked-effects
              (or etaf--retry-parked (aref etaf--queues 0) (aref etaf--queues 1)))
     (etaf--requeue-parked))
-  (let* ((etaf--txn (etaf--txn-begin))
-         (etaf--run-log (etaf--txn-ran etaf--txn))
+  (let* ((etaf--txn (etaf--txn-begin)) (etaf--run-log (etaf--txn-ran etaf--txn))
          (etaf--retry-parked nil))
-    (ebox-call-with-batch loop)))
+    (ebox-call-with-batch
+     (lambda ()
+       (let (completed)
+         (unwind-protect (progn (funcall loop) (setq completed t))
+           (when (and (not completed) etaf--txn
+                      (or etaf--drain-failed (not (etaf--txn-pristine-p etaf--txn))))
+             (let ((txn etaf--txn))
+               (setq etaf--txn nil etaf--run-log nil etaf--drain-failed nil)
+               (etaf--txn-rollback txn)))))))))
 
 (setq etaf--drain-commit-function #'etaf--drain-commit
       etaf--drain-around-function #'etaf--drain-around)
@@ -339,8 +348,7 @@ only work committed before it remains."
 (defun etaf--runtime-buffer-killed ()
   "Unmount the Runtime of the buffer being killed."
   (when-let* ((runtime (gethash (current-buffer) etaf--runtimes)))
-    (condition-case err
-        (etaf--runtime-unmount-now runtime)
+    (condition-case err (etaf--runtime-unmount-now runtime)
       (error (etaf--warn-error 'kill-buffer-unmount err)))))
 
 ;;;###autoload
@@ -380,19 +388,20 @@ select the optional `etaf-gpu' paint-target backend)."
         ;; (`etaf-cursor-follows-input-modality', nil by default) and unmount
         ;; always restore the caller's exact cursor state.
         (unless etaf--mount-cursor
-          (setq etaf--mount-cursor
-                (cons (local-variable-p 'cursor-type) cursor-type)))
+          (setq etaf--mount-cursor (cons (local-variable-p 'cursor-type) cursor-type)))
         (when (plist-member options :text-selection)
           (unless etaf--mount-text-selection
             (setq etaf--mount-text-selection
                   (cons (local-variable-p 'ebox-allow-text-selection)
                         ebox-allow-text-selection)))
-          (setq-local ebox-allow-text-selection
-                      (and (plist-get options :text-selection) t)))
+          (setq-local ebox-allow-text-selection (and (plist-get options :text-selection) t)))
         (add-hook 'pre-command-hook #'etaf--cursor-input-modality nil t)
         ;; The canvas is a rendering, not a document: text typed into it would
         ;; be overwritten by the next paint and could never reach the source.
         ;; Ebox writes through `inhibit-read-only', so painting still works.
+        (unless etaf--mount-read-only
+          (setq etaf--mount-read-only
+                (cons (local-variable-p 'buffer-read-only) buffer-read-only)))
         (setq buffer-read-only t))
       (condition-case err
           (progn
@@ -443,35 +452,34 @@ See `etaf-runtime-mount'."
           (etaf--txn nil)
           (etaf--run-log nil))
       (etaf--with-render-phase nil
-        (when (eq (gethash buffer etaf--runtimes) runtime)
-          (remhash buffer etaf--runtimes))
+        (when (eq (gethash buffer etaf--runtimes) runtime) (remhash buffer etaf--runtimes))
         (when-let* ((overlays (etaf-runtime-overlay-entries runtime)))
           (setf (etaf-runtime-overlay-entries runtime) nil)
-          (dolist (entry overlays)
-            (etaf--dispose (cdr entry) nil)))
+          (dolist (entry overlays) (etaf--dispose (cdr entry) nil)))
         (when-let* ((mscope (etaf-runtime-ext-get runtime 'meta-scope)))
-          (etaf-runtime-ext-rem runtime 'meta-scope)
-          (etaf-scope-stop mscope))
+          (etaf-runtime-ext-rem runtime 'meta-scope) (etaf-scope-stop mscope))
         (etaf--stop-theme-watchers runtime)
         (etaf-runtime-ext-rem runtime 'meta-snapshot)
         (etaf-runtime-ext-rem runtime 'key-layers)
         (when root (etaf--dispose root nil))
         (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
         (setf (etaf-runtime-dirty runtime) nil)
-        (dolist (inst (etaf-runtime-retired-instances runtime))
-          (dolist (hook (reverse (etaf--instance-unmounted-hooks inst)))
-            (condition-case err
-                (etaf--with-runtime-frame runtime (funcall hook))
-              ((error quit) (push err (etaf-runtime-errors runtime))))))
+        (dolist (inst (reverse (etaf-runtime-retired-instances runtime)))
+          (let ((ctx (etaf--instance-ctx inst)))
+            (dolist (hook (reverse (etaf--instance-unmounted-hooks inst)))
+              (condition-case err
+                  (if ctx (etaf--with-ctx ctx 'lifecycle (funcall hook))
+                    (etaf--with-runtime-frame runtime (funcall hook)))
+                ((error quit)
+                 (etaf--warn-error 'unmount-hook err)
+                 (push err (etaf-runtime-errors runtime)))))))
         (setf (etaf-runtime-retired-instances runtime) nil
               (etaf-runtime-new-instances runtime) nil
               (etaf-runtime-updated-instances runtime) nil)
         (clrhash (etaf-runtime-hosts runtime))
         (clrhash (etaf-runtime-nodes runtime))
-        (when-let* ((hids (etaf-runtime-host-ids runtime)))
-          (clrhash hids))
-        (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations)))
-          (clrhash pres))
+        (when-let* ((hids (etaf-runtime-host-ids runtime))) (clrhash hids))
+        (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations))) (clrhash pres))
         (etaf-runtime-ext-rem runtime 'sticky)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
@@ -480,37 +488,19 @@ See `etaf-runtime-mount'."
             (remove-hook 'kill-buffer-hook #'etaf--runtime-buffer-killed t)
             (remove-hook 'pre-command-hook #'etaf--cursor-input-modality t)
             (setq etaf--cursor-hidden nil)
-            (when etaf--mount-cursor
-              (if (car etaf--mount-cursor)
-                  (setq-local cursor-type (cdr etaf--mount-cursor))
-                (kill-local-variable 'cursor-type))
-              (setq etaf--mount-cursor nil))
-            (when etaf--mount-text-selection
-              (if (car etaf--mount-text-selection)
-                  (setq-local ebox-allow-text-selection (cdr etaf--mount-text-selection))
-                (kill-local-variable 'ebox-allow-text-selection))
-              (setq etaf--mount-text-selection nil))
-            (when etaf--keys-uninstall-function
-              (funcall etaf--keys-uninstall-function runtime))
-            (when (etaf-runtime-observer runtime)
-              (ebox-buffer-set-observer buffer nil))
-            (when (ebox-buffer-mount buffer)
-              (ebox-unmount-buffer buffer))
-            (when-let* ((unmount-fn (and driver (plist-get driver :unmount))))
-              (when (functionp unmount-fn)
-                (condition-case err
-                    (funcall unmount-fn runtime buffer)
-                  (error (etaf--warn-error 'renderer-unmount err)))))))
-        (setf (etaf-runtime-host-ids runtime) nil
-              (etaf-runtime-key-hosts runtime) nil
-              (etaf-runtime-key-state runtime) nil
-              (etaf-runtime-key-cache-sig runtime) nil
-              (etaf-runtime-key-ext-rev runtime) 0
-              (etaf-runtime-key-sync-guard runtime) nil
-              (etaf-runtime-keymap runtime) nil
-              (etaf-runtime-active-renderer runtime) nil
-              (etaf-runtime-viewport-ref runtime) nil
-              (etaf-runtime-display-ref runtime) nil)
+            (etaf--restore-local-var 'cursor-type etaf--mount-cursor)
+            (etaf--restore-local-var 'ebox-allow-text-selection etaf--mount-text-selection)
+            (etaf--restore-local-var 'buffer-read-only etaf--mount-read-only)
+            (setq etaf--mount-cursor nil etaf--mount-text-selection nil etaf--mount-read-only nil)
+            (when etaf--keys-uninstall-function (funcall etaf--keys-uninstall-function runtime))
+            (when (etaf-runtime-observer runtime) (ebox-buffer-set-observer buffer nil))
+            (when (ebox-buffer-mount buffer) (ebox-unmount-buffer buffer))))
+        (etaf--unmount-driver driver runtime buffer)
+        (setf (etaf-runtime-host-ids runtime) nil (etaf-runtime-key-hosts runtime) nil
+              (etaf-runtime-key-state runtime) nil (etaf-runtime-key-cache-sig runtime) nil
+              (etaf-runtime-key-ext-rev runtime) 0 (etaf-runtime-key-sync-guard runtime) nil
+              (etaf-runtime-keymap runtime) nil (etaf-runtime-active-renderer runtime) nil
+              (etaf-runtime-viewport-ref runtime) nil (etaf-runtime-display-ref runtime) nil)
         (clrhash (etaf-runtime-extensions runtime)))))
   runtime)
 
@@ -569,29 +559,27 @@ Runtime signals `etaf-runtime-error'."
         (stack (etaf-runtime-ext-get runtime 'header-line-stack)))
     (when (and (buffer-live-p buf) stack)
       (with-current-buffer buf
-        (let ((entries (plist-get stack :entries)))
-          (if entries
-              (let ((top-owner (nth 0 (car entries)))
-                    (top-format (nth 2 (car entries))))
-                (setq-local header-line-format top-format)
-                (unless (eq top-owner 'sticky)
-                  (dolist (win (get-buffer-window-list buf nil t))
-                    (when (eq (window-parameter win 'header-line-format) 'none)
-                      (set-window-parameter win 'header-line-format nil))))
-                (force-mode-line-update))
-            (etaf--header-line-reset runtime)))))))
+        (if-let* ((entries (plist-get stack :entries)))
+            (progn
+              (setq-local header-line-format (nth 2 (car entries)))
+              (if (eq (caar entries) 'sticky)
+                  (etaf--sticky-windows)
+                (dolist (win (get-buffer-window-list buf nil t))
+                  (when (eq (window-parameter win 'header-line-format) 'none)
+                    (set-window-parameter win 'header-line-format nil))))
+              (force-mode-line-update))
+          (etaf--header-line-reset runtime))))))
 
 (defun etaf--header-line-reset (runtime)
   "Restore RUNTIME's buffer to its pre-arbiter `header-line-format' state."
   (when-let* ((stack (etaf-runtime-ext-get runtime 'header-line-stack)))
     (etaf-runtime-ext-rem runtime 'header-line-stack)
-    (let ((buf (etaf-runtime-buffer runtime)))
-      (when (buffer-live-p buf)
-        (with-current-buffer buf
-          (if (plist-get stack :saved-local-p)
-              (setq-local header-line-format (plist-get stack :saved-value))
-            (kill-local-variable 'header-line-format))
-          (force-mode-line-update))))))
+    (when-let* ((buf (etaf-runtime-buffer runtime)) ((buffer-live-p buf)))
+      (with-current-buffer buf
+        (etaf--restore-local-var 'header-line-format
+                                 (cons (plist-get stack :saved-local-p)
+                                       (plist-get stack :saved-value)))
+        (force-mode-line-update)))))
 
 ;;;###autoload
 (defun etaf-runtime-set-header-line (runtime owner priority format)
@@ -827,6 +815,14 @@ Return non-nil when OWNER had an active claim."
                        :runtime-id (etaf-runtime-mount-id runtime)
                        :buffer-name (buffer-name (etaf-runtime-buffer runtime))
                        :diagnostic (lambda (diagnostic)
+                                     (let ((c (plist-get diagnostic :condition)))
+                                       (etaf--warn-error
+                                        'observer
+                                        (if (and (consp c) (symbolp (car c))
+                                                 (get (car c) 'error-conditions))
+                                            c
+                                          (list 'error (format "%s: %S"
+                                                               (plist-get diagnostic :kind) c)))))
                                      (push diagnostic (etaf-runtime-errors runtime))))))
         (unwind-protect
             (etaf--observer-call-with-context

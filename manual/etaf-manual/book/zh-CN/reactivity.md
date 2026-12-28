@@ -526,9 +526,9 @@ X 是 `etaf-computed` 创建的计算值时返回非 nil。
 
 **错误。** STORE 不是状态仓库时抛出 `etaf-store-error`。
 
-#### Function: etaf-store-reset (store &optional new-state)
+#### Function: etaf-store-reset (store &optional (new-state nil supplied-p))
 
-在单个响应式批处理内把 STORE 重置为 NEW-STATE（省略或为 nil 时回到初始状态），只通知值真正发生变化的路径，并返回 STORE。
+在单个响应式批处理内把 STORE 重置为 NEW-STATE（省略时回到初始状态，显式传入 nil 时重置为空 plist），只通知值真正发生变化的路径，并返回 STORE。
 
 **错误。** STORE 非法或 NEW-STATE 不是关键字 plist 时抛出 `etaf-store-error`。渲染期间抛出 `etaf-render-side-effect-error`。
 

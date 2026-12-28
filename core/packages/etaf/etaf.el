@@ -558,7 +558,6 @@
 ;; Generated references are never returned; nil means no matching Host.
 ;;
 ;; Variable: etaf-cursor-follows-input-modality
-;;;###autoload (autoload 'etaf-cursor-follows-input-modality "etaf" nil nil)
 ;; Whether a mounted canvas hides its cursor after a pointer click.
 ;; Nil by default so a mounted buffer keeps Emacs's native blinking cursor
 ;; visible wherever point is placed by clicks or keyboard motion.  Set to
@@ -2045,7 +2044,8 @@
 ;; Abnormal hook `(NAME VALUE)' returning an inspection plist for custom bindings.
 ;;
 ;; Variable: etaf-inspect-help-data-function
-;; Optional function `(RUNTIME)' supplying keyboard help data for focus inspection.
+;; Function `(RUNTIME)' supplying keyboard help data for focus inspection
+;; (defaults to `etaf-help-data'), or nil to omit help data.
 ;;
 ;;
 ;; --- Consolidated from etaf-anim ---
@@ -2702,7 +2702,7 @@
 ;;;###autoload (autoload 'etaf-store-snapshot "lisp/etaf-store" nil nil)
 ;; Return an untracked deep copy of STORE's current root plist.
 ;;
-;; Function: etaf-store-reset (store &optional new-state)
+;; Function: etaf-store-reset (store &optional (new-state nil supplied-p))
 ;;;###autoload (autoload 'etaf-store-reset "lisp/etaf-store" nil nil)
 ;; Reset STORE to NEW-STATE (or its initial state) inside one reactive batch,
 ;; notifying only paths whose values actually changed.
@@ -3487,8 +3487,8 @@
 ;; Return a defensive read-only snapshot reflected from RUNTIME's keymap stack.
 ;;
 ;; Variable: etaf-help-view-function
-;; Nil (default), or a function of DATA and CLOSE returning a root-layer
-;; modal help View.
+;; Function of DATA and CLOSE returning a root-layer modal help View
+;; (defaults to rendering `etaf-key-help'), or nil for the built-in fallback.
 ;;
 ;; Function: etaf-palette (&optional runtime)
 ;;;###autoload (autoload 'etaf-palette "lisp/etaf-keys-palette" nil t)
@@ -3919,17 +3919,21 @@
 ;; bind the map itself.
 ;;
 ;; Function: etaf-posframe-panel-frame (panel)
+;;;###autoload (autoload 'etaf-posframe-panel-frame "lisp/etaf-posframe-layout" nil nil)
 ;; Return PANEL's child frame, or nil when PANEL is not live.
 ;; Read or compare the frame with this instead of reaching into package
 ;; internals, for example to place another panel relative to it.
 ;;
 ;; Function: etaf-posframe-live-p (panel)
+;;;###autoload (autoload 'etaf-posframe-live-p "lisp/etaf-posframe-options" nil nil)
 ;; Return non-nil while PANEL's frame exists and its Runtime is mounted.
 ;;
 ;; Function: etaf-posframe-panels ()
+;;;###autoload (autoload 'etaf-posframe-panels "lisp/etaf-posframe-options" nil nil)
 ;; Return the live panels, most recent first.
 ;;
 ;; Function: etaf-posframe-theme (&optional frame mode)
+;;;###autoload (autoload 'etaf-posframe-theme "lisp/etaf-posframe-options" nil nil)
 ;; Return an ETAF UI Theme plist derived from FRAME's default face.
 ;; MODE `light' or `dark' pins the palette to that mode instead; nil follows
 ;; FRAME.  Pass it to `etaf-theme-provide' in a Component `:setup' when a panel
@@ -4059,33 +4063,53 @@
 
 ;;;; Tier 2: Cohesive Retained Runtime, Keymap Stack, Panes & Viewport (On Demand)
 
+(defconst etaf--tier2-features
+  '(etaf-observer etaf-behavior etaf-measure etaf-txn etaf-host-bridge
+    etaf-reconcile etaf-presentation etaf-error-boundary etaf-runtime
+    etaf-events etaf-keys-core etaf-keys-workspace etaf-keys etaf-pane
+    etaf-viewport)
+  "Ordered Tier-2 features loaded as one cohesive layer on demand.")
+
+(defconst etaf--tier2-triggers
+  '(etaf-measure etaf-txn etaf-host-bridge etaf-reconcile etaf-presentation
+    etaf-error-boundary etaf-runtime etaf-events etaf-keys-core
+    etaf-keys-workspace etaf-keys etaf-pane etaf-viewport)
+  "Tier-2 features whose completion triggers loading the rest of Tier-2.")
+
 (defvar etaf--tier2-loaded nil
   "Non-nil once Tier-2 Runtime and Keymap modules have been loaded.")
 
+(defvar etaf--tier2-loading nil
+  "Non-nil while `etaf--ensure-tier2' is loading Tier-2 modules.")
+
+(defun etaf--tier2-in-progress-p ()
+  "Return non-nil when any Tier-2 feature file is currently mid-load."
+  (and load-in-progress
+       (stringp load-file-name)
+       (memq (intern-soft (file-name-base load-file-name))
+             etaf--tier2-features)
+       t))
+
 (defun etaf--ensure-tier2 ()
   "Load Tier-2 Runtime, Reconciler, Keymap, Pane and Viewport modules once."
-  (unless etaf--tier2-loaded
+  (unless (or etaf--tier2-loaded etaf--tier2-loading (etaf--tier2-in-progress-p))
+    (let ((etaf--tier2-loading t)
+          (etaf--loading t))
+      (dolist (feat etaf--tier2-features)
+        (require feat)))
     (setq etaf--tier2-loaded t)
-    (let ((etaf--loading t))
-      (require 'etaf-observer)
-      (require 'etaf-behavior)
-      (require 'etaf-measure)
-      (require 'etaf-txn)
-      (require 'etaf-host-bridge)
-      (require 'etaf-reconcile)
-      (require 'etaf-presentation)
-      (require 'etaf-error-boundary)
-      (require 'etaf-runtime)
-      (require 'etaf-events)
-      (require 'etaf-keys-core)
-      (require 'etaf-keys-workspace)
-      (require 'etaf-keys)
-      (require 'etaf-pane)
-      (require 'etaf-viewport))))
+    (remove-hook 'after-load-functions #'etaf--tier2-after-load)))
 
-(with-eval-after-load 'etaf-txn (etaf--ensure-tier2))
-(with-eval-after-load 'etaf-keys-core (etaf--ensure-tier2))
-(with-eval-after-load 'etaf-measure (etaf--ensure-tier2))
+(defun etaf--tier2-after-load (file)
+  "Complete Tier-2 loading once an outermost Tier-2 module FILE finishes."
+  (when (and (not etaf--tier2-loaded)
+             (not etaf--tier2-loading)
+             (stringp file)
+             (memq (intern-soft (file-name-base file)) etaf--tier2-triggers)
+             (not (etaf--tier2-in-progress-p)))
+    (etaf--ensure-tier2)))
+
+(add-hook 'after-load-functions #'etaf--tier2-after-load)
 (with-eval-after-load 'etaf-behavior
   (setq etaf-behavior--ensure-keys-function #'etaf--ensure-tier2))
 

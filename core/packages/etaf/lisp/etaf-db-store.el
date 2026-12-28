@@ -228,19 +228,48 @@ table behind."
        (etaf-db--reconcile-columns connection table))))
   database)
 
+(defun etaf-db--alist-p (value)
+  "Return non-nil when VALUE is a non-empty proper alist of cons cells."
+  (and (proper-list-p value) value (cl-every #'consp value)))
+
+(defun etaf-db--plist-p (value)
+  "Return non-nil when VALUE is an even-length plist with non-cons keys."
+  (and (proper-list-p value)
+       value
+       (cl-evenp (length value))
+       (not (consp (car value)))))
+
 (defun etaf-db--record-value (record key)
   "Return KEY from plist, alist, or hash RECORD."
   (cond
    ((hash-table-p record) (gethash key record))
-   ((and (proper-list-p record) (keywordp (car record)))
-    (plist-get record key))
-   ((listp record) (alist-get key record))
+   ((etaf-db--alist-p record) (cdr (assoc key record)))
+   ((etaf-db--plist-p record)
+    (let ((tail record) (val nil) (found nil))
+      (while (and (consp tail) (not found))
+        (if (equal (car tail) key)
+            (setq val (cadr tail) found t)
+          (setq tail (cddr tail))))
+      val))
    (t nil)))
 
 (defun etaf-db--payload-has-key-p (payload key)
   "Return non-nil when PAYLOAD explicitly contains KEY."
-  (or (plist-member payload key)
-      (and (listp payload) (assoc key payload))))
+  (cond
+   ((hash-table-p payload)
+    (not (eq (gethash key payload etaf-db--missing-key)
+             etaf-db--missing-key)))
+   ((null payload) nil)
+   ((etaf-db--alist-p payload)
+    (and (assoc key payload) t))
+   ((etaf-db--plist-p payload)
+    (let ((tail payload) (found nil))
+      (while (and (consp tail) (not found))
+        (if (equal (car tail) key)
+            (setq found t)
+          (setq tail (cddr tail))))
+      found))
+   (t nil)))
 
 (defun etaf-db--query-pairs (table query)
   "Return allowlisted (COLUMN . VALUE) pairs from QUERY using TABLE."
@@ -262,11 +291,12 @@ table behind."
     (dolist (pair (etaf-db--query-pairs table query))
       (unless (car pair)
         (signal 'etaf-db-error (list "Unknown SQLite query column")))
-      (push (format "%s = ?"
-                    (etaf-db--identifier
-                     (etaf-db--column-sql-name (car pair)) "column"))
-            parts)
-      (push (cdr pair) values))
+      (let ((col (etaf-db--identifier
+                  (etaf-db--column-sql-name (car pair)) "column")))
+        (if (null (cdr pair))
+            (push (format "%s IS NULL" col) parts)
+          (push (format "%s = ?" col) parts)
+          (push (cdr pair) values))))
     (cons (if parts (concat " WHERE " (string-join (nreverse parts) " AND ")) "")
           (nreverse values))))
 
@@ -275,10 +305,9 @@ table behind."
   (let (result)
     (cl-loop for column in (etaf-db--table-columns table)
              for value in row
-             do (setq result
-                      (append result
-                              (list (etaf-db--column-id column) value))))
-    result))
+             do (push (etaf-db--column-id column) result)
+             do (push value result))
+    (nreverse result)))
 
 (defun etaf-db--select-items (database query page page-size)
   "Load PAGE of PAGE-SIZE items from DATABASE for QUERY."
@@ -430,7 +459,8 @@ table behind."
 
 (defun etaf-db--apply-delete (conn table-name table primary payload)
   "Execute v1 DELETE on CONN for TABLE-NAME/TABLE/PRIMARY with PAYLOAD."
-  (let ((id (if (and (listp payload) (etaf-db--payload-has-key-p payload primary))
+  (let ((id (if (and (or (listp payload) (hash-table-p payload))
+                     (etaf-db--payload-has-key-p payload primary))
                 (etaf-db--record-value payload primary)
               payload))
         (pk-col (etaf-db--identifier
@@ -500,7 +530,7 @@ table behind."
                 :result result
                 :reconciliation-token token))
       ((error quit)
-       (list :certainty (if (eq (car err) 'etaf-db-commit-unknown)
+       (list :certainty (if (memq (car err) '(etaf-db-commit-unknown quit))
                             'external-unknown
                           'rolled-back)
              :operation operation
@@ -556,7 +586,7 @@ Supports equality queries and `insert', `replace', `update', `upsert', and
                                       (etaf-db--record-value payload pk-key)))))
               n))
            ('delete
-            (let ((id (if (and (listp payload)
+            (let ((id (if (and (or (listp payload) (hash-table-p payload))
                                (etaf-db--payload-has-key-p payload pk-key))
                           (etaf-db--record-value payload pk-key)
                         payload)))
@@ -566,9 +596,12 @@ Supports equality queries and `insert', `replace', `update', `upsert', and
            (_ (signal 'etaf-db-error
                       (list (format "Unsupported mutation: %S" operation)))))))
     (list :operation operation
-          :id (and pk-key (if (listp payload)
-                              (etaf-db--record-value payload pk-key)
-                            payload))
+          :id (or (and pk-key
+                       (if (or (listp payload) (hash-table-p payload))
+                           (etaf-db--record-value payload pk-key)
+                         payload))
+                  (when (eq operation 'insert)
+                    (caar (etaf-db-query-raw db "SELECT last_insert_rowid()"))))
           :changes (or changes 0))))
 
 ;;;###autoload
@@ -605,7 +638,11 @@ Supports equality queries and `insert', `replace', `update', `upsert', and
                        (list :certainty 'committed :operation operation
                              :result res :reconciliation-token token))
                    ((error quit)
-                    (list :certainty 'rolled-back :operation operation
+                    (list :certainty (if (memq (car err)
+                                               '(etaf-db-commit-unknown quit))
+                                         'external-unknown
+                                       'rolled-back)
+                          :operation operation
                           :error err :reconciliation-token token)))))
      :mutate-batch (lambda (operations)
                      (etaf-db-with-transaction db

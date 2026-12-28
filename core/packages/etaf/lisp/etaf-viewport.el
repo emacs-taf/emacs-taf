@@ -39,10 +39,11 @@ functions here so viewport hosts stay decoupled from media packages.")
 
 (defun etaf--viewport-region-cell ()
   "Return the cell of the nearest enclosing viewport region, or nil."
-  (let ((seg (let ((instance (and etaf--current-frame
-                                  (etaf--frame-instance etaf--current-frame))))
-               (and (etaf--instance-p instance)
-                    (etaf--instance-seg instance))))
+  (let ((seg (or etaf--active-seg
+                 (let ((instance (and etaf--current-frame
+                                      (etaf--frame-instance etaf--current-frame))))
+                   (and (etaf--instance-p instance)
+                        (etaf--instance-seg instance)))))
         cell)
     (while (and seg (null cell))
       (let ((data (etaf--seg-data seg)))
@@ -79,7 +80,7 @@ Called from `etaf-viewport-region' setup, which guarantees a mounted Runtime."
              (or (gethash runtime etaf--viewport-region-hosts)
                  (puthash runtime (make-hash-table :test #'eq)
                           etaf--viewport-region-hosts)))
-    (etaf-on-unmounted
+    (etaf-on-scope-dispose
      (lambda () (etaf--viewport-region-remove runtime instance ref)))))
 
 (defun etaf--viewport-region-remove (runtime instance ref)

@@ -687,6 +687,41 @@ alist from stable slot symbols to typed child lists."
       copy))
    (t child)))
 
+(defun etaf--explicit-key-p (item)
+  "Return non-nil when View ITEM carries an explicit `:key'."
+  (cond
+   ((etaf--view-node-p item) (plist-get (etaf--view-node-props item) :key))
+   ((etaf--component-call-p item)
+    (plist-get (etaf--component-call-props item) :key))
+   ((etaf--slot-projection-p item)
+    (and (etaf--slot-projection-captured-p item)
+         (etaf--explicit-key-p
+          (car (etaf--slot-content-children
+                (etaf--slot-projection-content item))))))))
+
+(defun etaf--row-items-with-key (items key)
+  "Attach static `:key' KEY to single-root row ITEMS without dynamic holes."
+  (if (and key items (null (cdr items)))
+      (list (etaf--item-with-key (car items) key))
+    items))
+
+(defun etaf--item-with-key (item key)
+  "Return a copy of single View ITEM carrying static `:key' KEY when absent."
+  (cond
+   ((and (etaf--view-node-p item)
+         (not (plist-member (etaf--view-node-props item) :key)))
+    (let ((copy (copy-sequence item)))
+      (setf (etaf--view-node-props copy)
+            (append (etaf--view-node-props item) (list :key key)))
+      copy))
+   ((and (etaf--component-call-p item)
+         (not (plist-member (etaf--component-call-props item) :key)))
+    (let ((copy (copy-sequence item)))
+      (setf (etaf--component-call-props copy)
+            (append (etaf--component-call-props item) (list :key key)))
+      copy))
+   (t item)))
+
 (defun etaf--view-call (name props children &optional token prevalidated-p)
   "Construct NAME from PROPS and CHILDREN, retaining optional site TOKEN.
 When PREVALIDATED-P is non-nil, PROPS is already a fresh duplicate-free plist."
@@ -707,8 +742,10 @@ When PREVALIDATED-P is non-nil, PROPS is already a fresh duplicate-free plist."
         (etaf--syntax-error
          "Text requires exactly one string or expr payload"))
       (when (plist-member props :key)
-        (etaf--validate-key
-         (etaf--resolve-property-value (plist-get props :key))))
+        (let* ((raw-key (plist-get props :key))
+               (key (etaf--validate-key (etaf--resolve-property-value raw-key))))
+          (when (etaf--expr-p raw-key)
+            (setq props (etaf--plist-set props :key key)))))
       (etaf--view-node-create
        :name host-name
        :token token
@@ -717,6 +754,13 @@ When PREVALIDATED-P is non-nil, PROPS is already a fresh duplicate-free plist."
      ((etaf--component-spec-p entry)
       (pcase-let* ((`(,business-props ,attrs)
                     (etaf--partition-component-input entry props t)))
+        (when (and (plist-member business-props :key)
+                   (etaf--expr-p (plist-get business-props :key)))
+          (setq business-props
+                (etaf--plist-set
+                 business-props :key
+                 (etaf--validate-key
+                  (etaf--resolve-property-value (plist-get business-props :key))))))
         (let (default-children named-slots)
         (dolist (child children)
           (if (etaf--slot-input-p child)

@@ -73,6 +73,7 @@
   (para-cache (make-hash-table :test #'eql))
   (para-slot-ids (make-hash-table :test #'equal))
   (para-slot-seq 0)
+  (para-item-seq 0)
   (item-cache (make-hash-table :test #'eql))
   (group-cache (make-hash-table :test #'eql))
   (temp-files (make-hash-table :test #'equal))
@@ -80,7 +81,9 @@
   visited-groups
   drag-ref
   (drag-start-x 0.0)
-  (drag-start-y 0.0))
+  (drag-start-y 0.0)
+  (drag-moved nil)
+  (drag-suppress-click nil))
 
 (defvar etaf-gpu--image-cache-dir
   (expand-file-name "etaf-gpu-images" temporary-file-directory)
@@ -229,22 +232,28 @@ measured Host pixel dimensions."
             (concat (apply #'color-rgb-to-hex (append rgb '(2))) alpha-hex)
           fallback))))))
 
-(defun etaf--gpu-probe-frame-fonts (frame win)
-  "Probe FRAME's actual Emacs Latin and CJK font families, pixel size, and ascent.
-Results are cached per `(FRAME DEFAULT-FONT FONTSET RESCALE)' so the probe runs
-once per Emacs font configuration and updates immediately whenever the user
-changes their Emacs Latin/CJK font or rescale settings."
-  (let* ((df (and frame (frame-live-p frame) (face-font 'default frame)))
-         (fset (and frame (frame-live-p frame) (frame-parameter frame 'fontset)))
+(defun etaf--gpu-font-family-from-name (name)
+  "Extract normalized font family string from font NAME, or nil."
+  (when (and (stringp name) (not (string-empty-p name)))
+    (let* ((spec (and (fboundp 'font-spec) (font-spec :name name)))
+           (fam (and spec (font-get spec :family)))
+           (str (and fam (format "%s" fam))))
+      (and str (not (string-empty-p str)) str))))
+
+(defun etaf--gpu-probe-frame-fonts (frame _win)
+  "Probe FRAME's Emacs Latin and CJK font families, pixel size, and ascent.
+Uses `face-font' and `font-info' without mutating live windows or buffers."
+  (let* ((live (and frame (frame-live-p frame)))
+         (df (and live (face-font 'default frame)))
+         (fset (and live (frame-parameter frame 'fontset)))
          (key (list frame df fset face-font-rescale-alist))
          (cached (and df (gethash key etaf--gpu-font-probe-cache))))
     (or cached
         (let* ((dfi (and df (fboundp 'font-info) (font-info df frame)))
-               (fam (let ((f (and frame (frame-live-p frame)
-                                  (face-attribute 'default :family frame t))))
-                      (and (stringp f) (not (string-empty-p f)) f)))
-               (h (and frame (frame-live-p frame)
-                       (face-attribute 'default :height frame t)))
+               (fam (or (etaf--gpu-font-family-from-name df)
+                        (let ((f (and live (face-attribute 'default :family frame t))))
+                          (and (stringp f) (not (string-empty-p f)) f))))
+               (h (and live (face-attribute 'default :height frame t)))
                (sz (cond
                     ((and dfi (numberp (aref dfi 2)) (> (aref dfi 2) 0))
                      (float (aref dfi 2)))
@@ -254,53 +263,28 @@ changes their Emacs Latin/CJK font or rescale settings."
                (asc (if (and dfi (numberp (aref dfi 8)) (> (aref dfi 8) 0))
                         (float (aref dfi 8))
                       (* sz 0.85)))
-               (cjk-spec nil))
-          (when (and (not noninteractive)
-                     frame (frame-live-p frame) (display-graphic-p frame)
-                     win (window-live-p win) (eq (window-frame win) frame))
-            (let ((probe (generate-new-buffer " *etaf-gpu-font-probe*")))
-              (unwind-protect
-                  (with-current-buffer probe
-                    (insert "A中")
-                    (save-window-excursion
-                      (set-window-buffer win probe)
-                      (let* ((af (and (fboundp 'font-at) (font-at 1 win)))
-                             (cf (and (fboundp 'font-at) (font-at 2 win)))
-                             (afi (and af (fboundp 'font-info) (font-info af frame)))
-                             (cfi (and cf (fboundp 'font-info) (font-info cf frame)))
-                             (afam (and af (font-get af :family)))
-                             (cfam (and cf (font-get cf :family)))
-                             (afam-s (and afam (format "%s" afam)))
-                             (cfam-s (and cfam (format "%s" cfam)))
-                             (asz (and afi (numberp (aref afi 2)) (> (aref afi 2) 0)
-                                       (float (aref afi 2))))
-                             (csz (and cfi (numberp (aref cfi 2)) (> (aref cfi 2) 0)
-                                       (float (aref cfi 2)))))
-                        (when (and afam-s (not (string-empty-p afam-s)))
-                          (setq fam afam-s))
-                        (when asz (setq sz asz))
-                        (when (and afi (numberp (aref afi 8)) (> (aref afi 8) 0))
-                          (setq asc (float (aref afi 8))))
-                        (when (and cfam-s (not (string-empty-p cfam-s))
-                                   (not (equal cfam-s fam)))
-                          (setq cjk-spec
-                                (if (and csz (> sz 0.0)
-                                         (> (abs (- (/ csz sz) 1.0)) 0.015))
-                                    (format "%s@%.3f" cfam-s (/ csz sz))
-                                  cfam-s))))))
-                (when (buffer-live-p probe)
-                  (kill-buffer probe)))))
-          (let* ((stack (cond
-                         ((and fam cjk-spec) (format "%s, %s" fam cjk-spec))
-                         (fam fam)
-                         (cjk-spec cjk-spec)
-                         (t nil)))
-                 (res (list :family stack :cjk cjk-spec :size sz :ascent asc)))
-            (when df
-              (when (> (hash-table-count etaf--gpu-font-probe-cache) 32)
-                (clrhash etaf--gpu-font-probe-cache))
-              (puthash key res etaf--gpu-font-probe-cache))
-            res)))))
+               (cf (and live (display-graphic-p frame)
+                        (face-font 'default frame ?中)))
+               (cfi (and cf (fboundp 'font-info) (font-info cf frame)))
+               (cfam (etaf--gpu-font-family-from-name cf))
+               (csz (and cfi (numberp (aref cfi 2)) (> (aref cfi 2) 0)
+                         (float (aref cfi 2))))
+               (cjk-spec
+                (when (and cfam (not (equal cfam fam)))
+                  (if (and csz (> sz 0.0) (> (abs (- (/ csz sz) 1.0)) 0.015))
+                      (format "%s@%.3f" cfam (/ csz sz))
+                    cfam)))
+               (stack (cond
+                       ((and fam cjk-spec) (format "%s, %s" fam cjk-spec))
+                       (fam fam)
+                       (cjk-spec cjk-spec)
+                       (t nil)))
+               (res (list :family stack :cjk cjk-spec :size sz :ascent asc)))
+          (when df
+            (when (> (hash-table-count etaf--gpu-font-probe-cache) 32)
+              (clrhash etaf--gpu-font-probe-cache))
+            (puthash key res etaf--gpu-font-probe-cache))
+          res))))
 
 (defun etaf--gpu-resolve-font-family (state face)
   "Resolve native font stack for FACE in STATE, preserving Emacs CJK fallback."
@@ -493,6 +477,22 @@ changes their Emacs Latin/CJK font or rescale settings."
           (puthash path key etaf-gpu--temp-file-keys)))))
   path)
 
+(defun etaf--gpu-cleanup-cache-dir ()
+  "Delete tracked temp image files and `etaf-gpu--image-cache-dir' on exit."
+  (maphash (lambda (path _refs)
+             (when (and (stringp path) (file-exists-p path))
+               (condition-case nil (delete-file path) (file-error nil))))
+           etaf-gpu--temp-file-refs)
+  (clrhash etaf-gpu--temp-file-refs)
+  (clrhash etaf-gpu--temp-file-keys)
+  (clrhash etaf--gpu-data-image-cache)
+  (when (and (stringp etaf-gpu--image-cache-dir)
+             (file-directory-p etaf-gpu--image-cache-dir))
+    (condition-case nil (delete-directory etaf-gpu--image-cache-dir t)
+      (file-error nil))))
+
+(add-hook 'kill-emacs-hook #'etaf--gpu-cleanup-cache-dir)
+
 (defun etaf--gpu-release-temp-files (state)
   "Release STATE's temporary image files, unlinking any with zero live refs."
   (when state
@@ -658,6 +658,9 @@ changes their Emacs Latin/CJK font or rescale settings."
         (etaf--gpu-retire-para state ops-cell (cdr sub))
       (etaf--gpu-retire-subtree state ops-cell (cdr sub))))
   (remhash nid (etaf--gpu-state-node-subs state))
+  (let ((slots (etaf--gpu-state-para-slot-ids state)) (dead nil))
+    (maphash (lambda (k _v) (when (eql (car k) nid) (push k dead))) slots)
+    (dolist (k dead) (remhash k slots)))
   (dolist (iid (gethash nid (etaf--gpu-state-node-items state)))
     (etaf--gpu-remove-item state ops-cell iid))
   (remhash nid (etaf--gpu-state-node-items state))
@@ -730,6 +733,19 @@ changes their Emacs Latin/CJK font or rescale settings."
     (or (gethash key tbl)
         (puthash key (cl-incf (etaf--gpu-state-para-slot-seq state)) tbl))))
 
+(defun etaf--gpu-span-range-x (cx sub char-off slen range sz fam wt italic tw)
+  "Return `(X0 . X1)' pixel span of RANGE overlapping SUB at CHAR-OFF, or nil."
+  (when (and range (< (car range) (+ char-off slen)) (> (cdr range) char-off))
+    (let* ((a (max 0 (- (car range) char-off))) (b (min slen (- (cdr range) char-off)))
+           (x0 (if (zerop a) cx
+                 (+ cx (float (or (plist-get (egfx-measure-text (substring sub 0 a)
+                                              :size sz :font fam :weight wt :italic italic)
+                                             :width) 0.0)))))
+           (x1 (+ cx (float (or (plist-get (egfx-measure-text (substring sub 0 b)
+                                            :size sz :font fam :weight wt :italic italic)
+                                           :width) tw)))))
+      (when (> (- x1 x0) 0.5) (cons x0 x1)))))
+
 (defun etaf--gpu-emit-para (state ops-cell para pid parent-gid lh default-fg container-bg
                                   &optional visited-paras)
   "Emit GPU `:text', inline SVG/images, and input caret/region ops for PARA."
@@ -757,29 +773,26 @@ changes their Emacs Latin/CJK font or rescale settings."
     (if (and cached
              (equal para-sig (car cached))
              (etaf--gpu-lines-equal-p (or lines []) (cdr cached)))
-        ;; O(1) cache hit: mark existing span items live and skip all measurement.
         (progn
           (when-let* ((vi (etaf--gpu-state-visited-items state)))
             (dolist (iid old-items) (puthash iid t vi)))
           pid)
-      (let* ((caret-drawn nil)
-             (char-off 0)
-             (z-bg 3)
-             (z-txt 4)
-             (z-caret 9)
-             (new-items nil)
-             (span-idx 0))
+      (let* ((caret-drawn nil) (char-off 0)
+             (z-bg 3) (z-txt 4) (z-caret 9)
+             (old-vec (vconcat old-items)) (old-len (length old-vec))
+             (new-items nil) (span-idx 0))
         (cl-flet ((alloc-id ()
-                    (let ((id (etaf--gpu-para-item-id pid span-idx)))
+                    (let ((id (if (< span-idx old-len)
+                                  (aref old-vec span-idx)
+                                (+ etaf--gpu-para-id-base
+                                   (cl-incf (etaf--gpu-state-para-item-seq state))))))
                       (cl-incf span-idx)
                       (push id new-items)
                       id)))
           (dotimes (li nlines)
             (let* ((str (aref lines li))
                    (len (if (stringp str) (length str) 0))
-                   (pos 0)
-                   (cx px)
-                   (row-y (* (+ py li) lh)))
+                   (pos 0) (cx px) (row-y (* (+ py li) lh)))
               (while (< pos len)
                 (let* ((next (min (or (next-single-property-change pos 'face str len) len)
                                   (or (next-single-property-change pos 'display str len) len)))
@@ -801,14 +814,14 @@ changes their Emacs Latin/CJK font or rescale settings."
                            (list :box id :group parent-gid
                                  :z z-bg :order ord
                                  :x cx :y row-y :w wpx :h lh :fill bg :radius 0.0))))
-                      (setq cx (+ cx wpx))))
+                      (setq cx (+ cx wpx)
+                            char-off (+ char-off (- next pos)))))
                    (img-pair
                     (let* ((img (car img-pair))
                            (sl (cdr img-pair))
                            (fg (etaf--gpu-color (etaf--gpu-face-attr face :foreground) default-fg))
                            (dims (etaf--gpu-inline-image-dims img sl lh))
-                           (dw (car dims))
-                           (dh (cdr dims))
+                           (dw (car dims)) (dh (cdr dims))
                            (rem-w (if (> para-w 0.0) (max 0.0 (- (+ px para-w) cx)) dw))
                            (draw-w (min dw rem-w))
                            (svg-data (and (eq (plist-get (cdr img) :type) 'svg)
@@ -819,35 +832,27 @@ changes their Emacs Latin/CJK font or rescale settings."
                             (let ((ord span-idx) (id (alloc-id)))
                               (etaf--gpu-emit-item
                                state ops-cell id
-                               (list :box id :group parent-gid
-                                     :z z-txt :order ord
-                                     :x cx
-                                     :y (+ row-y (float (car hairline)))
-                                     :w draw-w
-                                     :h (max 1.0 (float (cdr hairline)))
-                                     :fill fg
-                                     :radius 1.0)))
+                               (list :box id :group parent-gid :z z-txt :order ord
+                                     :x cx :y (+ row-y (float (car hairline)))
+                                     :w draw-w :h (max 1.0 (float (cdr hairline)))
+                                     :fill fg :radius 1.0)))
                           (when-let* ((file (etaf--gpu-image-file img fg state)))
                             (let* ((draw-h (min dh lh))
                                    (vpad (max 0.0 (* 0.5 (- lh draw-h))))
-                                   (ord span-idx)
-                                   (id (alloc-id)))
+                                   (ord span-idx) (id (alloc-id)))
                               (etaf--gpu-emit-item
                                state ops-cell id
-                               (list :image id :group parent-gid
-                                     :z z-txt :order ord
-                                     :x cx :y (+ row-y vpad)
-                                     :w draw-w :h draw-h
+                               (list :image id :group parent-gid :z z-txt :order ord
+                                     :x cx :y (+ row-y vpad) :w draw-w :h draw-h
                                      :radius 0.0 :opacity 1.0 :file file))))))
-                      (setq cx (+ cx dw))))
+                      (setq cx (+ cx dw)
+                            char-off (+ char-off (- next pos)))))
                    (t
                     (let* ((sub (substring-no-properties str pos next))
                            (slen (length sub)))
                       (when (> slen 0)
-                        (let* ((fg (etaf--gpu-color (etaf--gpu-face-attr face :foreground)
-                                                    default-fg))
-                               (bg (etaf--gpu-color (etaf--gpu-face-attr face :background)
-                                                    nil))
+                        (let* ((fg (etaf--gpu-color (etaf--gpu-face-attr face :foreground) default-fg))
+                               (bg (etaf--gpu-color (etaf--gpu-face-attr face :background) nil))
                                (sz (etaf--gpu-face-font-size face base-sz))
                                (fam (etaf--gpu-resolve-font-family state face))
                                (wt (etaf--gpu-face-attr face :weight))
@@ -855,8 +860,7 @@ changes their Emacs Latin/CJK font or rescale settings."
                                (italic (and (memq sl '(italic oblique)) t))
                                (ul (let ((u (etaf--gpu-face-attr face :underline)))
                                      (and u (not (eq u 'unspecified))
-                                          (not (and (consp u) (plist-get u :position)))
-                                          t)))
+                                          (not (and (consp u) (plist-get u :position))) t)))
                                (st (let ((s (etaf--gpu-face-attr face :strike-through)))
                                      (and s (not (eq s 'unspecified)) t)))
                                (m (egfx-measure-text sub :size sz :font fam
@@ -864,8 +868,6 @@ changes their Emacs Latin/CJK font or rescale settings."
                                (tw (float (or (plist-get m :width) 0.0)))
                                (th (float (or (plist-get m :height) sz)))
                                (ct-asc (float (or (plist-get m :ascent) (* sz 0.85))))
-                               ;; Match Emacs's baseline for base-size glyphs while
-                               ;; compensating for the 2-physical-px rasterizer pad.
                                (vpad (if (< (abs (- sz base-sz)) 0.5)
                                          (- base-asc ct-asc 1.0)
                                        (- (* 0.5 (- lh th)) 1.0)))
@@ -874,83 +876,34 @@ changes their Emacs Latin/CJK font or rescale settings."
                             (let ((ord span-idx) (id (alloc-id)))
                               (etaf--gpu-emit-item
                                state ops-cell id
-                               (list :box id :group parent-gid
-                                     :z z-bg :order ord
+                               (list :box id :group parent-gid :z z-bg :order ord
                                      :x cx :y row-y :w tw :h lh :fill bg :radius 2.0))))
-                          ;; Translucent GPU selection box when input region overlaps span.
-                          (when (and in-region
-                                     (< (car in-region) span-end)
-                                     (> (cdr in-region) char-off))
-                            (let* ((a (max 0 (- (car in-region) char-off)))
-                                   (b (min slen (- (cdr in-region) char-off)))
-                                   (x0 (if (zerop a) cx
-                                         (+ cx (float (or (plist-get
-                                                           (egfx-measure-text
-                                                            (substring sub 0 a)
-                                                            :size sz :font fam
-                                                            :weight wt :italic italic)
-                                                           :width)
-                                                          0.0)))))
-                                   (x1 (+ cx (float (or (plist-get
-                                                         (egfx-measure-text
-                                                          (substring sub 0 b)
-                                                          :size sz :font fam
-                                                          :weight wt :italic italic)
-                                                         :width)
-                                                        tw)))))
-                              (when (> (- x1 x0) 0.5)
-                                (let ((ord span-idx) (id (alloc-id)))
-                                  (etaf--gpu-emit-item
-                                   state ops-cell id
-                                   (list :box id :group parent-gid
-                                         :z z-bg :order ord
-                                         :x x0 :y row-y :w (- x1 x0) :h lh
-                                         :fill region-col :radius 2.0))))))
-                          ;; IME preedit underline highlight.
-                          (when (and in-preedit
-                                     (< (car in-preedit) span-end)
-                                     (> (cdr in-preedit) char-off))
-                            (let* ((a (max 0 (- (car in-preedit) char-off)))
-                                   (b (min slen (- (cdr in-preedit) char-off)))
-                                   (x0 (if (zerop a) cx
-                                         (+ cx (float (or (plist-get
-                                                           (egfx-measure-text
-                                                            (substring sub 0 a)
-                                                            :size sz :font fam
-                                                            :weight wt :italic italic)
-                                                           :width)
-                                                          0.0)))))
-                                   (x1 (+ cx (float (or (plist-get
-                                                         (egfx-measure-text
-                                                          (substring sub 0 b)
-                                                          :size sz :font fam
-                                                          :weight wt :italic italic)
-                                                         :width)
-                                                        tw)))))
-                              (when (> (- x1 x0) 0.5)
-                                (let ((ord span-idx) (id (alloc-id)))
-                                  (etaf--gpu-emit-item
-                                   state ops-cell id
-                                   (list :box id :group parent-gid
-                                         :z z-caret :order ord
-                                         :x x0 :y (max 0.0 (- (+ row-y lh) 2.0))
-                                         :w (- x1 x0) :h 1.5
-                                         :fill "#fbbf24"))))))
+                          (when-let* ((rx (etaf--gpu-span-range-x
+                                           cx sub char-off slen in-region sz fam wt italic tw)))
+                            (let ((ord span-idx) (id (alloc-id)))
+                              (etaf--gpu-emit-item
+                               state ops-cell id
+                               (list :box id :group parent-gid :z z-bg :order ord
+                                     :x (car rx) :y row-y :w (- (cdr rx) (car rx)) :h lh
+                                     :fill region-col :radius 2.0))))
+                          (when-let* ((pxs (etaf--gpu-span-range-x
+                                            cx sub char-off slen in-preedit sz fam wt italic tw)))
+                            (let ((ord span-idx) (id (alloc-id)))
+                              (etaf--gpu-emit-item
+                               state ops-cell id
+                               (list :box id :group parent-gid :z z-caret :order ord
+                                     :x (car pxs) :y (max 0.0 (- (+ row-y lh) 2.0))
+                                     :w (- (cdr pxs) (car pxs)) :h 1.5 :fill "#fbbf24"))))
                           (unless (string-blank-p sub)
                             (let ((ord span-idx) (id (alloc-id)))
                               (etaf--gpu-emit-item
                                state ops-cell id
-                               (list :text id :group parent-gid
-                                     :z z-txt :order ord
+                               (list :text id :group parent-gid :z z-txt :order ord
                                      :x (- cx 1.0) :y (+ row-y vpad)
-                                     :text sub :size sz :font fam
-                                     :weight wt :italic italic
-                                     :underline ul :strike st
-                                     :color fg))))
-                          ;; Native 2px GPU input caret matching Emacs's cursor color.
+                                     :text sub :size sz :font fam :weight wt :italic italic
+                                     :underline ul :strike st :color fg))))
                           (when (and in-caret (not caret-drawn)
-                                     (>= in-caret char-off)
-                                     (<= in-caret span-end))
+                                     (>= in-caret char-off) (<= in-caret span-end))
                             (let* ((rel (- in-caret char-off))
                                    (caret-x (if (zerop rel) cx
                                               (+ cx (float (or (plist-get
@@ -960,32 +913,33 @@ changes their Emacs Latin/CJK font or rescale settings."
                                                                  :weight wt :italic italic)
                                                                 :width)
                                                                tw)))))
-                                   (ord span-idx)
-                                   (id (alloc-id)))
+                                   (ord span-idx) (id (alloc-id)))
                               (setq caret-drawn t)
                               (etaf--gpu-emit-item
                                state ops-cell id
-                               (list :box id :group parent-gid
-                                     :z z-caret :order ord
-                                     :x caret-x :y (+ row-y 1.0)
-                                     :w 2.0 :h (max 4.0 (- lh 2.0))
-                                     :fill caret-col
-                                     :radius 1.0))))
-                          (setq cx (+ cx tw)
-                                char-off span-end))))))
-                  (setq pos next)))))
-          ;; Empty input box caret fallback.
+                               (list :box id :group parent-gid :z z-caret :order ord
+                                     :x caret-x :y (+ row-y 1.0) :w 2.0 :h (max 4.0 (- lh 2.0))
+                                     :fill caret-col :radius 1.0))))
+                          (setq cx (+ cx tw) char-off span-end))))))
+                  (setq pos next)))
+              (when (and in-caret (not caret-drawn) (zerop len) (= in-caret char-off))
+                (let ((ord span-idx) (id (alloc-id)))
+                  (setq caret-drawn t)
+                  (etaf--gpu-emit-item
+                   state ops-cell id
+                   (list :box id :group parent-gid :z z-caret :order ord
+                         :x px :y (+ row-y 1.0) :w 2.0 :h (max 4.0 (- lh 2.0))
+                         :fill caret-col :radius 1.0))))
+              (when (< (1+ li) nlines)
+                (setq char-off (1+ char-off)))))
           (when (and in-caret (not caret-drawn))
             (let ((ord span-idx) (id (alloc-id)))
               (etaf--gpu-emit-item
                state ops-cell id
-               (list :box id :group parent-gid
-                     :z z-caret :order ord
-                     :x px :y (+ (* py lh) 1.0)
-                     :w 2.0 :h (max 4.0 (- lh 2.0))
-                     :fill caret-col
-                     :radius 1.0)))))
-        ;; Retire any old spans from this paragraph that disappeared (incremental mode).
+               (list :box id :group parent-gid :z z-caret :order ord
+                     :x px :y (+ (* py lh) 1.0) :w 2.0 :h (max 4.0 (- lh 2.0))
+                     :fill caret-col :radius 1.0)))))
+        (setq new-items (nreverse new-items))
         (unless (etaf--gpu-state-visited-items state)
           (dolist (old-id old-items)
             (unless (memq old-id new-items)
@@ -994,6 +948,72 @@ changes their Emacs Latin/CJK font or rescale settings."
         (puthash pid (cons para-sig (etaf--gpu-copy-lines lines))
                  (etaf--gpu-state-para-cache state))
         pid))))
+
+(defun etaf--gpu-clip-rect (overflow ch-lines vh-lines scroll-lines bl pl pt cw vh lh)
+  "Return container clip rect `(X Y W H)' or nil matching Ebox overflow rules."
+  (when (and (memq overflow '(hidden scroll auto))
+             (or (> ch-lines vh-lines) (> scroll-lines 0) (eq overflow 'hidden))
+             (> cw 0.0) (> vh 0.0))
+    (list (+ bl pl) (* pt lh) cw vh)))
+
+(defun etaf--gpu-node-geo-sig (info lh)
+  "Return visual and structural signature of paint INFO at line-height LH."
+  (let* ((bw (float (or (plist-get info :bw) 0)))
+         (bh-lines (or (plist-get info :bh) 0))
+         (bh (* (float bh-lines) lh)))
+    (list (plist-get info :hidden)
+          (float (or (plist-get info :x) 0)) (float (or (plist-get info :y) 0))
+          (float (or (plist-get info :ml) 0)) (float (or (plist-get info :mt) 0))
+          bw bh-lines
+          (float (or (plist-get info :cw) 0))
+          (or (plist-get info :vh) 0) (or (plist-get info :ch) 0)
+          (float (or (plist-get info :bl) 0)) (float (or (plist-get info :br) 0))
+          (float (or (plist-get info :btop) 0)) (float (or (plist-get info :bbot) 0))
+          (float (or (plist-get info :pl) 0)) (float (or (plist-get info :pt) 0))
+          (plist-get info :overflow) (plist-get info :z-index)
+          (or (etaf--gpu-color (plist-get info :bg) nil)
+              (etaf--gpu-backdrop-scrim (plist-get info :backdrop-filter)))
+          (etaf--gpu-gradient-spec (plist-get info :background-gradient) bw bh)
+          (etaf--gpu-shadow-spec (plist-get info :box-shadow))
+          (plist-get info :border-colors) (plist-get info :color)
+          (plist-get info :inherited-bg)
+          (float (or (plist-get info :border-radius) 0))
+          (float (or (plist-get info :opacity) 1.0))
+          (etaf--gpu-transform-spec (plist-get info :transform))
+          (plist-get info :focused) (plist-get info :hovered)
+          (plist-get info :image-source)
+          (plist-get info :runs) (plist-get info :overlays))))
+
+(defun etaf--gpu-items-snap (items)
+  "Capture a lightweight snapshot of node ITEMS for scroll-only validation."
+  (mapcar (lambda (it)
+            (if (and (consp it) (eq (plist-get it :kind) 'para))
+                (list 'para (plist-get it :x) (plist-get it :y) (plist-get it :w)
+                      (plist-get it :run-id) (plist-get it :input-state)
+                      (etaf--gpu-copy-lines (plist-get it :lines)))
+              it))
+          items))
+
+(defun etaf--gpu-items-equal-p (snap items)
+  "Return non-nil when ITEMS matches snapshot SNAP including text properties."
+  (and (= (length snap) (length items))
+       (let ((ok t) (s snap) (it items))
+         (while (and ok s)
+           (let ((a (pop s)) (b (pop it)))
+             (cond
+              ((and (consp a) (eq (car a) 'para))
+               (unless (and (consp b) (eq (plist-get b :kind) 'para)
+                            (equal (nth 1 a) (plist-get b :x))
+                            (equal (nth 2 a) (plist-get b :y))
+                            (equal (nth 3 a) (plist-get b :w))
+                            (equal (nth 4 a) (plist-get b :run-id))
+                            (equal (nth 5 a) (plist-get b :input-state))
+                            (etaf--gpu-lines-equal-p
+                             (nth 6 a) (or (plist-get b :lines) [])))
+                 (setq ok nil)))
+              ((not (eq a b))
+               (setq ok nil)))))
+         ok)))
 
 (defun etaf--gpu-emit-node (state ops-cell node parent-gid lh overlay-p
                                   &optional parent-radius sibling-idx visited-paras)
@@ -1066,13 +1086,8 @@ changes their Emacs Latin/CJK font or rescale settings."
                            :overlay-p overlay-p :parent-radius parent-radius
                            :sibling-idx sidx
                            :scroll scroll-lines
-                           :geo-sig (list x y bw bh-lines cw vh-lines ch-lines
-                                          bl br btop bbot pl pt overflow
-                                          own-bg grad shadow rad opac tf
-                                          (plist-get info :focused)
-                                          (plist-get info :hovered)
-                                          (plist-get info :image-source)
-                                          (length (plist-get info :items))))
+                           :geo-sig (etaf--gpu-node-geo-sig info lh)
+                           :items-snap (etaf--gpu-items-snap (plist-get info :items)))
                  (etaf--gpu-state-node-ctx state))
         ;; 1. Node transform/opacity/visibility group
         (etaf--gpu-emit-group state ops-cell ngid parent-gid z-off
@@ -1151,15 +1166,10 @@ changes their Emacs Latin/CJK font or rescale settings."
               (overlays (plist-get info :overlays)))
           (when (or items runs)
             (let* ((cgid (etaf--gpu-content-gid nid))
-                   ;; Ebox defaults `:overflow' to `scroll'; only clip when
-                   ;; content actually overflows vertically, scrolls, or
-                   ;; explicitly clips with `hidden'.
-                   (clipping (and (memq overflow '(hidden scroll auto))
-                                  (or (> ch-lines vh-lines)
-                                      (> scroll-lines 0)
-                                      (eq overflow 'hidden))))
-                   (clip-rect (and clipping (> cw 0.0) (> vh 0.0)
-                                   (list (+ bl pl) (* pt lh) cw vh))))
+                   (clip-rect (etaf--gpu-clip-rect
+                               overflow ch-lines vh-lines scroll-lines
+                               bl pl pt cw vh lh))
+                   (clipping (not (null clip-rect))))
               (push cgid new-groups)
               (etaf--gpu-emit-group state ops-cell cgid ngid 0 t
                                     (+ bl pl) (- (* pt lh) scroll)
@@ -1266,155 +1276,128 @@ changes their Emacs Latin/CJK font or rescale settings."
     (setf (etaf--gpu-state-scroll-y state) clamped)
     clamped))
 
+(defun etaf--gpu-metrics-sig (state)
+  "Return STATE's theme and font-metric signature for invalidation checks."
+  (list (etaf--gpu-state-line-height state) (etaf--gpu-state-base-fg state)
+        (etaf--gpu-state-base-bg state) (etaf--gpu-state-base-font-size state)
+        (etaf--gpu-state-base-font-family state)
+        (etaf--gpu-state-caret-color state) (etaf--gpu-state-region-color state)))
+
 (defun etaf--gpu-on-flush (state _buffer root report)
   "Exclusive Ebox `:on-flush' callback pushing incremental deltas to EGFX."
   (let ((cv (etaf--gpu-state-canvas state)))
     (when (and cv (egfx-live-p cv))
-      (etaf--gpu-sync-base-metrics state)
-      (let* ((metrics (plist-get report :metrics))
-             (lh (float (max 1 (or (plist-get metrics :line-height) 18))))
-             (fresh (plist-get report :fresh))
-             (dirty (plist-get report :dirty))
-             (rinfo (ebox-paint-node-info root (etaf--gpu-state-buffer state)))
-             (doc-h (* (float (or (plist-get rinfo :h) 0)) lh))
-             (ops-cell (list nil)))
-        (setf (etaf--gpu-state-line-height state) lh
-              (etaf--gpu-state-doc-height state) doc-h)
-        ;; Sync canvas background from root surface color (stable across wrapper swaps)
-        (let ((bg (etaf--gpu-resolve-root-bg state rinfo)))
-          (unless (equal bg (etaf--gpu-state-last-bg state))
-            (setf (etaf--gpu-state-last-bg state) bg)
-            (push (list :bg bg) (car ops-cell))
-            (egfx-configure cv :background bg)))
-        ;; Ensure root document camera group exists and stays clamped
-        (let ((sy (etaf--gpu-clamp-scroll state)))
-          (etaf--gpu-emit-group state ops-cell etaf--gpu-root-group-id 0 0 t
-                                0.0 (- sy) 1.0 1.0 nil))
-        ;; Choose incremental, live-scene reconcile, or initial full walk
-        (let* ((has-live-scene (> (hash-table-count (etaf--gpu-state-live-groups state)) 1))
-               (can-incr
-                (and (not fresh)
-                     dirty
-                     (not (memq root dirty))
-                     (> (hash-table-count (etaf--gpu-state-node-ctx state)) 0)))
-               (dirty-roots (and can-incr (etaf--gpu-minimal-dirty-roots dirty)))
+      (let ((prev-metrics (etaf--gpu-metrics-sig state)))
+        (etaf--gpu-sync-base-metrics state)
+        (let* ((metrics (plist-get report :metrics))
+               (lh (float (max 1 (or (plist-get metrics :line-height) 18))))
+               (fresh (plist-get report :fresh))
+               (dirty (plist-get report :dirty))
+               (rinfo (ebox-paint-node-info root (etaf--gpu-state-buffer state)))
+               (doc-h (* (float (or (plist-get rinfo :h) 0)) lh))
+               (ops-cell (list nil)))
+          (setf (etaf--gpu-state-line-height state) lh
+                (etaf--gpu-state-doc-height state) doc-h)
+          (let ((metrics-changed (and (> (etaf--gpu-state-flush-count state) 0)
+                                      (not (equal prev-metrics
+                                                  (etaf--gpu-metrics-sig state))))))
+            (let ((bg (etaf--gpu-resolve-root-bg state rinfo)))
+              (unless (equal bg (etaf--gpu-state-last-bg state))
+                (setf (etaf--gpu-state-last-bg state) bg)
+                (push (list :bg bg) (car ops-cell))
+                (egfx-configure cv :background bg)))
+            (let ((sy (etaf--gpu-clamp-scroll state)))
+              (etaf--gpu-emit-group state ops-cell etaf--gpu-root-group-id 0 0 t
+                                    0.0 (- sy) 1.0 1.0 nil))
+            (let* ((has-live-scene (> (hash-table-count (etaf--gpu-state-live-groups state)) 1))
+                   (can-incr
+                    (and (not fresh) (not metrics-changed)
+                         dirty (not (memq root dirty))
+                         (> (hash-table-count (etaf--gpu-state-node-ctx state)) 0)))
+                   (dirty-roots (and can-incr (etaf--gpu-minimal-dirty-roots dirty)))
+                   (all-known
+                    (and dirty-roots
+                         (cl-every
+                          (lambda (n)
+                            (let ((ni (ebox-paint-node-info n (etaf--gpu-state-buffer state))))
+                              (and ni (gethash (plist-get ni :id)
+                                               (etaf--gpu-state-node-ctx state)))))
+                          dirty-roots))))
+              (cond
                (all-known
-                (and dirty-roots
-                     (cl-every
-                      (lambda (n)
-                        (let ((ni (ebox-paint-node-info n (etaf--gpu-state-buffer state))))
-                          (and ni (gethash (plist-get ni :id)
-                                           (etaf--gpu-state-node-ctx state)))))
-                      dirty-roots))))
-          (cond
-           (all-known
-            (setf (etaf--gpu-state-last-mode state) 'incremental)
-            (dolist (dn dirty-roots)
-              (let* ((ni (ebox-paint-node-info dn (etaf--gpu-state-buffer state)))
-                     (nid (plist-get ni :id))
-                     (ctx (gethash nid (etaf--gpu-state-node-ctx state)))
-                     (new-scroll (or (plist-get ni :scroll) 0))
-                     (scroll-only
-                      (and (= (length dirty) 1)
-                           (/= new-scroll (or (plist-get ctx :scroll) 0))
-                           (let* ((cgid (etaf--gpu-content-gid nid))
-                                  (old-g (gethash cgid (etaf--gpu-state-group-cache state))))
-                             (and old-g
-                                  (equal (plist-get ctx :geo-sig)
-                                         (list (float (or (plist-get ni :x) 0))
-                                               (float (or (plist-get ni :y) 0))
-                                               (float (or (plist-get ni :bw) 0))
-                                               (or (plist-get ni :bh) 0)
-                                               (float (or (plist-get ni :cw) 0))
-                                               (or (plist-get ni :vh) 0)
-                                               (or (plist-get ni :ch) 0)
-                                               (float (or (plist-get ni :bl) 0))
-                                               (float (or (plist-get ni :br) 0))
-                                               (float (or (plist-get ni :btop) 0))
-                                               (float (or (plist-get ni :bbot) 0))
-                                               (float (or (plist-get ni :pl) 0))
-                                               (float (or (plist-get ni :pt) 0))
-                                               (plist-get ni :overflow)
-                                               (or (etaf--gpu-color (plist-get ni :bg) nil)
-                                                   (etaf--gpu-backdrop-scrim
-                                                    (plist-get ni :backdrop-filter)))
-                                               (etaf--gpu-gradient-spec
-                                                (plist-get ni :background-gradient)
-                                                (float (or (plist-get ni :bw) 0))
-                                                (* (float (or (plist-get ni :bh) 0)) lh))
-                                               (etaf--gpu-shadow-spec (plist-get ni :box-shadow))
-                                               (float (or (plist-get ni :border-radius) 0))
-                                               (float (or (plist-get ni :opacity) 1.0))
-                                               (etaf--gpu-transform-spec (plist-get ni :transform))
-                                               (plist-get ni :focused)
-                                               (plist-get ni :hovered)
-                                               (plist-get ni :image-source)
-                                               (length (plist-get ni :items)))))))))
-                (if scroll-only
-                    ;; O(1) 1-op GPU scroll: update only container content group's ty!
-                    (let* ((cgid (etaf--gpu-content-gid nid))
-                           (ngid (etaf--gpu-node-gid nid))
-                           (bl (float (or (plist-get ni :bl) 0)))
-                           (pl (float (or (plist-get ni :pl) 0)))
-                           (pt (float (or (plist-get ni :pt) 0)))
-                           (cw (float (or (plist-get ni :cw) 0)))
-                           (vh (* (float (or (plist-get ni :vh) 0)) lh))
-                           (clip-rect (and (> cw 0.0) (> vh 0.0)
-                                           (list (+ bl pl) (* pt lh) cw vh))))
-                      (plist-put ctx :scroll new-scroll)
-                      (etaf--gpu-emit-group state ops-cell cgid ngid 0 t
-                                            (+ bl pl) (- (* pt lh) (* (float new-scroll) lh))
-                                            1.0 1.0 clip-rect))
-                  (etaf--gpu-emit-node
-                   state ops-cell dn
-                   (plist-get ctx :parent-gid)
-                   lh
-                   (plist-get ctx :overlay-p)
-                   (plist-get ctx :parent-radius)
-                   (plist-get ctx :sibling-idx))))))
-           (has-live-scene
-            ;; Reconcile live GPU scene without `:clear': unchanged items and
-            ;; paragraphs hit cache, emitting only deltas (e.g. modal open/close).
-            (setf (etaf--gpu-state-last-mode state) 'reconcile)
-            (let ((vi (make-hash-table :test #'eql))
-                  (vg (make-hash-table :test #'eql))
-                  (vp (make-hash-table :test #'eql)))
-              (puthash etaf--gpu-root-group-id t vg)
-              (setf (etaf--gpu-state-visited-items state) vi
-                    (etaf--gpu-state-visited-groups state) vg)
-              (unwind-protect
-                  (progn
-                    (etaf--gpu-emit-node
-                     state ops-cell root etaf--gpu-root-group-id lh nil nil 0 vp)
-                    (etaf--gpu-sweep-unvisited state ops-cell vp))
-                (setf (etaf--gpu-state-visited-items state) nil
-                      (etaf--gpu-state-visited-groups state) nil))))
-           (t
-            (setf (etaf--gpu-state-last-mode state) 'full)
-            (clrhash (etaf--gpu-state-live-items state))
-            (clrhash (etaf--gpu-state-live-groups state))
-            (clrhash (etaf--gpu-state-node-items state))
-            (clrhash (etaf--gpu-state-node-groups state))
-            (clrhash (etaf--gpu-state-node-subs state))
-            (clrhash (etaf--gpu-state-node-ctx state))
-            (clrhash (etaf--gpu-state-para-items state))
-            (clrhash (etaf--gpu-state-para-cache state))
-            (clrhash (etaf--gpu-state-para-slot-ids state))
-            (setf (etaf--gpu-state-para-slot-seq state) 0)
-            (clrhash (etaf--gpu-state-item-cache state))
-            (clrhash (etaf--gpu-state-group-cache state))
-            (push (list :clear) (car ops-cell))
-            (push (list :bg (etaf--gpu-state-last-bg state)) (car ops-cell))
-            (etaf--gpu-emit-group state ops-cell etaf--gpu-root-group-id 0 0 t
-                                  0.0 (- (etaf--gpu-state-scroll-y state))
-                                  1.0 1.0 nil)
-            (etaf--gpu-emit-node
-             state ops-cell root etaf--gpu-root-group-id lh nil nil 0))))
-        (let ((ops (nreverse (car ops-cell))))
-          (cl-incf (etaf--gpu-state-flush-count state))
-          (setf (etaf--gpu-state-last-op-count state) (length ops))
-          (when ops
-            (egfx-scene-apply cv ops)))))))
+                (setf (etaf--gpu-state-last-mode state) 'incremental)
+                (dolist (dn dirty-roots)
+                  (let* ((ni (ebox-paint-node-info dn (etaf--gpu-state-buffer state)))
+                         (nid (plist-get ni :id))
+                         (ctx (gethash nid (etaf--gpu-state-node-ctx state)))
+                         (new-scroll (or (plist-get ni :scroll) 0))
+                         (scroll-only
+                          (and (= (length dirty) 1)
+                               (/= new-scroll (or (plist-get ctx :scroll) 0))
+                               (gethash (etaf--gpu-content-gid nid)
+                                        (etaf--gpu-state-group-cache state))
+                               (equal (plist-get ctx :geo-sig)
+                                      (etaf--gpu-node-geo-sig ni lh))
+                               (etaf--gpu-items-equal-p
+                                (plist-get ctx :items-snap) (plist-get ni :items)))))
+                    (if scroll-only
+                        (let* ((cgid (etaf--gpu-content-gid nid)) (ngid (etaf--gpu-node-gid nid))
+                               (bl (float (or (plist-get ni :bl) 0))) (pl (float (or (plist-get ni :pl) 0)))
+                               (pt (float (or (plist-get ni :pt) 0))) (cw (float (or (plist-get ni :cw) 0)))
+                               (vh-lines (or (plist-get ni :vh) 0)) (ch-lines (or (plist-get ni :ch) 0))
+                               (clip-rect (etaf--gpu-clip-rect
+                                           (plist-get ni :overflow) ch-lines vh-lines
+                                           new-scroll bl pl pt cw (* (float vh-lines) lh) lh)))
+                          (plist-put ctx :scroll new-scroll)
+                          (etaf--gpu-emit-group state ops-cell cgid ngid 0 t
+                                                (+ bl pl) (- (* pt lh) (* (float new-scroll) lh))
+                                                1.0 1.0 clip-rect))
+                      (etaf--gpu-emit-node
+                       state ops-cell dn (plist-get ctx :parent-gid) lh
+                       (plist-get ctx :overlay-p) (plist-get ctx :parent-radius)
+                       (plist-get ctx :sibling-idx))))))
+               ((and has-live-scene (not metrics-changed))
+                (setf (etaf--gpu-state-last-mode state) 'reconcile)
+                (let ((vi (make-hash-table :test #'eql))
+                      (vg (make-hash-table :test #'eql))
+                      (vp (make-hash-table :test #'eql)))
+                  (puthash etaf--gpu-root-group-id t vg)
+                  (setf (etaf--gpu-state-visited-items state) vi
+                        (etaf--gpu-state-visited-groups state) vg)
+                  (unwind-protect
+                      (progn
+                        (etaf--gpu-emit-node
+                         state ops-cell root etaf--gpu-root-group-id lh nil nil 0 vp)
+                        (etaf--gpu-sweep-unvisited state ops-cell vp))
+                    (setf (etaf--gpu-state-visited-items state) nil
+                          (etaf--gpu-state-visited-groups state) nil))))
+               (t
+                (setf (etaf--gpu-state-last-mode state) 'full)
+                (clrhash (etaf--gpu-state-live-items state))
+                (clrhash (etaf--gpu-state-live-groups state))
+                (clrhash (etaf--gpu-state-node-items state))
+                (clrhash (etaf--gpu-state-node-groups state))
+                (clrhash (etaf--gpu-state-node-subs state))
+                (clrhash (etaf--gpu-state-node-ctx state))
+                (clrhash (etaf--gpu-state-para-items state))
+                (clrhash (etaf--gpu-state-para-cache state))
+                (clrhash (etaf--gpu-state-para-slot-ids state))
+                (setf (etaf--gpu-state-para-slot-seq state) 0
+                      (etaf--gpu-state-para-item-seq state) 0)
+                (clrhash (etaf--gpu-state-item-cache state))
+                (clrhash (etaf--gpu-state-group-cache state))
+                (push (list :clear) (car ops-cell))
+                (push (list :bg (etaf--gpu-state-last-bg state)) (car ops-cell))
+                (etaf--gpu-emit-group state ops-cell etaf--gpu-root-group-id 0 0 t
+                                      0.0 (- (etaf--gpu-state-scroll-y state))
+                                      1.0 1.0 nil)
+                (etaf--gpu-emit-node
+                 state ops-cell root etaf--gpu-root-group-id lh nil nil 0))))
+            (let ((ops (nreverse (car ops-cell))))
+              (cl-incf (etaf--gpu-state-flush-count state))
+              (setf (etaf--gpu-state-last-op-count state) (length ops))
+              (when ops
+                (egfx-scene-apply cv ops)))))))))
 
 ;;;; Pointer Event Routing (Click, Hover, Cursor, Wheel, Cross-Split Focus)
 
@@ -1432,24 +1415,14 @@ changes their Emacs Latin/CJK font or rescale settings."
   "Handle native EGFX click event EV on STATE's buffer."
   (let ((buf (etaf--gpu-state-buffer state)))
     (when (buffer-live-p buf)
-      ;; Activate inactive split window so keyboard focus follows mouse click.
       (let ((win (etaf--gpu-display-window buf)))
         (when (and win (not (eq win (selected-window))))
           (select-window win))
-        (let* ((x (float (or (plist-get ev :x) 0.0)))
-               (y (+ (float (or (plist-get ev :y) 0.0))
-                     (etaf--gpu-state-scroll-y state)))
-               (rt (etaf-runtime-for-buffer buf))
-               (hit (ebox-node-at-pixel buf x y))
-               (drag-ref (and rt (etaf-runtime-mounted-p rt) hit
-                              (etaf--gpu-find-drag-ref rt hit))))
-          (if drag-ref
-              (with-current-buffer buf
-                (etaf-dispatch-event
-                 rt drag-ref 'drag
-                 (list :phase 'end :buffer buf :window win :host-ref drag-ref
-                       :start (cons x y) :position (cons x y) :delta '(0.0 . 0.0))
-                 t))
+        (if (etaf--gpu-state-drag-suppress-click state)
+            (setf (etaf--gpu-state-drag-suppress-click state) nil)
+          (let ((x (float (or (plist-get ev :x) 0.0)))
+                (y (+ (float (or (plist-get ev :y) 0.0))
+                      (etaf--gpu-state-scroll-y state))))
             (ebox-pointer-activate buf x y)))))))
 
 (defun etaf--gpu-handle-drag (state ev)
@@ -1471,8 +1444,10 @@ changes their Emacs Latin/CJK font or rescale settings."
                     (ref (and hit (etaf--gpu-find-drag-ref rt hit))))
                (setf (etaf--gpu-state-drag-ref state) ref
                      (etaf--gpu-state-drag-start-x state) x
-                     (etaf--gpu-state-drag-start-y state) y)
-               (when ref
+                     (etaf--gpu-state-drag-start-y state) y
+                     (etaf--gpu-state-drag-moved state) nil
+                     (etaf--gpu-state-drag-suppress-click state) nil)
+               (when (and ref (etaf-host-ref-live-p rt ref))
                  (with-current-buffer buf
                    (etaf-dispatch-event
                     rt ref 'drag
@@ -1483,16 +1458,23 @@ changes their Emacs Latin/CJK font or rescale settings."
              (when-let* ((ref (etaf--gpu-state-drag-ref state)))
                (let ((sx (etaf--gpu-state-drag-start-x state))
                      (sy (etaf--gpu-state-drag-start-y state)))
-                 (when (eq ty 'drag-end)
-                   (setf (etaf--gpu-state-drag-ref state) nil))
-                 (with-current-buffer buf
-                   (etaf-dispatch-event
-                    rt ref 'drag
-                    (list :phase (if (eq ty 'drag-end) 'end 'move)
-                          :buffer buf :window win :host-ref ref
-                          :start (cons sx sy) :position (cons x y)
-                          :delta (cons (- x sx) (- y sy)))
-                    t)))))))))))
+                 (if (eq ty 'drag-end)
+                     (setf (etaf--gpu-state-drag-ref state) nil
+                           (etaf--gpu-state-drag-suppress-click state)
+                           (etaf--gpu-state-drag-moved state)
+                           (etaf--gpu-state-drag-moved state) nil)
+                   (setf (etaf--gpu-state-drag-moved state) t))
+                 (if (etaf-host-ref-live-p rt ref)
+                     (with-current-buffer buf
+                       (etaf-dispatch-event
+                        rt ref 'drag
+                        (list :phase (if (eq ty 'drag-end) 'end 'move)
+                              :buffer buf :window win :host-ref ref
+                              :start (cons sx sy) :position (cons x y)
+                              :delta (cons (- x sx) (- y sy)))
+                        t))
+                   (setf (etaf--gpu-state-drag-ref state) nil
+                         (etaf--gpu-state-drag-moved state) nil)))))))))))
 
 (defun etaf--gpu-handle-hover (state ev)
   "Handle native EGFX hover/leave event EV on STATE's buffer."

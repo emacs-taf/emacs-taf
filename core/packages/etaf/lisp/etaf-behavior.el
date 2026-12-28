@@ -198,6 +198,52 @@ When REQUIRED-P is nil, VALUE may be nil.  Return VALUE unchanged."
   "Clamp numeric VALUE to optional MINIMUM and MAXIMUM bounds."
   (max (or minimum value) (min (or maximum value) value)))
 
+(defun etaf--geometry-resolve-edges (edges gesture)
+  "Resolve active `(H-EDGE . V-EDGE)' for resize EDGES from GESTURE."
+  (let* ((left-p (memq 'left edges))
+         (right-p (memq 'right edges))
+         (top-p (memq 'top edges))
+         (bottom-p (memq 'bottom edges))
+         (g-edge (plist-get gesture :edge))
+         (g-list (if (listp g-edge) g-edge (list g-edge)))
+         (node (plist-get gesture :node))
+         (start (plist-get gesture :start))
+         (geo (and node (consp start) (fboundp 'ebox-node-geometry)
+                   (funcall 'ebox-node-geometry node)))
+         (h-edge
+          (cond
+           ((and left-p (not right-p)) 'left)
+           ((and right-p (not left-p)) 'right)
+           ((and left-p right-p)
+            (cond
+             ((and (memq 'left g-list) (not (memq 'right g-list))) 'left)
+             ((and (memq 'right g-list) (not (memq 'left g-list))) 'right)
+             ((plist-get gesture :keyboard) 'right)
+             ((and geo (numberp (plist-get geo :x))
+                   (numberp (plist-get geo :width))
+                   (> (plist-get geo :width) 0))
+              (if (< (car start) (+ (plist-get geo :x)
+                                    (/ (plist-get geo :width) 2.0)))
+                  'left 'right))
+             (t 'right)))))
+         (v-edge
+          (cond
+           ((and top-p (not bottom-p)) 'top)
+           ((and bottom-p (not top-p)) 'bottom)
+           ((and top-p bottom-p)
+            (cond
+             ((and (memq 'top g-list) (not (memq 'bottom g-list))) 'top)
+             ((and (memq 'bottom g-list) (not (memq 'top g-list))) 'bottom)
+             ((plist-get gesture :keyboard) 'bottom)
+             ((and geo (numberp (plist-get geo :y))
+                   (numberp (plist-get geo :height))
+                   (> (plist-get geo :height) 0))
+              (if (< (cdr start) (+ (plist-get geo :y)
+                                    (/ (plist-get geo :height) 2.0)))
+                  'top 'bottom))
+             (t 'bottom))))))
+    (cons h-edge v-edge)))
+
 ;;;###autoload
 (cl-defun etaf-draggable
     (&key x y axis delta on-start on-move on-end on-cancel)
@@ -256,25 +302,57 @@ ref for the selected axis is an error."
                                               ":y" (etaf-value y)))))
                         (when on-start (funcall on-start gesture)))
                        ((or 'move 'end)
-                        (when origin
-                          (let ((delta (etaf--geometry-delta gesture delta)))
-                            (when (memq axis '(x both))
-                              (setf (etaf-value x)
-                                    (+ (plist-get origin :x) (car delta))))
-                            (when (memq axis '(y both))
-                              (setf (etaf-value y)
-                                    (+ (plist-get origin :y) (cdr delta))))))
-                        (when (and (eq (plist-get gesture :phase) 'move)
-                                   on-move)
-                          (funcall on-move gesture))
-                        (when (and (eq (plist-get gesture :phase) 'end)
-                                   on-end)
-                          (funcall on-end gesture)
-                          (setq origin nil)))
+                        (let ((phase (plist-get gesture :phase)))
+                          (unwind-protect
+                              (when origin
+                                (let ((delta (etaf--geometry-delta gesture delta)))
+                                  (when (memq axis '(x both))
+                                    (setf (etaf-value x)
+                                          (+ (plist-get origin :x) (car delta))))
+                                  (when (memq axis '(y both))
+                                    (setf (etaf-value y)
+                                          (+ (plist-get origin :y) (cdr delta)))))
+                                (when (and (eq phase 'move) on-move)
+                                  (funcall on-move gesture))
+                                (when (and (eq phase 'end) on-end)
+                                  (funcall on-end gesture)))
+                            (when (eq phase 'end)
+                              (setq origin nil)))))
                        ('cancel
                         (setq origin nil)
                         (when on-cancel (funcall on-cancel gesture)))))))))
       )
+
+(defun etaf--resizable-apply (origin gesture delta x y width height
+                                     min-width max-width min-height max-height
+                                     on-resize on-end)
+  "Apply one move/end resize step from ORIGIN and GESTURE."
+  (let* ((phase (plist-get gesture :phase))
+         (d (etaf--geometry-delta gesture delta))
+         (dx (car d)) (dy (cdr d))
+         (he (plist-get origin :h-edge)) (ve (plist-get origin :v-edge))
+         (nw (and width
+                  (etaf--geometry-clamp
+                   (+ (plist-get origin :width)
+                      (pcase he ('left (- dx)) ('right dx) (_ 0)))
+                   min-width max-width)))
+         (nh (and height
+                  (etaf--geometry-clamp
+                   (+ (plist-get origin :height)
+                      (pcase ve ('top (- dy)) ('bottom dy) (_ 0)))
+                   min-height max-height)))
+         (nx (and x (if (eq he 'left)
+                        (+ (plist-get origin :x) (- (plist-get origin :width) nw))
+                      (plist-get origin :x))))
+         (ny (and y (if (eq ve 'top)
+                        (+ (plist-get origin :y) (- (plist-get origin :height) nh))
+                      (plist-get origin :y)))))
+    (when x (setf (etaf-value x) nx))
+    (when y (setf (etaf-value y) ny))
+    (when width (setf (etaf-value width) nw))
+    (when height (setf (etaf-value height) nh))
+    (when (and (eq phase 'move) on-resize) (funcall on-resize gesture))
+    (when (and (eq phase 'end) on-end) (funcall on-end gesture))))
 
 ;;;###autoload
 (cl-defun etaf-resizable
@@ -330,62 +408,31 @@ Ebox gesture deltas and ON-START/ON-RESIZE/ON-END/ON-CANCEL observe phases."
                    (lambda (gesture)
                      (pcase (plist-get gesture :phase)
                        ('start
-                        (setq origin
-                              (list :x (and x (etaf--geometry-number
-                                              ":x" (etaf-value x)))
-                                    :y (and y (etaf--geometry-number
-                                              ":y" (etaf-value y)))
-                                    :width (and width
-                                                (etaf--geometry-number
-                                                 ":width" (etaf-value width)))
-                                    :height (and height
-                                                 (etaf--geometry-number
-                                                  ":height" (etaf-value height)))))
+                        (let ((resolved (etaf--geometry-resolve-edges edges gesture)))
+                          (setq origin
+                                (list :x (and x (etaf--geometry-number
+                                                 ":x" (etaf-value x)))
+                                      :y (and y (etaf--geometry-number
+                                                 ":y" (etaf-value y)))
+                                      :width (and width
+                                                  (etaf--geometry-number
+                                                   ":width" (etaf-value width)))
+                                      :height (and height
+                                                   (etaf--geometry-number
+                                                    ":height" (etaf-value height)))
+                                      :h-edge (car resolved)
+                                      :v-edge (cdr resolved))))
                         (when on-start (funcall on-start gesture)))
                        ((or 'move 'end)
-                        (when origin
-                          (let* ((delta (etaf--geometry-delta gesture delta))
-                                 (dx (car delta))
-                                 (dy (cdr delta))
-                                 (left-p (memq 'left edges))
-                                 (right-p (memq 'right edges))
-                                 (top-p (memq 'top edges))
-                                 (bottom-p (memq 'bottom edges))
-                                 (new-width
-                                  (and width
-                                       (etaf--geometry-clamp
-                                        (+ (plist-get origin :width)
-                                           (if left-p (- dx) (if right-p dx 0)))
-                                        min-width max-width)))
-                                 (new-height
-                                  (and height
-                                       (etaf--geometry-clamp
-                                        (+ (plist-get origin :height)
-                                           (if top-p (- dy) (if bottom-p dy 0)))
-                                        min-height max-height)))
-                                 (new-x (and x
-                                              (if left-p
-                                                  (+ (plist-get origin :x)
-                                                     (- (plist-get origin :width)
-                                                        new-width))
-                                                (plist-get origin :x))))
-                                 (new-y (and y
-                                              (if top-p
-                                                  (+ (plist-get origin :y)
-                                                     (- (plist-get origin :height)
-                                                        new-height))
-                                                (plist-get origin :y)))))
-                            (when x (setf (etaf-value x) new-x))
-                            (when y (setf (etaf-value y) new-y))
-                            (when width (setf (etaf-value width) new-width))
-                            (when height (setf (etaf-value height) new-height))))
-                        (when (and (eq (plist-get gesture :phase) 'move)
-                                   on-resize)
-                          (funcall on-resize gesture))
-                        (when (and (eq (plist-get gesture :phase) 'end)
-                                   on-end)
-                          (funcall on-end gesture)
-                          (setq origin nil)))
+                        (let ((phase (plist-get gesture :phase)))
+                          (unwind-protect
+                              (when origin
+                                (etaf--resizable-apply
+                                 origin gesture delta x y width height
+                                 min-width max-width min-height max-height
+                                 on-resize on-end))
+                            (when (eq phase 'end)
+                              (setq origin nil)))))
                        ('cancel
                         (setq origin nil)
                         (when on-cancel (funcall on-cancel gesture)))))))))

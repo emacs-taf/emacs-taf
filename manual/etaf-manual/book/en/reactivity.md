@@ -526,9 +526,9 @@ Return an untracked deep copy of STORE's current root plist. Reading a snapshot 
 
 **Errors.** `error→ etaf-store-error` when STORE is not a store.
 
-#### Function: etaf-store-reset (store &optional new-state)
+#### Function: etaf-store-reset (store &optional (new-state nil supplied-p))
 
-Reset STORE to NEW-STATE (or its initial state when NEW-STATE is omitted or nil) inside one reactive batch, notifying only paths whose values actually changed, and return STORE.
+Reset STORE to NEW-STATE (or its initial state when NEW-STATE is omitted; passing explicit nil resets to the empty plist nil) inside one reactive batch, notifying only paths whose values actually changed, and return STORE.
 
 **Errors.** `error→ etaf-store-error` when STORE is invalid or NEW-STATE is not a keyword plist. `error→ etaf-render-side-effect-error` during rendering.
 

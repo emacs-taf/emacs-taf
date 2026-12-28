@@ -91,8 +91,11 @@ unchanged, which keeps a Theme that uses a named color usable."
                           start end))
       from)))
 
+(defconst etaf-color--legible-cache-limit 512
+  "Maximum entries cached in `etaf-color--legible-cache'.")
+
 (defvar etaf-color--legible-cache (make-hash-table :test #'equal)
-  "Readable variants of a colour on a surface, keyed by the three inputs.")
+  "Readable variants of a colour on a surface, keyed by display and inputs.")
 
 ;;;###autoload
 (defun etaf-color-legible (color background &optional ratio)
@@ -100,28 +103,33 @@ unchanged, which keeps a Theme that uses a named color usable."
 COLOR is mixed toward black on a light surface and toward white on a dark one,
 in steps, until it reaches RATIO (default 4.5, the WCAG AA ratio for body
 text); a colour that already passes, and a colour in any spelling Emacs cannot
-resolve, comes back unchanged.  The answer is cached per (COLOR BACKGROUND
-RATIO)."
+resolve, comes back unchanged.  The answer is cached per display and inputs."
   (let* ((target (or ratio 4.5))
          (start (etaf-color-hex color))
-         (surface (etaf-color-hex background)))
-    (or (gethash (list color background target) etaf-color--legible-cache)
-        (puthash (list color background target)
-                 (if (or (not start) (not surface)
-                         (>= (etaf-color-contrast start surface) target))
-                     color
-                   (let* ((toward (if (>= (or (etaf-color-luminance surface) 0) 0.5)
-                                      "#000000" "#FFFFFF"))
-                          (ink start)
-                          (step 0.08))
-                     (while (and (< step 1.0)
-                                 (< (etaf-color-contrast ink surface) target))
-                       (setq ink (etaf-color-mix start toward step))
-                       (setq step (+ step 0.08)))
-                     (if (>= (etaf-color-contrast ink surface) target)
-                         ink
-                       toward)))
-                 etaf-color--legible-cache))))
+         (surface (etaf-color-hex background))
+         (key (list color background target start surface
+                    (and (display-graphic-p) t))))
+    (or (gethash key etaf-color--legible-cache)
+        (progn
+          (when (>= (hash-table-count etaf-color--legible-cache)
+                    etaf-color--legible-cache-limit)
+            (clrhash etaf-color--legible-cache))
+          (puthash key
+                   (if (or (not start) (not surface)
+                           (>= (etaf-color-contrast start surface) target))
+                       color
+                     (let* ((toward (if (>= (or (etaf-color-luminance surface) 0) 0.5)
+                                        "#000000" "#FFFFFF"))
+                            (ink start)
+                            (step 0.08))
+                       (while (and (< step 1.0)
+                                   (< (etaf-color-contrast ink surface) target))
+                         (setq ink (etaf-color-mix start toward step))
+                         (setq step (+ step 0.08)))
+                       (if (>= (etaf-color-contrast ink surface) target)
+                           ink
+                         toward)))
+                   etaf-color--legible-cache)))))
 
 (defun etaf-color--state-hover-step (color amount)
   "Return COLOR stepped AMOUNT away from mid grey for a hover fill.

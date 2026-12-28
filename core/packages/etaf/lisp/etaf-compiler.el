@@ -171,14 +171,16 @@ All keyword attributes must precede the first non-keyword child."
       (etaf--syntax-error ":else requires literal t")))
   directives)
 
-(defun etaf-compiler--view-without-directives (form)
-  "Return raw View FORM without compiler directive properties."
+(defun etaf-compiler--view-without-directives (form &optional strip-key)
+  "Return raw View FORM without compiler directive properties.
+When STRIP-KEY is non-nil, also omit `:key' (owned by the enclosing `:for')."
   (pcase-let ((`(,tag ,props ,children) (etaf-compiler--view-form-parts form)))
     (let (kept)
       (while props
         (let ((key (pop props))
               (value (pop props)))
-          (unless (memq key etaf--directive-properties)
+          (unless (or (memq key etaf--directive-properties)
+                      (and strip-key (eq key :key)))
             (push key kept)
             (push value kept))))
       (cons tag (nconc (nreverse kept) children)))))
@@ -237,7 +239,8 @@ Return `(BLOCK . REMAINING)'."
                    arms))))
       (let ((directives (etaf-compiler--view-directive-properties
                          (nth 1 (etaf-compiler--view-form-parts first)))))
-        (add-arm first :if (plist-get directives :if)))
+        (add-arm first :if (etaf-compiler--unwrap-property-expr
+                            (plist-get directives :if))))
       (while (and remaining (not done))
         (let* ((candidate (car remaining))
                (directives (etaf-compiler--form-directives candidate)))
@@ -245,7 +248,9 @@ Return `(BLOCK . REMAINING)'."
            ((and directives (plist-member directives :else-if))
             (when saw-else
               (etaf--syntax-error ":else-if cannot follow :else"))
-            (add-arm candidate :else-if (plist-get directives :else-if))
+            (add-arm candidate :else-if
+                     (etaf-compiler--unwrap-property-expr
+                      (plist-get directives :else-if)))
             (setq remaining (cdr remaining)))
            ((and directives (plist-member directives :else))
             (when saw-else
@@ -302,12 +307,12 @@ Return `(BLOCK . REMAINING)'."
       (etaf--syntax-error ":for requires an explicit :key"))
     (let* ((item (car for-form))
            (items-form (cadr for-form))
-           (key-form (plist-get props :key))
+           (key-form (etaf-compiler--unwrap-property-expr (plist-get props :key)))
            (cell (make-symbol "item-cell"))
            (tok (make-symbol "token"))
            (items-sym (make-symbol "items"))
            (body-code (etaf-compiler-expand-view
-                       (etaf-compiler--view-without-directives form)
+                       (etaf-compiler--view-without-directives form t)
                        :projection)))
       (etaf-compiler--program-block
        'keyed-list
@@ -421,9 +426,7 @@ Return `(BLOCK . REMAINING)'."
                      (and (not (null only))
                           (not (stringp only))
                           (not (and (consp only)
-                                    (or (memq (car only) '(expr slot))
-                                        (memq (car only)
-                                              etaf--declarative-control-heads)))))))
+                                    (memq (car only) '(expr slot)))))))
               (list `(expr ,(car raw-children)))
             raw-children))
          (host-view-p (eq (gethash (car form) etaf--view-registry)

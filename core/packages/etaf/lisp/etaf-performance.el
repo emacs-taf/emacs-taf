@@ -48,7 +48,7 @@
 
 (defvar etaf-performance--record-ring nil)
 (defvar etaf-performance--pending (make-hash-table :test #'equal))
-(defvar etaf-performance--attachments (make-hash-table :test #'eq))
+(defvar etaf-performance--attachments (make-hash-table :test #'eq :weakness 'key))
 (defvar-local etaf-performance--mode-runtime nil)
 
 (defconst etaf-performance--report-context-keys
@@ -338,7 +338,9 @@ If another observer replaced the recorder sink, leave that observer intact."
           (etaf-runtime-compare-and-set-observer runtime sink nil)
         (etaf-runtime-error nil)))
     (etaf-performance--discard-pending attachment)
-    (remhash runtime etaf-performance--attachments))
+    (remhash runtime etaf-performance--attachments)
+    (when (zerop (hash-table-count etaf-performance--attachments))
+      (etaf-performance--stop-power-probe)))
   runtime)
 
 ;;;###autoload
@@ -380,6 +382,7 @@ If another observer replaced the recorder sink, leave that observer intact."
   (interactive)
   (setq etaf-performance--record-ring nil)
   (clrhash etaf-performance--pending)
+  (etaf-performance--stop-power-probe)
   (when-let* ((panel (get-buffer "*ETAF Performance*")))
     (with-current-buffer panel
       (when (derived-mode-p 'etaf-performance-panel-mode)
@@ -455,29 +458,70 @@ BATTERY-OUTPUT identifies the active source; CUSTOM-OUTPUT contains settings."
 (defvar etaf-performance--power-state-process nil
   "In-flight asynchronous `pmset' process, or nil.")
 
+(defvar etaf-performance--power-state-timer nil
+  "Timeout timer guarding `etaf-performance--power-state-process'.")
+
+(defun etaf-performance--stop-power-probe ()
+  "Stop any in-flight asynchronous `pmset' probe and its timeout timer."
+  (when (timerp etaf-performance--power-state-timer)
+    (cancel-timer etaf-performance--power-state-timer))
+  (setq etaf-performance--power-state-timer nil)
+  (when (processp etaf-performance--power-state-process)
+    (set-process-sentinel etaf-performance--power-state-process nil)
+    (set-process-filter etaf-performance--power-state-process nil)
+    (when (process-live-p etaf-performance--power-state-process)
+      (delete-process etaf-performance--power-state-process)))
+  (setq etaf-performance--power-state-process nil))
+
+(add-hook 'kill-emacs-hook #'etaf-performance--stop-power-probe)
+
 (defun etaf-performance--run-pmset-async (pmset args callback)
   "Run PMSET with ARGS asynchronously and pass output string to CALLBACK."
-  (let ((buf (generate-new-buffer " *etaf-pmset*"))
-        (default-directory temporary-file-directory))
-    (condition-case nil
-        (make-process
-         :name "etaf-pmset"
-         :buffer buf
-         :command (cons pmset args)
-         :connection-type 'pipe
-         :noquery t
-         :sentinel
-         (lambda (proc _event)
-           (when (memq (process-status proc) '(exit signal))
-             (let ((out (and (buffer-live-p buf)
-                             (eq (process-exit-status proc) 0)
-                             (with-current-buffer buf (buffer-string)))))
-               (when (buffer-live-p buf) (kill-buffer buf))
-               (funcall callback out)))))
-      (error
-       (when (buffer-live-p buf) (kill-buffer buf))
-       (funcall callback nil)
-       nil))))
+  (let ((default-directory temporary-file-directory)
+        (chunks nil)
+        (done nil)
+        proc timer)
+    (cl-flet ((finish (out)
+                (unless done
+                  (setq done t)
+                  (when (timerp timer)
+                    (cancel-timer timer)
+                    (when (eq etaf-performance--power-state-timer timer)
+                      (setq etaf-performance--power-state-timer nil)))
+                  (when (eq etaf-performance--power-state-process proc)
+                    (setq etaf-performance--power-state-process nil))
+                  (funcall callback out))))
+      (condition-case err
+          (progn
+            (setq proc
+                  (make-process
+                   :name "etaf-pmset"
+                   :buffer nil
+                   :command (cons pmset args)
+                   :connection-type 'pipe
+                   :noquery t
+                   :filter (lambda (_p text) (push text chunks))
+                   :sentinel
+                   (lambda (p _event)
+                     (when (memq (process-status p) '(exit signal failed))
+                       (finish (and (eq (process-status p) 'exit)
+                                    (eql (process-exit-status p) 0)
+                                    (apply #'concat (nreverse chunks))))))))
+            (setq timer
+                  (run-at-time
+                   5.0 nil
+                   (lambda ()
+                     (when (and (processp proc) (process-live-p proc))
+                       (set-process-sentinel proc nil)
+                       (set-process-filter proc nil)
+                       (delete-process proc))
+                     (finish nil))))
+            (setq etaf-performance--power-state-timer timer)
+            proc)
+        (error
+         (etaf--warn-error 'performance-pmset err)
+         (finish nil)
+         nil)))))
 
 (defun etaf-performance--refresh-power-state-async (pmset)
   "Kick off one deduplicated asynchronous `pmset' probe using PMSET."
@@ -499,7 +543,7 @@ BATTERY-OUTPUT identifies the active source; CUSTOM-OUTPUT contains settings."
 
 (defun etaf-performance--power-state ()
   "Return a cached local power-state snapshot without blocking."
-  (if (not (eq system-type 'darwin))
+  (if (or noninteractive (not (eq system-type 'darwin)))
       (list :source 'unknown :low-power-mode 'unknown)
     (let* ((now (float-time))
            (cached etaf-performance--power-state-cache)
@@ -512,6 +556,16 @@ BATTERY-OUTPUT identifies the active source; CUSTOM-OUTPUT contains settings."
       (if cached
           (copy-sequence (cdr cached))
         (list :source 'unknown :low-power-mode 'unknown)))))
+
+(defun etaf-performance--load-average ()
+  "Return floating-point system load average, or nil where unsupported."
+  (when (and (fboundp 'load-average)
+             (not (memq system-type '(windows-nt ms-dos cygwin))))
+    (condition-case err
+        (load-average t)
+      (error
+       (etaf--warn-error 'performance-load-average err)
+       nil))))
 
 (defun etaf-performance-environment-data ()
   "Return the environment snapshot used to interpret latency records."
@@ -528,7 +582,7 @@ BATTERY-OUTPUT identifies the active source; CUSTOM-OUTPUT contains settings."
         :native-comp-jit-compilation
         (and (boundp 'native-comp-jit-compilation)
              native-comp-jit-compilation)
-        :load-average (load-average t)
+        :load-average (etaf-performance--load-average)
         :power-state (etaf-performance--power-state)))
 
 ;;;###autoload
@@ -645,9 +699,9 @@ overwrite an existing file."
          ("Category" 12 t) ("Provider" 12 t) ("Sequence" 9 t)
          ("Duration ms" 13 t) ("Status" 8 t) ("Buffer" 20 t)])
   (setq tabulated-list-padding 2
-        tabulated-list-entries #'etaf-performance--tabulated-entries
-        header-line-format (etaf-performance--panel-environment-line))
-  (tabulated-list-init-header))
+        tabulated-list-entries #'etaf-performance--tabulated-entries)
+  (tabulated-list-init-header)
+  (setq header-line-format (etaf-performance--panel-environment-line)))
 
 (define-key etaf-performance-panel-mode-map (kbd "c")
             #'etaf-performance-copy-report)

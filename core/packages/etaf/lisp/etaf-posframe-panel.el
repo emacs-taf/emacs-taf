@@ -194,6 +194,7 @@ handled through `etaf-runtime-set-dismiss-handler' and `C-g' stays native.")
     (etaf-posframe--sync-external-move panel))
   (etaf-posframe--refresh-hover)
   (etaf-posframe--raise-clicked-panel)
+  (setq etaf-posframe--just-dragged nil)
   (etaf-posframe--check-blur)
   (when etaf-posframe-focus-follows-mouse
     (etaf-posframe--focus-pointer-panel))
@@ -341,6 +342,9 @@ flashes occur.  On text terminals, keeps the cell-based posframe path."
       (setf (etaf-posframe--panel-fit-timer panel) nil))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
+        (when (functionp etaf-posframe--theme-watch-stop)
+          (funcall etaf-posframe--theme-watch-stop)
+          (setq etaf-posframe--theme-watch-stop nil))
         (when etaf-posframe--surface-scope
           (etaf-scope-stop etaf-posframe--surface-scope)
           (setq etaf-posframe--surface-scope nil))))
@@ -409,6 +413,8 @@ panel was hidden."
       (setq etaf-posframe--panels (delq panel etaf-posframe--panels))
       (when (eq panel etaf-posframe--hover-panel)
         (setq etaf-posframe--hover-panel nil))
+      (when (eq panel etaf-posframe--just-dragged)
+        (setq etaf-posframe--just-dragged nil))
       (etaf-posframe--teardown panel)
       (etaf-posframe--refresh-hooks)
       (etaf-posframe--paint-borders)
@@ -419,6 +425,37 @@ panel was hidden."
           (error (message "ETAF panel close callback failed: %s"
                           (error-message-string error)))))
       t)))
+
+(defun etaf-posframe--reshape-theme (panel parent frame tspec)
+  "Apply reshaped `:theme' TSPEC onto live PANEL, PARENT, and FRAME."
+  (let* ((buffer (etaf-posframe--panel-buffer panel))
+         (theme (if (memq tspec '(auto light dark))
+                    (etaf-posframe-theme parent (and (not (eq tspec 'auto)) tspec))
+                  tspec))
+         (reactive-p (or (etaf-ref-p theme) (etaf-computed-p theme)))
+         (pal (if reactive-p (etaf-value theme) theme))
+         (tref (etaf-posframe--panel-theme panel)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (functionp etaf-posframe--theme-watch-stop)
+          (funcall etaf-posframe--theme-watch-stop)
+          (setq etaf-posframe--theme-watch-stop nil))
+        (when (and reactive-p (etaf-ref-p tref) (not (eq theme tref)))
+          (setq etaf-posframe--theme-watch-stop
+                (etaf-watch
+                 theme
+                 (lambda (new-pal _old)
+                   (when (etaf-posframe-live-p panel)
+                     (setf (etaf-value tref) new-pal)
+                     (etaf-posframe--set-frame-palette
+                      (etaf-posframe--panel-frame panel) new-pal)
+                     (etaf-posframe--paint-border panel)
+                     (etaf-posframe--refresh-header panel new-pal)))
+                 :name 'etaf-posframe-reshape-theme)))))
+    (when (etaf-ref-p tref)
+      (setf (etaf-value tref) pal))
+    (etaf-posframe--set-frame-palette frame pal)
+    (etaf-posframe--refresh-header panel pal)))
 
 ;;;###autoload
 (defun etaf-posframe-reshape (panel &rest options)
@@ -463,18 +500,9 @@ OPTIONS accepts `:width', `:height', `:at', `:theme', `:border',
                          (round (/ (* ph (nth 1 hspec)) char-h)))))
           (setq cur-opts (plist-put cur-opts :height (min budget cap)))))
       (when (plist-member options :theme)
-        (let* ((tspec (plist-get options :theme))
-               (theme (if (memq tspec '(auto light dark))
-                          (etaf-posframe-theme parent (and (not (eq tspec 'auto)) tspec))
-                        tspec))
-               (tref (etaf-posframe--panel-theme panel)))
+        (let ((tspec (plist-get options :theme)))
           (setq cur-opts (plist-put cur-opts :theme tspec))
-          (when (and (etaf-ref-p tref) (not (etaf-ref-p theme)))
-            (setf (etaf-value tref) theme))
-          (let ((pal (if (or (etaf-ref-p theme) (etaf-computed-p theme))
-                         (etaf-value theme)
-                       theme)))
-            (etaf-posframe--set-frame-palette frame pal))))
+          (etaf-posframe--reshape-theme panel parent frame tspec)))
       (setf (etaf-posframe--panel-options panel) cur-opts)
       (when (window-live-p window)
         (let ((etaf-posframe--dismissing t))
@@ -495,6 +523,14 @@ OPTIONS accepts `:width', `:height', `:at', `:theme', `:border',
 
 (defun etaf-posframe--cleanup-failed-mount (buffer parent-frame)
   "Release BUFFER and any partial frame after a failed panel mount."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (functionp etaf-posframe--theme-watch-stop)
+        (funcall etaf-posframe--theme-watch-stop)
+        (setq etaf-posframe--theme-watch-stop nil))
+      (when etaf-posframe--surface-scope
+        (etaf-scope-stop etaf-posframe--surface-scope)
+        (setq etaf-posframe--surface-scope nil))))
   (etaf-posframe--release-buffer-frame buffer nil parent-frame)
   (when (buffer-live-p buffer)
     (when-let* ((runtime (etaf-runtime-for-buffer buffer))
@@ -502,6 +538,25 @@ OPTIONS accepts `:width', `:height', `:at', `:theme', `:border',
       (etaf-unmount runtime))
     (when (buffer-live-p buffer)
       (kill-buffer buffer))))
+
+(defun etaf-posframe--abort-partial-panel (created buffer parent-buffer parent-frame)
+  "Clean up CREATED panel, hooks, timers, frame, and BUFFER after a show error."
+  (when created
+    (setq etaf-posframe--panels (delq created etaf-posframe--panels))
+    (when-let* ((tm (etaf-posframe--panel-timer created)))
+      (when (timerp tm) (cancel-timer tm))
+      (setf (etaf-posframe--panel-timer created) nil))
+    (when-let* ((ft (etaf-posframe--panel-fit-timer created)))
+      (when (timerp ft) (cancel-timer ft))
+      (setf (etaf-posframe--panel-fit-timer created) nil))
+    (when (buffer-live-p parent-buffer)
+      (with-current-buffer parent-buffer
+        (unless (cl-some (lambda (other)
+                           (eq (etaf-posframe--panel-parent other) parent-buffer))
+                         etaf-posframe--panels)
+          (remove-hook 'kill-buffer-hook #'etaf-posframe--parent-killed t)))))
+  (etaf-posframe--cleanup-failed-mount buffer parent-frame)
+  (etaf-posframe--refresh-hooks))
 
 ;;;###autoload
 (defun etaf-posframe-show (view &rest options)
@@ -555,7 +610,8 @@ described in the package Commentary."
          (resolved (if (functionp view) (funcall view) view))
          (options (plist-put (plist-put options :width columns) :height max-height))
          (options (plist-put options :pixel-width (* columns char-width)))
-         (panel nil)
+         (created nil)
+         (completed nil)
          buffer)
     (unless (etaf-posframe--display-supported-p)
       (signal 'etaf-posframe-error
@@ -596,53 +652,51 @@ described in the package Commentary."
               (setq etaf-posframe--theme-ref theme-ref
                     etaf-posframe--surface surface
                     etaf-posframe--appearance-ref appearance))
-            (setq panel (etaf-posframe--make-panel
-                         :buffer buffer
-                         :options options
-                         :parent parent-buffer
-                         :parent-frame parent-frame
-                         :parent-window parent-window
-                         :parent-geometry (etaf-posframe--frame-geometry parent-frame)
-                         :parent-window-edges
-                         (and (window-live-p parent-window)
-                              (window-inside-pixel-edges parent-window))))
-            (etaf-posframe--sync-surface panel)
+            (setq created (etaf-posframe--make-panel
+                           :buffer buffer
+                           :options options
+                           :parent parent-buffer
+                           :parent-frame parent-frame
+                           :parent-window parent-window
+                           :parent-geometry (etaf-posframe--frame-geometry parent-frame)
+                           :parent-window-edges
+                           (and (window-live-p parent-window)
+                                (window-inside-pixel-edges parent-window))))
+            (etaf-posframe--sync-surface created)
             (let ((etaf-posframe--dismissing t))
-              (setf (etaf-posframe--panel-frame panel)
+              (setf (etaf-posframe--panel-frame created)
                     (etaf-posframe--show-frame
-                     panel (max 1 (etaf-posframe--lines buffer))))
-              (setf (etaf-posframe--panel-settled panel) t)
+                     created (max 1 (etaf-posframe--lines buffer)))
+                    (etaf-posframe--panel-settled created) t)
               (etaf-posframe--set-frame-palette
-               (etaf-posframe--panel-frame panel) (etaf-value theme-ref))
-              (etaf-posframe--paint-border panel)
+               (etaf-posframe--panel-frame created) (etaf-value theme-ref))
+              (etaf-posframe--paint-border created)
               (etaf-posframe--sync-activation)
-              (etaf-posframe--watch-surface panel)
+              (etaf-posframe--watch-surface created)
               (with-current-buffer buffer
-                (setq etaf-posframe--panel panel
+                (setq etaf-posframe--panel created
                       etaf-posframe--headerless-drag
                       (and (not (plist-get options :title))
-                           (plist-get options :draggable)
-                           t)))
+                           (plist-get options :draggable) t)))
               (etaf-posframe--install-panel-keys runtime)
               (with-current-buffer parent-buffer
                 (add-hook 'kill-buffer-hook #'etaf-posframe--parent-killed nil t))
-              (push panel etaf-posframe--panels)
-              (when-let* ((seconds (plist-get options :auto-hide))
-                          ((numberp seconds)))
-                (setf (etaf-posframe--panel-timer panel)
+              (push created etaf-posframe--panels)
+              (when-let* ((seconds (plist-get options :auto-hide)) ((numberp seconds)))
+                (setf (etaf-posframe--panel-timer created)
                       (run-at-time seconds nil
                                    (lambda ()
-                                     (when (memq panel etaf-posframe--panels)
-                                       (etaf-posframe-hide panel))))))
-              (when (plist-get options :focus-on-open)
-                (etaf-posframe--focus panel))
+                                     (when (memq created etaf-posframe--panels)
+                                       (etaf-posframe-hide created))))))
+              (when (plist-get options :focus-on-open) (etaf-posframe--focus created))
               (etaf-posframe--refresh-hooks)
               (etaf-posframe--sync-egfx)
-              (unless noninteractive
-                (run-at-time 0.02 nil #'etaf-posframe--sync-egfx))
-              panel)))
-      (unless panel
-        (etaf-posframe--cleanup-failed-mount buffer parent-frame)))))
+              (unless noninteractive (run-at-time 0.02 nil #'etaf-posframe--sync-egfx))
+              (setq completed t)
+              created)))
+      (unless completed
+        (etaf-posframe--abort-partial-panel
+         created buffer parent-buffer parent-frame)))))
 
 ;;;###autoload
 (defun etaf-posframe-toggle (view &rest options)

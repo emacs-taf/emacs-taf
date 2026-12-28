@@ -354,21 +354,28 @@ and the next open resumes it.  Return the panel, or nil when it hid one."
         (puthash id now etaf-posframe--app-toggled-at)
         (when-let* ((feature (plist-get record :require)))
           (require feature nil t))
-        (let* ((session (or (and keep (gethash id etaf-posframe--app-sessions))
-                            (funcall (plist-get record :create))))
-               (panel (apply #'etaf-posframe-show
-                             (funcall (plist-get record :view) session)
-                             (append
-                              ;; Defaults first, then the registration, then
-                              ;; the keys this registry owns.
-                              (list :at 'frame-top-right
-                                    :stack t
-                                    :width etaf-posframe-default-width
-                                    :height etaf-posframe-default-max-height
-                                    :title (plist-get record :title)
-                                    :focusable t)
-                              (etaf-posframe--app-show-options record)
-                              (list :key id)))))
+        (let* ((reused (and keep (gethash id etaf-posframe--app-sessions)))
+               (session (or reused (funcall (plist-get record :create))))
+               (created-new (not reused))
+               (panel
+                (condition-case err
+                    (apply #'etaf-posframe-show
+                           (funcall (plist-get record :view) session)
+                           (append
+                            ;; Defaults first, then the registration, then
+                            ;; the keys this registry owns.
+                            (list :at 'frame-top-right
+                                  :stack t
+                                  :width etaf-posframe-default-width
+                                  :height etaf-posframe-default-max-height
+                                  :title (plist-get record :title)
+                                  :focusable t)
+                            (etaf-posframe--app-show-options record)
+                            (list :key id)))
+                  ((error quit)
+                   (when created-new
+                     (etaf-posframe--app-stop id session))
+                   (signal (car err) (cdr err))))))
           (when keep
             (puthash id session etaf-posframe--app-sessions))
           (setf (etaf-posframe--panel-close-callback panel)

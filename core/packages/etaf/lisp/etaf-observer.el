@@ -65,16 +65,29 @@
               (numberp (plist-get report :duration-ms))
               (>= (plist-get report :duration-ms) 0)))))
 
-(defun etaf--observer-copy-value (value)
-  "Return a defensive observation copy of VALUE."
+(defun etaf--observer-copy-value (value &optional seen)
+  "Return a defensive observation copy of VALUE, preserving cyclic safety."
   (cond
    ((stringp value) (copy-sequence value))
    ((consp value)
-    (cons (etaf--observer-copy-value (car value))
-          (etaf--observer-copy-value (cdr value))))
+    (let* ((table (or seen (make-hash-table :test #'eq)))
+           (existing (gethash value table)))
+      (or existing
+          (let ((cell (cons nil nil)))
+            (puthash value cell table)
+            (setcar cell (etaf--observer-copy-value (car value) table))
+            (setcdr cell (etaf--observer-copy-value (cdr value) table))
+            cell))))
    ((vectorp value)
-    (apply #'vector
-           (mapcar #'etaf--observer-copy-value (append value nil))))
+    (let* ((table (or seen (make-hash-table :test #'eq)))
+           (existing (gethash value table)))
+      (or existing
+          (let* ((len (length value))
+                 (copy (make-vector len nil)))
+            (puthash value copy table)
+            (dotimes (i len)
+              (aset copy i (etaf--observer-copy-value (aref value i) table)))
+            copy))))
    (t value)))
 
 (defun etaf--observer-report-copy (report)
@@ -85,11 +98,10 @@
   "Contain KIND and CONDITION with the active context diagnostic sink."
   (when-let* ((context etaf--observer-context)
               (diagnostic (etaf--observer-context-diagnostic context)))
-    (let ((inhibit-quit t)
-          (quit-flag nil))
+    (let ((inhibit-quit t))
       (condition-case nil
           (funcall diagnostic
-                   (list :kind kind :condition (copy-tree condition)))
+                   (list :kind kind :condition (etaf--observer-copy-value condition)))
         ((error quit) nil))))
   nil)
 
@@ -154,8 +166,7 @@ reenter ETAF without recursively observing itself."
                provider-report
                (unless (plist-member provider-report :status)
                  (list :status 'success))))
-            (inhibit-quit t)
-            (quit-flag nil))
+            (inhibit-quit t))
         (setf (etaf--observer-context-sequence context) sequence)
         (condition-case condition
             (let ((etaf--observer-context nil))

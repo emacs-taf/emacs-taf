@@ -40,16 +40,16 @@
    ((vectorp value) (vconcat (mapcar #'etaf-store--deep-copy value)))
    (t value)))
 
+(defconst etaf-store--missing (make-symbol "etaf-store--missing")
+  "Sentinel distinguishing an absent store path from a stored nil.")
+
 (defun etaf-store--normalize-path (path)
   "Normalize PATH into a proper list of keyword segments."
   (let ((segments
          (cond
           ((null path) nil)
           ((keywordp path) (list path))
-          ((proper-list-p path)
-           (if (and (= (length path) 1) (listp (car path)))
-               (car path)
-             path))
+          ((proper-list-p path) path)
           (t (signal 'etaf-store-error
                      (list "Store path must be a keyword or list of keywords" path))))))
     (dolist (seg segments)
@@ -58,12 +58,19 @@
                 (list "Store path segment must be a keyword" seg path))))
     segments))
 
-(defun etaf-store--read-in (tree path)
-  "Read value at normalized keyword PATH inside nested plist TREE."
-  (let ((cur tree))
-    (while (and path (etaf-store--plist-p cur))
-      (setq cur (plist-get cur (pop path))))
-    (if path nil cur)))
+(defun etaf-store--read-in (tree path &optional default)
+  "Read value at normalized keyword PATH inside nested plist TREE.
+Return DEFAULT when PATH is absent."
+  (let ((cur tree)
+        (found t))
+    (while (and path found)
+      (if (etaf-store--plist-p cur)
+          (let ((tail (plist-member cur (pop path))))
+            (if tail
+                (setq cur (cadr tail))
+              (setq found nil)))
+        (setq found nil)))
+    (if found cur default)))
 
 (defun etaf-store--write-in (tree path value)
   "Return a new nested plist tree with PATH set to VALUE."
@@ -152,7 +159,8 @@ NAME optionally labels diagnostics."
 PATH may be zero or more keyword arguments (e.g. `:user :name') or a single
 list of keywords (e.g. `(:user :name)').  Empty PATH reads the root plist."
   (etaf-store--require store)
-  (let* ((norm (etaf-store--normalize-path path))
+  (let* ((raw (if (and path (null (cdr path))) (car path) path))
+         (norm (etaf-store--normalize-path raw))
          (cell (etaf-store--cell-for store norm)))
     (etaf-value cell)))
 
@@ -164,7 +172,7 @@ values under `equal' perform no notifications.  Return VALUE."
   (etaf-assert-not-rendering 'store-set)
   (etaf-store--require store)
   (let* ((norm (etaf-store--normalize-path path))
-         (old (etaf-store--read-in (etaf-store-root store) norm)))
+         (old (etaf-store--read-in (etaf-store-root store) norm etaf-store--missing)))
     (unless (equal old value)
       (setf (etaf-store-root store)
             (etaf-store--write-in (etaf-store-root store) norm value))
@@ -225,12 +233,12 @@ When PROJECTOR is non-nil, apply it to the value at PATH.  Results compare with
   (etaf-store--deep-copy (etaf-store-root store)))
 
 ;;;###autoload
-(defun etaf-store-reset (store &optional new-state)
+(cl-defun etaf-store-reset (store &optional (new-state nil supplied-p))
   "Reset STORE to NEW-STATE (or its initial state) inside one reactive batch.
 Notifies only paths whose values actually changed.  Return STORE."
   (etaf-assert-not-rendering 'store-reset)
   (etaf-store--require store)
-  (let ((target (if new-state
+  (let ((target (if supplied-p
                     (progn
                       (unless (etaf-store--plist-p new-state)
                         (signal 'etaf-store-error

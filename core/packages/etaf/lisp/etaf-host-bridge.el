@@ -75,7 +75,8 @@
           (let ((etaf--active-scope
                  (or scope (etaf--ictx-scope ctx)
                      (and owner (etaf--instance-scope owner))
-                     etaf--active-scope)))
+                     etaf--active-scope))
+                (etaf--active-seg (and owner (etaf--instance-seg owner))))
             (etaf--ctx-call ctx (lambda () (apply function arguments))
                             (if etaf--render-phase-p 'render 'lifecycle))))))))
 
@@ -100,7 +101,8 @@ Without a Runtime, FUNCTION runs once untracked.  An effect that read no
 reactive source can never re-run, so it is released immediately.  Unless
 QUIET, each later run records an update of CTX's Component instance."
   (if (null (etaf--ictx-runtime ctx))
-      (progn (etaf-untracked (etaf--ctx-call ctx function)) nil)
+      (let ((etaf--active-seg (if (etaf--seg-p owner) owner etaf--active-seg)))
+        (prog1 nil (etaf-untracked (etaf--ctx-call ctx function))))
     (let* ((first t)
            (effect
             (etaf-reactive-effect-create
@@ -108,7 +110,8 @@ QUIET, each later run records an update of CTX's Component instance."
                (if first
                    (setq first nil)
                  (unless quiet (etaf--note-update ctx)))
-               (etaf--ctx-call ctx function))
+               (let ((etaf--active-seg (if (etaf--seg-p owner) owner etaf--active-seg)))
+                 (etaf--ctx-call ctx function)))
              :phase 1 :owner owner :scope nil :data etaf--txn)))
       (when etaf--txn (push effect (etaf--txn-created etaf--txn)))
       (condition-case err
@@ -125,7 +128,8 @@ QUIET, each later run records an update of CTX's Component instance."
   "Stop EFFECT when non-nil; a rollback revives a committed effect."
   (when (and effect (etaf-effect-active effect))
     (when (and etaf--txn (not (etaf--txn-fresh-p effect)))
-      (push effect (etaf--txn-stopped etaf--txn)))
+      (push (cons effect (copy-sequence (etaf-effect-deps effect)))
+            (etaf--txn-stopped etaf--txn)))
     (etaf-reactive-effect-stop effect t)))
 
 ;;;; Host properties

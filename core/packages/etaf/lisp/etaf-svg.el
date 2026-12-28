@@ -54,14 +54,21 @@
 Kinds are `string', `number-or-string', `positive', `nonnegative' and
 `unit' (a number between 0 and 1).")
 
+(defun etaf-svg--finite-number-p (value)
+  "Return non-nil when VALUE is a finite number (not NaN or Inf)."
+  (and (numberp value)
+       (or (integerp value)
+           (and (not (isnan value))
+                (< (abs value) 1.0e+INF)))))
+
 (defun etaf-svg--number (value what)
   "Return VALUE formatted compactly for SVG markup.
-WHAT names VALUE in the error when it is not a number.  Integers stay
+WHAT names VALUE in the error when it is not a finite number.  Integers stay
 integers and fractions keep at most four decimals, so equal scenes produce
 equal markup."
-  (unless (numberp value)
+  (unless (etaf-svg--finite-number-p value)
     (signal 'etaf-svg-error
-            (list (format "%s must be a number, got %S" what value))))
+            (list (format "%s must be a finite number, got %S" what value))))
   (if (= value (truncate value))
       (number-to-string (truncate value))
     (let ((text (replace-regexp-in-string
@@ -69,8 +76,8 @@ equal markup."
       (if (string-match-p "\\`-?0\\'" text) "0" text))))
 
 (defun etaf-svg--positive (value what)
-  "Return positive number VALUE, or signal `etaf-svg-error' naming WHAT."
-  (unless (and (numberp value) (> value 0))
+  "Return positive finite number VALUE, or signal `etaf-svg-error' naming WHAT."
+  (unless (and (etaf-svg--finite-number-p value) (> value 0))
     (signal 'etaf-svg-error
             (list (format "%s must be a positive number, got %S" what value))))
   value)
@@ -97,7 +104,7 @@ silently wrong scene."
                       (list (format "%s attribute %S must be a string or number, got %S"
                                     element key value))))))
       (_
-       (let ((valid (and (numberp value)
+       (let ((valid (and (etaf-svg--finite-number-p value)
                          (pcase kind
                            ('positive (> value 0))
                            ('nonnegative (>= value 0))

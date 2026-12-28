@@ -283,6 +283,9 @@ editing meanwhile is left first, keeping its text."
                                                        :change-handler)))
                                   (funcall callback text)))
                    :on-leave (lambda () (etaf-text-input-end 'blur))
+                   :on-end (lambda ()
+                             (when (eq etaf-field--active-text-input field)
+                               (etaf-text-input-end 'blur)))
                    :local-variables
                    (append '((electric-indent-inhibit . t))
                            (and functions
@@ -318,7 +321,9 @@ the session."
     (let* ((runtime (etaf-field--text-input-runtime field))
            (buffer (etaf-runtime-buffer runtime))
            (props (etaf-field--text-input-props field))
-           (text (etaf-input-text session)))
+           (text (or (etaf-input-text session)
+                     (plist-get props :value)
+                     "")))
       ;; Ownership clears first: nothing below may leave the field active even
       ;; when a callback or the renderer fails.
       (setf (etaf-field--text-input-session field) nil

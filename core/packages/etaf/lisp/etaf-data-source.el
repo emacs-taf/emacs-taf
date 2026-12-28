@@ -140,6 +140,24 @@
           ((and (zerop start) (= end length)) items)
           (t (cl-subseq items start end)))))
 
+(defun etaf-data--record-has-key-p (record key)
+  "Return non-nil when RECORD is a hash table, plist or alist containing KEY."
+  (cond
+   ((hash-table-p record)
+    (not (eq (gethash key record 'etaf-data--missing) 'etaf-data--missing)))
+   ((and (proper-list-p record) (zerop (% (length record) 2))
+         (keywordp (car record)))
+    (let ((tail record)
+          (found nil))
+      (while (and (consp tail) (not found))
+        (if (equal (car tail) key)
+            (setq found t)
+          (setq tail (cddr tail))))
+      found))
+   ((and (consp record) (cl-every #'consp record))
+    (not (null (assoc key record))))
+   (t nil)))
+
 (defun etaf-data--memory-record-id (record id-key)
   "Return RECORD identity using ID-KEY."
   (if id-key (etaf-data--record-value record id-key) record))
@@ -189,8 +207,10 @@
                         (etaf-data--memory-replace (etaf-value records)
                                                    id-key payload)))
                  ('delete
-                  (let ((target-id (if id-key payload
-                                     (etaf-data--memory-record-id payload id-key))))
+                  (let ((target-id
+                         (if (and id-key (etaf-data--record-has-key-p payload id-key))
+                             (etaf-data--memory-record-id payload id-key)
+                           payload)))
                     (setf (etaf-value records)
                           (cl-remove-if
                            (lambda (record)

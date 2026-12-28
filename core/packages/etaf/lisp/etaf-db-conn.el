@@ -31,6 +31,9 @@
 (defconst etaf-db--default-busy-timeout 5000
   "Default SQLite busy timeout in milliseconds.")
 
+(defconst etaf-db--missing-key (make-symbol "etaf-db--missing")
+  "Unique sentinel distinguishing absent keys from nil values.")
+
 ;;;; Shared descriptor structs
 
 (cl-defstruct (etaf-db--database
@@ -43,7 +46,7 @@
 
 (cl-defstruct (etaf-db--handle
                (:constructor etaf-db--handle-create))
-  key file schema memory-p)
+  key file schema memory-p (opened nil))
 
 ;;;; Identifier validation
 
@@ -171,6 +174,14 @@
             (sqlite-error nil)))))
     (and was-open t)))
 
+(defun etaf-db--invalidate-entry (entry)
+  "Close SQLite handle in pool ENTRY and remove it from `etaf-db--pool'."
+  (when entry
+    (let ((key (etaf-db--pool-entry-key entry)))
+      (etaf-db--close-entry entry)
+      (when key
+        (remhash key etaf-db--pool)))))
+
 (defun etaf-db--resolve-key (db-or-path)
   "Resolve pool key for DB-OR-PATH (handle, v1 database, or file path)."
   (cond
@@ -178,6 +189,8 @@
     (etaf-db--handle-key db-or-path))
    ((etaf-db--database-p db-or-path)
     (etaf-db--database-file db-or-path))
+   ((eq db-or-path :memory:)
+    nil)
    ((and (stringp db-or-path) (not (string-empty-p db-or-path)))
     (if (string= db-or-path ":memory:")
         nil
@@ -214,6 +227,11 @@
                (etaf-db--entry-stale-p entry))
       (etaf-db--close-entry entry))
     (unless (and entry (etaf-db--pool-entry-open entry))
+      (when (and (etaf-db--handle-p db)
+                 (etaf-db--handle-memory-p db)
+                 (etaf-db--handle-opened db))
+        (signal 'etaf-db-error
+                (list "Cannot use closed :memory: SQLite database handle")))
       (let* ((raw (etaf-db--open-raw file))
              (inode (etaf-db--file-inode file)))
         (unless etaf-db--kill-hook-installed
@@ -231,7 +249,9 @@
                        :open t
                        :inode inode))
           (when key
-            (puthash key entry etaf-db--pool)))))
+            (puthash key entry etaf-db--pool)))
+        (when (etaf-db--handle-p db)
+          (setf (etaf-db--handle-opened db) t))))
     (when (and (stringp file) (null (etaf-db--pool-entry-inode entry)))
       (setf (etaf-db--pool-entry-inode entry) (etaf-db--file-inode file)))
     entry))

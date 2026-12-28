@@ -119,9 +119,10 @@ cache then pauses background refreshes until some load succeeds again."
         (setf (etaf-list-cache--blocked cache) t)
         (setf (etaf-list-cache--retry-at cache) nil))
     (let* ((failures (etaf-list-cache--failures cache))
+           (exp (min (max 0 (1- failures)) 30))
            (delay (min (etaf-list-cache--max-backoff cache)
                        (* (etaf-list-cache--interval cache)
-                          (expt 2 (1- failures))))))
+                          (expt 2 exp)))))
       (setf (etaf-list-cache--retry-at cache) (+ (float-time) delay))))
   cache)
 

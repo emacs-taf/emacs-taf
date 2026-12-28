@@ -74,6 +74,44 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
    ((functionp value) (funcall value))
    (t value)))
 
+(defun etaf-portal--extract-component-view (call)
+  "Evaluate stateless Component CALL for `header-line' text extraction."
+  (let ((spec (etaf--component-call-spec call)))
+    (when (null (etaf--component-spec-setup spec))
+      (condition-case err
+          (let* ((raw (etaf--resolve-property-plist
+                       (etaf--component-business-props call)))
+                 (resolved (car (etaf--component-resolve-input spec raw nil)))
+                 (names (etaf--component-spec-props spec))
+                 (cells (make-vector (1+ (length names)) nil)))
+            (aset cells 0 names)
+            (cl-loop for key in (etaf--component-spec-prop-keys spec)
+                     for idx from 1
+                     do (aset cells idx
+                              (etaf--ref-create :value (plist-get resolved key)
+                                                :readonly t)))
+            (funcall (etaf--component-spec-render spec)
+                     cells (etaf--component-call-slots call)))
+        (error (etaf--warn-error 'portal-text err))))))
+
+(defun etaf-portal--extract-expr-value (expr)
+  "Evaluate structural or interpolation EXPR for `header-line' text extraction."
+  (condition-case err
+      (pcase (etaf--expr-kind expr)
+        ('branch
+         (when-let* ((snap (etaf--expr-range-snapshot expr))
+                     (item-fn (etaf--expr-range-item expr)))
+           (funcall item-fn (funcall snap))))
+        ('keyed-list
+         (when-let* ((snap (etaf--expr-range-snapshot expr))
+                     (item-fn (etaf--expr-range-item expr)))
+           (mapcar (lambda (it) (funcall item-fn (etaf--ref-create :value it)))
+                   (funcall snap))))
+        (_
+         (when-let* ((fn (etaf--expr-thunk expr)))
+           (funcall fn))))
+    (error (etaf--warn-error 'portal-text err))))
+
 (defun etaf-portal--extract-text (nodes)
   "Extract plain inline text from View NODES for `header-line' projection."
   (let (parts)
@@ -83,15 +121,14 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
             ((null node) nil)
             ((stringp node) (push node parts))
             ((etaf--expr-p node)
-             (when-let* ((fn (etaf--expr-thunk node)))
-               (walk (condition-case err
-                         (funcall fn)
-                       (error (etaf--warn-error 'portal-text err))))))
+             (walk (etaf-portal--extract-expr-value node)))
+            ((etaf--component-call-p node)
+             (walk (etaf-portal--extract-component-view node)))
             ((etaf--slot-projection-p node)
              (let ((content (etaf--slot-projection-content node)))
                (walk (if (etaf--slot-content-p content)
                          (etaf--slot-content-children content)
-                       content))))
+                       (or content (etaf--slot-projection-fallback node))))))
             ((etaf--slot-content-p node)
              (walk (etaf--slot-content-children node)))
             ((etaf--view-node-p node)
@@ -233,12 +270,13 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
               rt overlay-key 50 (plist-get spec :header-value))
              (plist-put pstate :header-active t)))
           (_
-           (let* ((host-fn (and (not (eq tgt 'in-buffer))
-                                (not noninteractive)
-                                (display-graphic-p)
-                                (etaf-portal-host tgt)))
-                  (win (and host-fn (buffer-live-p owner-buffer)
-                            (get-buffer-window owner-buffer t))))
+           (let* ((win (and (not (eq tgt 'in-buffer))
+                            (not noninteractive)
+                            (buffer-live-p owner-buffer)
+                            (get-buffer-window owner-buffer t)))
+                  (host-fn (and (window-live-p win)
+                                (display-graphic-p (window-frame win))
+                                (etaf-portal-host tgt))))
              (if (and host-fn (window-live-p win))
                  (let ((children-ref (plist-get pstate :children-ref))
                        (theme-ref (plist-get pstate :theme-ref))
@@ -296,8 +334,8 @@ nil to fall back to `in-buffer'.  Return HOST-FUNCTION."
                      "nil or a function"))
   :bindings
   ((overlay-key (or (and (symbolp name) name)
-                    (intern (format "etaf-portal-%d"
-                                    (cl-incf etaf-portal--key-counter)))))
+                    (make-symbol (format "etaf-portal-%d"
+                                         (cl-incf etaf-portal--key-counter)))))
    (owner-buffer (if-let* ((rt (etaf-current-runtime)))
                      (etaf-runtime-buffer rt)
                    (current-buffer)))

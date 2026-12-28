@@ -135,34 +135,36 @@ values reject candidate publication."
        (puthash validated validated etaf--theme-value-cache)
        validated))))
 
+(defun etaf--theme-validate-cached (value)
+  "Validate Theme VALUE and return its cached defensive copy."
+  (if (null value)
+      nil
+    (or (gethash value etaf--theme-value-cache)
+        (let ((copy (etaf--validate-theme-defaults value)))
+          (puthash value copy etaf--theme-value-cache)
+          copy))))
+
 ;;;###autoload
 (defun etaf-theme-defaults (&optional default)
   "Return inherited Theme property defaults, or DEFAULT when absent."
-  (let* ((theme (etaf-inject 'theme default))
-         (value (if (or (etaf-ref-p theme) (etaf-computed-p theme))
-                    (etaf-value theme)
-                  theme))
-         (context (and etaf--current-frame
-                       (etaf--frame-context etaf--current-frame)))
-         (cached (gethash context etaf--theme-defaults-cache)))
-    (if (and cached
-             (eq (plist-get cached :source) theme)
-             (eq (plist-get cached :value) value)
-             (equal (plist-get cached :default) default))
-        (plist-get cached :validated)
-      (let ((validated
-             (if (and (proper-list-p value)
-                      (zerop (% (length value) 2)))
-                 (or (gethash value etaf--theme-value-cache)
-                     (let ((copy (etaf--validate-theme-defaults value)))
-                       (puthash value copy etaf--theme-value-cache)
-                       copy))
-               default)))
-        (puthash context
-                 (list :source theme :value value :default default
-                       :validated validated)
-                 etaf--theme-defaults-cache)
-        validated))))
+  (let ((theme (etaf-inject 'theme etaf--context-missing)))
+    (if (eq theme etaf--context-missing)
+        default
+      (let* ((value (if (or (etaf-ref-p theme) (etaf-computed-p theme))
+                        (etaf-value theme)
+                      theme))
+             (context (and etaf--current-frame
+                           (etaf--frame-context etaf--current-frame)))
+             (cached (gethash context etaf--theme-defaults-cache)))
+        (if (and cached
+                 (eq (plist-get cached :source) theme)
+                 (eq (plist-get cached :value) value))
+            (plist-get cached :validated)
+          (let ((validated (etaf--theme-validate-cached value)))
+            (puthash context
+                     (list :source theme :value value :validated validated)
+                     etaf--theme-defaults-cache)
+            validated))))))
 
 (defun etaf--theme-source (&optional default)
   "Return the inherited Theme source, using DEFAULT when none is provided.
@@ -172,14 +174,14 @@ This does not read the source's reactive value."
 (defun etaf--theme-source-value (source &optional default tracked-p)
   "Return SOURCE Theme value or DEFAULT.
 When TRACKED-P is nil, do not attach the read to the current render effect."
-  (let ((value
-         (if (or (etaf-ref-p source) (etaf-computed-p source))
-             (let ((etaf--tracking-enabled-p tracked-p))
-               (etaf-value source))
-           source)))
-    (if (and (proper-list-p value) (zerop (% (length value) 2)))
-        value
-      default)))
+  (if (null source)
+      default
+    (let ((value
+           (if (or (etaf-ref-p source) (etaf-computed-p source))
+               (let ((etaf--tracking-enabled-p tracked-p))
+                 (etaf-value source))
+             source)))
+      (etaf--theme-validate-cached value))))
 
 ;;;###autoload
 (defun etaf-theme-value (key &optional default)
@@ -220,20 +222,25 @@ directly in a quoted `((SELECTOR PROPERTY VALUE ...) ...)' form."
        (keywordp (nth 1 value))
        (or (< (length value) 4) (functionp (nth 3 value)))))
 
-(defun etaf--theme-token-resolve-from-theme (value theme)
+(defun etaf--theme-token-resolve-from-theme (value theme &optional visited)
   "Resolve token VALUE from already resolved THEME data."
   (if (not (etaf-theme-token-p value))
       value
     (let* ((key (nth 1 value))
            (default (nth 2 value))
-           (transform (nth 3 value))
-           (resolved
-            (if (plist-member theme key) (plist-get theme key) default))
-           (resolved
-            (if (etaf-theme-token-p resolved)
-                (etaf--theme-token-resolve-from-theme resolved theme)
-              resolved)))
-      (if transform (funcall transform resolved) resolved))))
+           (transform (nth 3 value)))
+      (when (memq key visited)
+        (signal 'etaf-context-error
+                (list (format "Cyclic Theme token reference: %S" key))))
+      (let* ((next-visited (cons key visited))
+             (resolved
+              (if (plist-member theme key) (plist-get theme key) default))
+             (resolved
+              (if (etaf-theme-token-p resolved)
+                  (etaf--theme-token-resolve-from-theme
+                   resolved theme next-visited)
+                resolved)))
+        (if transform (funcall transform resolved) resolved)))))
 
 ;;;###autoload
 (defun etaf-theme-token-resolve (value)
@@ -242,7 +249,6 @@ directly in a quoted `((SELECTOR PROPERTY VALUE ...) ...)' form."
       (etaf--theme-token-resolve-from-theme value (etaf-theme-defaults))
     value))
 
-;;;###autoload
 ;;;###autoload
 (defun etaf-appearance-mode (&optional override)
   "Return a computed appearance mode that follows the host.

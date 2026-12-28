@@ -81,7 +81,12 @@ boundary."
                ((etaf--seg-p owner) owner)
                ((etaf--instance-p owner) (etaf--instance-seg owner))
                ((etaf-effect-home effect)
-                (gethash (etaf-effect-home effect) etaf--scope-segments)))))
+                (let ((scope (etaf-effect-home effect))
+                      found)
+                  (while (and scope (null found))
+                    (setq found (gethash scope etaf--scope-segments)
+                          scope (etaf-effect-scope-parent scope)))
+                  found)))))
     (when seg
       (etaf--boundary-for-seg seg nil))))
 
@@ -152,8 +157,15 @@ subtrees, invokes `:on-error', and mounts the fallback immediately."
       (etaf--dispose kid (etaf--seg-live seg)))
     (setf (etaf--seg-kids seg) nil
           (etaf--boundary-tripping-seg boundary) nil)
-    (let ((info (etaf--boundary-info boundary err 'render)))
-      (etaf--ref-install (etaf--boundary-error-ref boundary) info)
+    (let* ((err-ref (etaf--boundary-error-ref boundary))
+           (old-err (etaf-ref-value err-ref))
+           (old-tripping (etaf--boundary-tripping-seg boundary))
+           (info (etaf--boundary-info boundary err 'render)))
+      (etaf--journal
+       (lambda ()
+         (etaf--ref-install err-ref old-err)
+         (setf (etaf--boundary-tripping-seg boundary) old-tripping)))
+      (etaf--ref-install err-ref info)
       (etaf--boundary-notify boundary info)
       (let* ((inst (etaf--seg-data seg))
              (view (etaf--ctx-call

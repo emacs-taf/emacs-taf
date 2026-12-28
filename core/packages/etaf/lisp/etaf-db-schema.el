@@ -451,7 +451,7 @@ run inside a transaction when upgrading existing databases."
          conn (format "INSERT INTO %s(%s) VALUES('rebuild')" fts-id fts-id))))))
 
 (defun etaf-db--reconcile-table-columns (conn tbl)
-  "Add missing nullable columns of TBL on CONN or signal schema error."
+  "Add missing compatible columns of TBL on CONN or signal schema error."
   (let* ((tbl-id (etaf-db--identifier (etaf-db--table-spec-sql-name tbl) "table"))
          (existing (make-hash-table :test #'equal)))
     (dolist (row (sqlite-select conn (format "PRAGMA table_info(%s)" tbl-id)))
@@ -464,19 +464,17 @@ run inside a transaction when upgrading existing databases."
             (signal 'etaf-db-schema-error
                     (list (format "Existing table %s lacks primary column %s"
                                   tbl-id sql))))
+           ((etaf-db--column-unique col)
+            (signal 'etaf-db-schema-error
+                    (list (format "Existing table %s lacks UNIQUE column %s"
+                                  tbl-id sql))))
            ((or (etaf-db--column-nullable col)
-                (etaf-db--column-default-set col))
+                (and (etaf-db--column-default-set col)
+                     (not (null (etaf-db--column-default-val col)))))
             (sqlite-execute
              conn
-             (format "ALTER TABLE %s ADD COLUMN %s %s%s"
-                     tbl-id
-                     (etaf-db--identifier sql "column")
-                     (etaf-db--sql-type (etaf-db--column-type col))
-                     (if (etaf-db--column-default-set col)
-                         (concat " DEFAULT "
-                                 (etaf-db--format-default
-                                  (etaf-db--column-default-val col)))
-                       ""))))
+             (format "ALTER TABLE %s ADD COLUMN %s"
+                     tbl-id (etaf-db--table-column-ddl col nil))))
            (t
             (signal 'etaf-db-schema-error
                     (list (format "Existing table %s lacks non-nullable column %s"
@@ -494,50 +492,119 @@ run inside a transaction when upgrading existing databases."
 (defun etaf-db--run-in-schema-tx (entry fn)
   "Execute FN inside a transaction on pool ENTRY for schema initialization."
   (let ((conn (etaf-db--pool-entry-sqlite entry))
-        (committed nil))
+        (finished nil))
     (condition-case err
-        (progn
-          (sqlite-execute conn "BEGIN IMMEDIATE")
-          (cl-incf (etaf-db--pool-entry-tx-depth entry))
-          (unwind-protect
-              (prog1 (funcall fn conn)
+        (sqlite-execute conn "BEGIN IMMEDIATE")
+      (sqlite-error (signal 'etaf-db-error (cdr err))))
+    (cl-incf (etaf-db--pool-entry-tx-depth entry))
+    (unwind-protect
+        (let ((value
+               (condition-case body-err
+                   (funcall fn conn)
+                 ((error quit)
+                  (let ((rb-err
+                         (condition-case rb-cond
+                             (progn (sqlite-execute conn "ROLLBACK") nil)
+                           ((error quit) rb-cond))))
+                    (setq finished t)
+                    (if rb-err
+                        (progn
+                          (etaf-db--invalidate-entry entry)
+                          (signal 'etaf-db-commit-unknown
+                                  (list :failure-phase 'rollback
+                                        :error body-err
+                                        :rollback-error rb-err)))
+                      (if (eq (car body-err) 'sqlite-error)
+                          (signal 'etaf-db-error (cdr body-err))
+                        (signal (car body-err) (cdr body-err)))))))))
+          (condition-case commit-err
+              (progn
                 (sqlite-execute conn "COMMIT")
-                (setq committed t))
-            (setf (etaf-db--pool-entry-tx-depth entry)
-                  (max 0 (1- (etaf-db--pool-entry-tx-depth entry))))
-            (unless committed
-              (condition-case _rb-err
-                  (sqlite-execute conn "ROLLBACK")
-                (sqlite-error nil)))))
-      (sqlite-error (signal 'etaf-db-error (cdr err))))))
+                (setq finished t)
+                value)
+            ((error quit)
+             (setq finished t)
+             (etaf-db--invalidate-entry entry)
+             (signal 'etaf-db-commit-unknown
+                     (list :failure-phase 'commit :error commit-err)))))
+      (setf (etaf-db--pool-entry-tx-depth entry)
+            (max 0 (1- (etaf-db--pool-entry-tx-depth entry))))
+      (unless finished
+        (let ((rb-err
+               (condition-case rb-cond
+                   (progn (sqlite-execute conn "ROLLBACK") nil)
+                 ((error quit) rb-cond))))
+          (when rb-err
+            (etaf-db--invalidate-entry entry)))))))
+
+(defun etaf-db--schema-current-p (conn schema)
+  "Return non-nil when CONN already matches SCHEMA without needing writes."
+  (let ((cur-ver (or (caar (sqlite-select conn "PRAGMA user_version")) 0))
+        (target (etaf-db--schema-version schema)))
+    (when (> cur-ver target)
+      (signal 'etaf-db-schema-error
+              (list (format "Database user_version %d exceeds schema version %d"
+                            cur-ver target))))
+    (and (= cur-ver target)
+         (cl-every
+          (lambda (tbl)
+            (let* ((sql-name (etaf-db--table-spec-sql-name tbl))
+                   (tbl-id (etaf-db--identifier sql-name "table"))
+                   (fts (etaf-db--table-spec-fts tbl)))
+              (and (etaf-db--table-exists-p conn sql-name)
+                   (let ((existing (make-hash-table :test #'equal)))
+                     (dolist (row (sqlite-select
+                                   conn (format "PRAGMA table_info(%s)" tbl-id)))
+                       (puthash (downcase (nth 1 row)) t existing))
+                     (cl-every
+                      (lambda (col)
+                        (gethash (downcase (etaf-db--column-sql-name col))
+                                 existing))
+                      (etaf-db--table-spec-columns tbl)))
+                   (cl-every
+                    (lambda (idx)
+                      (and (sqlite-select
+                            conn
+                            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?"
+                            (list (etaf-db--index-spec-name idx)))
+                           t))
+                    (etaf-db--table-spec-indexes tbl))
+                   (or (null fts)
+                       (etaf-db--table-exists-p conn (etaf-db--fts-spec-name fts))))))
+          (etaf-db--schema-tables schema)))))
 
 (defun etaf-db--apply-schema (db schema)
   "Create tables, run ordered migrations, indexes, and FTS5 for SCHEMA on DB."
   (let* ((entry (etaf-db--ensure-entry db))
-         (target (etaf-db--schema-version schema)))
-    (etaf-db--run-in-schema-tx
-     entry
-     (lambda (conn)
-       (let* ((cur-ver (or (caar (sqlite-select conn "PRAGMA user_version")) 0))
-              (fresh-p (and (zerop cur-ver)
-                            (zerop (etaf-db--user-table-count conn)))))
-         (when (> cur-ver target)
-           (signal 'etaf-db-schema-error
-                   (list (format "Database user_version %d exceeds schema version %d"
-                                 cur-ver target))))
-         (dolist (tbl (etaf-db--schema-tables schema))
-           (sqlite-execute conn (etaf-db--create-table-ddl tbl)))
-         (when (and (not fresh-p) (< cur-ver target))
-           (dolist (mig (etaf-db--schema-migrations schema))
-             (when (and (> (car mig) cur-ver) (<= (car mig) target))
-               (etaf-db--run-migration-action db conn (cdr mig)))))
-         (dolist (tbl (etaf-db--schema-tables schema))
-           (etaf-db--reconcile-table-columns conn tbl)
-           (dolist (idx (etaf-db--table-spec-indexes tbl))
-             (sqlite-execute conn (etaf-db--create-index-ddl tbl idx)))
-           (etaf-db--ensure-fts conn tbl))
-         (when (< cur-ver target)
-           (sqlite-execute conn (format "PRAGMA user_version = %d" target))))))))
+         (conn (etaf-db--pool-entry-sqlite entry))
+         (target (etaf-db--schema-version schema))
+         (current-p (condition-case err
+                        (etaf-db--schema-current-p conn schema)
+                      (sqlite-error (signal 'etaf-db-error (cdr err))))))
+    (unless current-p
+      (etaf-db--run-in-schema-tx
+       entry
+       (lambda (tx-conn)
+         (let* ((cur-ver (or (caar (sqlite-select tx-conn "PRAGMA user_version")) 0))
+                (fresh-p (and (zerop cur-ver)
+                              (zerop (etaf-db--user-table-count tx-conn)))))
+           (when (> cur-ver target)
+             (signal 'etaf-db-schema-error
+                     (list (format "Database user_version %d exceeds schema version %d"
+                                   cur-ver target))))
+           (dolist (tbl (etaf-db--schema-tables schema))
+             (sqlite-execute tx-conn (etaf-db--create-table-ddl tbl)))
+           (when (and (not fresh-p) (< cur-ver target))
+             (dolist (mig (etaf-db--schema-migrations schema))
+               (when (and (> (car mig) cur-ver) (<= (car mig) target))
+                 (etaf-db--run-migration-action db tx-conn (cdr mig)))))
+           (dolist (tbl (etaf-db--schema-tables schema))
+             (etaf-db--reconcile-table-columns tx-conn tbl)
+             (dolist (idx (etaf-db--table-spec-indexes tbl))
+               (sqlite-execute tx-conn (etaf-db--create-index-ddl tbl idx)))
+             (etaf-db--ensure-fts tx-conn tbl))
+           (when (< cur-ver target)
+             (sqlite-execute tx-conn (format "PRAGMA user_version = %d" target)))))))))
 
 ;;;; Public schema open and inspection APIs
 

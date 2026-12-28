@@ -32,39 +32,98 @@
 
 (defun etaf-db--run-outer-tx (entry conn fn)
   "Execute FN inside an outermost IMMEDIATE transaction on ENTRY/CONN."
-  (let ((committed nil))
-    (sqlite-execute conn "BEGIN IMMEDIATE")
-    (cl-incf (etaf-db--pool-entry-tx-depth entry))
+  (condition-case err
+      (sqlite-execute conn "BEGIN IMMEDIATE")
+    (sqlite-error (signal 'etaf-db-error (cdr err))))
+  (cl-incf (etaf-db--pool-entry-tx-depth entry))
+  (let ((finished nil))
     (unwind-protect
-        (prog1 (funcall fn)
-          (sqlite-execute conn "COMMIT")
-          (setq committed t))
+        (let ((value
+               (condition-case body-err
+                   (funcall fn)
+                 ((error quit)
+                  (let ((rb-err
+                         (condition-case rb-cond
+                             (progn (sqlite-execute conn "ROLLBACK") nil)
+                           ((error quit) rb-cond))))
+                    (setq finished t)
+                    (if rb-err
+                        (progn
+                          (etaf-db--invalidate-entry entry)
+                          (signal 'etaf-db-commit-unknown
+                                  (list :failure-phase 'rollback
+                                        :error body-err
+                                        :rollback-error rb-err)))
+                      (if (eq (car body-err) 'sqlite-error)
+                          (signal 'etaf-db-error (cdr body-err))
+                        (signal (car body-err) (cdr body-err)))))))))
+          (condition-case commit-err
+              (progn
+                (sqlite-execute conn "COMMIT")
+                (setq finished t)
+                value)
+            ((error quit)
+             (setq finished t)
+             (etaf-db--invalidate-entry entry)
+             (signal 'etaf-db-commit-unknown
+                     (list :failure-phase 'commit :error commit-err)))))
       (setf (etaf-db--pool-entry-tx-depth entry)
             (max 0 (1- (etaf-db--pool-entry-tx-depth entry))))
-      (unless committed
-        (condition-case _rb-err
-            (sqlite-execute conn "ROLLBACK")
-          (sqlite-error nil))))))
+      (unless finished
+        (let ((rb-err
+               (condition-case rb-cond
+                   (progn (sqlite-execute conn "ROLLBACK") nil)
+                 ((error quit) rb-cond))))
+          (when rb-err
+            (etaf-db--invalidate-entry entry)))))))
 
 (defun etaf-db--run-savepoint (entry conn fn)
   "Execute FN inside a nested SQLite SAVEPOINT on ENTRY/CONN."
   (let ((sp (format "etaf_db_sp_%d"
                     (cl-incf (etaf-db--pool-entry-savepoint-seq entry))))
-        (released nil))
-    (sqlite-execute conn (format "SAVEPOINT %s" sp))
+        (finished nil))
+    (condition-case err
+        (sqlite-execute conn (format "SAVEPOINT %s" sp))
+      (sqlite-error (signal 'etaf-db-error (cdr err))))
     (cl-incf (etaf-db--pool-entry-tx-depth entry))
     (unwind-protect
-        (prog1 (funcall fn)
-          (sqlite-execute conn (format "RELEASE SAVEPOINT %s" sp))
-          (setq released t))
+        (let ((value
+               (condition-case body-err
+                   (funcall fn)
+                 ((error quit)
+                  (let ((rb-err
+                         (condition-case rb-cond
+                             (progn
+                               (sqlite-execute
+                                conn (format "ROLLBACK TO SAVEPOINT %s" sp))
+                               (sqlite-execute
+                                conn (format "RELEASE SAVEPOINT %s" sp))
+                               nil)
+                           ((error quit) rb-cond))))
+                    (setq finished t)
+                    (if rb-err
+                        (signal 'etaf-db-error
+                                (list "Savepoint rollback failed" body-err rb-err))
+                      (if (eq (car body-err) 'sqlite-error)
+                          (signal 'etaf-db-error (cdr body-err))
+                        (signal (car body-err) (cdr body-err)))))))))
+          (condition-case rel-err
+              (progn
+                (sqlite-execute conn (format "RELEASE SAVEPOINT %s" sp))
+                (setq finished t)
+                value)
+            (sqlite-error
+             (setq finished t)
+             (signal 'etaf-db-error (cdr rel-err)))))
       (setf (etaf-db--pool-entry-tx-depth entry)
             (max 0 (1- (etaf-db--pool-entry-tx-depth entry))))
-      (unless released
-        (condition-case _rb-err
+      (unless finished
+        (condition-case rb-cond
             (progn
               (sqlite-execute conn (format "ROLLBACK TO SAVEPOINT %s" sp))
               (sqlite-execute conn (format "RELEASE SAVEPOINT %s" sp)))
-          (sqlite-error nil))))))
+          ((error quit)
+           (etaf--warn-error 'db-savepoint-rollback rb-cond)))))))
 
 ;;;###autoload
 (defmacro etaf-db-with-transaction (db &rest body)
@@ -90,14 +149,20 @@ When ALIAS is non-nil, qualify with ALIAS."
   "Return (PRESENT . VALUE) for KEY in plist, alist, or hash RECORD."
   (cond
    ((hash-table-p record)
-    (let ((val (gethash key record 'etaf-db--missing)))
-      (if (eq val 'etaf-db--missing) nil (cons t val))))
-   ((and (proper-list-p record) (keywordp (car record)))
-    (when-let* ((cell (plist-member record key)))
-      (cons t (cadr cell))))
-   ((listp record)
+    (let ((val (gethash key record etaf-db--missing-key)))
+      (if (eq val etaf-db--missing-key) nil (cons t val))))
+   ((null record) nil)
+   ((and (proper-list-p record) (cl-every #'consp record))
     (when-let* ((pair (assoc key record)))
       (cons t (cdr pair))))
+   ((and (proper-list-p record) (cl-evenp (length record))
+         (not (consp (car record))))
+    (let ((tail record) (found nil))
+      (while (and (consp tail) (not found))
+        (if (equal (car tail) key)
+            (setq found (cons t (cadr tail)))
+          (setq tail (cddr tail))))
+      found))
    (t nil)))
 
 (defun etaf-db--col-from-record (record col)
@@ -295,8 +360,8 @@ When ALIAS is non-nil, qualify with ALIAS."
   (let (out)
     (cl-loop for k in keys
              for v in row
-             do (setq out (nconc out (list k v))))
-    out))
+             do (push k out) (push v out))
+    (nreverse out)))
 
 (defun etaf-db--select-columns (table-spec columns &optional alias)
   "Return (SQL-LIST . SEMANTIC-KEYS) for SELECT projection."

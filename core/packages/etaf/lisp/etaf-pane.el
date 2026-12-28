@@ -294,9 +294,18 @@ Sets RUNTIME's active pane to the innermost enclosing pane in scope."
      (unless names (user-error "No panes declared in current scope"))
      (list (intern (completing-read "Pane: " names nil t)) rt)))
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (let* ((all (etaf--panes-collect runtime))
-         (pane (cl-find pane-id all :key (lambda (p) (plist-get p :id)))))
-    (unless (and pane (etaf--pane-visible-p runtime pane))
+  (let* ((panes (etaf--panes-collect runtime))
+         (pane (cl-find pane-id panes :key (lambda (p) (plist-get p :id))))
+         (chain (etaf-keys-chain runtime))
+         (top (car (last chain)))
+         (modal (and top
+                     (eq (plist-get (etaf--pane-props runtime top) :focus-scope)
+                         'modal)
+                     top)))
+    (unless (and pane
+                 (etaf--pane-visible-p runtime pane)
+                 (or (null modal)
+                     (etaf--pane-contains-p runtime modal (plist-get pane :ref))))
       (signal 'etaf-event-error (list (format "Unknown or hidden pane %S" pane-id))))
     (etaf--pane-focus-record runtime pane)))
 

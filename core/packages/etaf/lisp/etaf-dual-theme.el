@@ -47,6 +47,12 @@
 (defvar etaf-dual-theme--custom-counter 0
   "Monotonic integer backing `etaf-dual-theme--custom-epoch'.")
 
+(defconst etaf-dual-theme--cache-limit 256
+  "Maximum entries cached in `etaf-dual-theme--cache'.")
+
+(defconst etaf-dual-theme--mode-cache-limit 128
+  "Maximum entries cached in `etaf-dual-theme--mode-cache'.")
+
 (defvar etaf-dual-theme--cache (make-hash-table :test #'equal)
   "Cache mapping `(FAMILY MODE EPOCH DERIVE-FN)' to resolved palette plists.")
 
@@ -54,7 +60,7 @@
   "Cache mapping `(FAMILY MODE EPOCH)' to `(EXTRA-SEEDS . BASE-PALETTE)'.")
 
 (defvar etaf-dual-theme--native-cache nil
-  "Cached `(HOST-PALETTE . ENRICHED-PALETTE)' pair for `native' family.")
+  "Cached `((HOST-PALETTE . APPEARANCE) . ENRICHED-PALETTE)' for `native'.")
 
 (defvar etaf-dual-theme--app-registry (make-hash-table :test #'eq)
   "Registry mapping application ID symbols to per-app theme metadata plists.")
@@ -124,8 +130,10 @@
     ;; Emacs `add-variable-watcher' runs BEFORE SYMBOL holds NEWVAL; commit
     ;; NEWVAL under `etaf-dual-theme--in-setter' first so synchronous
     ;; reactive effects reading `(symbol-value SYMBOL)' see NEWVAL immediately.
+    ;; Use `set' rather than `set-default' so a dynamic `let' binding is never
+    ;; leaked into the global default value.
     (let ((etaf-dual-theme--in-setter t))
-      (set-default symbol newval))
+      (set symbol newval))
     (cond
      ((eq symbol 'etaf-theme-family)
       (etaf-dual-theme--emit-ref
@@ -511,7 +519,7 @@ Set to `inherit' to follow `etaf-theme-family' and
                           (push k out)
                           (push v out))))
                     (nreverse out))))
-      (unless (assq fam etaf-custom-themes)
+      (unless (assq fam (etaf-theme-families))
         (apply #'etaf-register-theme fam clean)))))
 
 (defun etaf-dual-theme--resolve-helper-mode (mode mode-var theme-var)
@@ -609,30 +617,7 @@ Optional helper-generation keywords:
        (defvar ,var)
        (etaf-register-app-theme ',sym ,@reg-props)
        ,@(when fam-spec
-           `((let ((spec ,fam-spec)
-                   (def-val ,def-form))
-               (when (and (listp spec) spec)
-                 (let* ((explicit-id (or (plist-get spec :id)
-                                         (plist-get spec :family)))
-                        (fam (cond
-                              ((and explicit-id (symbolp explicit-id))
-                               explicit-id)
-                              ((and (symbolp def-val)
-                                    def-val
-                                    (not (memq def-val
-                                               '(inherit auto light dark
-                                                 sepia native))))
-                               def-val)
-                              (t ',sym)))
-                        (clean (let (out (tail spec))
-                                 (while tail
-                                   (let ((k (pop tail)) (v (pop tail)))
-                                     (unless (memq k '(:id :family))
-                                       (push k out)
-                                       (push v out))))
-                                 (nreverse out))))
-                   (unless (memq fam (etaf-theme-families))
-                     (apply #'etaf-register-theme fam clean)))))))
+           `((etaf-dual-theme--register-family-spec ',sym ,def-form ,fam-spec)))
        ,@helpers)))
 
 ;;;###autoload
@@ -835,6 +820,28 @@ Optional helper-generation keywords:
           'dark
         'light)))))
 
+(defun etaf-dual-theme--cache-put (table limit key value)
+  "Store KEY -> VALUE in TABLE, clearing TABLE first when at LIMIT."
+  (when (>= (hash-table-count table) limit) (clrhash table))
+  (puthash key value table))
+
+(defun etaf-dual-theme--native-palette (appearance frame derive-fn)
+  "Resolve and cache the `native' palette for APPEARANCE, FRAME, DERIVE-FN."
+  (let* ((p (if (eq appearance 'sepia)
+                (etaf-host-theme-palette
+                 :mode 'light :bg "#F5EFE0" :fg "#2C2418" :frame frame :aliases t)
+              (etaf-host-theme-palette
+               :mode (if (memq appearance '(auto light dark)) appearance 'auto)
+               :frame frame :aliases t)))
+         (ck (car-safe etaf-dual-theme--native-cache))
+         (enriched
+          (if (and (consp ck) (eq p (car ck)) (eq appearance (cdr ck)))
+              (cdr etaf-dual-theme--native-cache)
+            (let ((e (etaf-dual-theme--enrich p 'native appearance)))
+              (setq etaf-dual-theme--native-cache (cons (cons p appearance) e))
+              e))))
+    (if derive-fn (append (funcall derive-fn enriched) enriched) enriched)))
+
 ;;;###autoload
 (defun etaf-dual-theme-palette (&rest options)
   "Return the resolved dual-theme semantic palette plist.
@@ -878,49 +885,30 @@ registered `:derive'), `:family' (symbol or `inherit'), `:appearance'
                  (_ (etaf-dual-theme--auto-mode frame)))))
     (let ((resolved
            (if (eq family 'native)
-               (let* ((p (etaf-host-theme-palette
-                          :mode (if (eq appearance 'auto) mode appearance)
-                          :frame frame :aliases t))
-                      (enriched
-                       (if (eq p (car-safe etaf-dual-theme--native-cache))
-                           (cdr etaf-dual-theme--native-cache)
-                         (let ((e (etaf-dual-theme--enrich p 'native appearance)))
-                           (setq etaf-dual-theme--native-cache (cons p e))
-                           e))))
-                 (if derive-fn
-                     (append (funcall derive-fn enriched) enriched)
-                   enriched))
+               (etaf-dual-theme--native-palette appearance frame derive-fn)
              (let* ((eff-fam (if (etaf-dual-theme--known-family-p family)
-                                 family
-                               'paper))
+                                 family 'paper))
                     (full-key (list eff-fam mode
-                                    etaf-dual-theme--custom-counter
-                                    derive-fn)))
+                                    etaf-dual-theme--custom-counter derive-fn)))
                (or (gethash full-key etaf-dual-theme--cache)
-                   (let* ((mkey (list eff-fam mode
-                                      etaf-dual-theme--custom-counter))
+                   (let* ((mkey (list eff-fam mode etaf-dual-theme--custom-counter))
                           (pair-cell
                            (or (gethash mkey etaf-dual-theme--mode-cache)
                                (let* ((spec (etaf-dual-theme--family-spec eff-fam))
-                                      (seeds (plist-get spec
-                                                        (if (eq mode 'dark)
-                                                            :dark
-                                                          :light))))
-                                 (puthash mkey
-                                          (etaf-dual-theme--build-mode
-                                           eff-fam mode seeds)
-                                          etaf-dual-theme--mode-cache))))
+                                      (seeds (plist-get spec (if (eq mode 'dark) :dark :light))))
+                                 (etaf-dual-theme--cache-put
+                                  etaf-dual-theme--mode-cache
+                                  etaf-dual-theme--mode-cache-limit
+                                  mkey (etaf-dual-theme--build-mode eff-fam mode seeds)))))
                           (seed-extras (car pair-cell))
                           (core-pal (cdr pair-cell))
-                          (seed-pal (if seed-extras
-                                        (append seed-extras core-pal)
-                                      core-pal))
+                          (seed-pal (if seed-extras (append seed-extras core-pal) core-pal))
                           (out (if derive-fn
-                                   (append seed-extras
-                                           (funcall derive-fn seed-pal)
-                                           core-pal)
+                                   (append seed-extras (funcall derive-fn seed-pal) core-pal)
                                  seed-pal)))
-                     (puthash full-key out etaf-dual-theme--cache)))))))
+                     (etaf-dual-theme--cache-put
+                      etaf-dual-theme--cache etaf-dual-theme--cache-limit
+                      full-key out)))))))
       (if extras (append extras resolved) resolved))))
 
 ;;;###autoload

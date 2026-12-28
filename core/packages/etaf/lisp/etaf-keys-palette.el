@@ -173,48 +173,60 @@
     (dolist (de doc-entries)
       (let* ((raw-key (plist-get de :raw-key))
              (fn (plist-get de :command))
-             (eff-key (or (plist-get de :eff-key)
-                          (etaf-keys-resolve-binding-key runtime (list raw-key fn))))
-              (ev (and eff-key (etaf--keys-canonical-event (etaf--palette-event eff-key))))
-              (live-hit (and ev (assoc ev live-pairs)))
-              (actual-cmd (if live-hit (cdr live-hit) fn))
-              (legacy-p (plist-get de :legacy-p))
-              (declared-p (or (null live-hit)
-                              (eq actual-cmd fn)
-                              (eq actual-cmd (plist-get de :bound-command))))
-              (label (if declared-p
-                         (or (plist-get de :label)
-                             (unless legacy-p
-                               (etaf--keys-docstring-label actual-cmd)))
-                       (or (gethash actual-cmd cmd-labels)
-                           (etaf--keys-docstring-label actual-cmd)))))
-         (when live-hit
-           (puthash ev t used-live))
-         (when (and ev (not (etaf--palette-pointer-event-p ev)))
-           (let ((kdesc (key-description ev)))
-             (if (or (gethash kdesc seen-descs)
-                     (cl-some (lambda (prev) (etaf--palette-overlap-p prev ev))
-                              (car seen-events)))
-                 (when (and label (not (gethash kdesc seen-descs)))
-                   (puthash kdesc t seen-descs)
-                   (push (list :key kdesc
-                               :events ev
-                               :command actual-cmd
-                               :label label
-                               :source source
-                               :kind kind
-                               :shadowed-by "inner scope")
-                         out))
-               (puthash kdesc t seen-descs)
-               (push ev (car seen-events))
-               (when label
-                 (push (list :key kdesc
-                             :events ev
-                             :command actual-cmd
-                             :label label
-                             :source source
-                             :kind kind)
-                       out)))))))
+             (base-key (if (keywordp raw-key)
+                           (cdr (assq raw-key etaf-key-standard-actions))
+                         raw-key))
+             (base-ev (and (or (stringp base-key) (vectorp base-key))
+                           (etaf--keys-canonical-event
+                            (etaf--palette-event base-key))))
+             (eff-key (if (plist-member de :eff-key)
+                          (plist-get de :eff-key)
+                        (etaf-keys-resolve-binding-key runtime (list raw-key fn))))
+             (ev (and eff-key
+                      (etaf--keys-canonical-event (etaf--palette-event eff-key))))
+             (live-hit (and ev (assoc ev live-pairs)))
+             (remapped-p (and ev base-ev (not (equal ev base-ev))
+                              (assoc base-ev live-pairs)))
+             (active-p (or live-hit remapped-p))
+             (actual-cmd (if live-hit (cdr live-hit) fn))
+             (legacy-p (plist-get de :legacy-p))
+             (declared-p (or (null live-hit)
+                             (eq actual-cmd fn)
+                             (eq actual-cmd (plist-get de :bound-command))))
+             (label (if declared-p
+                        (or (plist-get de :label)
+                            (unless legacy-p
+                              (etaf--keys-docstring-label actual-cmd)))
+                      (or (gethash actual-cmd cmd-labels)
+                          (etaf--keys-docstring-label actual-cmd)))))
+        (when live-hit (puthash ev t used-live))
+        (when (and base-ev (or (null eff-key) remapped-p))
+          (puthash base-ev t used-live))
+        (when (and ev active-p (not (etaf--palette-pointer-event-p ev)))
+          (let ((kdesc (key-description ev)))
+            (if (or (gethash kdesc seen-descs)
+                    (cl-some (lambda (prev) (etaf--palette-overlap-p prev ev))
+                             (car seen-events)))
+                (when (and label (not (gethash kdesc seen-descs)))
+                  (puthash kdesc t seen-descs)
+                  (push (list :key kdesc
+                              :events ev
+                              :command actual-cmd
+                              :label label
+                              :source source
+                              :kind kind
+                              :shadowed-by "inner scope")
+                        out))
+              (puthash kdesc t seen-descs)
+              (push ev (car seen-events))
+              (when label
+                (push (list :key kdesc
+                            :events ev
+                            :command actual-cmd
+                            :label label
+                            :source source
+                            :kind kind)
+                      out)))))))
      ;; 2. Include user bindings added directly via `(keymap-set MAP ...)'.
      (dolist (pair live-pairs)
        (let* ((ev (car pair))
@@ -482,7 +494,8 @@ Accepts either `(KEY LABEL COMMAND [:danger BOOL])' mnemonic entries or legacy
          (danger (or (etaf-theme-value :ui-danger-fg) "#DC2626"))
          (border (or (etaf-theme-value :ui-panel-border) muted)))
     (etaf-view
-      (flex :position 'absolute :layer 'root :z-index 1050
+      (flex :ref 'etaf-action-menu-bar
+            :position 'absolute :layer 'root :z-index 1050
             :placement 'bottom :width 'stretch :height '(lh 2)
             :flex-direction 'row :align-items 'center
             :justify-content 'space-between
@@ -539,6 +552,26 @@ Accepts either `(KEY LABEL COMMAND [:danger BOOL])' mnemonic entries or legacy
         (etaf-keys-sync runtime t))
       t)))
 
+(defun etaf--action-menu-pointer-event (runtime ev click-p)
+  "Handle pointer event EV on RUNTIME's action menu without premature close."
+  (when (etaf-runtime-mounted-p runtime)
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (posn (and (consp ev) (event-start ev)))
+           (win (and (consp posn) (posn-window posn)))
+           (pt (and (consp posn) (posn-point posn)))
+           (node (and (window-live-p win) (eq (window-buffer win) buf)
+                      (integerp pt) (ebox-node-at pt buf)))
+           (ref (and node (etaf-runtime-node-host-ref runtime node)))
+           (inside (and ref (or (eq ref 'etaf-action-menu-bar)
+                                (memq 'etaf-action-menu-bar
+                                      (etaf-runtime-host-ancestor-refs
+                                       runtime ref))))))
+      (cond
+       ((not inside) (etaf-action-menu-close runtime))
+       (click-p
+        (when-let* ((target (etaf--activation-target runtime ref)))
+          (etaf-dispatch-event runtime target 'press)))))))
+
 ;;;###autoload
 (defun etaf-action-menu (title actions &optional runtime target-ref)
   "Open a compact single-key mnemonic action menu with TITLE and ACTIONS.
@@ -553,7 +586,16 @@ runs COMMAND and closes the bar; `Escape' and `C-g' cancel cleanly."
              (saved-focus (or (etaf-focused-host-ref runtime) target-ref))
              (saved-point (and (buffer-live-p buf)
                                (with-current-buffer buf (point))))
-             (bindings nil))
+             (bindings
+              (list
+               (list [down-mouse-1]
+                     (lambda (ev)
+                       (interactive "e")
+                       (etaf--action-menu-pointer-event runtime ev nil)))
+               (list [mouse-1]
+                     (lambda (ev)
+                       (interactive "e")
+                       (etaf--action-menu-pointer-event runtime ev t))))))
         (dolist (it items)
           (let ((k (plist-get it :key))
                 (fn (plist-get it :command)))

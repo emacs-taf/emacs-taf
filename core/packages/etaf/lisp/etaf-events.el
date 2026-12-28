@@ -120,6 +120,34 @@ publication settles before the superseding callback runs."
                        (car (etaf-runtime-host-ancestor-refs runtime session-ref))))
       (funcall finisher runtime))))
 
+(defun etaf--dispatch-press-capture (runtime host-ref payload payload-p)
+  "Run enabled ancestor `:on-press-capture' handlers for HOST-REF in RUNTIME."
+  (let ((etaf--event-bubbling t))
+    (dolist (ancestor (etaf-runtime-host-ancestor-refs runtime host-ref))
+      (when (and (etaf-runtime-mounted-p runtime)
+                 (not (plist-get (etaf-runtime-host-props-for runtime ancestor)
+                                 :disabled)))
+        (when-let* ((capture (etaf--event-handler
+                              runtime ancestor 'press-capture)))
+          (let ((etaf--current-event
+                 (list :runtime runtime
+                       :host-ref ancestor
+                       :target-host-ref host-ref
+                       :kind 'press-capture
+                       :payload payload))
+                (boundary (etaf--boundary-for-host runtime ancestor)))
+            (if boundary
+                (condition-case err
+                    (if payload-p
+                        (funcall capture payload)
+                      (funcall capture))
+                  (error
+                   (etaf--boundary-trip boundary err 'event)
+                   nil))
+              (if payload-p
+                  (funcall capture payload)
+                (funcall capture)))))))))
+
 ;;;###autoload
 (cl-defun etaf-dispatch-event
     (runtime host-ref kind &optional payload (payload-p nil))
@@ -175,22 +203,8 @@ otherwise call the local callback with no arguments."
                        ;; the target callback's return value.
                        (when (and (eq event-kind 'press)
                                   (not etaf--event-bubbling))
-                         (let ((etaf--event-bubbling t))
-                           (dolist (ancestor
-                                    (etaf-runtime-host-ancestor-refs
-                                     runtime host-ref))
-                             (when-let* ((capture
-                                          (etaf--event-handler
-                                           runtime ancestor 'press-capture)))
-                               (let ((etaf--current-event
-                                      (list :runtime runtime
-                                            :host-ref ancestor
-                                            :target-host-ref host-ref
-                                            :kind 'press-capture
-                                            :payload payload)))
-                                 (if payload-p
-                                     (funcall capture payload)
-                                   (funcall capture)))))))
+                         (etaf--dispatch-press-capture
+                          runtime host-ref payload payload-p))
                        result))
                  (etaf-runtime-event-end runtime))))))
          (run (lambda () (etaf-call-with-batch dispatch))))

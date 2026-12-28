@@ -289,6 +289,23 @@ flashes or triggers `delete-frame' churn."
           ((etaf-event-error etaf-runtime-error user-error) nil)))
       (etaf-posframe-refresh panel))))
 
+(defun etaf-posframe--modal-options
+    (key anchor-window top-frame pixel-width columns row-budget fill-height
+         char-h req-w req-h req-max theme-ref)
+  "Build panel options plist for a modal child frame."
+  (list :key key
+        :at (lambda (info)
+              (etaf-posframe--modal-position
+               anchor-window top-frame
+               (or (plist-get info :posframe-width) pixel-width)
+               (or (plist-get info :posframe-height) (* row-budget char-h))))
+        :width columns :pixel-width pixel-width
+        :height row-budget :fill-height fill-height
+        :requested-width-px req-w :requested-height-rows req-h
+        :requested-max-height-rows req-max
+        :focusable t :focus-on-open t :auto-hide nil
+        :title nil :draggable nil :resizable nil :theme theme-ref))
+
 (defun etaf-posframe--open-modal (spec)
   "Project a centered modal dialog SPEC into a real child frame.
 Registered via `etaf-portal-register-host' under `child-frame' when
@@ -324,7 +341,8 @@ portals render in native child frames above their owning window."
              (buffer (generate-new-buffer
                       (format " *ETAF Modal %d*"
                               (cl-incf etaf-posframe--counter))))
-             (panel nil))
+             (created-panel nil)
+             (completed nil))
         (cl-destructuring-bind (pixel-width columns row-budget fill-height)
             (etaf-posframe--modal-geometry
              req-w req-h req-max anchor-window top-frame)
@@ -364,28 +382,10 @@ portals render in native child frames above their owning window."
                                       (etaf-posframe--modal-help-noop)))
                         (use-local-map map))))
                   (let* ((options
-                          (list :key key
-                                :at (lambda (info)
-                                      (etaf-posframe--modal-position
-                                       anchor-window top-frame
-                                       (or (plist-get info :posframe-width)
-                                           pixel-width)
-                                       (or (plist-get info :posframe-height)
-                                           (* row-budget char-h))))
-                                :width columns
-                                :pixel-width pixel-width
-                                :height row-budget
-                                :fill-height fill-height
-                                :requested-width-px req-w
-                                :requested-height-rows req-h
-                                :requested-max-height-rows req-max
-                                :focusable t
-                                :focus-on-open t
-                                :auto-hide nil
-                                :title nil
-                                :draggable nil
-                                :resizable nil
-                                :theme theme-ref))
+                          (etaf-posframe--modal-options
+                           key anchor-window top-frame pixel-width columns
+                           row-budget fill-height char-h req-w req-h req-max
+                           theme-ref))
                          (portal-closing nil)
                          (created
                           (etaf-posframe--make-panel
@@ -414,9 +414,9 @@ portals render in native child frames above their owning window."
                                created
                                (max 1 (etaf-posframe--lines buffer)))))))
                     (let ((etaf-posframe--dismissing t))
+                      (setq created-panel created)
                       (setf (etaf-posframe--panel-frame created) frame
                             (etaf-posframe--panel-settled created) t)
-                      (setq panel created)
                       (when (etaf-ref-p theme-ref)
                         (etaf-posframe--set-frame-palette
                          frame (etaf-value theme-ref)))
@@ -453,7 +453,8 @@ portals render in native child frames above their owning window."
                         (select-window win)
                         (set-window-point win (point-min))
                         (setf (etaf-posframe--panel-focused created) t))
-                      (etaf-posframe--refresh-hooks))
+                      (etaf-posframe--refresh-hooks)
+                      (setq completed t))
                     (list :frame frame
                           :runtime-fn (lambda ()
                                         (and (buffer-live-p buffer)
@@ -465,8 +466,9 @@ portals render in native child frames above their owning window."
                                    (setq portal-closing t)
                                    (when (etaf-posframe-live-p created)
                                      (etaf-posframe-hide created)))))))
-            (unless panel
-              (etaf-posframe--cleanup-failed-mount buffer top-frame))))))))
+            (unless completed
+              (etaf-posframe--abort-partial-panel
+               created-panel buffer parent-buffer top-frame))))))))
 
 (setq etaf-posframe--fit-modal-fn 'etaf-posframe--fit-modal
       etaf-posframe--recenter-modal-fn 'etaf-posframe--recenter-modal

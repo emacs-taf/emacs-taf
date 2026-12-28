@@ -220,6 +220,9 @@ this binds to the already-placed rectangles in oldest-first order.")
 (defvar-local etaf-posframe--surface-scope nil
   "Effect scope watching the surface the panel's content declared.")
 
+(defvar-local etaf-posframe--theme-watch-stop nil
+  "Stop function for `:theme' watcher installed by `etaf-posframe-reshape'.")
+
 (cl-defstruct (etaf-posframe--panel (:constructor etaf-posframe--make-panel))
   buffer frame parent parent-frame parent-window parent-geometry
   parent-window-edges options timer restore-frame restore-window

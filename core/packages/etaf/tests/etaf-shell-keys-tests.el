@@ -298,7 +298,7 @@
               (execute-kbd-macro (kbd "n"))
               (should (equal app-events '(app-next)))
               ;; 2. Primary click on selectable prose enters `caret' state with visible cursor.
-              (let* ((posn (list win prose-pos '(80 . 0) 0))
+              (let* ((posn (list win prose-pos '(80 . 0) 0 nil prose-pos))
                      (ev (list 'mouse-1 posn 1))
                      (cmd (key-binding [mouse-1] t nil posn)))
                 (funcall cmd ev))
@@ -329,7 +329,7 @@
               (execute-kbd-macro (kbd "TAB"))
               (should (eq ebox-cursor-locked-pane main-node))
               ;; 3. Clicking non-text margin exits `caret' state and hides cursor.
-              (let* ((posn (list win margin-pos '(150 . 0) 0))
+              (let* ((posn (list win margin-pos '(150 . 0) 0 nil margin-pos))
                      (ev (list 'mouse-1 posn 1))
                      (cmd (key-binding [mouse-1] t nil posn)))
                 (funcall cmd ev))

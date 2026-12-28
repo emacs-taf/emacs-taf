@@ -13,9 +13,6 @@
 (require 'cl-lib)
 (require 'etaf-behavior)
 
-(declare-function etaf--keys-move-bindings "etaf-keys" (axis))
-(declare-function etaf--keys-resize-bindings "etaf-keys" (edges))
-
 (defun etaf--controlled-geometry-values (read required)
   "Read and validate geometry plist from READ for REQUIRED keys."
   (unless (functionp read)
@@ -49,10 +46,12 @@ origin while a gesture is active and does not retain application state."
   (etaf--controlled-geometry-callbacks
    (list (cons ":on-start" on-start) (cons ":on-move" on-move)
          (cons ":on-end" on-end) (cons ":on-cancel" on-cancel)))
+  (etaf-behavior--ensure-keys)
   (let (origin effective-axis)
     (etaf-behavior-create
      'draggable-controlled
-     :keys (etaf--keys-move-bindings axis)
+     :keys (and etaf-behavior--move-bindings-function
+                (funcall etaf-behavior--move-bindings-function axis))
      :on-drag
      (lambda (gesture)
        (let ((phase (plist-get gesture :phase)))
@@ -93,6 +92,35 @@ origin while a gesture is active and does not retain application state."
            (setq origin nil)
            (when on-cancel (funcall on-cancel gesture)))))))))
 
+(defun etaf--controlled-resize-apply (origin active-edges gesture delta
+                                             min-width max-width min-height max-height
+                                             on-change on-resize on-end)
+  "Apply one controlled move/end resize step from ORIGIN and ACTIVE-EDGES."
+  (let* ((phase (plist-get gesture :phase))
+         (d (etaf--geometry-delta gesture delta))
+         (dx (car d)) (dy (cdr d))
+         (he (car active-edges)) (ve (cdr active-edges))
+         (next (copy-tree origin))
+         (width (etaf--geometry-clamp
+                 (+ (plist-get origin :width)
+                    (pcase he ('left (- dx)) ('right dx) (_ 0)))
+                 (or min-width 0) max-width))
+         (height (etaf--geometry-clamp
+                  (+ (plist-get origin :height)
+                     (pcase ve ('top (- dy)) ('bottom dy) (_ 0)))
+                  (or min-height 0) max-height)))
+    (when (eq he 'left)
+      (plist-put next :x (+ (plist-get origin :x)
+                            (- (plist-get origin :width) width))))
+    (when (eq ve 'top)
+      (plist-put next :y (+ (plist-get origin :y)
+                            (- (plist-get origin :height) height))))
+    (plist-put next :width width)
+    (plist-put next :height height)
+    (funcall on-change next)
+    (when (and (eq phase 'move) on-resize) (funcall on-resize gesture))
+    (when (and (eq phase 'end) on-end) (funcall on-end gesture))))
+
 ;;;###autoload
 (cl-defun etaf-resizable-controlled
     (read on-change &key edges min-width max-width min-height max-height delta
@@ -130,10 +158,12 @@ geometry state."
     (etaf--controlled-geometry-callbacks
      (list (cons ":on-start" on-start) (cons ":on-resize" on-resize)
            (cons ":on-end" on-end) (cons ":on-cancel" on-cancel)))
-    (let (origin)
+    (etaf-behavior--ensure-keys)
+    (let (origin active-edges)
       (etaf-behavior-create
        'resizable-controlled
-       :keys (etaf--keys-resize-bindings edges)
+       :keys (and etaf-behavior--resize-bindings-function
+                  (funcall etaf-behavior--resize-bindings-function edges))
        :on-drag
        (lambda (gesture)
          (let ((phase (plist-get gesture :phase)))
@@ -141,42 +171,20 @@ geometry state."
             ((eq phase 'start)
              (setq origin
                    (etaf--controlled-geometry-values
-                    read '(:x :y :width :height)))
+                    read '(:x :y :width :height))
+                   active-edges (etaf--geometry-resolve-edges edges gesture))
              (when on-start (funcall on-start gesture)))
             ((memq phase '(move end))
              (unwind-protect
                  (when origin
-                   (let* ((delta (etaf--geometry-delta gesture delta))
-                          (dx (car delta)) (dy (cdr delta))
-                          (left-p (memq 'left edges))
-                          (right-p (memq 'right edges))
-                          (top-p (memq 'top edges))
-                          (bottom-p (memq 'bottom edges))
-                          (next (copy-tree origin))
-                          (width (etaf--geometry-clamp
-                                  (+ (plist-get origin :width)
-                                     (if left-p (- dx) (if right-p dx 0)))
-                                  (or min-width 0) max-width))
-                          (height (etaf--geometry-clamp
-                                   (+ (plist-get origin :height)
-                                      (if top-p (- dy) (if bottom-p dy 0)))
-                                   (or min-height 0) max-height)))
-                     (when left-p
-                       (plist-put next :x (+ (plist-get origin :x)
-                                             (- (plist-get origin :width) width))))
-                     (when top-p
-                       (plist-put next :y (+ (plist-get origin :y)
-                                             (- (plist-get origin :height) height))))
-                     (plist-put next :width width)
-                     (plist-put next :height height)
-                     (funcall on-change next)
-                     (when (and (eq phase 'move) on-resize)
-                       (funcall on-resize gesture))
-                     (when (and (eq phase 'end) on-end)
-                       (funcall on-end gesture))))
-               (when (eq phase 'end) (setq origin nil))))
+                   (etaf--controlled-resize-apply
+                    origin active-edges gesture delta
+                    min-width max-width min-height max-height
+                    on-change on-resize on-end))
+               (when (eq phase 'end)
+                 (setq origin nil active-edges nil))))
             ((eq phase 'cancel)
-             (setq origin nil)
+             (setq origin nil active-edges nil)
              (when on-cancel (funcall on-cancel gesture))))))))))
 
 (provide 'etaf-controlled-behavior)

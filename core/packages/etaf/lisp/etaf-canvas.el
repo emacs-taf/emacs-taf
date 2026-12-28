@@ -196,15 +196,17 @@
              (cv (egfx-canvas
                   :in (list :buffer (and rt (etaf-runtime-buffer rt))
                             :rect-fn (lambda ()
-                                       (if (eq eff-backend 'mock)
-                                           (list :frame (selected-frame)
-                                                 :x 0 :y 0
-                                                 :w (* cols 8) :h (* row-count 16)
-                                                 :clip (list 0 0 (* cols 8)
-                                                             (* row-count 16))
-                                                 :visible t)
-                                         (etaf-canvas--span-rect
-                                          rt canvas-ref cols row-count)))
+                                       (let ((cur-cols (or (plist-get state :columns) cols))
+                                             (cur-rows (or (plist-get state :rows) row-count)))
+                                         (if (eq eff-backend 'mock)
+                                             (list :frame (selected-frame)
+                                                   :x 0 :y 0
+                                                   :w (* cur-cols 8) :h (* cur-rows 16)
+                                                   :clip (list 0 0 (* cur-cols 8)
+                                                               (* cur-rows 16))
+                                                   :visible t)
+                                           (etaf-canvas--span-rect
+                                            rt canvas-ref cur-cols cur-rows))))
                             :occluded-fn (lambda ()
                                            (etaf-canvas--occluded-p rt canvas-ref))
                             :placeholder-fn (lambda (img)

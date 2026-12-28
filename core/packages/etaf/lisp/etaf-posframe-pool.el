@@ -64,6 +64,7 @@ Return non-nil when FRAME was parked."
        (posframe-hidehandler . nil)
        (posframe-parent-buffer . nil)
        (no-accept-focus . t)
+       (z-group . nil)
        (etaf-posframe-pooled . t)
        ,@(when (and (frame-live-p parent-frame)
                     (not (eq (frame-parent frame) parent-frame)))
@@ -164,6 +165,7 @@ Leaves FRAME invisible so callers can fit and place it without flashing."
        (snap-width . 12)
        (drag-with-header-line . ,(and (etaf-posframe--draggable-p options) t))
        (drag-internal-border . ,(not (null (plist-get options :resizable))))
+       (z-group . nil)
        (etaf-posframe-pooled . nil)))
     (set-face-attribute 'default frame
                         :background (or (plist-get theme :ui-panel-bg) bg)
