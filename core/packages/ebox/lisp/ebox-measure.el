@@ -146,6 +146,9 @@
 (defvar ebox--cache-clear-hooks nil
   "Zero-argument hooks run by `ebox-clear-cache'.")
 
+(defvar ebox--refresh-all-mounts-fn nil
+  "Zero-argument hook registered by `ebox-viewport' to refresh live mounts.")
+
 (defun ebox--metric-key ()
   "Return the active metric context key, or compute this buffer's key.
 A layout binds one key for all its faces; the inputs cannot change until
@@ -257,14 +260,13 @@ into a line set by another script."
   (with-temp-buffer
     (let ((height 0) (ascent 0) (descent 0))
       (dolist (char (string-to-list ebox--line-probes))
-        (let ((info (font-info (font-at 0 nil
-                                        (propertize (char-to-string char)
-                                                    'face face))
-                               frame)))
-          (when info
-            (setq height (max height (aref info 3))
-                  ascent (max ascent (aref info 8))
-                  descent (max descent (aref info 9))))))
+        (when-let* ((font (font-at 0 nil
+                                   (propertize (char-to-string char)
+                                               'face face)))
+                    (info (font-info font frame)))
+          (setq height (max height (aref info 3))
+                ascent (max ascent (aref info 8))
+                descent (max descent (aref info 9)))))
       (cons (max 1 height (+ ascent descent)) ascent))))
 
 (defun ebox--compute-graphical-metrics (buffer window frame)
@@ -314,7 +316,13 @@ An unknown buffer signals `error'."
 Reads the active measuring buffer's effective default face on FRAME."
   (when (display-graphic-p frame)
     (let* ((target (or frame (selected-frame)))
-           (active (and (eq target (selected-frame))
+           (active-frame
+            (when (ebox--ctx-active-metrics)
+              (or (ebox--ctx-measure-frame)
+                  (let ((buf (or (ebox--ctx-measure-buffer) (current-buffer))))
+                    (window-frame (or (get-buffer-window buf t)
+                                      (selected-window)))))))
+           (active (and (eq target active-frame)
                         (ebox--ctx-active-metrics)))
            (metrics
             (or active
@@ -446,6 +454,24 @@ under it repaints without moving text."
 (defvar ebox--default-height-cache nil
   "Cons of a metric key and the default face height in 1/10 pt.")
 
+(defun ebox--remapped-default-height (base remapping)
+  "Apply buffer-local `default' face REMAPPING heights on top of BASE."
+  (let ((height base)
+        (specs (cdr (assq 'default remapping))))
+    (when (and (consp specs) (keywordp (car specs)))
+      (setq specs (list specs)))
+    (dolist (spec (reverse (if (listp specs) specs (list specs))))
+      (cond
+       ((and (consp spec) (keywordp (car spec)))
+        (let ((h (plist-get spec :height)))
+          (cond ((integerp h) (setq height h))
+                ((floatp h) (setq height (round (* height h)))))))
+       ((and (symbolp spec) (not (eq spec 'default)) (facep spec))
+        (let ((h (face-attribute spec :height nil t)))
+          (cond ((integerp h) (setq height h))
+                ((floatp h) (setq height (round (* height h)))))))))
+    (max 10 height)))
+
 (defun ebox--default-height ()
   "Return the default face's height in 1/10 pt on the measuring frame.
 Every size in Ebox is expressed against this number, so a reader who
@@ -453,7 +479,8 @@ changes the default font scales the whole interface with it."
   (let ((context (ebox--metric-key)))
     (if (equal context (car ebox--default-height-cache))
         (cdr ebox--default-height-cache)
-      (let* ((window (ebox--measuring-window))
+      (let* ((buf (or (ebox--ctx-measure-buffer) (current-buffer)))
+             (window (with-current-buffer buf (ebox--measuring-window)))
              (frame (window-frame window))
              (height (if (window-system frame)
                          (with-selected-window window
@@ -461,7 +488,9 @@ changes the default font scales the whole interface with it."
                        120)))
         (when (floatp height)
           (setq height (round (* 100 height))))
-        (setq height (if (and (integerp height) (> height 0)) height 120))
+        (setq height (if (and (integerp height) (>= height 10)) height 120))
+        (setq height (ebox--remapped-default-height
+                      height (buffer-local-value 'face-remapping-alist buf)))
         (setq ebox--default-height-cache (cons context height))
         height))))
 
@@ -622,7 +651,8 @@ and the measuring context stay the same."
             (when (>= (hash-table-count ebox--cluster-width-cache)
                       ebox--cluster-width-cache-max-entries)
               (clrhash ebox--cluster-width-cache))
-            (puthash key (if (and ebox--fit-candidate-string-fn
+            (puthash key (if (and (null (ebox--ctx-measure-override))
+                                  ebox--fit-candidate-string-fn
                                   (funcall ebox--fit-candidate-string-fn text))
                              (funcall ebox--fitted-width-fn text face)
                            (ebox--measure-raw

@@ -73,10 +73,15 @@ A fixed width does not read NODE's content."
         (pcase width
           ('min-content (setq maxc minc))
           ('max-content (setq minc maxc)))))
-    (let ((lo (ebox--px (ebox-cs-min-width cs) cs cbw))
-          (hi (ebox--px (ebox-cs-max-width cs) cs cbw)))
-      (when hi (setq minc (min minc hi) maxc (min maxc hi)))
-      (when lo (setq minc (max minc lo) maxc (max maxc lo))))
+    (let* ((cbox (eq (ebox-cs-box-sizing cs) 'content-box))
+           (lo (ebox--px (ebox-cs-min-width cs) cs cbw))
+           (hi (ebox--px (ebox-cs-max-width cs) cs cbw)))
+      (when hi
+        (let ((bhi (if cbox (+ hi extras) (max hi extras))))
+          (setq minc (min minc bhi) maxc (min maxc bhi))))
+      (when lo
+        (let ((blo (if cbox (+ lo extras) (max lo extras))))
+          (setq minc (max minc blo) maxc (max maxc blo)))))
     (let ((result (cons (+ minc margins) (+ maxc margins))))
       (when record (setf (ebox-node-seen node) result))
       result)))
@@ -331,18 +336,19 @@ geometry or its children's sizes may have changed."
   "Return NODE's border-box height for CONTENT lines."
   (let* ((cs (ebox-node-cs node))
          (extras (+ (ebox-geo-pt geo) (ebox-geo-pb geo)))
+         (cbox (eq (ebox-cs-box-sizing cs) 'content-box))
          (natural (+ content extras))
          (fixed (ebox--lines (ebox-cs-height cs) cs cbh))
          (bh (cond (fh fh)
-                   (fixed (if (eq (ebox-cs-box-sizing cs) 'content-box) (+ fixed extras) fixed))
+                   (fixed (if cbox (+ fixed extras) fixed))
                    ((and (eq (ebox-cs-height cs) 'stretch) cbh)
                     (max 0 (- cbh (ebox-geo-mt geo) (ebox-geo-mb geo))))
                    (t natural)))
          (lo (ebox--lines (ebox-cs-min-height cs) cs cbh))
          (hi (ebox--lines (ebox-cs-max-height cs) cs cbh)))
     (unless fh
-      (when hi (setq bh (min bh hi)))
-      (when lo (setq bh (max bh lo))))
+      (when hi (setq bh (min bh (if cbox (+ hi extras) hi))))
+      (when lo (setq bh (max bh (if cbox (+ lo extras) lo)))))
     (when (and (eq (ebox-cs-overflow cs) 'visible) (> natural bh))
       (setq bh natural))
     (max bh extras)))
@@ -350,14 +356,20 @@ geometry or its children's sizes may have changed."
 (defun ebox--definite-height (node geo cbh fh)
   "Return NODE's definite content height in lines, or nil."
   (let* ((cs (ebox-node-cs node))
-         (fixed (or fh (ebox--lines (ebox-cs-height cs) cs cbh))))
+         (extras (+ (ebox-geo-pt geo) (ebox-geo-pb geo)))
+         (fixed (and (not fh) (ebox--lines (ebox-cs-height cs) cs cbh))))
     (cond
+     (fh (max 0 (- fh extras)))
      (fixed
-      (max 0 (- fixed (if (and (not fh) (eq (ebox-cs-box-sizing cs) 'content-box)) 0
-                        (+ (ebox-geo-pt geo) (ebox-geo-pb geo))))))
+      (let* ((cbox (eq (ebox-cs-box-sizing cs) 'content-box))
+             (bh (if cbox (+ fixed extras) fixed))
+             (lo (ebox--lines (ebox-cs-min-height cs) cs cbh))
+             (hi (ebox--lines (ebox-cs-max-height cs) cs cbh)))
+        (when hi (setq bh (min bh (if cbox (+ hi extras) hi))))
+        (when lo (setq bh (max bh (if cbox (+ lo extras) lo))))
+        (max 0 (- bh extras))))
      ((and cbh (eq (ebox-cs-height cs) 'stretch))
-      (max 0 (- (ebox--resolve-height node geo 0 cbh nil)
-                (ebox-geo-pt geo) (ebox-geo-pb geo)))))))
+      (max 0 (- (ebox--resolve-height node geo 0 cbh nil) extras))))))
 
 (defun ebox--pos-extent (geo content)
   "Return CONTENT lines extended to the bottom of GEO's positioned items."
@@ -427,6 +439,24 @@ geometry or its children's sizes may have changed."
         (push child items)))
     (ebox--stack-items geo (nreverse items) gap)))
 
+(defun ebox--pct-spec-p (value)
+  "Return non-nil when size VALUE contains a percentage expression."
+  (and (consp value)
+       (or (eq (car value) '%)
+           (cl-some #'ebox--pct-spec-p (cdr value)))))
+
+(defun ebox--row-child-uses-pct-p (child)
+  "Return non-nil when CHILD's horizontal sizing depends on row width."
+  (unless (eq (ebox-node-tag child) 'text)
+    (let ((ccs (ebox-node-cs child)))
+      (or (ebox--pct-spec-p (ebox-cs-width ccs))
+          (ebox--pct-spec-p (ebox-cs-min-width ccs))
+          (ebox--pct-spec-p (ebox-cs-max-width ccs))
+          (ebox--pct-spec-p (ebox-cs-ml ccs))
+          (ebox--pct-spec-p (ebox-cs-mr ccs))
+          (ebox--pct-spec-p (ebox-cs-pl ccs))
+          (ebox--pct-spec-p (ebox-cs-pr ccs))))))
+
 (defun ebox--layout-row (node geo cbh)
   "Lay out row NODE; return content height."
   (let* ((cs (ebox-node-cs node))
@@ -437,7 +467,9 @@ geometry or its children's sizes may have changed."
     (ebox--do-kids (child node)
       (unless (ebox--abs-p child)
         (when items (setq x (+ x gap)))
-        (let* ((avail (max 0 (- cw x)))
+        (let* ((avail (if (ebox--row-child-uses-pct-p child)
+                          cw
+                        (max 0 (- cw x))))
                (natural (ebox--natural-h child avail 'shrink cbh)))
           (setf (ebox-node-x child) x (ebox-node-y child) 0)
           (setq x (+ x (ebox-node-w child))

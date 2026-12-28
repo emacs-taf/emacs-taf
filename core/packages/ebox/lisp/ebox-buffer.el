@@ -45,6 +45,9 @@
 (defvar ebox--session-release-fn nil
   "Hook `(MOUNT) -> nil' releasing sessions, registered by `ebox-mode'.")
 
+(defvar ebox--hover-release-fn nil
+  "Hook `(MOUNT) -> nil' clearing pointer hover state before unmount.")
+
 (defvar ebox--mount-added-fn nil
   "Hook `(BUFFER) -> nil' notifying `ebox-viewport' that BUFFER mounted.")
 
@@ -484,7 +487,7 @@
       (let ((dirty-nodes (and pt (ebox--collect-dirty-nodes root))))
         (ebox--style-pass root nil nil)
         (ebox--layout root (ebox--ctx-vw)
-                      (if (eq (ebox-node-tag root) 'text) 'shrink 'stretch)
+                      (if (memq (ebox-node-tag root) '(text image)) 'shrink 'stretch)
                       (ebox--ctx-vh))
         (when (ebox-mount-anchored mount)
           (setf (ebox-mount-anchored mount)
@@ -527,6 +530,9 @@ observation."
   "Return a root node for INPUT, a node or author form."
   (if (ebox-node-p input) input (ebox-build input)))
 
+(defvar ebox--root-style-ctx (make-hash-table :test #'eq :weakness 'key)
+  "Last style context key under which each standalone root was rendered.")
+
 (defun ebox-render (input)
   "Render INPUT, a node or author form, and return its lines as a string.
 The viewport is `ebox-viewport-width' by `ebox-viewport-height'.  Glyphs
@@ -545,9 +551,12 @@ are measured under the current buffer's faces, so its text scale applies."
     (setf (ebox--layout-ctx-active-metric-key ctx) (ebox--compute-metric-key)
           (ebox--layout-ctx-active-metrics ctx) (ebox--display-metrics buf))
     (ebox--settle-measuring-frame)
-    (ebox--style-pass root nil nil)
+    (let* ((sctx (ebox--cs-context-tables))
+           (stale (not (eq sctx (gethash root ebox--root-style-ctx)))))
+      (when stale (puthash root sctx ebox--root-style-ctx))
+      (ebox--style-pass root nil stale))
     (ebox--layout root (ebox--ctx-vw)
-                  (if (eq (ebox-node-tag root) 'text) 'shrink 'stretch)
+                  (if (memq (ebox-node-tag root) '(text image)) 'shrink 'stretch)
                   (ebox--ctx-vh))
     (ebox--place-anchored root (ebox--collect-anchored root))
     (ebox--carry-string-mouse-face
@@ -657,6 +666,8 @@ See `ebox-mount'."
           (condition-case err
               (funcall on-unmount buffer)
             (error (message "ebox: paint-target unmount hook failed: %S" err)))))
+      (when ebox--hover-release-fn
+        (funcall ebox--hover-release-fn mount))
       (ebox--restore-display (ebox-mount-display-saved mount))
       (ebox--release-canvas mount)
       (ebox--release-mount mount)
@@ -754,7 +765,7 @@ when the layout changed."
                              (when (and (eq (ebox-node-root node) root)
                                         (or (and width (memq 'vw units))
                                             (and height (memq 'vh units))))
-                               (ebox--mark node ebox--d-layout)))
+                               (ebox--mark node (logior ebox--d-layout ebox--d-style))))
                            ebox--viewport-nodes)
                   (ebox-with-batch
                     (run-hook-with-args 'ebox-viewport-prepare-functions

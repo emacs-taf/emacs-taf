@@ -76,19 +76,27 @@ SEGMENT is a list of composed strings; return the new list."
   (let ((parent (ebox-node-parent node)))
     (and parent (ebox-cs-padface (ebox-node-cs parent)))))
 
-(defvar ebox--text-border-rules 'unknown
-  "Cached answer to whether a terminal draws box rules one cell wide.")
+(defun ebox--paint-frame ()
+  "Return the frame targeted by the active layout or paint pass."
+  (or (ebox--ctx-measure-frame)
+      (let ((buf (or (ebox--ctx-measure-buffer) (current-buffer))))
+        (window-frame (or (get-buffer-window buf t) (selected-window))))))
+
+(defvar ebox--rule-char-single-width 'unknown
+  "Cached non-nil when box-drawing rule char `─' occupies one terminal cell.")
 
 (defun ebox--text-border-rules-p ()
-  "Return non-nil when a terminal frame draws box rules one cell wide."
-  (if (eq ebox--text-border-rules 'unknown)
-      (setq ebox--text-border-rules
-            (and (ebox--text-display-p) (= 1 (string-width "─"))))
-    ebox--text-border-rules))
+  "Return non-nil when the active display is a text frame with 1-cell rules."
+  (and (ebox--text-display-p)
+       (if (eq ebox--rule-char-single-width 'unknown)
+           (setq ebox--rule-char-single-width (= 1 (string-width "─")))
+         ebox--rule-char-single-width)))
 
 (defun ebox--text-border-face (color bg)
   "Return a face painting COLOR as text on background BG."
-  (let ((fg (if (eq color 'default) (face-foreground 'default nil t) color)))
+  (let ((fg (if (eq color 'default)
+                (face-foreground 'default (ebox--paint-frame) t)
+              color)))
     (if bg (list :foreground fg :background bg) (list :foreground fg))))
 
 (defconst ebox--border-side-cache-limit 512
@@ -105,7 +113,7 @@ hover decoration preserves their border paint instead of erasing it."
   (let* ((rules (ebox--text-border-rules-p))
          (bg (and rules (ebox--face-background bgface)))
          (fg (if (and rules (eq color 'default))
-                 (face-foreground 'default nil t)
+                 (face-foreground 'default (ebox--paint-frame) t)
                color))
          (key (if rules
                   (list 'rules width fg side bg)
@@ -221,20 +229,40 @@ Kitty placement ID encoding or slash across terminal image pixels."
     (clrhash ebox--shape-cache))
   (puthash key value ebox--shape-cache))
 
+(defun ebox--svg-color (color frame &optional fallback)
+  "Return COLOR normalized as `#RRGGBB' for SVG attributes on FRAME."
+  (cond
+   ((and (stringp color)
+         (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" color))
+    color)
+   ((stringp color)
+    (let ((rgb (or (color-values color frame)
+                   (ebox--backdrop-filter-components color))))
+      (if (and (proper-list-p rgb) (= 3 (length rgb)))
+          (format "#%02x%02x%02x"
+                  (ash (nth 0 rgb) -8)
+                  (ash (nth 1 rgb) -8)
+                  (ash (nth 2 rgb) -8))
+        (or fallback "none"))))
+   (t (or fallback "none"))))
+
 (defun ebox--ancestor-bg (node)
   "Return nearest painted ancestor background color for NODE, or frame default."
   (let ((p (ebox-node-parent node)) (bg nil))
     (while (and p (null bg))
       (setq bg (ebox-cs-bg (ebox-node-cs p))
             p (ebox-node-parent p)))
-    (or bg (face-background 'default nil t))))
+    (or bg (face-background 'default (ebox--paint-frame) t))))
 
 (defun ebox--shape-image (width x0 x1 top bottom radius inside outside)
   "Return a one-glyph string WIDTH pixels wide and one line tall.
 It paints OUTSIDE and over it an INSIDE rectangle from X0 to X1 and TOP to
 BOTTOM pixels, with corners of RADIUS pixels."
-  (let* ((metrics (ebox--frame-metrics nil))
-         (key (list width x0 x1 top bottom radius inside outside metrics)))
+  (let* ((frame (ebox--paint-frame))
+         (metrics (ebox--frame-metrics frame))
+         (in-c (ebox--svg-color inside frame))
+         (out-c (ebox--svg-color outside frame))
+         (key (list width x0 x1 top bottom radius in-c out-c metrics)))
     (or (gethash key ebox--shape-cache)
         (let* ((height (nth 1 metrics))
                (r (max 0 (min radius (/ (- bottom top) 2) (/ (- x1 x0) 2))))
@@ -243,8 +271,8 @@ BOTTOM pixels, with corners of RADIUS pixels."
                              "<rect width='%d' height='%d' fill='%s'/>"
                              "<rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/>"
                              "</svg>")
-                     width height width height outside
-                     x0 top (- x1 x0) (- bottom top) r inside))
+                     width height width height out-c
+                     x0 top (- x1 x0) (- bottom top) r in-c))
                (image (create-image svg 'svg t :ascent (nth 2 metrics)
                                     :scale 1 :margin 0)))
           (ebox--shape-cache-put
@@ -254,8 +282,9 @@ BOTTOM pixels, with corners of RADIUS pixels."
   "Return NODE's background shape on border-box line BI, or nil.
 The value is (TOP BOTTOM RADIUS INSIDE OUTSIDE) in pixels relative to the
 line's top when the shape does not simply fill the line."
-  (let ((cs (ebox-node-cs node)))
-    (when (and (ebox-cs-padface cs) (not noninteractive) (display-graphic-p))
+  (let ((cs (ebox-node-cs node))
+        (frame (ebox--paint-frame)))
+    (when (and (ebox-cs-padface cs) (not noninteractive) (display-graphic-p frame))
       (let* ((radius (min (or (ebox--px (ebox--cv cs 'ebox/border-radius) cs nil) 0)
                           (ebox--line-px)))
              (it (ebox--pad-inset (ebox-cs-pt cs) (ebox-geo-pt geo)))
@@ -265,7 +294,7 @@ line's top when the shape does not simply fill the line."
              (bottom (- (* (ebox-geo-bh geo) lh) ib (* bi lh))))
         (when (and (or (> radius 1) (> it 0) (> ib 0))
                    (or (> top (- radius)) (< bottom (+ lh radius)))
-                   (ebox--frame-metrics nil)
+                   (ebox--frame-metrics frame)
                    (image-type-available-p 'svg))
           (let ((inside (ebox-cs-bg cs))
                 (outside (ebox--ancestor-bg node)))
@@ -289,9 +318,13 @@ LEFT selects the left side, whose outer end comes first."
 (defun ebox--outline-slice (width offset box-width box-height y radius inside outside stroke)
   "Paint a rounded one-pixel outline in a WIDTH-pixel line slice.
 OFFSET and Y locate the slice within the box."
-  (let* ((metrics (ebox--frame-metrics nil))
+  (let* ((frame (ebox--paint-frame))
+         (metrics (ebox--frame-metrics frame))
+         (in-c (ebox--svg-color inside frame))
+         (out-c (ebox--svg-color outside frame))
+         (st-c (ebox--svg-color stroke frame))
          (key (list 'outline width offset box-width box-height y radius
-                    inside outside stroke metrics)))
+                    in-c out-c st-c metrics)))
     (or (gethash key ebox--shape-cache)
         (let* ((height (nth 1 metrics))
                (svg (format
@@ -299,9 +332,9 @@ OFFSET and Y locate the slice within the box."
                              "<rect width='%d' height='%d' fill='%s'/>"
                              "<rect x='%.3f' y='%.3f' width='%.3f' height='%.3f' rx='%.3f'"
                              " fill='%s' stroke='%s' stroke-width='1'/></svg>")
-                     width height width height outside
+                     width height width height out-c
                      (- 0.5 offset) (- 0.5 y) (1- box-width) (1- box-height)
-                     (max 0 (- radius 0.5)) inside stroke))
+                     (max 0 (- radius 0.5)) in-c st-c))
                (image (create-image svg 'svg t :ascent (nth 2 metrics)
                                     :scale 1 :margin 0)))
           (ebox--shape-cache-put
@@ -320,14 +353,15 @@ OFFSET and Y locate the slice within the box."
 (defun ebox--rounded-outline-parts (node geo bi parts)
   "Round a complete 1px solid frame on its first or last line, or return nil."
   (let* ((cs (ebox-node-cs node))
+         (frame (ebox--paint-frame))
          (color (ebox-cs-blc cs))
          (radius (or (ebox--px (ebox--cv cs 'ebox/border-radius) cs nil) 0)))
     (when (and (> radius 1) color (ebox-cs-btop cs) (ebox-cs-bbot cs)
                (= (ebox-geo-bl geo) 1) (= (ebox-geo-br geo) 1)
                (equal color (ebox-cs-brc cs)) (equal color (ebox-cs-btc cs))
                (equal color (ebox-cs-bbc cs))
-               (not noninteractive) (display-graphic-p)
-               (image-type-available-p 'svg) (ebox--frame-metrics nil))
+               (not noninteractive) (display-graphic-p frame)
+               (image-type-available-p 'svg) (ebox--frame-metrics frame))
       (let* ((line (ebox--join-fresh parts))
              (width (ebox-geo-bw geo))
              (lh (ebox--line-px))
@@ -342,9 +376,9 @@ OFFSET and Y locate the slice within the box."
           (let* ((middle (copy-sequence
                           (car (ebox--split-at (ebox--cut-right line r left-cut)
                                                (- width (* 2 r))))))
-                 (base (or (ebox-cs-bg cs) (face-background 'default nil t)))
+                 (base (or (ebox-cs-bg cs) (face-background 'default frame t)))
                  (outside (or (ebox--face-background (ebox--parent-padface node))
-                              (face-background 'default nil t)))
+                              (face-background 'default frame t)))
                  (left-bg (or (and (> (length middle) 0)
                                    (ebox--face-background (get-text-property 0 'face middle)))
                               base))
@@ -352,7 +386,7 @@ OFFSET and Y locate the slice within the box."
                                     (ebox--face-background
                                      (get-text-property (1- (length middle)) 'face middle)))
                                base))
-                 (stroke (if (eq color 'default) (face-foreground 'default nil t) color)))
+                 (stroke (if (eq color 'default) (face-foreground 'default frame t) color)))
             (when (= bi 0)
               (ebox--add-border-face middle :overline stroke))
             (when (= bi (1- (ebox-geo-bh geo)))
@@ -410,24 +444,33 @@ OFFSET and Y locate the slice within the box."
 (defun ebox--subline-border-row (node geo bi top bottom it ib)
   "Return a single cached SVG slice for a bordered sub-line padding row, or nil."
   (let* ((cs (ebox-node-cs node))
-         (metrics (and (not noninteractive) (display-graphic-p)
+         (frame (ebox--paint-frame))
+         (metrics (and (not noninteractive) (display-graphic-p frame)
                        (image-type-available-p 'svg)
-                       (ebox--frame-metrics nil))))
+                       (ebox--frame-metrics frame))))
     (when (and metrics (or (and top (> it 0)) (and bottom (> ib 0))))
       (let* ((width (ebox-geo-bw geo))
              (lh (nth 1 metrics))
              (ascent (nth 2 metrics))
-             (outside (or (ebox--ancestor-bg node) "#000000"))
-             (inside (or (ebox-cs-bg cs) outside))
+             (outside (ebox--svg-color (ebox--ancestor-bg node) frame "#000000"))
+             (inside (ebox--svg-color (or (ebox-cs-bg cs) outside) frame outside))
              (btop (and top (ebox-cs-btop cs)))
              (bbot (and bottom (ebox-cs-bbot cs)))
              (bl (ebox-geo-bl geo))
              (br (ebox-geo-br geo))
-             (fg (or (face-foreground 'default nil t) "#ffffff"))
-             (btc (if (eq (ebox-cs-btc cs) 'default) fg (ebox-cs-btc cs)))
-             (bbc (if (eq (ebox-cs-bbc cs) 'default) fg (ebox-cs-bbc cs)))
-             (blc (if (eq (ebox-cs-blc cs) 'default) fg (ebox-cs-blc cs)))
-             (brc (if (eq (ebox-cs-brc cs) 'default) fg (ebox-cs-brc cs)))
+             (fg (ebox--svg-color (face-foreground 'default frame t) frame "#ffffff"))
+             (btc (and (ebox-cs-btc cs)
+                       (if (eq (ebox-cs-btc cs) 'default) fg
+                         (ebox--svg-color (ebox-cs-btc cs) frame fg))))
+             (bbc (and (ebox-cs-bbc cs)
+                       (if (eq (ebox-cs-bbc cs) 'default) fg
+                         (ebox--svg-color (ebox-cs-bbc cs) frame fg))))
+             (blc (and (ebox-cs-blc cs)
+                       (if (eq (ebox-cs-blc cs) 'default) fg
+                         (ebox--svg-color (ebox-cs-blc cs) frame fg))))
+             (brc (and (ebox-cs-brc cs)
+                       (if (eq (ebox-cs-brc cs) 'default) fg
+                         (ebox--svg-color (ebox-cs-brc cs) frame fg))))
              (y0 (if top (max 0 (- it (if btop 1 0))) 0))
              (y1 (if bottom (min lh (+ (- lh ib) (if bbot 1 0))) lh))
              (radius (min (or (ebox--px (ebox--cv cs 'ebox/border-radius) cs nil) 0) lh))
@@ -491,7 +534,7 @@ OFFSET and Y locate the slice within the box."
   "Return the frame default color for ATTRIBUTE, or nil when unspecified."
   (let* ((buffer (or (ebox--ctx-measure-buffer) (current-buffer)))
          (value (or (ebox--face-attribute (ebox--base-default-remap buffer) attribute)
-                    (face-attribute 'default attribute (ebox--ctx-measure-frame) t))))
+                    (face-attribute 'default attribute (ebox--paint-frame) t))))
     (and (stringp value)
          (not (string-empty-p value))
          (not (member value '("unspecified-fg" "unspecified-bg")))
@@ -562,7 +605,7 @@ OFFSET and Y locate the slice within the box."
    ((null face) nil)
    ((symbolp face)
     (when (facep face)
-      (let ((val (face-attribute face attr (ebox--ctx-measure-frame) t)))
+      (let ((val (face-attribute face attr (ebox--paint-frame) t)))
         (unless (eq val 'unspecified) val))))
    ((keywordp (car-safe face))
     (plist-get face attr))
@@ -804,7 +847,7 @@ For such a unit return its start, or its end when END is non-nil."
 
 (defun ebox--clear-paint-backdrop-caches ()
   "Clear border, shape, and backdrop-filter caches."
-  (setq ebox--text-border-rules 'unknown)
+  (setq ebox--rule-char-single-width 'unknown)
   (clrhash ebox--border-side-cache)
   (clrhash ebox--shape-cache)
   (clrhash ebox--backdrop-filter-faces))

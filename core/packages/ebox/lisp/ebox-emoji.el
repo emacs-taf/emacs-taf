@@ -149,8 +149,18 @@ FACE."
 ;;;; Non-blocking macOS emoji helper
 
 (defconst ebox--emoji-source
-  (expand-file-name "../native/emoji/emoji-render.swift"
-                    (file-name-directory (or load-file-name buffer-file-name)))
+  (let ((base (or (and load-file-name
+                       (not (string-suffix-p ".eln" load-file-name))
+                       load-file-name)
+                  (locate-library "ebox-emoji")
+                  (locate-library "ebox")
+                  buffer-file-name)))
+    (when base
+      (let* ((dir (file-name-directory base))
+             (direct (expand-file-name "native/emoji/emoji-render.swift" dir)))
+        (if (file-exists-p direct)
+            direct
+          (expand-file-name "../native/emoji/emoji-render.swift" dir)))))
   "Source of the macOS helper that renders color emoji images.")
 
 (defvar ebox--emoji-directory (locate-user-emacs-file "ebox-emoji/")
@@ -187,7 +197,7 @@ during the current frame without blocking the UI thread."
                                    "\\`emoji-render-\\|\\.png\\'"))
       (when (file-exists-p file)
         (delete-file file)))
-    (let ((tmp (concat program ".tmp")))
+    (let ((tmp (format "%s.%d.tmp" program (emacs-pid))))
       (setq ebox--emoji-program 'building
             ebox--emoji-build-process
             (make-process
@@ -205,7 +215,9 @@ during the current frame without blocking the UI thread."
                      (progn
                        (rename-file tmp program t)
                        (setq ebox--emoji-program program)
-                       (ebox-clear-cache))
+                       (ebox-clear-cache)
+                       (when (functionp ebox--refresh-all-mounts-fn)
+                         (funcall ebox--refresh-all-mounts-fn)))
                    (when (file-exists-p tmp)
                      (delete-file tmp))
                    (setq ebox--emoji-program 'off))))))))
@@ -220,7 +232,8 @@ nil so the current frame falls back cleanly to text scaling."
    ((stringp ebox--emoji-program) ebox--emoji-program)
    ((memq ebox--emoji-program '(off building)) nil)
    ((or (not (eq window-system 'ns))
-        (not (file-readable-p ebox--emoji-source)))
+        (not (and (stringp ebox--emoji-source)
+                  (file-readable-p ebox--emoji-source))))
     (setq ebox--emoji-program 'off)
     nil)
    (t
@@ -242,6 +255,10 @@ nil so the current frame falls back cleanly to text scaling."
   "Render TEXT as SIZE-pixel image NAME through the helper; return success."
   (when-let* ((program (ebox--emoji-program)))
     (unless (process-live-p ebox--emoji-process)
+      (when (processp ebox--emoji-process)
+        (let ((old-buf (process-buffer ebox--emoji-process)))
+          (when (buffer-live-p old-buf)
+            (kill-buffer old-buf))))
       (setq ebox--emoji-process
             (make-process :name "ebox-emoji" :noquery t :connection-type 'pipe
                           :coding 'utf-8-unix

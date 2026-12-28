@@ -190,9 +190,9 @@ Return the root line of NODE's border-box top, or nil when not laid out.
 
 Return resolved box-model metrics for laid-out NODE, or nil.
 
-**Semantics.** Reads NODE's cached layout metrics without triggering relayout or mutating caches. Horizontal values (`:x`, `:margin` left/right, `:border` left/right, `:padding` left/right, `:border-box` width, `:content-box` width, `:natural-width`) are pixels; vertical values (`:y`, `:margin` top/bottom, `:border` top/bottom, `:padding` top/bottom, `:border-box` height, `:content-box` height, `:viewport-height`, `:scroll`) are root lines.
+**Semantics.** Reads NODE's cached layout metrics without triggering relayout or mutating caches. Horizontal values (`:x`, `:margin` left/right, `:border` left/right, `:padding` left/right, `:border-box` width, `:content-box` width) are pixels; vertical values (`:y`, `:margin` top/bottom, `:border` top/bottom, `:padding` top/bottom, `:border-box` height, `:content-box` height, `:viewport-height`, `:scroll`, `:natural-height`) are root lines.
 
-**Returns.** A detached plist with `:x`, `:y`, `:margin`, `:border`, `:padding`, `:border-box`, `:content-box`, `:viewport-height`, `:scroll`, `:layout-kind`, `:gap` and `:natural-width`, or nil when NODE is not laid out.
+**Returns.** A detached plist with `:x`, `:y`, `:margin`, `:border`, `:padding`, `:border-box`, `:content-box`, `:viewport-height`, `:scroll`, `:layout-kind`, `:gap` and `:natural-height`, or nil when NODE is not laid out.
 
 **Errors.** `wrong-type-argument` when NODE is not an Ebox node.
 

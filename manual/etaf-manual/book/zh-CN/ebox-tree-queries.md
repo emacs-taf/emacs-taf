@@ -190,9 +190,9 @@ NODE 是文本节点时返回非 nil。
 
 返回已布局 NODE 解析后的盒模型度量，未布局时返回 nil。
 
-**语义。** 直接读取 NODE 已缓存的布局度量，不触发重排也不改动缓存。横向值（`:x`、`:margin` 左右、`:border` 左右、`:padding` 左右、`:border-box` 宽、`:content-box` 宽、`:natural-width`）单位为像素；纵向值（`:y`、`:margin` 上下、`:border` 上下、`:padding` 上下、`:border-box` 高、`:content-box` 高、`:viewport-height`、`:scroll`）单位为 root 行。
+**语义。** 直接读取 NODE 已缓存的布局度量，不触发重排也不改动缓存。横向值（`:x`、`:margin` 左右、`:border` 左右、`:padding` 左右、`:border-box` 宽、`:content-box` 宽）单位为像素；纵向值（`:y`、`:margin` 上下、`:border` 上下、`:padding` 上下、`:border-box` 高、`:content-box` 高、`:viewport-height`、`:scroll`、`:natural-height`）单位为 root 行。
 
-**返回。** 包含 `:x`、`:y`、`:margin`、`:border`、`:padding`、`:border-box`、`:content-box`、`:viewport-height`、`:scroll`、`:layout-kind`、`:gap` 与 `:natural-width` 的独立 plist，NODE 未布局时返回 nil。
+**返回。** 包含 `:x`、`:y`、`:margin`、`:border`、`:padding`、`:border-box`、`:content-box`、`:viewport-height`、`:scroll`、`:layout-kind`、`:gap` 与 `:natural-height` 的独立 plist，NODE 未布局时返回 nil。
 
 **错误。** NODE 不是 Ebox 节点时抛出 `wrong-type-argument`。
 

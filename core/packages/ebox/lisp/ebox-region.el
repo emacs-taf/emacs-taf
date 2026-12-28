@@ -25,7 +25,7 @@
 (require 'ebox-cursor)
 
 (defvar-local ebox--cursor-region-cache nil
-  "Cached `(KEY . OVERLAYS)' for `ebox--highlight-region'.")
+  "Per-window alist `((WINDOW KEY . OVERLAYS) ...)' for region highlights.")
 
 ;;;; Mark-pane command
 
@@ -208,21 +208,30 @@ With prefix ARG, keep the mark inactive when already inactive."
 
 ;;;; Column-clipped region highlighting (`redisplay-highlight-region-function')
 
-(defun ebox--clear-region-overlays ()
-  "Delete all overlays stored in `ebox--cursor-region-cache'."
-  (when (consp ebox--cursor-region-cache)
-    (dolist (ov (cdr ebox--cursor-region-cache))
-      (when (overlayp ov) (delete-overlay ov))))
-  (setq ebox--cursor-region-cache nil))
+(defun ebox--clear-region-overlays (&optional window)
+  "Delete region overlays for WINDOW, or all windows when WINDOW is nil."
+  (let (kept)
+    (dolist (entry ebox--cursor-region-cache)
+      (let ((win (car entry))
+            (ovs (cddr entry)))
+        (if (or (null window) (eq win window) (not (window-live-p win)))
+            (dolist (ov ovs)
+              (when (overlayp ov) (delete-overlay ov)))
+          (push entry kept))))
+    (setq ebox--cursor-region-cache (nreverse kept))))
 
 (defun ebox--unhighlight-region (rol)
-  "Remove Ebox or default region highlight artifact ROL."
-  (ebox--clear-region-overlays)
+  "Remove Ebox or default region highlight artifact ROL without disturbing others."
   (cond
    ((overlayp rol) (delete-overlay rol))
    ((and (consp rol) (eq (car rol) 'ebox-region))
-    (dolist (ov (cdr rol))
-      (when (overlayp ov) (delete-overlay ov))))))
+    (let ((win (cl-loop for ov in (cdr rol)
+                        when (overlayp ov)
+                        return (overlay-get ov 'window))))
+      (dolist (ov (cdr rol))
+        (when (overlayp ov) (delete-overlay ov)))
+      (when win
+        (ebox--clear-region-overlays win))))))
 
 (defun ebox--logical-region-endpoints (pane m)
   "Return ordered `((CI0 . DX0) . (CI1 . DX1))' inside PANE M for active region."
@@ -287,21 +296,35 @@ With prefix ARG, keep the mark inactive when already inactive."
          (pane (and mount (ebox--active-pane mount)))
          (m (and pane (ebox--pane-metrics pane mount))))
     (if (null m)
-        (progn (ebox--unhighlight-region rol) nil)
+        (progn
+          (ebox--unhighlight-region rol)
+          (ebox--clear-region-overlays window)
+          nil)
       (let* ((endpoints (ebox--logical-region-endpoints pane m))
              (key (list (buffer-modified-tick) (ebox-mount-canvas mount)
-                        start end window pane (plist-get m :scroll) endpoints)))
+                        start end window pane (plist-get m :scroll) endpoints))
+             (entry (assq window ebox--cursor-region-cache)))
         (if (and (consp rol) (eq (car rol) 'ebox-region)
-                 (consp ebox--cursor-region-cache)
-                 (equal key (car ebox--cursor-region-cache)))
+                 entry (equal key (cadr entry)))
             rol
           (let* ((pool (if (and (consp rol) (eq (car rol) 'ebox-region))
-                           (cdr rol)
-                         (ebox--unhighlight-region rol)
-                         nil))
+                           (progn
+                             (dolist (ov (cddr entry))
+                               (when (and (overlayp ov) (not (memq ov (cdr rol))))
+                                 (delete-overlay ov)))
+                             (cdr rol))
+                         (when rol (ebox--unhighlight-region rol))
+                         (cddr entry)))
                  (used (ebox--build-region-overlays
-                        m mount endpoints window pool)))
-            (setq ebox--cursor-region-cache (cons key used))
+                        m mount endpoints window pool))
+                 (fresh (cons window (cons key used))))
+            (setq ebox--cursor-region-cache
+                  (cons fresh
+                        (cl-remove-if
+                         (lambda (e)
+                           (or (eq (car e) window)
+                               (not (window-live-p (car e)))))
+                         ebox--cursor-region-cache)))
             (cons 'ebox-region used)))))))
 
 ;;;; Clean column-isolated multi-screen text extraction (`region-extract-function')

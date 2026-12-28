@@ -568,9 +568,8 @@ not affect declaration compilation and are intentionally excluded."
           (not (ebox-style--grid-placement-p value))))
     ('flex-factor
      (and (numberp value) (not (ebox-style--nonnegative-number-p value))))
-    ((or 'nil 'boolean 'backdrop-filter 'opacity 'box-shadow 'transform
-         'background-gradient)
-     nil)
+    ('boolean (not (memq value '(nil t))))
+    ((or 'nil 'backdrop-filter) nil)
     (_ (when-let* ((pred (alist-get validator ebox-style--validators)))
          (not (funcall pred value))))))
 
@@ -689,8 +688,8 @@ When STRICT is non-nil, reject properties outside the Ebox style domain."
                (or (memq 'box contexts) (memq 'item contexts)))))))
 
 (defun ebox-style-validate-form-declarations (tag declarations)
-  "Validate canonical DECLARATIONS for Text/Box author TAG."
-  (unless (memq tag '(text box row column flex grid))
+  "Validate canonical DECLARATIONS for Text/Box/Image author TAG."
+  (unless (memq tag '(text box row column flex grid image))
     (error "Unknown Ebox author form: %S" tag))
   (unless (ebox-style--valid-plist-p declarations)
     (error "Ebox canonical declarations must be an even plist: %S"

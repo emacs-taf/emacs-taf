@@ -35,7 +35,10 @@
   "Active input sessions.")
 
 (defvar ebox--input-shadow-cache (make-hash-table :test #'eq :weakness 'key)
-  "Last editing buffer of each text node, keeping point and undo history.")
+  "Last `(MOUNT . SHADOW)' editing buffer of each text node.")
+
+(defvar ebox--input-mount-shadows (make-hash-table :test #'eq :weakness 'key)
+  "Cached shadow buffers tracked per mount for leak-free cleanup.")
 
 (defcustom ebox-input-edit-commands
   '(newline open-line newline-and-indent electric-newline-and-maybe-indent
@@ -104,13 +107,17 @@
          (display (ebox--input-display session))
          (preedit (ebox--input-session-preedit session))
          (caret (ebox--input-caret session))
-         (cell (assq node ebox--editing)))
-    (when cell
-      (setcdr cell (and preedit (> (length preedit) 0)
-                        (cons caret (+ caret (length preedit))))))
-    (unless (equal display (ebox-node-text node))
-      (setf (ebox-node-text node) display)
-      (ebox--mark node ebox--d-layout))))
+         (cell (assq node ebox--editing))
+         (new-span (and preedit (> (length preedit) 0)
+                        (cons caret (+ caret (length preedit)))))
+         (span-changed (and cell (not (equal new-span (cdr cell))))))
+    (when span-changed
+      (setcdr cell new-span))
+    (let ((text-changed (not (equal display (ebox-node-text node)))))
+      (when text-changed
+        (setf (ebox-node-text node) display))
+      (when (or text-changed span-changed)
+        (ebox--mark node ebox--d-layout)))))
 
 ;;;; Painted rows and region overlays
 
@@ -244,11 +251,17 @@
           (ebox--input-paint-region session rows))))))
 
 (defun ebox--input-after-flush (buffer)
-  "Keep BUFFER's point on its input session's caret after a flush."
+  "Keep BUFFER's point on its input session's caret or release on target loss."
   (let* ((mount (ebox-buffer-mount buffer))
          (session (and mount (ebox-mount-session mount))))
-    (when (and (ebox--input-session-p session) (ebox--input-session-held session))
-      (ebox--input-place-point session))))
+    (when (ebox--input-session-p session)
+      (let ((node (ebox--input-session-node session)))
+        (if (and (ebox--node-live-p node mount)
+                 (ebox--node-visible-p node)
+                 (ebox--node-enabled-p node))
+            (when (ebox--input-session-held session)
+              (ebox--input-place-point session))
+          (ebox--input-release session))))))
 
 (add-hook 'ebox-after-flush-functions #'ebox--input-after-flush)
 
@@ -689,6 +702,24 @@
 
 (setq ebox--input-text-function #'ebox--input-external-text)
 
+(defun ebox--input-untrack-shadow (mount buf)
+  "Remove shadow buffer BUF from MOUNT's tracked shadow list."
+  (when (and mount buf)
+    (let ((rest (delq buf (gethash mount ebox--input-mount-shadows))))
+      (if rest
+          (puthash mount rest ebox--input-mount-shadows)
+        (remhash mount ebox--input-mount-shadows)))))
+
+(defun ebox--input-drop-shadow (node)
+  "Kill and evict any cached shadow editing buffer owned by NODE."
+  (when-let* ((entry (gethash node ebox--input-shadow-cache)))
+    (remhash node ebox--input-shadow-cache)
+    (ebox--input-untrack-shadow (car entry) (cdr entry))
+    (when (buffer-live-p (cdr entry))
+      (kill-buffer (cdr entry)))))
+
+(setq ebox--node-forget-fn #'ebox--input-drop-shadow)
+
 (defun ebox-input-begin (buffer-or-name node &rest options)
   "Begin native editing of text NODE in BUFFER-OR-NAME and return a session."
   (let ((mount (ebox-buffer-mount buffer-or-name))
@@ -702,11 +733,17 @@
     (when (and keymap (not (keymapp keymap)))
       (signal 'ebox-input-error (list "Expected a keymap" keymap)))
     (let* ((value (substring-no-properties (ebox-node-text node)))
-           (cached (gethash node ebox--input-shadow-cache))
+           (cached-entry (gethash node ebox--input-shadow-cache))
+           (cached (cdr cached-entry))
+           (_ (when cached-entry
+                (remhash node ebox--input-shadow-cache)
+                (ebox--input-untrack-shadow (car cached-entry) cached)))
            (cached-p (and (buffer-live-p cached)
                           (with-current-buffer cached
                             (equal (buffer-substring-no-properties (point-min) (point-max))
                                    value))))
+           (_ (when (and (buffer-live-p cached) (not cached-p))
+                (kill-buffer cached)))
            (shadow (if cached-p cached (generate-new-buffer " *ebox-input*" t)))
            (host-owned (eq (ebox-mount-keyboard-owner mount) 'host))
            (session (ebox--input-session-make
@@ -775,24 +812,36 @@
           (remove-hook 'pre-command-hook #'ebox--input-pre-command t)
           (remove-hook 'post-command-hook #'ebox--input-post-command t)
           (when (ebox--input-session-emulation session)
-            (setq-local emulation-mode-map-alists
-                        (delq (ebox--input-session-emulation session)
-                              emulation-mode-map-alists)))))
+            (let ((rest (delq (ebox--input-session-emulation session)
+                              emulation-mode-map-alists)))
+              (if (equal rest (default-value 'emulation-mode-map-alists))
+                  (kill-local-variable 'emulation-mode-map-alists)
+                (setq-local emulation-mode-map-alists rest))))))
       (if (and (buffer-live-p shadow)
                (eq (ebox-buffer-mount (ebox-mount-buffer mount)) mount)
                (ebox--node-live-p node mount))
-          (puthash node shadow ebox--input-shadow-cache)
+          (progn
+            (ebox--input-drop-shadow node)
+            (puthash node (cons mount shadow) ebox--input-shadow-cache)
+            (puthash mount (cons shadow (gethash mount ebox--input-mount-shadows))
+                     ebox--input-mount-shadows))
         (when (buffer-live-p shadow) (kill-buffer shadow)))
       (when-let* ((on-end (ebox--input-session-on-end session)))
         (funcall on-end)))))
 
 (defun ebox--input-cleanup-mount (mount)
-  "Kill cached shadow editing buffers owned by nodes in MOUNT's root."
+  "Kill cached shadow editing buffers owned by MOUNT."
+  (dolist (buf (gethash mount ebox--input-mount-shadows))
+    (when (buffer-live-p buf)
+      (kill-buffer buf)))
+  (remhash mount ebox--input-mount-shadows)
   (let ((root (ebox-mount-root mount)) stale)
-    (maphash (lambda (node buf)
-               (when (or (not (buffer-live-p buf))
-                         (eq (ebox-node-root node) root))
-                 (push (cons node buf) stale)))
+    (maphash (lambda (node entry)
+               (let ((buf (cdr entry)))
+                 (when (or (not (buffer-live-p buf))
+                           (eq (car entry) mount)
+                           (eq (ebox-node-root node) root))
+                   (push (cons node buf) stale))))
              ebox--input-shadow-cache)
     (dolist (entry stale)
       (remhash (car entry) ebox--input-shadow-cache)

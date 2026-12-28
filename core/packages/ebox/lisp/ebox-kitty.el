@@ -130,20 +130,26 @@ finish in a few milliseconds while busy startup sessions do not time out.")
      (if tmux (ebox-kitty--wrap-tmux sequence) sequence)
      terminal)))
 
-(defun ebox-kitty--local-fs-p ()
-  "Return non-nil when the terminal likely shares the local filesystem."
-  (not (or (getenv "SSH_TTY")
-           (getenv "SSH_CONNECTION")
-           (getenv "SSH_CLIENT"))))
+(defun ebox-kitty--getenv (name &optional frame)
+  "Return env var NAME from FRAME's environment, falling back to `getenv'."
+  (let ((env (and (framep frame) (frame-live-p frame)
+                  (frame-parameter frame 'environment))))
+    (if env (let ((process-environment env)) (getenv name)) (getenv name))))
 
-(defun ebox-kitty--tmux-p ()
-  "Return non-nil when Emacs runs inside a tmux session."
-  (let ((tmux (getenv "TMUX")))
+(defun ebox-kitty--local-fs-p (&optional frame)
+  "Return non-nil when FRAME's terminal likely shares the local filesystem."
+  (not (or (ebox-kitty--getenv "SSH_TTY" frame)
+           (ebox-kitty--getenv "SSH_CONNECTION" frame)
+           (ebox-kitty--getenv "SSH_CLIENT" frame))))
+
+(defun ebox-kitty--tmux-p (&optional frame)
+  "Return non-nil when FRAME runs inside a tmux session."
+  (let ((tmux (ebox-kitty--getenv "TMUX" frame)))
     (and (stringp tmux) (not (string-empty-p tmux)))))
 
-(defun ebox-kitty--env-nonempty-p (name)
-  "Return non-nil when environment variable NAME is set and non-empty."
-  (let ((val (getenv name)))
+(defun ebox-kitty--env-nonempty-p (name &optional frame)
+  "Return non-nil when env var NAME is set and non-empty on FRAME."
+  (let ((val (ebox-kitty--getenv name frame)))
     (and (stringp val) (not (string-empty-p val)))))
 
 (defun ebox-kitty--multiplexer-version-p (down-ver)
@@ -163,20 +169,20 @@ finish in a few milliseconds while busy startup sessions do not time out.")
            (or (> major min-major)
                (and (= major min-major) (>= minor min-minor)))))))
 
-(defun ebox-kitty--iterm2-p (version-string)
-  "Return non-nil when VERSION-STRING or environment identifies iTerm2."
+(defun ebox-kitty--iterm2-p (version-string &optional frame)
+  "Return non-nil when VERSION-STRING or FRAME environment identifies iTerm2."
   (let ((case-fold-search nil)
         (down (downcase (or version-string ""))))
     (or (string-match-p "iterm2" down)
         (and (ebox-kitty--multiplexer-version-p down)
-             (or (string= (downcase (or (getenv "TERM_PROGRAM") ""))
+             (or (string= (downcase (or (ebox-kitty--getenv "TERM_PROGRAM" frame) ""))
                           "iterm.app")
-                 (string= (downcase (or (getenv "LC_TERMINAL") ""))
+                 (string= (downcase (or (ebox-kitty--getenv "LC_TERMINAL" frame) ""))
                           "iterm2")
-                 (ebox-kitty--env-nonempty-p "ITERM_SESSION_ID"))))))
+                 (ebox-kitty--env-nonempty-p "ITERM_SESSION_ID" frame))))))
 
-(defun ebox-kitty--unicode-terminal-p (version-string)
-  "Return non-nil when VERSION-STRING or environment indicates U=1 support.
+(defun ebox-kitty--unicode-terminal-p (version-string &optional frame)
+  "Return non-nil when VERSION-STRING or FRAME env indicates U=1 support.
 Kitty 0.28+, Ghostty, Ghostel, Rex and iTerm2 3.6+ implement Kitty
 Unicode placeholders."
   (let* ((case-fold-search nil)
@@ -194,30 +200,30 @@ Unicode placeholders."
           (ebox-kitty--version-at-least-p (match-string 1 down) 3 6))
      ;; Fallback when XTVERSION is empty or intercepted by tmux/screen
      (and (ebox-kitty--multiplexer-version-p down)
-          (let ((term (downcase (or (getenv "TERM") "")))
-                (prog (downcase (or (getenv "TERM_PROGRAM") "")))
-                (lc-term (downcase (or (getenv "LC_TERMINAL") ""))))
-            (or (ebox-kitty--env-nonempty-p "KITTY_WINDOW_ID")
-                (ebox-kitty--env-nonempty-p "GHOSTTY_RESOURCES_DIR")
-                (ebox-kitty--env-nonempty-p "REX_SESSION")
-                (ebox-kitty--env-nonempty-p "REX_BLOCK")
+          (let ((term (downcase (or (ebox-kitty--getenv "TERM" frame) "")))
+                (prog (downcase (or (ebox-kitty--getenv "TERM_PROGRAM" frame) "")))
+                (lc-term (downcase (or (ebox-kitty--getenv "LC_TERMINAL" frame) ""))))
+            (or (ebox-kitty--env-nonempty-p "KITTY_WINDOW_ID" frame)
+                (ebox-kitty--env-nonempty-p "GHOSTTY_RESOURCES_DIR" frame)
+                (ebox-kitty--env-nonempty-p "REX_SESSION" frame)
+                (ebox-kitty--env-nonempty-p "REX_BLOCK" frame)
                 (string-match-p "kitty\\|ghostty" term)
                 (string-match-p
                  "\\(?:\\`\\|[-_./:]\\)rex\\(?:[-_./:]\\|\\'\\)" term)
                 (member prog '("kitty" "ghostty" "rex"))
                 (and (string= prog "iterm.app")
                      (ebox-kitty--version-at-least-p
-                      (getenv "TERM_PROGRAM_VERSION") 3 6))
+                      (ebox-kitty--getenv "TERM_PROGRAM_VERSION" frame) 3 6))
                 (and (string= lc-term "iterm2")
                      (ebox-kitty--version-at-least-p
-                      (getenv "LC_TERMINAL_VERSION") 3 6))))))))
+                      (ebox-kitty--getenv "LC_TERMINAL_VERSION" frame) 3 6))))))))
 
-(defun ebox-kitty--state (terminal)
-  "Return or initialize TERMINAL's Kitty state record."
+(defun ebox-kitty--state (terminal &optional frame)
+  "Return or initialize TERMINAL's Kitty state record for FRAME."
   (or (terminal-parameter terminal 'ebox-kitty--state)
       (let ((state (ebox-kitty--make-state
-                    :local-fs (ebox-kitty--local-fs-p)
-                    :tmux (ebox-kitty--tmux-p))))
+                    :local-fs (ebox-kitty--local-fs-p frame)
+                    :tmux (ebox-kitty--tmux-p frame))))
         (set-terminal-parameter terminal 'ebox-kitty--state state)
         state)))
 
@@ -277,8 +283,8 @@ within a short inter-byte timeout (indicating a standalone Escape key)."
      (t
       (string ?\e next)))))
 
-(defun ebox-kitty--record-probe-reply (state buf)
-  "Populate Kitty capability STATE from collected terminal probe reply BUF."
+(defun ebox-kitty--record-probe-reply (state buf &optional frame)
+  "Populate Kitty capability STATE from collected probe reply BUF on FRAME."
   (let ((ack (and (string-match-p "\e_Gi=31;OK\e\\\\" buf) t))
         (ver (when (string-match "\eP>|\\([^\e]*\\)\e\\\\" buf)
                (match-string 1 buf)))
@@ -303,9 +309,9 @@ within a short inter-byte timeout (indicating a standalone Escape key)."
                       t)))))))
     (setf (ebox-kitty--state-ack state) ack
           (ebox-kitty--state-unicode-capable state)
-          (and ack (ebox-kitty--unicode-terminal-p ver))
+          (and ack (ebox-kitty--unicode-terminal-p ver frame))
           (ebox-kitty--state-delete-before-replace state)
-          (ebox-kitty--iterm2-p ver)
+          (ebox-kitty--iterm2-p ver frame)
           (ebox-kitty--state-cell-width state) cell-w
           (ebox-kitty--state-cell-height state) cell-h)))
 
@@ -317,14 +323,14 @@ DSR (`CSI 5 n') and DA1 (`CSI c').  Complete escape sequences are consumed
 atomically so concurrent focus or SGR mouse reports cannot split across the
 probe boundary and leak stray text into buffers."
   (let* ((terminal (frame-terminal frame))
-         (state (ebox-kitty--state terminal)))
-    (unless (ebox-kitty--state-probed state)
+         (state (ebox-kitty--state terminal frame)))
+    (when (and (not (ebox-kitty--state-probed state))
+               (not noninteractive)
+               (not (display-graphic-p frame))
+               (terminal-live-p terminal)
+               (eq terminal (frame-terminal (selected-frame))))
       (setf (ebox-kitty--state-probed state) t)
-      (when (and (not noninteractive)
-                 (not (display-graphic-p frame))
-                 (terminal-live-p terminal)
-                 (eq terminal (frame-terminal (selected-frame))))
-        (let* ((tmux (ebox-kitty--state-tmux state))
+      (let* ((tmux (ebox-kitty--state-tmux state))
                (kitty-q "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\")
                (query (concat (if tmux (ebox-kitty--wrap-tmux kitty-q) kitty-q)
                               "\e[>0q\e[16t\e[14t\e[18t\e[5n\e[c"))
@@ -375,7 +381,7 @@ probe boundary and leak stray text into buffers."
           (when saved
             (setq unread-command-events
                   (append (nreverse saved) unread-command-events)))
-          (ebox-kitty--record-probe-reply state buf))))
+          (ebox-kitty--record-probe-reply state buf frame)))
     state))
 
 (defun ebox-kitty--capabilities (&optional frame)
@@ -424,12 +430,16 @@ When non-nil, the fresh plist holds `:cell-width', `:cell-height' and
 (defun ebox-kitty--alloc-id (terminal)
   "Allocate a fresh 24-bit Kitty image ID scoped to this Emacs process."
   (let* ((state (ebox-kitty--state terminal))
-         (seq (1+ (ebox-kitty--state-next-seq state)))
-         (seq (if (> seq #xFFFF) 1 seq))
-         (prefix (1+ (logand (emacs-pid) #x7F)))
-         (id (logior (ash prefix 16) seq)))
+         (live (ebox-kitty--state-live-ids state))
+         (prefix (ash (1+ (logand (emacs-pid) #x7F)) 16))
+         (seq (ebox-kitty--state-next-seq state))
+         (tries 0) id)
+    (while (or (null id) (and (gethash id live) (< tries #xFFFF)))
+      (setq seq (if (>= seq #xFFFF) 1 (1+ seq))
+            id (logior prefix seq)
+            tries (1+ tries)))
     (setf (ebox-kitty--state-next-seq state) seq)
-    (puthash id t (ebox-kitty--state-live-ids state))
+    (puthash id t live)
     id))
 
 (defun ebox-kitty--delete-id (terminal image-id &optional tmux)

@@ -38,9 +38,22 @@ func render(_ text: String, size: CGFloat, to path: String) -> Bool {
   return (try? png.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil
 }
 
+func validKey(_ key: String) -> Bool {
+  !key.isEmpty && !key.contains("/") && !key.contains("\\") && !key.contains("..") && key != "."
+}
+
 while let line = readLine() {
-  let fields = line.split(separator: "\t", maxSplits: 2).map(String.init)
-  guard fields.count == 3, let size = Double(fields[0]), size > 0 else { continue }
+  let fields = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+  guard fields.count == 3,
+        let size = Double(fields[0]),
+        size.isFinite, size >= 1, size <= 512,
+        validKey(fields[1]),
+        !fields[2].isEmpty
+  else {
+    print("ERR")
+    fflush(stdout)
+    continue
+  }
   let ok = render(fields[2], size: CGFloat(size), to: directory + "/" + fields[1] + ".png")
   print(ok ? fields[1] : "!" + fields[1])
   fflush(stdout)

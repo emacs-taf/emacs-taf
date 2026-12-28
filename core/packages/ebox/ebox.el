@@ -403,7 +403,7 @@
 ;; Return resolved box-model metrics for laid-out NODE, or nil.
 ;; The detached plist holds :x, :y, :margin, :border, :padding, :border-box,
 ;; :content-box, :viewport-height, :scroll, :layout-kind, :gap and
-;; :natural-width.  Horizontal sizes are pixels; vertical sizes are root lines.
+;; :natural-height.  Horizontal sizes are pixels; vertical sizes are root lines.
 ;;
 ;; Function: ebox-node-row-spans (node)
 ;;;###autoload (autoload 'ebox-node-row-spans "ebox" nil nil)

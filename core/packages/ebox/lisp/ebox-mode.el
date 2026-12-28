@@ -109,9 +109,11 @@
           (remove-hook 'pre-command-hook #'ebox--passthrough-pre-command t)
           (remove-hook 'post-command-hook #'ebox--passthrough-post-command t)
           (when (ebox--passthrough-session-emulation session)
-            (setq-local emulation-mode-map-alists
-                        (delq (ebox--passthrough-session-emulation session)
-                              emulation-mode-map-alists)))))
+            (let ((rest (delq (ebox--passthrough-session-emulation session)
+                              emulation-mode-map-alists)))
+              (if (equal rest (default-value 'emulation-mode-map-alists))
+                  (kill-local-variable 'emulation-mode-map-alists)
+                (setq-local emulation-mode-map-alists rest))))))
       (when on-end
         (funcall on-end reason)))))
 

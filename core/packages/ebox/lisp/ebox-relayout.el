@@ -317,7 +317,9 @@ Return `full', `nil' (unchanged), or `(ITEM OLD-W OLD-H)'."
 (defun ebox--relayout-partial (node)
   "Relayout NODE's dirty descendants while its constraints are unchanged."
   (let* ((geo (ebox-node-layout node))
+         (pre-h (ebox-node-h node))
          (old-bh (ebox-geo-bh geo))
+         (saved-dmg (and ebox--ctx (ebox--layout-ctx-damage ebox--ctx)))
          (kids (ebox-node-dkids node))
          (ops (reverse (ebox-node-ops node)))
          (ebox--shift (cons 0 0))
@@ -347,10 +349,12 @@ Return `full', `nil' (unchanged), or `(ITEM OLD-W OLD-H)'."
         (setq full t)))
     (if full
         (let ((key (ebox--constraint node)))
-          (setf (ebox-node-intr node) nil)
-          (when (or changed ops)
-            (setf (ebox-node-dirty node)
-                  (logior (ebox-node-dirty node) ebox--d-layout)))
+          (when ebox--ctx
+            (setf (ebox--layout-ctx-damage ebox--ctx) saved-dmg))
+          (setf (ebox-node-intr node) nil
+                (ebox-node-h node) pre-h
+                (ebox-node-dirty node)
+                (logior (ebox-node-dirty node) ebox--d-layout))
           (ebox--layout-full node (aref key 0) (aref key 1) (aref key 2) (aref key 3))
           t)
       (ebox--border-damage node geo old-bh)

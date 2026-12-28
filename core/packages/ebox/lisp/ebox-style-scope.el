@@ -269,6 +269,19 @@ snapshot.  Neither SCOPE nor previously constructed inputs are modified."
     (setf (ebox-style-scope-identity next) (ebox-style-scope-identity scope))
     next))
 
+(defvar ebox-style--ecss-file-cache (make-hash-table :test 'eq :weakness 'key)
+  "Cached `(FILE . RULES)' per node avoiding re-reads of unchanged `:ecss-file'.")
+
+(defun ebox-style--read-ecss-file (node file)
+  "Return parsed ECSS rules for NODE's FILE without re-reading unchanged paths."
+  (if (null file)
+      (progn (remhash node ebox-style--ecss-file-cache) nil)
+    (let ((cached (gethash node ebox-style--ecss-file-cache)))
+      (if (and cached (equal (car cached) file))
+          (cdr cached)
+        (cdr (puthash node (cons file (ecss-file-read file))
+                      ebox-style--ecss-file-cache))))))
+
 (provide 'ebox-style-scope)
 
 ;;; ebox-style-scope.el ends here

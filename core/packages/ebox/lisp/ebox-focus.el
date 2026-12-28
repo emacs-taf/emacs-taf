@@ -41,10 +41,11 @@
       (when (ebox--scrollable-p scroller)
         (let* ((geo (ebox-node-layout scroller))
                (top (+ (or (ebox-node-root-line scroller) 0)
-                       (ebox-geo-mt geo) (ebox-geo-pt geo)))
+                       (ebox-geo-pt geo)))
                (bottom (+ top (ebox-geo-vh geo)))
+               (ngeo (ebox-node-layout node))
                (start (or (ebox-node-root-line node) top))
-               (end (+ start (ebox-node-h node))))
+               (end (+ start (if ngeo (ebox-geo-bh ngeo) (ebox-node-h node)))))
           (when (or (<= end top) (>= start bottom))
             (setq scrolled-out t))))
       (setq scroller (ebox--clip-parent scroller)))
@@ -220,7 +221,7 @@ Nil NODE clears focus.  Signal `user-error' when NODE cannot be focused."
     (when mount
       (let ((focus (ebox-mount-focus mount)))
         (if (and focus (not (ebox--focusable-p focus mount)))
-            (progn (setf (ebox-mount-focus mount) nil) nil)
+            (progn (ebox--set-mount-state mount 'focus nil) nil)
           focus)))))
 
 (setq ebox--focused-node-fn #'ebox-focused-node)

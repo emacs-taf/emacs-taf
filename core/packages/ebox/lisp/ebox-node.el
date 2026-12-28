@@ -313,6 +313,12 @@ a transient visual override for `:hover-content' without mutating TEXT."
 (defvar ebox--mount-paint-target-p-fn nil
   "Callback `(MOUNT) -> BOOL' reporting external `:paint-target' mounts.")
 
+(defvar ebox--node-forget-fn nil
+  "Hook `(NODE) -> nil' run for each detached node in `ebox--forget-subtree'.")
+
+(defvar ebox--structural-invalidate-fn nil
+  "Hook `(PARENT &optional FROM-NODE)' invalidating structural ECSS matches.")
+
 ;;;; Tree accessors
 
 (defsubst ebox--hidden-p (node)
@@ -516,8 +522,7 @@ a transient visual override for `:hover-content' without mutating TEXT."
     (when (plist-member meta :image)
       (setf (ebox-node-image node) (plist-get meta :image)))
     (let ((defaults (plist-get meta :defaults))
-          (rules (append (and (plist-get meta :ecss-file)
-                              (ecss-file-read (plist-get meta :ecss-file)))
+          (rules (append (ebox-style--read-ecss-file node (plist-get meta :ecss-file))
                          (plist-get meta :ecss))))
       (setf (ebox-node-defaults node)
             (and defaults (ebox--rules-scope (list (cons "&" defaults)) 'ua)))
@@ -680,12 +685,10 @@ its dirty children."
   (setf (ebox-node-intr parent) nil)
   (ebox--mark parent ebox--d-desc))
 
-(defun ebox--mark-metrics-stale (node)
-  "Mark NODE and every descendant stale in style, layout and paint."
-  (setf (ebox-node-intr node) nil
-        (ebox-node-dirty node) (logior (ebox-node-dirty node) 15))
-  (ebox--do-kids (kid node)
-    (ebox--mark-metrics-stale kid)))
+(defun ebox--note-structural (parent &optional from-node)
+  "Notify structural/sibling ECSS invalidation hook for PARENT and FROM-NODE."
+  (when (and parent ebox--structural-invalidate-fn)
+    (funcall ebox--structural-invalidate-fn parent from-node)))
 
 (defmacro ebox-with-batch (&rest body)
   "Run BODY as one update batch; flush queued mounts when it ends."
@@ -728,6 +731,7 @@ Overlays in NODE's subtree hosted outside it vacate their host's lines."
          (when (ebox-node-placed n) (ebox--overlay-vacated n))
          (setf (ebox-node-overlays host)
                (delq n (ebox-node-overlays host)))))
+     (when ebox--node-forget-fn (funcall ebox--node-forget-fn n))
      (remhash n ebox--viewport-nodes)
      (setf (ebox-node-cs n) nil
            (ebox-node-own-sig n) nil
@@ -751,6 +755,7 @@ CHILD may be a string, which becomes a text node."
     (setf (ebox-node-dirty child) 15)
     (ebox--mark-structure parent (list 'insert child))
     (ebox--mark child ebox--d-style)
+    (ebox--note-structural parent)
     child))
 
 (defun ebox-node-remove (node)
@@ -769,7 +774,8 @@ CHILD may be a string, which becomes a text node."
               (ebox--mark-structure parent (list 'remove node (ebox--node-item-y node)
                                                  (ebox-node-h node)))
             (setf (ebox-node-intr parent) nil)
-            (ebox--mark parent (if abs ebox--d-desc ebox--d-layout)))))
+            (ebox--mark parent (if abs ebox--d-desc ebox--d-layout)))
+          (ebox--note-structural parent)))
       node)))
 
 (defun ebox-node-move (node index)
@@ -789,7 +795,8 @@ CHILD may be a string, which becomes a text node."
           (if laid
               (ebox--mark-structure parent (list 'insert node))
             (setf (ebox-node-intr parent) nil)
-            (ebox--mark parent ebox--d-layout))))
+            (ebox--mark parent ebox--d-layout))
+          (ebox--note-structural parent)))
       node)))
 
 (defun ebox-node-replace-children (parent children)
@@ -822,6 +829,7 @@ CHILD may be a string, which becomes a text node."
           (ebox--mark child ebox--d-style)))
       (setf (ebox-node-intr parent) nil)
       (ebox--mark parent (logior ebox--d-layout ebox--d-style))
+      (ebox--note-structural parent)
       parent)))
 
 (defun ebox-node-set-text (node string)
@@ -870,7 +878,9 @@ CHILD may be a string, which becomes a text node."
         (ebox--node-set-props node props)
         (setf (ebox-node-scroll node) old-scroll)
         (ebox--mark node (if style-only ebox--d-style
-                           (logior ebox--d-style ebox--d-layout)))))
+                           (logior ebox--d-style ebox--d-layout)))
+        (unless style-only
+          (ebox--note-structural (ebox-node-parent node) node))))
     node))
 
 (defun ebox-node-put (node key value)
@@ -886,12 +896,13 @@ CHILD may be a string, which becomes a text node."
   "Set NODE's author selector STATES, a list of symbols or strings."
   (ebox--mutation
     (ebox--check-node node)
-    (let ((tokens (mapcar #'ebox--token states)))
+    (let ((tokens (ebox--author-states states)))
       (unless (equal tokens (ebox-node-states node))
         (setf (ebox-node-states node) tokens
               (ebox-node-own-sig node) nil
               (ebox-node-asig node) nil)
-        (ebox--mark node ebox--d-style)))
+        (ebox--mark node ebox--d-style)
+        (ebox--note-structural (ebox-node-parent node) node)))
     node))
 
 (defun ebox-node-restyle (node)
@@ -899,6 +910,7 @@ CHILD may be a string, which becomes a text node."
   (ebox--mutation
     (ebox--check-node node)
     (ebox--mark node ebox--d-style)
+    (ebox--note-structural (ebox-node-parent node) node)
     node))
 
 (defun ebox-node-set-image (node image)

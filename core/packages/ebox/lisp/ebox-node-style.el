@@ -25,8 +25,29 @@
   "Return computed value ID from CS."
   (plist-get (ebox-cs-vals cs) id))
 
-(defvar ebox--cs-cache (make-hash-table :test 'eq :weakness 'key)
-  "Computed-style tables keyed by what children inherit from their parent.")
+(defvar ebox--cs-contexts (make-hash-table :test 'equal)
+  "Per-context `(ROOT-TABLE . CHILD-CACHE)' pairs for computed styles.")
+
+(defun ebox--cs-context-tables ()
+  "Return `(ROOT-TABLE . CHILD-CACHE)' for the active display/metric context."
+  (let* ((metrics (or (ebox--ctx-active-metrics)
+                      (ebox--display-metrics (ebox--ctx-measure-buffer))))
+         (ckey (list (ebox--text-display-p)
+                     (ebox--default-height)
+                     (plist-get metrics :char-width)
+                     (plist-get metrics :line-height)
+                     (ebox--ctx-vw)
+                     (ebox--ctx-vh)
+                     (ebox--ctx-measure-tag)
+                     ebox--width-epoch)))
+    (or (gethash ckey ebox--cs-contexts)
+        (progn
+          (when (>= (hash-table-count ebox--cs-contexts) 64)
+            (clrhash ebox--cs-contexts))
+          (puthash ckey
+                   (cons (make-hash-table :test 'equal)
+                         (make-hash-table :test 'eq :weakness 'key))
+                   ebox--cs-contexts)))))
 
 (defconst ebox--inherited-ids
   (cl-loop for property in ebox-style--property-definitions
@@ -45,9 +66,6 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
                            ebox--inherited-ids))))
     (or (gethash key ebox--ikey-table)
         (puthash key key ebox--ikey-table))))
-
-(defvar ebox--root-cs-table (make-hash-table :test 'equal)
-  "Computed styles of nodes without a parent style.")
 
 (defvar ebox--next-sig-id 0
   "Monotonic integer tag assigned to interned selector signatures.")
@@ -369,11 +387,13 @@ merges its :hover-style declarations into the computed paint."
          (pkey (and parent-cs
                     (if uses-inherit parent-cs
                       (ebox-cs-ikey parent-cs))))
+         (tables (ebox--cs-context-tables))
+         (child-cache (cdr tables))
          (table (if pkey
-                    (or (gethash pkey ebox--cs-cache)
+                    (or (gethash pkey child-cache)
                         (puthash pkey (make-hash-table :test 'equal)
-                                 ebox--cs-cache))
-                  ebox--root-cs-table))
+                                 child-cache))
+                  (car tables)))
          (mount (ebox--ctx-mount)))
     (when (and uses-inherit mount ebox--mark-explicit-inherit-fn)
       (funcall ebox--mark-explicit-inherit-fn mount))
@@ -790,12 +810,54 @@ size expressions all resolve into pixels through the same path."
           (if (< want total) (- total want) 0))
       0)))
 
+(defun ebox--has-structural-scope-p (node)
+  "Return non-nil when an active scope at NODE has structural/sibling rules."
+  (let ((cur node) found)
+    (while (and cur (not found))
+      (let ((ecss (ebox-node-ecss cur)))
+        (when (and ecss (eq (ebox-style--scope-locality ecss) 'structural))
+          (setq found t)))
+      (dolist (sc (ebox-node-roots cur))
+        (when (eq (ebox-style--scope-locality sc) 'structural)
+          (setq found t)))
+      (setq cur (ebox-node-parent cur)))
+    found))
+
+(defun ebox--mark-style-tree (node)
+  "Mark styled NODE and its styled descendants dirty for style recomputation."
+  (ebox--mark node ebox--d-style)
+  (ebox--do-kids (kid node)
+    (when (ebox-node-cs kid) (ebox--mark-style-tree kid))))
+
+(defun ebox--invalidate-structural (parent &optional from-node)
+  "Invalidate styled siblings and ancestors under PARENT for structural ECSS."
+  (when (and (ebox-node-cs parent) (ebox--has-structural-scope-p parent))
+    (let ((cur parent))
+      (while cur
+        (when (ebox-node-cs cur) (ebox--mark cur ebox--d-style))
+        (setq cur (ebox-node-parent cur))))
+    (let ((i (if from-node (1+ (ebox-node-index from-node)) 0))
+          (n (ebox-node-child-count parent)))
+      (while (< i n)
+        (let ((kid (ebox-node-child parent i)))
+          (when (ebox-node-cs kid) (ebox--mark-style-tree kid)))
+        (setq i (1+ i))))))
+
+(setq ebox--structural-invalidate-fn #'ebox--invalidate-structural)
+
+(defun ebox--clear-node-style-caches ()
+  "Clear computed-style caches after display, font, or theme changes."
+  (clrhash ebox--cs-contexts)
+  (clrhash ebox--weight-change-cache))
+
+(cl-pushnew #'ebox--clear-node-style-caches ebox--cache-clear-hooks)
+
 ;;;; Author DSL builder
 
 (defun ebox-build (form)
   "Build a detached node tree from author FORM.
 FORM is a string or (TAG PROPERTY VALUE ... CHILD ...) with TAG among text,
-box, row, column, flex and grid."
+box, row, column, flex, grid and image."
   (cond
    ((stringp form) (ebox-text-create form))
    ((ebox-node-p form) form)
@@ -809,6 +871,10 @@ box, row, column, flex and grid."
          (when (or (plist-member (car split) :ecss) (plist-member (car split) :ecss-file))
            (signal 'ebox-error (list "Ebox :ecss requires a Box form")))
          (ebox-text-create (cadr split) (car split)))
+        ('image
+         (when (cdr split)
+           (signal 'ebox-error (list "Ebox image nodes cannot contain children")))
+         (ebox-node-create 'image (car split)))
         ((or 'box 'row 'column 'flex 'grid)
          (ebox-node-create tag (car split) (mapcar #'ebox-build (cdr split))))
         (_ (signal 'ebox-error (list "Unknown Ebox author tag" tag))))))

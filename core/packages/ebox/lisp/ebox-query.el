@@ -72,7 +72,7 @@ X and WIDTH are pixels, Y and HEIGHT root lines; nil when not laid out."
             :scroll (ebox-geo-scroll geo)
             :layout-kind (ebox-geo-kind geo)
             :gap (ebox-geo-gap geo)
-            :natural-width (ebox-geo-nat geo)))))
+            :natural-height (ebox-geo-nat geo)))))
 
 (defun ebox--clip-vertical-band (node mount)
   "Return (TOP . BOTTOM) 0-based visible line band for NODE inside MOUNT."
@@ -298,7 +298,7 @@ HOST-OVERLAYS maps each host node to its descending paint-order overlays."
                 (and (vectorp items)
                      (let ((ia (cl-position ba items :test #'eq :end (ebox-geo-n geo)))
                            (ib (cl-position bb items :test #'eq :end (ebox-geo-n geo))))
-                       (and ia ib (< ia ib))))))))))))
+                       (and ia ib (> ia ib))))))))))))
 
 (defun ebox--uncovered-x (node mount geometry)
   "Return the first pixel X on NODE's first line not covered by an overlay.

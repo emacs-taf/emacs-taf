@@ -28,7 +28,7 @@ IDENTITY makes distinct preparations unequal: `equal' ignores the text
 properties that carry their pixels, so two images of one size would
 otherwise compare equal and an update to the other one would be skipped."
   (identity (make-symbol "ebox-image"))
-  columns rows adapter converter text lines width source)
+  columns rows adapter converter text lines width source kitty-terminal kitty-id)
 
 (defvar ebox-image--background nil
   "Background color graphical images were most recently composited over.
@@ -72,8 +72,20 @@ fixed count does not evict every unrelated one on each preparation.")
       (setcar cell (cl-incf ebox-image--cache-uses))
       (cdr cell))))
 
+(defun ebox-image--release-prepared (prepared)
+  "Release terminal Kitty graphics owned by evicted PREPARED, if any."
+  (when (and (ebox-image--prepared-p prepared)
+             (eq (ebox-image--prepared-adapter prepared) 'kitty))
+    (let ((term (ebox-image--prepared-kitty-terminal prepared))
+          (id (ebox-image--prepared-kitty-id prepared)))
+      (when (and term id)
+        (ebox-kitty--delete-id term id)))))
+
 (defun ebox-image--cache-put (key prepared)
   "Cache PREPARED for KEY, dropping the least recently used entries."
+  (when-let* ((prev (gethash key ebox-image--cache)))
+    (unless (eq (cdr prev) prepared)
+      (ebox-image--release-prepared (cdr prev))))
   (puthash key (cons (cl-incf ebox-image--cache-uses) prepared) ebox-image--cache)
   (when (> (hash-table-count ebox-image--cache) ebox-image--cache-limit)
     (let ((stamps nil))
@@ -82,7 +94,11 @@ fixed count does not evict every unrelated one on each preparation.")
       (setq stamps (sort stamps (lambda (left right) (< (car left) (car right)))))
       (dotimes (_ (min (length stamps)
                        (max 1 ebox-image--cache-evict)))
-        (remhash (cdr (car stamps)) ebox-image--cache)
+        (let* ((evict-key (cdr (car stamps)))
+               (evict-cell (gethash evict-key ebox-image--cache)))
+          (when evict-cell
+            (ebox-image--release-prepared (cdr evict-cell)))
+          (remhash evict-key ebox-image--cache))
         (setq stamps (cdr stamps))))))
 
 (defvar ebox-image--composites (make-hash-table :test 'eq :weakness 'key)
@@ -115,6 +131,9 @@ synchronous rasterization so off-screen images decode lazily on display.")
 (defun ebox-image-cache-clear ()
   "Release cached preparations and composites without changing live images.
 Call after installing converters or changing their configuration."
+  (maphash (lambda (_key cell)
+             (ebox-image--release-prepared (cdr cell)))
+           ebox-image--cache)
   (clrhash ebox-image--cache)
   (clrhash ebox-image--composites)
   (clrhash ebox-image--verified)
@@ -327,33 +346,40 @@ rasterization.  INSET is (TOP . BOTTOM) pixels left empty above and below."
   "Filter SVG DATA by AMOUNT without rasterizing its vector content.
 FOREGROUND supplies native currentColor before filtering.  Preserve explicit
 colors, namespaces and the root viewport, including nonzero viewBox origins."
-  (let* ((tree (with-temp-buffer
-                 (insert (if (multibyte-string-p data) data
-                           (decode-coding-string data 'utf-8)))
-                 (xml-parse-region (point-min) (point-max))))
-         (root (car tree))
-         (viewbox (cdr (assq 'viewBox (cadr root))))
-         (bounds (and viewbox (split-string viewbox "[ ,\t\n]+" t)))
-         (id "ebox-brightness")
-         (slope (number-to-string amount)))
-    (while (string-match-p (regexp-quote id) data) (setq id (concat id "-b")))
-    (when (and foreground (not (assq 'color (cadr root))))
-      (setf (cadr root) (cons (cons 'color foreground) (cadr root))))
-    (setcdr
-     (cdr root)
-     (list
-      `(defs nil
-         (filter ((id . ,id) (filterUnits . "userSpaceOnUse")
-                  (x . ,(or (nth 0 bounds) "0")) (y . ,(or (nth 1 bounds) "0"))
-                  (width . ,(or (nth 2 bounds) "100%"))
-                  (height . ,(or (nth 3 bounds) "100%"))
-                  (color-interpolation-filters . "sRGB"))
-           (feComponentTransfer nil
-             (feFuncR ((type . "linear") (slope . ,slope)))
-             (feFuncG ((type . "linear") (slope . ,slope)))
-             (feFuncB ((type . "linear") (slope . ,slope))))))
-      (cons 'g (cons (list (cons 'filter (concat "url(#" id ")"))) (cddr root)))))
-    (with-temp-buffer (xml-print tree) (buffer-string))))
+  (let* ((tree (condition-case err
+                   (with-temp-buffer
+                     (insert (if (multibyte-string-p data) data
+                               (decode-coding-string data 'utf-8)))
+                     (xml-parse-region (point-min) (point-max)))
+                 (error
+                  (message "ebox-image: SVG parse failed: %s"
+                           (error-message-string err))
+                  nil)))
+         (root (and (consp tree) (consp (car tree)) (car tree))))
+    (if (not (and root (consp (cdr root))))
+        data
+      (let* ((viewbox (cdr (assq 'viewBox (cadr root))))
+             (bounds (and viewbox (split-string viewbox "[ ,\t\n]+" t)))
+             (id "ebox-brightness")
+             (slope (number-to-string amount)))
+        (while (string-match-p (regexp-quote id) data) (setq id (concat id "-b")))
+        (when (and foreground (not (assq 'color (cadr root))))
+          (setf (cadr root) (cons (cons 'color foreground) (cadr root))))
+        (setcdr
+         (cdr root)
+         (list
+          `(defs nil
+             (filter ((id . ,id) (filterUnits . "userSpaceOnUse")
+                      (x . ,(or (nth 0 bounds) "0")) (y . ,(or (nth 1 bounds) "0"))
+                      (width . ,(or (nth 2 bounds) "100%"))
+                      (height . ,(or (nth 3 bounds) "100%"))
+                      (color-interpolation-filters . "sRGB"))
+               (feComponentTransfer nil
+                 (feFuncR ((type . "linear") (slope . ,slope)))
+                 (feFuncG ((type . "linear") (slope . ,slope)))
+                 (feFuncB ((type . "linear") (slope . ,slope))))))
+          (cons 'g (cons (list (cons 'filter (concat "url(#" id ")"))) (cddr root)))))
+        (with-temp-buffer (xml-print tree) (buffer-string))))))
 
 (defun ebox-image--brightness-image (image amount foreground background frame)
   "Return IMAGE's in-memory AMOUNT brightness variant on FRAME.
@@ -521,9 +547,12 @@ Keep native slice/raise modifiers and share each derived display value."
   "Try CONVERTERS on OWNED for COLUMNS by ROWS; return `(TEXT . NAME)' or nil."
   (catch 'converted
     (dolist (entry converters)
-      (let ((result (condition-case _err
+      (let ((result (condition-case err
                         (funcall (cdr entry) owned columns rows)
-                      (error nil))))
+                      (error
+                       (message "ebox-image: converter %s failed: %s"
+                                (car entry) (error-message-string err))
+                       nil))))
         (when (ebox-image--valid-grid-p result columns rows)
           (let ((text (substring-no-properties result)))
             (dotimes (i (length result))
@@ -540,9 +569,13 @@ Keep native slice/raise modifiers and share each derived display value."
 (defun ebox-image--safe-graphics (owned identity columns rows metrics frame inset)
   "Prepare native graphics for OWNED, returning nil on unreadable or bad data."
   (when (or (not (stringp owned)) (file-readable-p owned))
-    (condition-case _err
+    (condition-case err
         (ebox-image--graphics owned identity columns rows metrics frame inset)
-      (error nil))))
+      (file-error nil)
+      (error
+       (message "ebox-image: graphics preparation failed: %s"
+                (error-message-string err))
+       nil))))
 
 (cl-defun ebox-image-prepare (source columns rows &key (adapter 'auto)
                                      (frame (selected-frame)) inset
@@ -593,9 +626,13 @@ Repeat after source or frame/font changes; identical preparations are cached."
               (selected 'graphics)
               converter)
           (when (and (not text) kitty-caps)
-            (setq text (condition-case _err
+            (setq text (condition-case err
                            (ebox-kitty--prepare owned columns rows frame)
-                         (error nil)))
+                         (file-error nil)
+                         (error
+                          (message "ebox-image: kitty preparation failed: %s"
+                                   (error-message-string err))
+                          nil)))
             (when text (setq selected 'kitty)))
           (unless text
             (setq selected 'text)
@@ -609,7 +646,10 @@ Repeat after source or frame/font changes; identical preparations are cached."
                   text (ebox-image--grid columns rows ?. (lambda (_x _y) nil))))
           (let ((prepared (ebox-image--make-prepared
                            :columns columns :rows rows :adapter selected
-                           :converter converter :text text :source owned)))
+                           :converter converter :text text :source owned
+                           :kitty-terminal (and (eq selected 'kitty) kitty-term)
+                           :kitty-id (and (eq selected 'kitty) (> (length text) 0)
+                                          (get-text-property 0 'ebox-kitty-image text)))))
             (ebox-image--cache-put key prepared)
             prepared)))))
 

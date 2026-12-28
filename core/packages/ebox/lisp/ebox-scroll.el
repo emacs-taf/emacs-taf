@@ -146,6 +146,19 @@ A text node has no box of its own; it is live when its parent is."
             (ebox-node-scroll node) offset))
     offset))
 
+(defun ebox--scroll-target-bounds (node)
+  "Return `(TOP . HEIGHT)' in root lines for NODE, resolving inline paragraphs."
+  (if (and (ebox-node-layout node) (> (ebox-node-h node) 0))
+      (cons (ebox--item-top-in-root node) (ebox-node-h node))
+    (let ((owner node) para)
+      (while (and owner (not para))
+        (let ((geo (ebox-node-layout owner)))
+          (setq para (and geo (ebox--para-of geo node))))
+        (unless para (setq owner (ebox-node-parent owner))))
+      (if para
+          (cons (ebox--item-top-in-root para) (ebox-para-h para))
+        (cons (ebox--item-top-in-root node) (ebox-node-h node))))))
+
 (defun ebox-node-scroll-into-view (node &optional align)
   "Scroll NODE's scrolling ancestors so its lines show; return NODE."
   (unless (memq align '(nil start end))
@@ -153,14 +166,15 @@ A text node has no box of its own; it is live when its parent is."
   (let ((scroller (ebox--clip-parent node)))
     (while scroller
       (when (ebox--scrollable-p scroller)
-        (let* ((geo (ebox-node-layout scroller))
-               (offset (ebox-geo-scroll geo))
-               (top (+ (- (ebox--item-top-in-root node)
-                          (ebox--item-top-in-root scroller)
-                          (ebox-geo-mt geo) (ebox-geo-pt geo))
-                       offset))
-               (bottom (+ top (ebox-node-h node)))
-               (vh (ebox-geo-vh geo)))
+        (pcase-let* ((geo (ebox-node-layout scroller))
+                     (offset (ebox-geo-scroll geo))
+                     (`(,node-top . ,node-h) (ebox--scroll-target-bounds node))
+                     (top (+ (- node-top
+                                (ebox--item-top-in-root scroller)
+                                (ebox-geo-mt geo) (ebox-geo-pt geo))
+                             offset))
+                     (bottom (+ top node-h))
+                     (vh (ebox-geo-vh geo)))
           (cond ((eq align 'start) (ebox-node-set-scroll scroller top))
                 ((eq align 'end) (ebox-node-set-scroll scroller (- bottom vh)))
                 ((< top offset) (ebox-node-set-scroll scroller top))
@@ -210,13 +224,14 @@ A text node has no box of its own; it is live when its parent is."
 
 (defun ebox-scroll-down (&optional n)
   "Scroll the content at point down by N lines (default `ebox-scroll-step')."
-  (interactive "p")
-  (ebox--scroll-by (or n ebox-scroll-step) (point) #'ebox--scroll-window t))
+  (interactive "P")
+  (ebox--scroll-by (if n (prefix-numeric-value n) ebox-scroll-step)
+                   (point) #'ebox--scroll-window t))
 
 (defun ebox-scroll-up (&optional n)
   "Scroll the content at point up by N lines (default `ebox-scroll-step')."
-  (interactive "p")
-  (ebox-scroll-down (- (or n ebox-scroll-step))))
+  (interactive "P")
+  (ebox-scroll-down (- (if n (prefix-numeric-value n) ebox-scroll-step))))
 
 (defun ebox--page-lines (arg &optional position)
   "Return the page size in lines for prefix ARG at POSITION (default point)."

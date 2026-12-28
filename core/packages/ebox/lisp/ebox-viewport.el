@@ -261,8 +261,20 @@ the hook last ran for BUFFER.")
   (when (zerop (hash-table-count ebox--viewport-mounts))
     (ebox--viewport-uninstall-bridge)))
 
+(defun ebox--viewport-refresh-all ()
+  "Refresh display metrics on every live mounted buffer."
+  (let (bufs)
+    (maphash (lambda (buf _)
+               (when (and (buffer-live-p buf) (ebox-buffer-mount buf))
+                 (push buf bufs)))
+             ebox--viewport-mounts)
+    (dolist (buf bufs)
+      (when (buffer-live-p buf)
+        (ebox--refresh-metrics buf)))))
+
 (setq ebox--mount-added-fn #'ebox--viewport-register-mount
-      ebox--mount-removed-fn #'ebox--viewport-unregister-mount)
+      ebox--mount-removed-fn #'ebox--viewport-unregister-mount
+      ebox--refresh-all-mounts-fn #'ebox--viewport-refresh-all)
 
 (provide 'ebox-viewport)
 

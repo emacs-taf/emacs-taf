@@ -131,9 +131,18 @@ file styles are snapshots consumed by the ordinary local scope pipeline."
 ;;;; Byte compilation
 
 (defconst ebox--directory
-  (file-name-directory
-   (directory-file-name
-    (file-name-directory (or load-file-name buffer-file-name))))
+  (let ((base (or (and load-file-name
+                       (not (string-suffix-p ".eln" load-file-name))
+                       load-file-name)
+                  (locate-library "ebox")
+                  (locate-library "ebox-file")
+                  buffer-file-name)))
+    (when base
+      (let ((dir (file-name-directory base)))
+        (if (or (file-exists-p (expand-file-name "ebox.el" dir))
+                (file-exists-p (expand-file-name "ebox.elc" dir)))
+            dir
+          (file-name-directory (directory-file-name dir))))))
   "Root directory of the Ebox checkout.")
 
 (defun ebox-byte-compile ()

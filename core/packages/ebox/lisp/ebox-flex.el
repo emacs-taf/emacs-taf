@@ -206,8 +206,9 @@ Return `(INITIAL-FREE . HAS-UNFROZEN)'."
          (init (ebox--flex-init-freeze line space grow))
          (initial (car init))
          (unfrozen (cdr init))
+         (limit (max 64 (1+ count)))
          (guard 0))
-    (while (and unfrozen (< (setq guard (1+ guard)) 64))
+    (while (and unfrozen (< (setq guard (1+ guard)) limit))
       (setq unfrozen (ebox--flex-resolve-step line space initial grow)))
     (ebox--flex-quantize line)
     line))
@@ -267,13 +268,16 @@ when its basis or automatic minimum depends on them."
     (setf (ebox-flexi-hyp item) (ebox--flex-clamp item (ebox-flexi-base item)))
     item))
 
-(defun ebox--flex-column-item (child cw cbh align)
+(defun ebox--flex-column-item (child cw cbh align &optional wrapping)
   "Return CHILD's flex item for a vertical main axis.
 CHILD is laid out at its cross size within CW; CBH is the container's
-definite content height; ALIGN is the container's cross alignment."
+definite content height; ALIGN is the container's cross alignment.  When
+WRAPPING is non-nil, measure CHILD at its intrinsic cross width rather than
+stretching it to CW so wrapped columns fit side by side."
   (let* ((cs (ebox-node-cs child))
          (text (eq (ebox-node-tag child) 'text))
-         (stretch (memq (ebox--item-align child align) '(stretch normal)))
+         (stretch (and (not wrapping)
+                       (memq (ebox--item-align child align) '(stretch normal))))
          (mode (if stretch 'stretch 'shrink))
          (natural (ebox--natural-h child cw mode cbh))
          (geo (ebox-node-layout child))
@@ -414,11 +418,12 @@ CROSS-GAP the gap between lines."
   "Lay out KIDS of a vertical flex container; return content height.
 CW is the cross size, CBH the definite main size or nil, GAP the main gap
 and CROSS-GAP the gap between lines."
-  (let* ((items (let (acc)
+  (let* ((wrapping (not (memq wrap '(nil nowrap))))
+         (items (let (acc)
                   (dolist (kid kids (nreverse acc))
-                    (push (ebox--flex-column-item kid cw cbh align) acc))))
+                    (push (ebox--flex-column-item kid cw cbh align wrapping) acc))))
          (lines (ebox--flex-break items cbh gap wrap))
-         (single (or (memq wrap '(nil nowrap)) (null (cdr lines))))
+         (single (or (not wrapping) (null (cdr lines))))
          crosses (main 0))
     (dolist (line lines)
       (if cbh
@@ -450,7 +455,7 @@ and CROSS-GAP the gap between lines."
                  (when (and (memq self '(stretch normal))
                             (not (eq (ebox-node-tag kid) 'text))
                             (/= (ebox-node-w kid) cross)
-                            (not single))
+                            (or wrapping (not single)))
                    (ebox--layout kid cross 'stretch cbh (ebox-geo-bh (ebox-node-layout kid))))
                  (setf (ebox-node-x kid)
                        (+ x (ebox--align-offset self (- cross (ebox-node-w kid))))

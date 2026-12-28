@@ -23,16 +23,19 @@
 
 (ert-deftest ebox-node-set-states-updates-selector-matches-and-styles ()
   (ebox-test-with-mounted (buffer root
-                           '(column :ecss (("#tab:active" :color "#ff0000"))
+                           '(column :ecss (("#tab:selected" :color "#ff0000"))
                                     (box :id "tab" "Tab")))
     (let ((tab (car (ebox-selector-query root "#tab"))))
-      (should-not (ebox-selector-query root "#tab:active"))
-      (ebox-node-set-states tab '(active))
-      (should (equal (ebox-selector-query root "#tab:active") (list tab)))
+      (should-not (ebox-selector-query root "#tab:selected"))
+      (ebox-node-set-states tab '(selected))
+      (should (equal (ebox-selector-query root "#tab:selected") (list tab)))
       (should (equal (get-text-property (point-min) 'face)
                      '(:foreground "#ff0000")))
       (ebox-node-set-states tab nil)
-      (should-not (ebox-selector-query root "#tab:active")))))
+      (should-not (ebox-selector-query root "#tab:selected"))
+      (should-error (ebox-node-set-states tab '(active)) :type 'ebox-error)
+      (should-error (ebox-node-set-states tab '(focus)) :type 'ebox-error)
+      (should-error (ebox-node-set-states tab '(disabled)) :type 'ebox-error))))
 
 (ert-deftest ebox-inline-ecss-cascades-to-descendants ()
   (let* ((root (ebox-build

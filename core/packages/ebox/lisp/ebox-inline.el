@@ -235,9 +235,8 @@ ends first."
         (let ((display (get-text-property pos 'display string)))
           (if display
               (let* ((space (ebox--fixed-space-width display))
-                     (next (if space (1+ pos)
-                             (or (next-single-property-change pos 'display string)
-                                 len)))
+                     (next (or (next-single-property-change pos 'display string)
+                               len))
                      (w (or space (ebox--display-width string pos next))))
                 (if (> (+ px w) x)
                     (setq result (list pos px next w))
@@ -564,9 +563,12 @@ A unit straddling X is replaced by spaces of the two partial widths."
 
 (defun ebox--inline-key (node key)
   "Push the values NODE's inline pieces depend on onto KEY and return it."
-  (setq key (cons (ebox-node-cs node)
-                  (cons (ebox--node-display-text node)
-                        (cons (ebox-node-inter node) key))))
+  (let* ((cell (and ebox--editing (assq node ebox--editing)))
+         (edit (and cell (or (cdr cell) t))))
+    (setq key (cons (ebox-node-cs node)
+                    (cons (ebox--node-display-text node)
+                          (cons (ebox-node-inter node)
+                                (cons edit key))))))
   (ebox--do-kids (kid node) (setq key (ebox--inline-key kid key)))
   key)
 

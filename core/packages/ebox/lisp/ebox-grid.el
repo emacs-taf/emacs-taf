@@ -278,10 +278,60 @@ Return (ITEMS ROW-COUNT COLUMN-COUNT) with zero-based cells."
         (dolist (i flexible)
           (aset sizes i (* unit (ebox--grid-track-factor (nth i tracks)))))))))
 
+(defun ebox--grid-track-limit (track index base items horizontal cbw)
+  "Return growth limit of normalized TRACK at INDEX given BASE size."
+  (pcase (car track)
+    ((or 'fixed 'fr 'min-content 'max-content) base)
+    ('auto
+     (max base (ebox--grid-track-intrinsic '(max-content) index items horizontal cbw)))
+    ('minmax
+     (let ((hi (nth 2 track)))
+       (pcase (car hi)
+         ('fixed (max base (cdr hi)))
+         ('fr base)
+         ('min-content
+          (max base (ebox--grid-track-intrinsic '(min-content) index items horizontal cbw)))
+         ((or 'max-content 'auto)
+          (max base (ebox--grid-track-intrinsic '(max-content) index items horizontal cbw)))
+         (_ base))))
+    (_ base)))
+
+(defun ebox--grid-maximize (sizes limits avail gap)
+  "Grow tracks in SIZES toward LIMITS using positive free space in AVAIL."
+  (let* ((count (length sizes))
+         (growable (cl-loop for i below count
+                            when (> (aref limits i) (aref sizes i))
+                            collect i)))
+    (when growable
+      (if (null avail)
+          (dolist (i growable)
+            (aset sizes i (aref limits i)))
+        (let ((free (- avail (* gap (max 0 (1- count)))
+                       (cl-loop for i below count sum (aref sizes i)))))
+          (while (and growable (> free 0))
+            (let* ((share (/ (float free) (length growable)))
+                   (frozen nil)
+                   (used 0.0))
+              (dolist (i growable)
+                (let ((room (- (aref limits i) (aref sizes i))))
+                  (when (<= room share)
+                    (aset sizes i (aref limits i))
+                    (setq used (+ used room))
+                    (push i frozen))))
+              (if frozen
+                  (progn
+                    (setq free (- free used))
+                    (dolist (i frozen)
+                      (setq growable (delq i growable))))
+                (dolist (i growable)
+                  (aset sizes i (+ (aref sizes i) share)))
+                (setq growable nil)))))))))
+
 (defun ebox--grid-sizes (tracks items horizontal avail gap cbw)
   "Resolve TRACKS for ITEMS on the HORIZONTAL axis within AVAIL with GAP."
   (let* ((count (length tracks))
          (sizes (make-vector count 0))
+         (limits (make-vector count 0))
          flexible)
     (dotimes (i count)
       (let* ((track (nth i tracks))
@@ -291,7 +341,9 @@ Return (ITEMS ROW-COUNT COLUMN-COUNT) with zero-based cells."
         (when (and hi (not (eq (car track) 'fixed))) (setq size (min size hi)))
         (when lo (setq size (max size lo)))
         (aset sizes i size)
+        (aset limits i (ebox--grid-track-limit track i size items horizontal cbw))
         (when (> (ebox--grid-track-factor track) 0) (push i flexible))))
+    (ebox--grid-maximize sizes limits avail gap)
     (when flexible
       (ebox--grid-resolve-fr sizes tracks (nreverse flexible)
                              items horizontal avail gap cbw))
