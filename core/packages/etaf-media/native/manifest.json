@@ -4,53 +4,53 @@
   "modules": [
     {
       "name": "etaf-video-mpv",
-      "version": "3",
+      "version": "4",
       "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, egfx-hosted Linux Vulkan/software-fallback).",
       "platforms": {
         "darwin-arm64": {
-          "file": "etaf-video-mpv-v3-darwin-arm64.dylib",
+          "file": "etaf-video-mpv-v4-darwin-arm64.dylib",
           "urls": [
-            "https://etaf.top/native/etaf-media/3/etaf-video-mpv-v3-darwin-arm64.dylib",
-            "https://github.com/emacs-taf/etaf-media/releases/download/native-v3/etaf-video-mpv-v3-darwin-arm64.dylib"
+            "https://etaf.top/native/etaf-media/4/etaf-video-mpv-v4-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/etaf-media/releases/download/native-v4/etaf-video-mpv-v4-darwin-arm64.dylib"
           ],
-          "sha256": "d482c27a113483b5f0edae955251349b18f02fe05f5384152947b1a9f8cbb8b4",
-          "size": 73048
+          "sha256": "6c9a77dd627fd348950c50ab516b8a7305109423e1ca033b1eeefe0afabd5083",
+          "size": 91944
         },
         "darwin-x86_64": {
-          "file": "etaf-video-mpv-v3-darwin-x86_64.dylib",
+          "file": "etaf-video-mpv-v4-darwin-x86_64.dylib",
           "urls": [
-            "https://etaf.top/native/etaf-media/3/etaf-video-mpv-v3-darwin-x86_64.dylib",
-            "https://github.com/emacs-taf/etaf-media/releases/download/native-v3/etaf-video-mpv-v3-darwin-x86_64.dylib"
+            "https://etaf.top/native/etaf-media/4/etaf-video-mpv-v4-darwin-x86_64.dylib",
+            "https://github.com/emacs-taf/etaf-media/releases/download/native-v4/etaf-video-mpv-v4-darwin-x86_64.dylib"
           ],
-          "sha256": "e3d1109c562cb106d7ec7f2eb85eb7d8b192942a3d173d57764d22e2c4b09743",
-          "size": 47032
+          "sha256": "016f8e32ffaf1536e5c3249a377c4152cdcbc5336dfd97e86bce63d29692bf0d",
+          "size": 57528
         },
         "linux-arm64": {
-          "file": "etaf-video-mpv-v3-linux-arm64.so",
+          "file": "etaf-video-mpv-v4-linux-arm64.so",
           "urls": [
-            "https://etaf.top/native/etaf-media/3/etaf-video-mpv-v3-linux-arm64.so",
-            "https://github.com/emacs-taf/etaf-media/releases/download/native-v3/etaf-video-mpv-v3-linux-arm64.so"
+            "https://etaf.top/native/etaf-media/4/etaf-video-mpv-v4-linux-arm64.so",
+            "https://github.com/emacs-taf/etaf-media/releases/download/native-v4/etaf-video-mpv-v4-linux-arm64.so"
           ],
-          "sha256": "09b295b4382390572f69f7dd62ab29e509fd723d61eec8ac12bc877dd7933355",
-          "size": 75136
+          "sha256": "7f757394a8138e82d5d30575942e0765e54bcc8d323893f81d524b0521dfe3b7",
+          "size": 75856
         },
         "linux-x86_64": {
-          "file": "etaf-video-mpv-v3-linux-x86_64.so",
+          "file": "etaf-video-mpv-v4-linux-x86_64.so",
           "urls": [
-            "https://etaf.top/native/etaf-media/3/etaf-video-mpv-v3-linux-x86_64.so",
-            "https://github.com/emacs-taf/etaf-media/releases/download/native-v3/etaf-video-mpv-v3-linux-x86_64.so"
+            "https://etaf.top/native/etaf-media/4/etaf-video-mpv-v4-linux-x86_64.so",
+            "https://github.com/emacs-taf/etaf-media/releases/download/native-v4/etaf-video-mpv-v4-linux-x86_64.so"
           ],
-          "sha256": "7e87fd0cae480544738d08aee4e98933760e2a591a99324639ef168c95ce1eb5",
-          "size": 44904
+          "sha256": "1e5918c763627144a40a513bf304a1270af3b30248def15e71c220e4e6a028e0",
+          "size": 49304
         },
         "windows-x86_64": {
-          "file": "etaf-video-mpv-v3-windows-x86_64.dll",
+          "file": "etaf-video-mpv-v4-windows-x86_64.dll",
           "urls": [
-            "https://etaf.top/native/etaf-media/3/etaf-video-mpv-v3-windows-x86_64.dll",
-            "https://github.com/emacs-taf/etaf-media/releases/download/native-v3/etaf-video-mpv-v3-windows-x86_64.dll"
+            "https://etaf.top/native/etaf-media/4/etaf-video-mpv-v4-windows-x86_64.dll",
+            "https://github.com/emacs-taf/etaf-media/releases/download/native-v4/etaf-video-mpv-v4-windows-x86_64.dll"
           ],
-          "sha256": "e3014ef98997be9857120cc2ea53e038fd17270b7f91fdd8582cdcf288696f3d",
-          "size": 72803,
+          "sha256": "0b07720a1eae941c8066972f2ca5e919447f7b035a5f36b59e6d84c48cd6d474",
+          "size": 131943,
           "libraries": [
             {
               "name": "libmpv-2.dll",
