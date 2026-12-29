@@ -504,6 +504,39 @@ SIZE is the unibyte buffer size in bytes."
     (clrhash etaf-media-probe--cache))
   (puthash key value etaf-media-probe--cache))
 
+(defun etaf-media-probe--finish-async (proc buf key base-kind local playable)
+  "Handle `ffprobe' exit for `etaf-media--probe-async' and notify callbacks."
+  (let ((cbs (gethash key etaf-media-probe--pending))
+        (info nil))
+    (remhash key etaf-media-probe--pending)
+    (when (buffer-live-p buf)
+      (when (and (eq (process-status proc) 'exit)
+                 (zerop (process-exit-status proc)))
+        (with-current-buffer buf
+          (setq info (etaf-video--parse-probe-lines
+                      (split-string (buffer-string) "\n" t)))))
+      (kill-buffer buf))
+    (let ((full
+           (if (eq base-kind 'video)
+               (list :kind 'video :source local :remote nil :exists t
+                     :width (plist-get info :width)
+                     :height (plist-get info :height)
+                     :animated nil :frame-count nil :delays nil
+                     :duration (plist-get info :duration)
+                     :fps (plist-get info :fps)
+                     :audio (and (plist-get info :audio) t)
+                     :playable (and playable t))
+             (list :kind 'audio :source local :remote nil :exists t
+                   :width nil :height nil
+                   :animated nil :frame-count nil :delays nil
+                   :duration (plist-get info :duration)
+                   :fps nil :audio t
+                   :playable (etaf-media--audio-playable-p)))))
+      (etaf-media--probe-store key full)
+      (dolist (cb cbs)
+        (when (functionp cb)
+          (funcall cb (copy-sequence full)))))))
+
 (defun etaf-media--probe-async (source &optional kind on-ready)
   "Non-blocking probe for SOURCE with optional KIND and ON-READY callback.
 Images, animations, remote URLs, missing files and cached local probes
@@ -558,7 +591,7 @@ process that populates `etaf-media-probe--cache' and invokes ON-READY."
                              etaf-media-probe--pending)
                     (let ((buf (generate-new-buffer " *etaf-media-probe*")))
                       (condition-case nil
-                          (make-process
+                          (etaf-process-make
                            :name "etaf-media-probe"
                            :command (list program "-v" "error"
                                           "-show_entries"
@@ -566,54 +599,14 @@ process that populates `etaf-media-probe--cache' and invokes ON-READY."
                                           "-of" "default=nw=1"
                                           local)
                            :buffer buf
+                           :coding 'utf-8-unix
                            :connection-type 'pipe
                            :noquery t
                            :sentinel
                            (lambda (proc _ev)
                              (when (memq (process-status proc) '(exit signal))
-                               (let ((cbs (gethash key etaf-media-probe--pending))
-                                     (info nil))
-                                 (remhash key etaf-media-probe--pending)
-                                 (when (buffer-live-p buf)
-                                   (when (and (eq (process-status proc) 'exit)
-                                              (zerop (process-exit-status proc)))
-                                     (with-current-buffer buf
-                                       (setq info
-                                             (etaf-video--parse-probe-lines
-                                              (split-string (buffer-string) "\n" t)))))
-                                   (kill-buffer buf))
-                                 (let ((full
-                                        (if (eq base-kind 'video)
-                                            (list :kind 'video
-                                                  :source local
-                                                  :remote nil
-                                                  :exists t
-                                                  :width (plist-get info :width)
-                                                  :height (plist-get info :height)
-                                                  :animated nil
-                                                  :frame-count nil
-                                                  :delays nil
-                                                  :duration (plist-get info :duration)
-                                                  :fps (plist-get info :fps)
-                                                  :audio (and (plist-get info :audio) t)
-                                                  :playable (and playable t))
-                                          (list :kind 'audio
-                                                :source local
-                                                :remote nil
-                                                :exists t
-                                                :width nil
-                                                :height nil
-                                                :animated nil
-                                                :frame-count nil
-                                                :delays nil
-                                                :duration (plist-get info :duration)
-                                                :fps nil
-                                                :audio t
-                                                :playable (etaf-media--audio-playable-p)))))
-                                   (etaf-media--probe-store key full)
-                                   (dolist (cb cbs)
-                                     (when (functionp cb)
-                                       (funcall cb (copy-sequence full)))))))))
+                               (etaf-media-probe--finish-async
+                                proc buf key base-kind local playable))))
                         (error
                          (remhash key etaf-media-probe--pending)
                          (when (buffer-live-p buf) (kill-buffer buf))))))))

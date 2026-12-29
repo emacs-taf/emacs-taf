@@ -175,9 +175,10 @@
                           (when vf (list "-vf" vf))
                           (list "-compression_level" "1" pattern))))
         (condition-case _err
-            (let ((proc (make-process
+            (let ((proc (etaf-process-make
                          :name "etaf-anim-decode" :command cmd
-                         :buffer nil :connection-type 'pipe :noquery t
+                         :buffer nil :coding 'no-conversion
+                         :connection-type 'pipe :noquery t
                          :sentinel (lambda (p _ev)
                                      (when (memq (process-status p) '(exit signal))
                                        (etaf-animated-image--finish-disk-extract

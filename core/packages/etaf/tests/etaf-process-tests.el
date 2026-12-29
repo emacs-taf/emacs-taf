@@ -103,4 +103,66 @@
     (should-not (etaf-process-live-p job))
     (should (equal (etaf-value cell) "settled"))))
 
+(ert-deftest etaf-process-make-and-call-handle-windows-unicode-argv ()
+  "`etaf-process-make' and `etaf-process-call' isolate Windows `CP_ACP' argv limits."
+  (let* ((tmp (make-temp-file "etaf-w32-proc-" t))
+         (prog (expand-file-name "ffprobe.exe" tmp))
+         (cjk-deg (expand-file-name "加贺美 - 37°2.mp3" tmp))
+         (kor-83 (expand-file-name "Soran - 시험기간.mp3" tmp))
+         (kor-no83 (expand-file-name "Soran - 책상정리 🎵.mp3" tmp))
+         (short-path (expand-file-name "SORAN-~1.MP3" tmp))
+         captured-plist captured-call)
+    (unwind-protect
+        (progn
+          (dolist (f (list prog cjk-deg kor-83 kor-no83 short-path))
+            (write-region "x" nil f nil 'silent))
+          (set-file-modes prog #o755)
+          (let ((system-type 'windows-nt)
+                (locale-coding-system 'chinese-gbk)
+                (default-process-coding-system '(utf-8-dos . utf-8-unix)))
+            (cl-letf (((symbol-function 'make-process)
+                       (lambda (&rest plist)
+                         (setq captured-plist plist)
+                         'mock-proc))
+                      ((symbol-function 'call-process)
+                       (lambda (p _in _dest _disp &rest a)
+                         (setq captured-call (list :prog p :args a
+                                                   :write coding-system-for-write
+                                                   :read coding-system-for-read))
+                         0))
+                      ((symbol-function 'w32-short-file-name)
+                       (lambda (f)
+                         (if (equal f kor-83) short-path f))))
+              ;; 1) CJK + degree symbol fit in chinese-gbk: no wrapper, spawn coding uses gbk!
+              (etaf-process-make :name "p1" :command (list prog cjk-deg)
+                                 :coding 'utf-8-unix)
+              (should (equal (plist-get captured-plist :command)
+                             (list prog cjk-deg)))
+              (should (equal (plist-get captured-plist :coding)
+                             '(utf-8-unix . chinese-gbk)))
+              ;; 2) Korean path with valid 8.3 short name uses short name directly!
+              (etaf-process-make :name "p2" :command (list prog kor-83)
+                                 :coding 'utf-8-unix)
+              (should (equal (plist-get captured-plist :command)
+                             (list prog short-path)))
+              ;; 3) Korean + Emoji path without 8.3 short name uses pure-ASCII wide launcher!
+              (etaf-process-make :name "p3" :command (list prog kor-no83)
+                                 :coding 'utf-8-unix)
+              (let ((cmd (plist-get captured-plist :command)))
+                (should (> (length cmd) 2))
+                (should (cl-every (lambda (s)
+                                    (string-match-p "\\`[\000-\177]*\\'" s))
+                                  cmd)))
+              ;; 4) Missing executable with non-CP936 arg is not wrapped!
+              (etaf-process-make :name "p4"
+                                 :command (list "etaf-nonexistent-exe-xyz" kor-no83)
+                                 :coding 'utf-8-unix)
+              (should (equal (car (plist-get captured-plist :command))
+                             "etaf-nonexistent-exe-xyz"))
+              ;; 5) Synchronous `etaf-process-call' binds write coding to locale-coding-system!
+              (should (eql 0 (etaf-process-call prog nil t nil cjk-deg)))
+              (should (eq (plist-get captured-call :write) 'chinese-gbk))
+              (should (equal (plist-get captured-call :args) (list cjk-deg))))))
+      (delete-directory tmp t))))
+
 ;;; etaf-process-tests.el ends here

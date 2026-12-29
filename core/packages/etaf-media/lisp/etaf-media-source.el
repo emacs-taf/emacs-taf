@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'etaf)
 
 (defvar etaf-video-ffmpeg-program "ffmpeg"
   "Name or absolute path of the ffmpeg executable.
@@ -48,10 +49,12 @@ Missing metadata degrades to documented defaults instead of failing.")
   "Run PROGRAM with ARGUMENTS and return stdout lines on exit 0, else nil."
   (when (and (stringp program) (not (string-empty-p program)))
     (with-temp-buffer
-      (when (eq 0 (condition-case nil
-                      (apply #'call-process program nil (list t nil) nil arguments)
-                    (file-error nil)))
-        (split-string (buffer-string) "\r?\n" t)))))
+      (let ((coding-system-for-read 'utf-8-unix))
+        (when (eq 0 (condition-case nil
+                        (apply #'etaf-process-call
+                               program nil (list t nil) nil arguments)
+                      (file-error nil)))
+          (split-string (buffer-string) "\r?\n" t))))))
 
 (defun etaf-video--header-pairs (headers)
   "Return HEADERS as a list of (NAME . VALUE) string pairs.
@@ -645,7 +648,7 @@ source; a missing ffmpeg signals `user-error' before any process exists."
                        (_ (* width height))))
          (pipe (generate-new-buffer " *etaf-video pipe*"))
          (stderr (generate-new-buffer " *etaf-video stderr*"))
-         (process (make-process
+         (process (etaf-process-make
                    :name "etaf-video"
                    :command (cons program
                                   (etaf-video--ffmpeg-arguments

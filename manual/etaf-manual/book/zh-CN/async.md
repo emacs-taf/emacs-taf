@@ -160,6 +160,18 @@ JOB 既未结算也未被取消时返回非 nil。
 
 **语义。** 作业从 `etaf-process-run` 返回起一直是活的，直到它的回调被调用或它被取消。用它避免在一个请求未完成时再启动第二个。
 
+#### Function: etaf-process-make (&rest args)
+
+以与 `make-process` 相同的关键字参数 ARGS 创建异步子进程。
+
+**语义。** 在 POSIX 系统上原样转发给 `make-process`。在 Windows 上将 `CreateProcess` 参数编码对齐 `locale-coding-system`（当参数含有超出系统活动代码页的字符时，自动取 8.3 短路径或经纯 ASCII 宽字符启动器拉起），并在返回前把所请求的 `:coding` 恢复到主进程及其 `:stderr` 管道进程上。
+
+#### Function: etaf-process-call (program &optional infile destination display &rest args)
+
+以与 `call-process` 相同的参数同步调用 PROGRAM。
+
+**语义。** 在 POSIX 系统上直接转发给 `call-process`。在 Windows 上按 `locale-coding-system` 与宽字符参数规则准备 PROGRAM 及 ARGS，同时保持 `coding-system-for-read` 用于解码标准输出。
+
 ## 可复用的 JSON CLI 服务
 
 <!-- index: etaf-cli-service-create; etaf-cli-service-call; JSON CLI 服务; 覆写取消 -->

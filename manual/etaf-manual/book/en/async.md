@@ -160,6 +160,18 @@ Return non-nil while JOB has neither settled nor been cancelled.
 
 **Semantics.** A job is live from the moment `etaf-process-run` returns until its callback has been called or it is cancelled. Use it to skip starting a second request while one is pending.
 
+#### Function: etaf-process-make (&rest args)
+
+Create an asynchronous subprocess with the same keyword ARGS as `make-process`.
+
+**Semantics.** Forwards ARGS to `make-process` unchanged on POSIX systems. On Windows, aligns `CreateProcess` argument encoding with `locale-coding-system` (resolving 8.3 short paths or a pure-ASCII wide-character launcher when arguments contain characters outside the active system codepage) and restores the requested `:coding` pair on the returned process and its `:stderr` pipe.
+
+#### Function: etaf-process-call (program &optional infile destination display &rest args)
+
+Call PROGRAM synchronously with the same arguments as `call-process`.
+
+**Semantics.** Forwards directly to `call-process` on POSIX systems. On Windows, prepares PROGRAM and ARGS against `locale-coding-system` and wide-character argument limits while preserving `coding-system-for-read` for standard output decoding.
+
 ## Reusable JSON CLI services
 
 <!-- index: etaf-cli-service-create; etaf-cli-service-call; JSON CLI service; superseding cancellation -->

@@ -31,10 +31,183 @@
 (require 'subr-x)
 (require 'etaf-reactive)
 
+(declare-function w32-short-file-name "w32fns.c" (filename))
+
 (cl-defstruct (etaf-process--job (:constructor etaf-process--job-create)
                                  (:copier nil))
   "One run-to-completion subprocess and its pending settlement."
   name process timer deferred stdout stderr callback output settled)
+
+(defvar etaf-process--w32-python-cache 'unset
+  "Cached verified Windows Python executable for wide-character launching.")
+
+(defun etaf-process--w32-encodable-p (str cs)
+  "Return non-nil when STR round-trips losslessly through coding system CS."
+  (or (not (stringp str))
+      (null cs)
+      (string-match-p "\\`[\000-\177]*\\'" str)
+      (equal str (decode-coding-string (encode-coding-string str cs) cs))))
+
+(defun etaf-process--ascii-json-string (str)
+  "Encode STR as a pure-ASCII JSON string literal using `\\uXXXX' escapes."
+  (let ((out (list "\"")))
+    (dotimes (i (length str))
+      (let ((ch (aref str i)))
+        (push (cond
+               ((= ch ?\") "\\\"")
+               ((= ch ?\\) "\\\\")
+               ((= ch ?\n) "\\n")
+               ((= ch ?\r) "\\r")
+               ((= ch ?\t) "\\t")
+               ((and (>= ch #x20) (<= ch #x7e)) (char-to-string ch))
+               ((<= ch #xffff) (format "\\u%04x" ch))
+               (t (let ((u (- ch #x10000)))
+                    (format "\\u%04x\\u%04x"
+                            (+ #xd800 (ash u -10))
+                            (+ #xdc00 (logand u #x3ff))))))
+              out)))
+    (push "\"" out)
+    (apply #'concat (nreverse out))))
+
+(defun etaf-process--ascii-json-array (strings)
+  "Encode list of STRINGS as a pure-ASCII JSON array."
+  (concat "[" (mapconcat #'etaf-process--ascii-json-string strings ",") "]"))
+
+(defun etaf-process--w32-python-program ()
+  "Return a verified Windows Python executable, ignoring Store alias stubs."
+  (when (eq etaf-process--w32-python-cache 'unset)
+    (setq etaf-process--w32-python-cache
+          (cl-some
+           (lambda (name)
+             (let ((bin (executable-find name)))
+               (and (stringp bin)
+                    (not (string-match-p "[/\\]WindowsApps[/\\]" bin))
+                    (> (or (file-attribute-size (file-attributes bin)) 0) 0)
+                    (etaf-process--w32-encodable-p
+                     bin (or locale-coding-system 'undecided))
+                    bin)))
+           '("python3" "python"))))
+  etaf-process--w32-python-cache)
+
+(defun etaf-process--w32-wide-command (command)
+  "Wrap COMMAND in a pure-ASCII wide-character `CreateProcessW' launcher."
+  (let* ((prog (car command))
+         (resolved-prog (or (and (file-name-absolute-p prog)
+                                 (file-executable-p prog)
+                                 prog)
+                            (executable-find prog)
+                            prog))
+         (resolved (cons resolved-prog (cdr command)))
+         (py (etaf-process--w32-python-program)))
+    (if py
+        (list py "-c"
+              (concat "import ctypes,json,subprocess,sys\n"
+                      "try:\n"
+                      " k=ctypes.windll.kernel32;k.CreateJobObjectW.restype=ctypes.c_void_p;"
+                      "k.GetCurrentProcess.restype=ctypes.c_void_p;j=k.CreateJobObjectW(None,None);"
+                      "b=(ctypes.c_uint64*18)();b[2]=0x2000;"
+                      "k.SetInformationJobObject(ctypes.c_void_p(j),9,ctypes.byref(b),ctypes.sizeof(b));"
+                      "k.AssignProcessToJobObject(ctypes.c_void_p(j),ctypes.c_void_p(k.GetCurrentProcess()))\n"
+                      "except Exception:\n pass\n"
+                      "sys.exit(subprocess.call(json.loads(sys.argv[1])))")
+              (etaf-process--ascii-json-array resolved))
+      (let* ((ps (or (executable-find "pwsh")
+                     (executable-find "powershell")
+                     (expand-file-name
+                      "System32/WindowsPowerShell/v1.0/powershell.exe"
+                      (or (getenv "SystemRoot") "C:/Windows"))))
+             (quote-ps (lambda (s)
+                         (concat "'"
+                                 (replace-regexp-in-string "'" "''" s t t)
+                                 "'")))
+             (script (concat
+                      "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
+                      "& " (funcall quote-ps (car resolved))
+                      (mapconcat (lambda (a)
+                                   (concat " " (funcall quote-ps a)))
+                                 (cdr resolved) "")
+                      ";exit $LASTEXITCODE"))
+             (b64 (base64-encode-string
+                   (encode-coding-string script 'utf-16le) t)))
+        (list ps "-NoProfile" "-NonInteractive" "-EncodedCommand" b64)))))
+
+(defun etaf-process--w32-prepare-command (command)
+  "Prepare COMMAND list for Windows `CreateProcess' narrow codepage limits."
+  (if (not (and (eq system-type 'windows-nt)
+                (consp command)
+                (cl-every #'stringp command)))
+      command
+    (let* ((cs (or locale-coding-system 'undecided))
+           (mapped
+            (mapcar
+             (lambda (arg)
+               (if (or (etaf-process--w32-encodable-p arg cs)
+                       (not (fboundp 'w32-short-file-name))
+                       (string-empty-p arg)
+                       (not (file-exists-p arg)))
+                   arg
+                 (let ((short (w32-short-file-name arg)))
+                   (if (and (stringp short)
+                            (etaf-process--w32-encodable-p short cs)
+                            (file-exists-p short))
+                       short
+                     arg))))
+             command)))
+      (if (cl-every (lambda (arg) (etaf-process--w32-encodable-p arg cs))
+                    mapped)
+          mapped
+        (let ((prog (car command)))
+          (if (or (and (file-name-absolute-p prog) (file-executable-p prog))
+                  (executable-find prog))
+              (etaf-process--w32-wide-command command)
+            mapped))))))
+
+;;;###autoload
+(defun etaf-process-make (&rest args)
+  "Create an asynchronous subprocess like `make-process' with Unicode ARGS.
+On Windows, encodes `:command' arguments for the active system codepage
+\(resolving 8.3 short paths or a wide-character launcher for characters
+outside `locale-coding-system') while preserving `:coding' on the returned
+process and its `:stderr' pipe."
+  (if (not (eq system-type 'windows-nt))
+      (apply #'make-process args)
+    (let* ((cmd (etaf-process--w32-prepare-command (plist-get args :command)))
+           (has-coding (plist-member args :coding))
+           (raw-coding (if has-coding
+                           (plist-get args :coding)
+                         default-process-coding-system))
+           (decode-cs (if (consp raw-coding) (car raw-coding) raw-coding))
+           (encode-cs (if (consp raw-coding) (cdr raw-coding) raw-coding))
+           (spawn-cs (cons decode-cs (or locale-coding-system encode-cs)))
+           (spawn-args (plist-put
+                        (plist-put (copy-sequence args) :command cmd)
+                        :coding spawn-cs))
+           (proc (apply #'make-process spawn-args)))
+      (when (processp proc)
+        (set-process-coding-system proc decode-cs encode-cs))
+      (when-let* ((stderr-buf (plist-get args :stderr))
+                  (err-proc (and (bufferp stderr-buf)
+                                 (get-buffer-process stderr-buf))))
+        (when (processp err-proc)
+          (set-process-coding-system err-proc decode-cs encode-cs)))
+      proc)))
+
+;;;###autoload
+(defun etaf-process-call (program &optional infile destination display &rest args)
+  "Call PROGRAM synchronously like `call-process' with Unicode ARGS.
+On Windows, encodes command-line arguments for `locale-coding-system' (or
+dispatches through a wide-character launcher when needed) while preserving
+`coding-system-for-read' for process output."
+  (if (not (eq system-type 'windows-nt))
+      (apply #'call-process program infile destination display args)
+    (let* ((cmd (etaf-process--w32-prepare-command (cons program args)))
+           (read-cs (or coding-system-for-read
+                        (car default-process-coding-system)
+                        'utf-8))
+           (coding-system-for-read read-cs)
+           (coding-system-for-write
+            (or locale-coding-system coding-system-for-write)))
+      (apply #'call-process (car cmd) infile destination display (cdr cmd)))))
 
 (defun etaf-process--kill-streams (job)
   "Delete any live stderr pipe and kill JOB's stream buffers."
@@ -170,7 +343,7 @@ DETACHED is non-nil, an active `etaf-effect-scope' cancels the job on disposal."
               (process-environment (append environment process-environment))
               proc)
           (setq proc
-                (make-process
+                (etaf-process-make
                  :name name
                  :buffer (etaf-process--job-stdout job)
                  :stderr (etaf-process--job-stderr job)

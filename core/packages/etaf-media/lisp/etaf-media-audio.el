@@ -13,6 +13,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'etaf)
 (require 'etaf-media-source)
 
 (declare-function etaf-video-mpv-available-p "etaf-media-mpv" ())
@@ -121,7 +122,7 @@ Sources without a reported audio stream and the built-in demo stay silent."
              (etaf-video--audio-available-p))
     (let ((buffer (generate-new-buffer " *etaf-video audio*")))
       (condition-case nil
-          (let ((proc (make-process
+          (let ((proc (etaf-process-make
                        :name "etaf-video-audio"
                        :command (cons (executable-find etaf-video-ffplay-program)
                                       (etaf-video--audio-arguments
@@ -185,7 +186,7 @@ ON-EXIT receives the process when it terminates.  Return the process, or nil."
   (when-let* ((program (executable-find etaf-video-ffplay-program)))
     (let ((buffer (generate-new-buffer " *etaf-media audio*")))
       (condition-case nil
-          (make-process
+          (etaf-process-make
            :name "etaf-media-audio"
            :command (append (list program "-nodisp" "-autoexit" "-hide_banner"
                                   "-loglevel" "error"

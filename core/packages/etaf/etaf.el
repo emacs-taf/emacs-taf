@@ -2251,6 +2251,19 @@
 ;;;###autoload (autoload 'etaf-process-live-p "lisp/etaf-process" nil nil)
 ;; Return non-nil while JOB has neither settled nor been cancelled.
 ;;
+;; Function: etaf-process-make (&rest args)
+;;;###autoload (autoload 'etaf-process-make "lisp/etaf-process" nil nil)
+;; Create an asynchronous subprocess with the same keyword ARGS as
+;; `make-process', encoding command-line arguments safely on Windows (including
+;; characters outside the active system codepage) while preserving `:coding' on
+;; the process and its `:stderr' pipe.
+;;
+;; Function: etaf-process-call (program &optional infile destination display &rest args)
+;;;###autoload (autoload 'etaf-process-call "lisp/etaf-process" nil nil)
+;; Call PROGRAM synchronously with the same arguments as `call-process',
+;; encoding command-line arguments safely on Windows while preserving output
+;; decoding.
+;;
 ;; Function: etaf-cli-service-package-root (feature marker-file &optional load-file)
 ;;;###autoload (autoload 'etaf-cli-service-package-root "lisp/etaf-cli-service" nil nil)
 ;; Resolve the root directory of FEATURE containing MARKER-FILE, handling
@@ -4406,6 +4419,8 @@
 (autoload 'etaf-process-run "etaf-process" nil nil)
 (autoload 'etaf-process-cancel "etaf-process" nil nil)
 (autoload 'etaf-process-live-p "etaf-process" nil nil)
+(autoload 'etaf-process-make "etaf-process" nil nil)
+(autoload 'etaf-process-call "etaf-process" nil nil)
 (autoload 'etaf-cli-service-package-root "etaf-cli-service" nil nil)
 (autoload 'etaf-cli-service-create "etaf-cli-service" nil nil)
 (autoload 'etaf-cli-service-p "etaf-cli-service" nil nil)

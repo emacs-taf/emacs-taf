@@ -166,12 +166,13 @@
                    (file-error nil))))
         (when tmp
           (condition-case _err
-              (make-process
+              (etaf-process-make
                :name "etaf-media-cover"
                :command (list ffmpeg "-v" "error" "-y" "-i" file
                               "-an" "-map" "0:v:0" "-frames:v" "1"
                               "-q:v" "2" tmp)
                :buffer nil
+               :coding 'no-conversion
                :connection-type 'pipe
                :noquery t
                :sentinel
@@ -274,13 +275,14 @@
                etaf-media-probe--audio-meta-pending)
       (let ((buf (generate-new-buffer " *etaf-media audio-meta*")))
         (condition-case _err
-            (make-process
+            (etaf-process-make
              :name "etaf-media-audio-meta"
              :command (list ffprobe "-v" "quiet"
                             "-print_format" "json"
                             "-show_format" "-show_streams"
                             true)
              :buffer buf
+             :coding 'utf-8-unix
              :connection-type 'pipe
              :noquery t
              :sentinel (lambda (proc _ev)
@@ -374,13 +376,14 @@ tags plus embedded album cover asynchronously via `ffprobe'/`ffmpeg'."
           (if (not tmp)
               (remhash key etaf-media-probe--poster-pending)
             (condition-case _err
-                (make-process
+                (etaf-process-make
                  :name "etaf-media-poster"
                  :command (list ffmpeg "-y" "-hide_banner" "-loglevel" "error"
                                 "-ss" "0.1" "-i" video-path
                                 "-frames:v" "1" "-vf" "scale='min(640,iw)':-2"
                                 "-q:v" "5" tmp)
                  :buffer nil
+                 :coding 'no-conversion
                  :connection-type 'pipe
                  :noquery t
                  :sentinel
