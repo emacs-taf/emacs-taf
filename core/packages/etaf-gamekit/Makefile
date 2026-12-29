@@ -26,13 +26,13 @@ engine-check:
 	python3 native/godot/install-godot.py --check
 	node native/boardgame-io/bridge.cjs --version
 	"$(GAMEKIT_CACHE)/openspiel/bin/python" native/openspiel/bridge.py --version
-acceptance: engine-check
+acceptance:
 	@test -f ../../../scripts/run-acceptance.py || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	python3 ../../../scripts/run-acceptance.py --root . --emacs "$(EMACS)"
-tool-test: engine-check
+tool-test:
 	python3 -m unittest discover -s tests/tools -p 'test_*.py'
 api-check:
 	@test -f ../../../scripts/check-api.el || { \
@@ -41,7 +41,7 @@ api-check:
 	  exit 2; }
 	$(EMACS) -Q --batch $(LOAD_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
 test: acceptance tool-test
-check: structure-check compile acceptance tool-test api-check
+check: structure-check engine-check compile acceptance tool-test api-check
 clean:
 	rm -f *.elc lisp/*.elc tests/*.elc benchmarks/*.elc scripts/*.elc
 setup-hooks:

@@ -73,6 +73,7 @@ class Engine:
             raise AssertionError(f'Unexpected engine exit/diagnostics: {self.process.returncode}: {error!r}')
 
 
+@unittest.skipUnless((CACHE / 'bin/godot').is_file(), 'Godot runtime not installed')
 class GodotBridgeContract(unittest.TestCase):
     def test_project_commands_rejections_and_start_lifetime(self):
         engine = Engine()
@@ -142,10 +143,18 @@ class EngineSetupContract(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn('Engine setup failed', result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
-            installed = subprocess.run([*command, '--cache', directory, '--godot', str(CACHE / 'bin/godot')],
+            if (CACHE / 'bin/godot').is_file():
+                existing_godot = CACHE / 'bin/godot'
+            else:
+                existing_godot = Path(directory) / 'fake-existing-godot'
+                existing_godot.write_text('#!/bin/sh\necho 4.7.2.stable.official\n')
+                existing_godot.chmod(0o755)
+                directory = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, directory, True)
+            installed = subprocess.run([*command, '--cache', str(directory), '--godot', str(existing_godot)],
                                        capture_output=True, text=True, check=True)
             self.assertTrue(Path(json.loads(installed.stdout)['godot']).is_symlink())
-            checked = subprocess.run([*command, '--check', '--cache', directory],
+            checked = subprocess.run([*command, '--check', '--cache', str(directory)],
                                      capture_output=True, text=True, check=True)
             self.assertIn('4.', json.loads(checked.stdout)['version'])
 
@@ -171,9 +180,13 @@ class EngineSetupContract(unittest.TestCase):
 class RuleKernelContracts(unittest.TestCase):
     def backend(self, name, game=None, expected_stderr=''):
         if name == 'boardgame-io':
+            if not (shutil.which('node') and (ROOT / 'native/boardgame-io/node_modules/boardgame.io').is_dir()):
+                self.skipTest('boardgame.io runtime not installed')
             command = ['node', str(ROOT / 'native/boardgame-io/bridge.cjs'), '--game',
                        str(ROOT / 'tests/fixtures/tabletop.cjs'), '--player', '0', '--seed', 'contract']
         else:
+            if not (CACHE / 'openspiel/bin/python').is_file():
+                self.skipTest('OpenSpiel runtime not installed')
             command = [str(CACHE / 'openspiel/bin/python'), str(ROOT / 'native/openspiel/bridge.py'),
                        '--game', game, '--player', '0', '--seed', '42']
         engine = Engine(command, expected_stderr)
@@ -373,6 +386,7 @@ class RuleKernelContracts(unittest.TestCase):
         replay = engine.request('bot', policy='random')['observation']
         self.assertEqual(first, replay)
 
+    @unittest.skipUnless((CACHE / 'openspiel/bin/python').is_file(), 'OpenSpiel runtime not installed')
     def test_openspiel_catalog_is_discoverable_without_starting_a_game(self):
         output = subprocess.run([str(CACHE / 'openspiel/bin/python'),
                                  str(ROOT / 'native/openspiel/bridge.py'), '--list'],
