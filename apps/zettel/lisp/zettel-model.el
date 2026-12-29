@@ -45,6 +45,16 @@ Set to `1.0' to disable background dimming completely."
                  number)
   :group 'zettel)
 
+(defcustom zettel-wall-group-by 'none
+  "Default spatial section grouping on the `zettel' Card Wall.
+`none' renders the compact `PINNED' and `OTHERS' grid; `group' partitions the
+wall into collapsible folder-group sections; `tag' partitions by `#tag'.
+Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
+  :type '(choice (const :tag "Flat PINNED / OTHERS wall" none)
+                 (const :tag "Group wall by folder group" group)
+                 (const :tag "Group wall by #tag" tag))
+  :group 'zettel)
+
 (defun zettel-model--ensure-body-entry (model id)
   "Return cached `(MTIME . PARSED)' for card ID in MODEL, loading on demand."
   (when id
@@ -78,7 +88,8 @@ Set to `1.0' to disable background dimming completely."
   (if-let* ((gref (plist-get model :graph-index)))
       (etaf-value gref)
     (zettel-model--build-graph-index
-     (etaf-value (plist-get model :cards)))))
+     (etaf-value (plist-get model :cards))
+     (zettel-store-disk-groups (plist-get model :store)))))
 
 (defun zettel-model-find (model id-or-title)
   "Find card plist in MODEL matching ID-OR-TITLE in O(1)."
@@ -127,7 +138,7 @@ Set to `1.0' to disable background dimming completely."
      (etaf-value (plist-get model :search)))))
 
 (defun zettel-model-wall-sections (model &optional ncols)
-  "Return memoized `PINNED' and `OTHERS' Card Wall sections for MODEL."
+  "Return memoized flat or grouped Card Wall sections for MODEL."
   (let* ((computed-cell (plist-get model :wall-sections))
          (base (and computed-cell (etaf-value computed-cell))))
     (if (and base (or (null ncols) (= (max 1 ncols) (plist-get base :cols))))
@@ -135,15 +146,22 @@ Set to `1.0' to disable background dimming completely."
       (let* ((cols (max 1 (or ncols 3)))
              (vis (zettel-model-visible-cards model))
              (scope (etaf-value (plist-get model :filter)))
+             (gby-ref (plist-get model :group-by))
+             (gby (if gby-ref (etaf-value gby-ref) 'none))
+             (csec-ref (plist-get model :collapsed-sections))
+             (csec (and csec-ref (etaf-value csec-ref)))
              (memo (plist-get model :wall-sections-memo))
              (hit (car memo)))
         (if (and hit
                  (eq (nth 0 hit) vis)
                  (equal (nth 1 hit) scope)
-                 (= (nth 2 hit) cols))
-            (nth 3 hit)
-          (let ((res (zettel-model--compute-wall-sections vis scope cols)))
-            (when memo (setcar memo (list vis scope cols res)))
+                 (= (nth 2 hit) cols)
+                 (eq (nth 3 hit) gby)
+                 (equal (nth 4 hit) csec))
+            (nth 5 hit)
+          (let ((res (zettel-model--compute-wall-sections
+                      vis scope cols gby csec)))
+            (when memo (setcar memo (list vis scope cols gby csec res)))
             res))))))
 
 (defun zettel-model-tag-tree (model)
@@ -210,15 +228,26 @@ Set to `1.0' to disable background dimming completely."
          (store (zettel-store-open dir seed-mode))
          (cards (zettel-store-list store))
          (cards-ref (etaf-ref cards))
+         (groups-rev-ref (etaf-ref 0))
          (filter-ref (etaf-ref 'all))
          (search-ref (etaf-ref ""))
+         (group-by-init (let ((g (or (plist-get options :group-by)
+                                     zettel-wall-group-by)))
+                          (if (memq g '(none group tag)) g 'none)))
+         (group-by-ref (etaf-ref group-by-init))
+         (collapsed-sec-ref (etaf-ref nil))
+         (collapsed-grp-ref (etaf-ref nil))
+         (collapsed-tag-ref (etaf-ref nil))
          (width-ref (etaf-ref init-w))
          (width-px-ref (etaf-ref (* init-w 8)))
          (height-ref (etaf-ref init-h))
          (sb-ref (etaf-ref sb-init))
          (graph-ref (etaf-computed
                      (lambda ()
-                       (zettel-model--build-graph-index (etaf-value cards-ref)))))
+                       (etaf-value groups-rev-ref)
+                       (zettel-model--build-graph-index
+                        (etaf-value cards-ref)
+                        (zettel-store-disk-groups store)))))
          (vis-ref (etaf-computed
                    (lambda ()
                      (zettel-model--compute-visible-cards
@@ -233,7 +262,9 @@ Set to `1.0' to disable background dimming completely."
                           (etaf-value width-px-ref) panel-p (etaf-value sb-ref)))
                     (gcols (max 1 (or (plist-get lay :grid-cols) 3))))
                (zettel-model--compute-wall-sections
-                (etaf-value vis-ref) (etaf-value filter-ref) gcols)))))
+                (etaf-value vis-ref) (etaf-value filter-ref) gcols
+                (etaf-value group-by-ref)
+                (etaf-value collapsed-sec-ref))))))
          (first-active (seq-find (lambda (c) (not (plist-get c :archived))) cards))
          (first-id (and first-active (plist-get first-active :id)))
          (bk (plist-get store :rebuild-backup)))
@@ -242,6 +273,7 @@ Set to `1.0' to disable background dimming completely."
           :excerpt-cache (make-hash-table :test 'equal)
           :doc-cache (make-hash-table :test 'equal)
           :cards cards-ref
+          :disk-groups-rev groups-rev-ref
           :graph-index graph-ref
           :visible-cards vis-ref
           :wall-sections sections-ref
@@ -251,6 +283,10 @@ Set to `1.0' to disable background dimming completely."
           :panel-p panel-p :sidebar-open sb-ref
           :placement (etaf-ref (or (plist-get options :placement)
                                    zettel-sheet-placement))
+          :group-by group-by-ref
+          :collapsed-sections collapsed-sec-ref
+          :collapsed-groups collapsed-grp-ref
+          :collapsed-tags collapsed-tag-ref
           :view (etaf-ref (if panel-p 'new 'wall))
           :return-view (etaf-ref 'wall)
           :filter filter-ref :search search-ref
@@ -260,6 +296,9 @@ Set to `1.0' to disable background dimming completely."
           :trail (etaf-ref nil)
           :draft (etaf-ref "")
           :draft-source (etaf-ref (plist-get options :source-context))
+          :draft-group (etaf-ref (zettel-normalize-group
+                                  (plist-get options :group)))
+          :draft-tag (etaf-ref nil)
           :editing-id (etaf-ref nil) :editing-draft (etaf-ref "")
           :overlay (etaf-ref nil)
           :status-msg (etaf-ref
@@ -281,6 +320,8 @@ Set to `1.0' to disable background dimming completely."
     (list :directory (plist-get (plist-get model :store) :root)
           :view (etaf-value (plist-get model :view))
           :placement (etaf-value (plist-get model :placement))
+          :group-by (etaf-value (plist-get model :group-by))
+          :collapsed-sections (etaf-value (plist-get model :collapsed-sections))
           :sidebar-open (etaf-value (plist-get model :sidebar-open))
           :filter (etaf-value (plist-get model :filter))
           :search (etaf-value (plist-get model :search))
@@ -291,8 +332,10 @@ Set to `1.0' to disable background dimming completely."
           :total (plist-get summary :total)
           :pinned (plist-get summary :pinned)
           :untagged (plist-get summary :untagged)
+          :ungrouped (plist-get summary :ungrouped)
           :trash (plist-get summary :trash)
           :visible-ids (mapcar (lambda (c) (plist-get c :id)) vis)
+          :groups (plist-get summary :groups)
           :tags (plist-get summary :tags)
           :cards cards)))
 
@@ -301,13 +344,23 @@ Set to `1.0' to disable background dimming completely."
   (let ((cell (plist-get model :undo-stack)))
     (setcar cell (cons entry (seq-take (car cell) 30)))))
 
+(defun zettel-model--bump-groups-rev (model)
+  "Increment `:disk-groups-rev' so `:graph-index' notices new empty groups."
+  (when-let* ((rev (plist-get model :disk-groups-rev)))
+    (etaf-set-value rev (1+ (etaf-value rev)))))
+
 (defun zettel-model-ensure-selection (model)
-  "Ensure `:selected-id' points to a visible card on MODEL's Card Wall."
-  (let* ((vis (zettel-model-visible-cards model))
+  "Ensure `:selected-id' points to an uncollapsed visible card on Card Wall."
+  (let* ((sections (zettel-model-wall-sections model))
+         (vrows (plist-get sections :visual-rows))
+         (open-cards (if vrows
+                         (apply #'append vrows)
+                       (zettel-model-visible-cards model)))
          (cur (etaf-value (plist-get model :selected-id))))
-    (unless (and cur (seq-some (lambda (c) (equal (plist-get c :id) cur)) vis))
+    (unless (and cur (seq-some (lambda (c) (equal (plist-get c :id) cur))
+                               open-cards))
       (etaf-set-value (plist-get model :selected-id)
-                      (and vis (plist-get (car vis) :id))))))
+                      (and open-cards (plist-get (car open-cards) :id))))))
 
 (defun zettel-model-focused-id (model)
   "Return active card ID for current view (`detail' or `wall') of MODEL."
@@ -322,6 +375,7 @@ Set to `1.0' to disable background dimming completely."
          (cards (zettel-store-sync store)))
     (etaf-batch
      (etaf-set-value (plist-get model :cards) cards)
+     (zettel-model--bump-groups-rev model)
      (zettel-model-ensure-selection model)
      (when (eq (etaf-value (plist-get model :view)) 'detail)
        (zettel-model--sync-detail-ctx model)))
@@ -383,21 +437,35 @@ Set to `1.0' to disable background dimming completely."
       (zettel-model--push-undo model undo-entry))
     (etaf-batch
      (etaf-set-value (plist-get model :cards) cards)
+     (when (plist-get saved :group)
+       (zettel-model--bump-groups-rev model))
      (when msg (etaf-set-value (plist-get model :status-msg) msg))
      (zettel-model-ensure-selection model)
      (when (eq (etaf-value (plist-get model :view)) 'detail)
        (zettel-model--sync-detail-ctx model)))
     saved))
 
-(defun zettel-model-begin-new (model &optional source)
-  "Open MODEL's borderless paper `new' composer sheet."
-  (let ((cur-view (etaf-value (plist-get model :view))))
+(defun zettel-model-begin-new (model &optional source group tag)
+  "Open MODEL's borderless paper `new' composer sheet with active context."
+  (let* ((cur-view (etaf-value (plist-get model :view)))
+         (scope (etaf-value (plist-get model :filter)))
+         (eff-group (cond
+                     ((stringp group) (zettel-normalize-group group))
+                     ((zettel-group-scope-p scope)
+                      (zettel-group-scope-path scope))
+                     (t nil)))
+         (eff-tag (cond
+                   ((and (stringp tag) (string-prefix-p "#" tag)) tag)
+                   ((and (stringp scope) (string-prefix-p "#" scope)) scope)
+                   (t nil))))
     (etaf-batch
      (unless (eq cur-view 'new)
        (etaf-set-value (plist-get model :return-view) cur-view))
      (when source
        (etaf-set-value (plist-get model :draft-source) source))
-     (when (eq (etaf-value (plist-get model :filter)) 'trash)
+     (etaf-set-value (plist-get model :draft-group) eff-group)
+     (etaf-set-value (plist-get model :draft-tag) eff-tag)
+     (when (eq scope 'trash)
        (etaf-set-value (plist-get model :filter) 'all))
      (etaf-set-value (plist-get model :editing-id) nil)
      (etaf-set-value (plist-get model :overlay) nil)
@@ -412,6 +480,8 @@ Set to `1.0' to disable background dimming completely."
                       'wall)))
     (etaf-batch
      (etaf-set-value (plist-get model :draft) "")
+     (etaf-set-value (plist-get model :draft-group) nil)
+     (etaf-set-value (plist-get model :draft-tag) nil)
      (etaf-set-value (plist-get model :view) next-view)
      (when (eq next-view 'detail)
        (zettel-model--sync-detail-ctx model)))))
@@ -421,20 +491,27 @@ Set to `1.0' to disable background dimming completely."
   (let* ((raw (string-trim (or text "")))
          (_ (when (string-empty-p raw) (user-error "Card content is empty")))
          (explicit-title (plist-get props :title))
+         (group (zettel-normalize-group (plist-get props :group)))
          (split (if explicit-title
                     (cons explicit-title raw)
                   (zettel-model--split-heading raw "")))
          (id (or (plist-get props :id) (zettel--generate-id)))
          (now (zettel--now-string))
-         (card (list :id id :title (car split) :body (cdr split)
+         (card (list :id id :group group
+                     :title (car split) :body (cdr split)
                      :source (plist-get props :source)
                      :pinned (and (plist-get props :pinned) t)
-                     :archived nil :created now :updated now)))
-    (zettel-model--commit-card model card nil (list :op 'create :id id) "Saved new note")
+                     :archived nil :created now :updated now))
+         (msg (if group
+                  (format "Saved new note in %s/" group)
+                "Saved new note")))
+    (zettel-model--commit-card model card nil (list :op 'create :id id) msg)
     (etaf-batch
      (etaf-set-value (plist-get model :selected-id) id)
      (etaf-set-value (plist-get model :detail-id) id)
      (etaf-set-value (plist-get model :draft) "")
+     (etaf-set-value (plist-get model :draft-group) nil)
+     (etaf-set-value (plist-get model :draft-tag) nil)
      (unless (plist-get model :panel-p)
        (etaf-set-value (plist-get model :view) 'wall)))
     id))
@@ -651,6 +728,17 @@ Set to `1.0' to disable background dimming completely."
              (setq next-cards
                    (seq-remove (lambda (c) (equal (plist-get c :id) cid))
                                (etaf-value (plist-get model :cards))))))
+          ('move
+           (let* ((from-rel (plist-get top :from))
+                  (from-grp (zettel-relpath-group from-rel))
+                  (moved (zettel-store-move-card store cid from-grp from-rel))
+                  (old-cards (etaf-value (plist-get model :cards))))
+             (setq next-cards
+                   (sort (cons moved
+                               (seq-remove (lambda (c)
+                                             (equal (plist-get c :id) cid))
+                                           old-cards))
+                         #'zettel-card-less-p))))
           ('snapshot
            (let* ((snap-card (plist-get top :card))
                   (snap-meta (plist-get top :meta))
@@ -695,6 +783,83 @@ Set to `1.0' to disable background dimming completely."
         (when next-id
           (etaf-set-value (plist-get model :selected-id) next-id))
         next-id))))
+
+(defun zettel-model-create-group (model group &optional focus-p)
+  "Create folder GROUP directory in MODEL; focus its scope when FOCUS-P."
+  (let* ((store (plist-get model :store))
+         (norm (zettel-store-ensure-group store group)))
+    (etaf-batch
+     (zettel-model--bump-groups-rev model)
+     (when focus-p
+       (etaf-set-value (plist-get model :filter) (zettel-group-scope norm))
+       (etaf-set-value (plist-get model :view) 'wall)
+       (etaf-set-value (plist-get model :overlay) nil)
+       (zettel-model-ensure-selection model))
+     (etaf-set-value (plist-get model :status-msg)
+                     (format "Created group %s/" norm)))
+    norm))
+
+(defun zettel-model-move-group (model &optional id target-group)
+  "Move card ID (default focused card) into folder TARGET-GROUP (nil = root)."
+  (when-let* ((cid (or id (zettel-model-focused-id model)))
+              (cur (zettel-model-find model cid))
+              (store (plist-get model :store)))
+    (let* ((old-rel (plist-get cur :relpath))
+           (norm (zettel-normalize-group target-group))
+           (moved (zettel-store-move-card store cid norm))
+           (new-rel (plist-get moved :relpath)))
+      (unless (equal old-rel new-rel)
+        (let* ((old-cards (etaf-value (plist-get model :cards)))
+               (next-cards
+                (sort (cons moved
+                            (seq-remove (lambda (c)
+                                          (equal (plist-get c :id) cid))
+                                        old-cards))
+                      #'zettel-card-less-p)))
+          (zettel-model--push-undo
+           model (list :op 'move :id cid :from old-rel :to new-rel))
+          (etaf-batch
+           (etaf-set-value (plist-get model :cards) next-cards)
+           (zettel-model--bump-groups-rev model)
+           (etaf-set-value (plist-get model :status-msg)
+                           (if norm
+                               (format "Moved note to %s/" norm)
+                             "Moved note to Ungrouped (root)"))
+           (zettel-model-ensure-selection model)
+           (when (eq (etaf-value (plist-get model :view)) 'detail)
+             (zettel-model--sync-detail-ctx model)))))
+      moved)))
+
+(defun zettel-model-cycle-group-by (model)
+  "Cycle MODEL Card Wall grouping across `none' -> `group' -> `tag' -> `none'."
+  (let* ((cur (etaf-value (plist-get model :group-by)))
+         (next (pcase cur
+                 ('none 'group)
+                 ('group 'tag)
+                 (_ 'none)))
+         (label (pcase next
+                  ('group "Folder")
+                  ('tag "#tag")
+                  (_ "Off"))))
+    (etaf-batch
+     (etaf-set-value (plist-get model :group-by) next)
+     (zettel-model-ensure-selection model)
+     (etaf-set-value (plist-get model :status-msg)
+                     (format "Group wall by: %s" label)))
+    next))
+
+(defun zettel-model-toggle-section (model section-key)
+  "Collapse or expand Card Wall SECTION-KEY in MODEL."
+  (when (stringp section-key)
+    (let* ((ref (plist-get model :collapsed-sections))
+           (cur (etaf-value ref))
+           (next (if (member section-key cur)
+                     (remove section-key cur)
+                   (cons section-key cur))))
+      (etaf-batch
+       (etaf-set-value ref next)
+       (zettel-model-ensure-selection model))
+      next)))
 
 (provide 'zettel-model)
 ;;; zettel-model.el ends here

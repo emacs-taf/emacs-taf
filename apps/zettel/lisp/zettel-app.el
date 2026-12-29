@@ -142,8 +142,13 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   (let ((trimmed (string-trim (or text ""))))
     (unless (string-empty-p trimmed)
       (let* ((live (zettel--find-live-model))
+             (active-grp (and live
+                              (equal (buffer-name) zettel-buffer-name)
+                              (zettel-group-scope-path
+                               (etaf-value (plist-get live :filter)))))
              (id (if live
-                     (zettel-model-add live trimmed :source source)
+                     (zettel-model-add live trimmed
+                                       :source source :group active-grp)
                    (let ((m (zettel-create :seed nil)))
                      (unwind-protect
                          (zettel-model-add m trimmed :source source)
@@ -278,6 +283,35 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   (zettel--end-input)
   (zettel--cycle-placement (zettel--current)))
 
+(defun zettel-cycle-group-by ()
+  "Cycle Card Wall grouping across `none', `group' (Folder) and `tag' (`#tag')."
+  (interactive)
+  (zettel--end-input)
+  (let* ((m (zettel--current))
+         (next (zettel-model-cycle-group-by m)))
+    (zettel--sync-wall-focus m)
+    next))
+
+(defun zettel-create-group (&optional group)
+  "Create folder GROUP directory on disk and filter the Card Wall to it."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp group) (not (string-empty-p (string-trim group))))
+        (let ((norm (zettel-model-create-group m group t)))
+          (zettel--sync-wall-focus m)
+          norm)
+      (zettel--prompt-create-group m))))
+
+(defun zettel-move-group (&optional target-group)
+  "Move focused note into folder TARGET-GROUP (prompts interactively)."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (called-interactively-p 'interactive)
+        (zettel--prompt-move-group m)
+      (zettel-model-move-group m nil target-group))))
+
 (defun zettel-filter ()
   "Toggle the Filter Notes modal dialog."
   (interactive)
@@ -349,6 +383,7 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
            (list (list "R" "Restore from Trash" #'zettel-restore)
                  (list "d" "Delete permanently" #'zettel-archive :danger t))
          (list (list "e" "Edit inline" #'zettel-edit)
+               (list "m" "Move to group…" #'zettel-move-group)
                (list "p" (if pinned "Unpin note" "Pin note") #'zettel-toggle-pin)
                (list "w" "Copy [[wiki-link]]" #'zettel-copy-wiki-link)
                (list "L" "Link to another note" #'zettel-insert-link)
@@ -384,6 +419,11 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   "Show Untagged notes on the Card Wall (`3')."
   (interactive)
   (zettel--set-scope 'untagged "Untagged"))
+
+(defun zettel-filter-ungrouped ()
+  "Show root Ungrouped notes on the Card Wall."
+  (interactive)
+  (zettel--set-scope 'ungrouped "Ungrouped"))
 
 (defun zettel-filter-trash ()
   "Show archived notes in Trash (`4')."

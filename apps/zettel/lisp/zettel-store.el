@@ -106,15 +106,54 @@
              db (etaf-db-open db-file zettel--store-schema))))
     (cons db backup)))
 
+(defun zettel--walk-workspace (root)
+  "Scan ROOT recursively for non-hidden `.md' files and group subdirectories.
+Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
+  (let ((files nil)
+        (groups nil))
+    (when (file-directory-p root)
+      (cl-labels
+          ((walk (abs-dir rel-prefix)
+             (dolist (entry (directory-files abs-dir nil "\\`[^.]"))
+               (let* ((abs (expand-file-name entry abs-dir))
+                      (rel (if rel-prefix
+                               (concat rel-prefix "/" entry)
+                             entry)))
+                 (unless (file-symlink-p abs)
+                   (cond
+                    ((file-directory-p abs)
+                     (push rel groups)
+                     (walk abs rel))
+                    ((and (string-match-p "\\.md\\'" entry)
+                          (file-regular-p abs))
+                     (push rel files))))))))
+        (walk root nil)))
+    (list :files (sort files #'string<)
+          :groups (sort groups #'string<))))
+
 (defun zettel--disk-card-files (root)
-  "Return sorted list of relative `.md' card filenames directly inside ROOT."
-  (when (file-directory-p root)
-    (seq-filter
-     (lambda (name)
-       (and (not (string-prefix-p "." name))
-            (string-match-p "\\.md\\'" name)
-            (file-regular-p (expand-file-name name root))))
-     (directory-files root nil "\\.md\\'"))))
+  "Return sorted list of relative `.md' card paths under ROOT (including groups)."
+  (plist-get (zettel--walk-workspace root) :files))
+
+(defun zettel--record-store-groups (store group-list)
+  "Merge normalized GROUP-LIST (and their ancestors) into STORE `:disk-groups'."
+  (when store
+    (let ((seen (make-hash-table :test #'equal))
+          (merged nil))
+      (dolist (g (plist-get store :disk-groups))
+        (unless (gethash g seen)
+          (puthash g t seen)
+          (push g merged)))
+      (dolist (raw group-list)
+        (dolist (anc (zettel-group-ancestors raw))
+          (unless (gethash anc seen)
+            (puthash anc t seen)
+            (push anc merged))))
+      (plist-put store :disk-groups (sort merged #'string<)))))
+
+(defun zettel-store-disk-groups (store)
+  "Return sorted list of known folder group paths on disk for STORE."
+  (and store (plist-get store :disk-groups)))
 
 (defun zettel--read-file-text (abs-file)
   "Read UTF-8 text of ABS-FILE."
@@ -131,9 +170,10 @@
     (write-region content nil abs-file nil 'silent)))
 
 (defun zettel--build-index-row (id relpath mtime size explicit-title source
-                                   body pinned archived created updated)
+                                   body pinned archived created updated
+                                   &optional extra-tags)
   "Construct a normalized SQLite index row plist in memory without disk I/O."
-  (let* ((tags (zettel-extract-tags body))
+  (let* ((tags (zettel-merge-tags (zettel-extract-tags body) extra-tags))
          (links (zettel-extract-links body))
          (excerpt-lines (zettel-derive-excerpt body 6 72))
          (excerpt-str (mapconcat
@@ -166,10 +206,11 @@
          (parsed (zettel-parse-markdown raw))
          (meta (plist-get parsed :meta))
          (body (plist-get parsed :body))
-         (stem (file-name-sans-extension relpath))
+         (stem (file-name-sans-extension (file-name-nondirectory relpath)))
          (id (or (alist-get "id" meta nil nil #'equal) stem))
          (explicit-title (or (alist-get "title" meta nil nil #'equal) ""))
          (source (alist-get "source" meta nil nil #'equal))
+         (fm-tags (zettel-extract-frontmatter-tags meta))
          (created (or (alist-get "created" meta nil nil #'equal)
                       (zettel--now-string (file-attribute-modification-time attrs))))
          (updated (or (alist-get "updated" meta nil nil #'equal) created)))
@@ -177,7 +218,7 @@
      id relpath mtime size explicit-title source body
      (eq (alist-get "pinned" meta nil nil #'equal) t)
      (eq (alist-get "archived" meta nil nil #'equal) t)
-     created updated)))
+     created updated fm-tags)))
 
 (defun zettel--upsert-card-and-relations (db row)
   "Upsert card ROW and synchronize its `card_tags' and `card_links' on DB."
@@ -214,10 +255,12 @@
       (let ((root (plist-get store :root)))
         (make-directory root t)
         (let* ((opened (zettel--open-db db-file))
-               (db (car opened)))
+               (db (car opened))
+               (walked (zettel--walk-workspace root)))
           (plist-put store :db db)
+          (plist-put store :disk-groups (plist-get walked :groups))
           (etaf-db-with-transaction db
-            (dolist (rel (zettel--disk-card-files root))
+            (dolist (rel (plist-get walked :files))
               (let* ((abs (expand-file-name rel root))
                      (attrs (file-attributes abs)))
                 (zettel--upsert-card-and-relations
@@ -274,7 +317,9 @@
 
 (defun zettel--hydrate-row (row)
   "Convert SQLite ROW plist into normalized memory card metadata plist."
-  (let* ((tags-str (or (plist-get row :tags) ""))
+  (let* ((relpath (plist-get row :relpath))
+         (group (zettel-relpath-group relpath))
+         (tags-str (or (plist-get row :tags) ""))
          (links-str (or (plist-get row :links) ""))
          (exc-str (or (plist-get row :excerpt) ""))
          (tags (if (string-empty-p tags-str) nil (split-string tags-str " " t)))
@@ -293,13 +338,15 @@
           (downcase
            (string-join
             (list explicit-title
+                  (or group "")
                   (or (plist-get row :source) "")
                   tags-str
                   links-str
                   (or (plist-get row :body) exc-str))
             "\n"))))
     (list :id id
-          :relpath (plist-get row :relpath)
+          :relpath relpath
+          :group group
           :mtime (plist-get row :mtime)
           :size (plist-get row :size)
           :title explicit-title
@@ -335,6 +382,7 @@ and nil consults `zettel-seed-demo-on-empty'."
          (store (list :root root
                       :db-file db-file
                       :db db
+                      :disk-groups nil
                       :rebuild-backup backup)))
     (when (and do-seed (null (zettel--disk-card-files root)))
       (dolist (card (zettel--seed-cards))
@@ -355,16 +403,19 @@ and nil consults `zettel-seed-demo-on-empty'."
   "Incrementally sync disk `.md' files of STORE into SQLite and return cards."
   (let* ((db (zettel--ensure-db store))
          (root (plist-get store :root))
+         (walked (zettel--walk-workspace root))
+         (disk-files (plist-get walked :files))
          (existing-rows (etaf-db-select db 'cards
                                         :columns '(:id :relpath :mtime :size)))
          (by-rel (make-hash-table :test 'equal))
          (seen-ids (make-hash-table :test 'equal))
          (to-upsert nil)
          (to-delete nil))
+    (plist-put store :disk-groups (plist-get walked :groups))
     (dolist (row existing-rows)
       (when-let* ((rel (plist-get row :relpath)))
         (puthash rel row by-rel)))
-    (dolist (rel (zettel--disk-card-files root))
+    (dolist (rel disk-files)
       (let* ((abs (expand-file-name rel root))
              (attrs (file-attributes abs))
              (mtime (truncate (float-time (file-attribute-modification-time attrs))))
@@ -540,19 +591,26 @@ and nil consults `zettel-seed-demo-on-empty'."
   (let* ((root (plist-get store :root))
          (id (or (plist-get card :id) (zettel--generate-id)))
          (now (zettel--now-string))
-         (rel (or (plist-get card :relpath) (concat id ".md")))
+         (group (zettel-normalize-group (plist-get card :group)))
+         (rel (or (plist-get card :relpath)
+                  (if group (format "%s/%s.md" group id) (concat id ".md"))))
+         (eff-group (zettel-relpath-group rel))
          (abs (expand-file-name rel root))
          (created (or (plist-get card :created) now))
          (updated (or (plist-get card :updated) now))
          (body (string-trim-right (or (plist-get card :body) "")))
+         (fm-tags (zettel-extract-frontmatter-tags extra-meta))
          (full-card (append (list :id id
                                   :relpath rel
+                                  :group eff-group
                                   :body body
                                   :created created
                                   :updated updated)
                             card))
          (md (zettel-format-markdown full-card extra-meta)))
     (zettel--write-file-text abs md)
+    (when eff-group
+      (zettel--record-store-groups store (list eff-group)))
     (let* ((db (zettel--ensure-db store))
            (attrs (file-attributes abs))
            (mtime (if attrs
@@ -566,10 +624,64 @@ and nil consults `zettel-seed-demo-on-empty'."
                  body
                  (plist-get full-card :pinned)
                  (plist-get full-card :archived)
-                 created updated)))
+                 created updated fm-tags)))
       (etaf-db-with-transaction db
         (zettel--upsert-card-and-relations db row))
       (zettel--hydrate-row row))))
+
+(defun zettel-store-ensure-group (store group)
+  "Create folder GROUP directory on disk under STORE and return normalized path."
+  (let ((norm (zettel-normalize-group group)))
+    (unless norm
+      (signal 'zettel-error (list "Group name cannot be empty")))
+    (make-directory (expand-file-name norm (plist-get store :root)) t)
+    (zettel--record-store-groups store (list norm))
+    norm))
+
+(defun zettel-store-move-card (store id target-group &optional exact-relpath)
+  "Move card ID's `.md' file into TARGET-GROUP (nil = root) in O(1).
+Optional EXACT-RELPATH restores an exact relative path during undo."
+  (let* ((db (zettel--ensure-db store))
+         (root (plist-get store :root))
+         (norm-group (zettel-normalize-group target-group))
+         (row (etaf-db-select-one
+               db 'cards
+               :columns '(:id :relpath :mtime :size :title :source :tags
+                          :links :excerpt :body :pinned :archived
+                          :created :updated)
+               :where (list '= :id id))))
+    (unless row
+      (signal 'zettel-error (list (format "Card not found: %s" id))))
+    (let* ((old-rel (plist-get row :relpath))
+           (base-name (file-name-nondirectory old-rel))
+           (pref-rel (or exact-relpath
+                         (if norm-group
+                             (concat norm-group "/" base-name)
+                           base-name)))
+           (new-rel
+            (if (or (equal pref-rel old-rel)
+                    (not (file-exists-p (expand-file-name pref-rel root))))
+                pref-rel
+              (let ((id-file (concat id ".md")))
+                (if norm-group (concat norm-group "/" id-file) id-file)))))
+      (if (equal new-rel old-rel)
+          (zettel--hydrate-row row)
+        (let ((old-abs (expand-file-name old-rel root))
+              (new-abs (expand-file-name new-rel root)))
+          (make-directory (file-name-directory new-abs) t)
+          (when (file-exists-p old-abs)
+            (rename-file old-abs new-abs t))
+          (when-let* ((eff-g (zettel-relpath-group new-rel)))
+            (zettel--record-store-groups store (list eff-g)))
+          (let* ((attrs (file-attributes new-abs))
+                 (mtime (if attrs
+                            (truncate
+                             (float-time (file-attribute-modification-time attrs)))
+                          (plist-get row :mtime)))
+                 (next-row (append (list :relpath new-rel :mtime mtime) row)))
+            (etaf-db-with-transaction db
+              (etaf-db-upsert db 'cards next-row))
+            (zettel--hydrate-row next-row)))))))
 
 (defun zettel-store-delete-hard (store id &optional known-relpath)
   "Permanently delete card ID's `.md' file and SQLite rows from STORE in O(1)."

@@ -10,7 +10,8 @@ LOAD_PATH += -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-media
 SOURCES = lisp/zettel-theme.el lisp/zettel-parse.el lisp/zettel-store.el
 SOURCES += lisp/zettel-layout.el lisp/zettel-projection.el lisp/zettel-model.el
 SOURCES += lisp/zettel-views-cards.el lisp/zettel-views-peek.el
-SOURCES += lisp/zettel-views.el lisp/zettel-actions.el lisp/zettel-app.el
+SOURCES += lisp/zettel-views-chrome.el lisp/zettel-views.el
+SOURCES += lisp/zettel-actions.el lisp/zettel-app.el
 SOURCES += lisp/zettel-keys.el zettel.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

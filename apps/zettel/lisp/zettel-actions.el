@@ -343,8 +343,12 @@
   (when-let* ((rt (zettel--runtime))
               ((etaf-runtime-mounted-p rt))
               (ref (etaf-focused-host-ref rt)))
-    (or (string-prefix-p "zettel-nav-" (symbol-name ref))
-        (eq ref 'zettel-btn-hide-sidebar))))
+    (let ((name (symbol-name ref)))
+      (or (string-prefix-p "zettel-nav-" name)
+          (string-prefix-p "zettel-twisty-" name)
+          (memq ref '(zettel-btn-hide-sidebar
+                      zettel-btn-new-group
+                      zettel-btn-empty-group))))))
 
 (defun zettel--handle-direction (model direction)
   "Root `:on-direction' handler routing arrows and `C-n/p/f/b' smoothly."
@@ -401,9 +405,64 @@
       (when to-id
         (zettel-model-link-two model cid to-id)))))
 
+(defun zettel--toggle-ref-member (ref item)
+  "Toggle string ITEM inside list-valued reactive REF."
+  (when (and ref (stringp item))
+    (let ((cur (etaf-value ref)))
+      (etaf-set-value ref
+                      (if (member item cur)
+                          (remove item cur)
+                        (cons item cur))))))
+
+(defun zettel--prompt-create-group (model)
+  "Prompt for a folder group path, create it on disk, and focus its scope."
+  (let* ((raw (string-trim
+               (read-string "New group folder (e.g. work or emacs/etaf): "))))
+    (unless (string-empty-p raw)
+      (let ((norm (zettel-model-create-group model raw t)))
+        (zettel--sync-wall-focus model)
+        norm))))
+
+(defun zettel--prompt-move-group (model &optional card-id)
+  "Prompt for an existing or new folder group (or root) and move CARD-ID."
+  (let* ((cid (or card-id (zettel-model-focused-id model)))
+         (card (and cid (zettel-model-find model cid))))
+    (unless card
+      (user-error "No note selected"))
+    (let* ((root-choice "/ (Ungrouped — root directory)")
+           (summary (zettel-model-tag-tree model))
+           (known (mapcar (lambda (r) (plist-get r :group))
+                          (plist-get summary :groups)))
+           (choices (cons root-choice known))
+           (cur-grp (plist-get card :group))
+           (prompt (format "Move \"%s\" to group%s: "
+                           (zettel-views-clip (plist-get card :display-title) 28)
+                           (if cur-grp (format " (current: %s/)" cur-grp) "")))
+           (pick (string-trim
+                  (completing-read prompt choices nil nil nil nil
+                                   (or cur-grp root-choice))))
+           (target (if (or (string-empty-p pick)
+                           (equal pick "/")
+                           (equal pick root-choice))
+                       nil
+                     (string-trim-right pick "/+"))))
+      (zettel-model-move-group model cid target))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Decomposed UI Callback Builders
 ;;; ---------------------------------------------------------------------------
+
+(defun zettel--append-missing-draft-tag (text draft-tag)
+  "Append DRAFT-TAG to TEXT when neither exact nor child `#tag' is present."
+  (if (not (and (stringp draft-tag) (string-prefix-p "#" draft-tag)))
+      text
+    (let* ((existing (zettel-extract-tags text))
+           (pfx (concat draft-tag "/"))
+           (covered (seq-some (lambda (tg)
+                                (or (equal tg draft-tag)
+                                    (string-prefix-p pfx tg)))
+                              existing)))
+      (if covered text (concat text "\n\n" draft-tag)))))
 
 (defun zettel--submit-new-note (model &optional txt)
   "Commit borderless `New Note' draft TXT into MODEL and sync live workspace."
@@ -413,8 +472,11 @@
     (if (string-empty-p trimmed)
         (etaf-set-value (plist-get model :status-msg)
                         "Write note text first (or press Esc to cancel)")
-      (let ((src (etaf-value (plist-get model :draft-source))))
-        (zettel-model-add model trimmed :source src)
+      (let* ((src (etaf-value (plist-get model :draft-source)))
+             (dgrp (etaf-value (plist-get model :draft-group)))
+             (dtag (etaf-value (plist-get model :draft-tag)))
+             (final-text (zettel--append-missing-draft-tag trimmed dtag)))
+        (zettel-model-add model final-text :source src :group dgrp)
         (etaf-set-value (plist-get model :draft-source) nil)
         (when-let* (((plist-get model :panel-p))
                     (live-model (zettel--find-live-model)))
@@ -432,6 +494,27 @@
    :on-dismiss (lambda () (zettel--dismiss-layer model))
    :on-theme (lambda () (zettel--end-input) (zettel--cycle-theme model))
    :on-cycle-placement (lambda () (zettel--end-input) (zettel--cycle-placement model))
+   :on-cycle-group-by
+   (lambda ()
+     (zettel--end-input)
+     (zettel-model-cycle-group-by model)
+     (zettel--sync-wall-focus model))
+   :on-toggle-section
+   (lambda (skey)
+     (zettel--end-input)
+     (zettel-model-toggle-section model skey))
+   :on-toggle-group-node
+   (lambda (gkey)
+     (zettel--end-input)
+     (zettel--toggle-ref-member (plist-get model :collapsed-groups) gkey))
+   :on-toggle-tag-node
+   (lambda (tkey)
+     (zettel--end-input)
+     (zettel--toggle-ref-member (plist-get model :collapsed-tags) tkey))
+   :on-create-group
+   (lambda ()
+     (zettel--end-input)
+     (run-at-time 0 nil (lambda () (zettel--prompt-create-group model))))
    :on-help
    (lambda ()
      (zettel--end-input)
@@ -532,6 +615,15 @@
      (zettel--end-input)
      (zettel-model-begin-new model)
      (zettel--focus-field 'zettel-new-input))
+   :on-open-new-in
+   (lambda (grp tg)
+     (zettel--end-input)
+     (zettel-model-begin-new model nil grp tg)
+     (zettel--focus-field 'zettel-new-input))
+   :on-move-group
+   (lambda (&optional cid)
+     (zettel--end-input)
+     (run-at-time 0 nil (lambda () (zettel--prompt-move-group model cid))))
    :on-submit-new (lambda (&optional txt) (zettel--submit-new-note model txt))
    :on-cancel-new
    (lambda (&optional _txt)

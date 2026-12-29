@@ -11,19 +11,20 @@
 
 ;; `zettel' is a local-first spatial card-note workspace for Emacs built on
 ;; ETAF, modeled on Google Keep and Heptabase.  Plain-text Markdown files
-;; (`<id>.md' with flat YAML frontmatter, `#multi/level' tags, and
-;; `[[wiki-links]]') remain the single source of truth on disk, while
+;; (`<id>.md' or `<group>/<id>.md' with flat YAML frontmatter, `#multi/level'
+;; tags, and `[[wiki-links]]') remain the single source of truth on disk, while
 ;; `.zettel/index.sqlite3' (`etaf-db') provides a rebuildable O(Δ) metadata and
 ;; backlink index.
 ;;
 ;; The interface centers on three frictionless gestures:
-;;   1. Card Wall + Left Tag Rail: a collapsible left `#tag' and scope sidebar
-;;      (`All Notes', `Pinned', `Untagged', `Trash') alongside an uncompressed
-;;      `PINNED' and `OTHERS' two-zone card grid with 1-click `★/☆' pinning and
-;;      clickable `#tag' chips.
+;;   1. Card Wall + Left `GROUPS' & `TAGS' Rail: a collapsible left folder-group
+;;      and `#tag' sidebar (`All Notes', `Pinned', `Ungrouped', `Untagged',
+;;      `Trash') alongside a 3-column paper card grid that can stay flat
+;;      (`PINNED' / `OTHERS') or group live into collapsible folder / `#tag'
+;;      sections (`G'), with `m' to move cards across folder groups.
 ;;   2. Borderless Paper `+ New n' Sheet (`n' / `a' or floating `etaf-posframe'
-;;      panel): opens a seamless borderless paper sheet with `#tag' and
-;;      `[[note]]' completion without shifting or shrinking the Card Wall.
+;;      panel): opens a seamless borderless paper sheet inheriting any active
+;;      folder group or `#tag' filter, with `#tag' and `[[note]]' completion.
 ;;   3. Configurable 5-Way Note Sheet (single click or `RET', placement cycled
 ;;      with `P'): docks to `right' (default), `left', `top', `bottom' or
 ;;      `center' over a gently dimmed Wall, featuring clickable `[[wiki-links]]',
@@ -56,6 +57,9 @@
 ;; Variable: zettel-backdrop-brightness
 ;; Optional backdrop brightness (0.0 to 1.0) behind `zettel' sheets; nil
 ;; inherits `etaf-ui-modal-backdrop-brightness' (0.86 gentle dim).
+;;
+;; Variable: zettel-wall-group-by
+;; Default spatial section grouping on the Card Wall (`none', `group', `tag').
 ;;
 ;; Variable: zettel-keys
 ;; Customizable `(KEY COMMAND LABEL)' keybinding table compiled into `zettel-wall-map'.
@@ -95,8 +99,11 @@
 ;;
 ;; Function: zettel-create (&rest options)
 ;; Create a headless `zettel' session from OPTIONS (`:directory', `:seed',
-;; `:panel', `:source-context', `:width', `:height', `:sidebar-open',
-;; `:placement').
+;; `:panel', `:source-context', `:group', `:group-by', `:width', `:height',
+;; `:sidebar-open', `:placement').
+;;
+;; Function: zettel-group-scope (group)
+;; Return a filter scope value targeting normalized folder GROUP (or `ungrouped').
 ;;
 ;; Function: zettel-panel-create ()
 ;; Create a floating quick-capture panel session carrying detected buffer source.
@@ -110,8 +117,8 @@
 ;; Function: zettel-destroy (model)
 ;; Release SQLite store resources held by headless session MODEL.
 ;;
-;; Function: zettel-model-begin-new (model &optional source)
-;; Open MODEL's borderless paper `New Note' sheet.
+;; Function: zettel-model-begin-new (model &optional source group tag)
+;; Open MODEL's borderless paper `New Note' sheet with optional GROUP/TAG context.
 ;;
 ;; Function: zettel-model-cancel-new (model)
 ;; Close MODEL's `New Note' sheet and return to previous view.
@@ -145,6 +152,18 @@
 ;;
 ;; Function: zettel-model-undo (model)
 ;; Undo the most recent card mutation in MODEL.
+;;
+;; Function: zettel-model-create-group (model group &optional focus-p)
+;; Create folder GROUP directory in MODEL and optionally focus its filter scope.
+;;
+;; Function: zettel-model-move-group (model &optional id target-group)
+;; Move card ID (default focused card) into folder TARGET-GROUP (`nil' = root).
+;;
+;; Function: zettel-model-cycle-group-by (model)
+;; Cycle MODEL Card Wall grouping across `none', `group' and `tag'.
+;;
+;; Function: zettel-model-toggle-section (model section-key)
+;; Collapse or expand Card Wall SECTION-KEY in MODEL.
 ;;
 ;; Function: zettel-view-wall ()
 ;; Interactive command closing any open modal/composer and returning to the Wall.
@@ -182,6 +201,15 @@
 ;; Function: zettel-cycle-placement ()
 ;; Interactive command cycling sheet placement across all 5 edges and center.
 ;;
+;; Function: zettel-cycle-group-by ()
+;; Interactive command cycling Card Wall grouping (`none', `group', `tag').
+;;
+;; Function: zettel-create-group (&optional group)
+;; Interactive command creating a folder group directory and focusing it.
+;;
+;; Function: zettel-move-group (&optional target-group)
+;; Interactive command moving focused note into a folder group (or Ungrouped).
+;;
 ;; Function: zettel-filter ()
 ;; Interactive command toggling the Filter Notes modal dialog.
 ;;
@@ -214,6 +242,9 @@
 ;;
 ;; Function: zettel-filter-untagged ()
 ;; Interactive command showing Untagged notes on the Card Wall.
+;;
+;; Function: zettel-filter-ungrouped ()
+;; Interactive command showing root Ungrouped notes on the Card Wall.
 ;;
 ;; Function: zettel-filter-trash ()
 ;; Interactive command showing archived notes in Trash.
@@ -267,6 +298,7 @@
 (require 'zettel-model)
 (require 'zettel-views-cards)
 (require 'zettel-views-peek)
+(require 'zettel-views-chrome)
 (require 'zettel-views)
 (require 'zettel-actions)
 (require 'zettel-app)

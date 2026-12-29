@@ -1,17 +1,13 @@
-;;; zettel-views.el --- Uncompressed 3-Column Card Wall, Sidebar & 5-Way Sheet -*- lexical-binding: t; -*-
+;;; zettel-views.el --- Flat/Grouped 3-Column Card Wall & Workspace Shell -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Composes the `zettel' workspace:
-;;   - Clean Topbar: `☰' sidebar toggle, `◈ Zettel', instant search bar, active
-;;     filter indicator, `+ New n' primary CTA, `Theme T', and `?' help.
-;;   - Collapsible Left Label & `#tag' Sidebar (`sidebar' pane, `\' toggle):
-;;     1-click scopes (`All Notes', `Pinned', `Untagged', `Trash') and `#tags'.
-;;   - Pure 3-Column Flat Card Wall (`wall' pane): `PINNED' and `OTHERS' card
-;;     grids with automatic `etaf-ui-virtual-list' row virtualization when
-;;     total visual rows exceed 20.
+;; Composes the `zettel' Card Wall and reactive workspace shell:
+;;   - 3-Column Paper Card Wall (`wall' pane): flat `PINNED' / `OTHERS' grid or
+;;     collapsible folder-group / `#tag' sections (`G'), with automatic
+;;     `etaf-ui-virtual-list' virtualization when visual rows exceed 20.
 ;;   - Universal 5-Way Note Sheet (`etaf-ui-drawer' at `zettel-sheet-placement')
 ;;     reading preloaded `:detail-ctx' with zero SQLite or file I/O in render.
 
@@ -25,293 +21,15 @@
 (require 'zettel-theme)
 (require 'zettel-parse)
 (require 'zettel-layout)
+(require 'zettel-projection)
 (require 'zettel-model)
 (require 'zettel-views-cards)
 (require 'zettel-views-peek)
-
-(defun zettel-views--filter-label (scope)
-  "Human-readable chip label for active filter SCOPE."
-  (pcase scope
-    ((or 'nil 'all) "All Notes")
-    ('pinned "Pinned")
-    ('untagged "Untagged")
-    ('trash "Trash")
-    ((pred stringp) scope)
-    (_ "All Notes")))
-
-(defun zettel-views--search-pill (model has-query width-ch mode actions)
-  "Render the topbar search input pill without re-rendering on every keystroke."
-  (etaf-node
-   'flex
-   (list :flex-direction 'row :align-items 'center
-         :width (list 'ch width-ch) :height '(lh 1) :flex-shrink 0
-         :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 1))
-         :background-color (zettel-color :card mode)
-         :role 'search :tab-index -1)
-   (list
-    (etaf-node 'box (list :flex-shrink 0 :color (zettel-color :ink-3 mode))
-               (list (etaf-node 'text nil (list "⌕"))))
-    (etaf-node 'box
-               (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                     :height '(lh 1))
-               (list (etaf-view
-                      (etaf-text-input
-                       :bind (plist-get model :search)
-                       :hide-label t :label "Search"
-                       :placeholder "Search notes, #tags, or [[links]]"
-                       :variant 'plain :width 'stretch
-                       :on-submit (plist-get actions :on-search-submit)
-                       :ref 'zettel-search))))
-    (if has-query
-        (etaf-node 'box
-                   (list :ref 'zettel-btn-clear-search
-                         :flex-shrink 0 :color (zettel-color :ink-2 mode)
-                         :role 'button :tab-index 0 :pointer 'hand
-                         :hover-style (list :color (zettel-color :accent mode))
-                         :on-press (plist-get actions :on-clear-search))
-                   (list (etaf-node 'text nil (list "✕"))))
-      (etaf-node 'box (list :flex-shrink 0 :color (zettel-color :ink-3 mode))
-                 (list (etaf-node 'text nil (list "/"))))))))
-
-(defun zettel-views--topbar-wide
-    (model cols sidebar-p cur-view scope filtered-p has-query on-reset mode actions)
-  "Render 1-row wide desktop topbar."
-  (list
-   (etaf-node
-    'flex
-    (list :flex-direction 'row :align-items 'center
-          :width 'stretch :height '(lh 1)
-          :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1)))
-    (delq
-     nil
-     (list
-      (zettel-views-action-pill
-       "☰" (zettel-color (if sidebar-p :pill :topbar) mode)
-       (zettel-color :ink-2 mode) (plist-get actions :on-toggle-sidebar)
-       nil (zettel-color :hover mode) 'zettel-btn-sidebar)
-      (etaf-node 'box
-                 (append
-                  (list :ref 'zettel-btn-brand :flex-shrink 0 :font-weight 'bold
-                        :color (zettel-color :accent mode))
-                  (if (and (eq cur-view 'wall) (not filtered-p))
-                      (list :tab-index -1)
-                    (list :role 'button :tab-index 0 :pointer 'hand
-                          :hover-style (list :color (zettel-color :ink-1 mode))
-                          :on-press on-reset)))
-                 (list (etaf-node 'text nil (list "◈ Zettel"))))
-      (etaf-node 'box (list :width '(ch 2) :flex-shrink 0) nil)
-      (zettel-views--search-pill
-       model has-query (min 44 (max 24 (- cols 56))) mode actions)
-      (when (or (not sidebar-p) filtered-p)
-        (zettel-views-action-pill
-         (format "t %s ▾" (zettel-views-clip (zettel-views--filter-label scope) 16))
-         (zettel-color (if filtered-p :accent-soft :pill) mode)
-         (zettel-color (if filtered-p :accent :ink-2) mode)
-         (plist-get actions :on-open-tags)
-         filtered-p (zettel-color :hover mode) 'zettel-btn-filter))
-      (when filtered-p
-        (zettel-views-action-pill
-         "✕" (zettel-color :pill mode) (zettel-color :ink-3 mode)
-         (plist-get actions :on-clear-filter)
-         nil (zettel-color :hover mode) 'zettel-btn-clear-filter))
-      (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1)) nil)
-      (zettel-views-action-pill
-       "+ New  n" (zettel-color :accent mode) (zettel-color :accent-fg mode)
-       (plist-get actions :on-open-new) t nil 'zettel-btn-new)
-      (zettel-views-action-pill
-       "Theme T" (zettel-color :pill mode) (zettel-color :ink-2 mode)
-       (plist-get actions :on-theme) nil (zettel-color :hover mode) 'zettel-btn-theme)
-      (zettel-views-action-pill
-       "?" (zettel-color :pill mode) (zettel-color :ink-2 mode)
-       (plist-get actions :on-help) t (zettel-color :hover mode) 'zettel-btn-help))))))
-
-(defun zettel-views--topbar-narrow
-    (model cols cur-view scope filtered-p has-query on-reset mode actions)
-  "Render 2-row compact topbar for narrow viewports."
-  (list
-   (etaf-node
-    'flex
-    (list :flex-direction 'row :align-items 'center
-          :width 'stretch :height '(lh 1)
-          :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1)))
-    (delq
-     nil
-     (list
-      (zettel-views-action-pill
-       "☰" (zettel-color :pill mode) (zettel-color :ink-2 mode)
-       (plist-get actions :on-open-tags)
-       nil (zettel-color :hover mode) 'zettel-btn-sidebar)
-      (etaf-node 'box
-                 (append
-                  (list :ref 'zettel-btn-brand :flex-shrink 0 :font-weight 'bold
-                        :color (zettel-color :accent mode))
-                  (if (and (eq cur-view 'wall) (not filtered-p))
-                      (list :tab-index -1)
-                    (list :role 'button :tab-index 0 :pointer 'hand
-                          :on-press on-reset)))
-                 (list (etaf-node 'text nil (list "◈ Zettel"))))
-      (zettel-views-action-pill
-       (format "t %s ▾" (zettel-views-clip (zettel-views--filter-label scope) 12))
-       (zettel-color (if filtered-p :accent-soft :pill) mode)
-       (zettel-color (if filtered-p :accent :ink-2) mode)
-       (plist-get actions :on-open-tags)
-       filtered-p (zettel-color :hover mode) 'zettel-btn-filter)
-      (when filtered-p
-        (zettel-views-action-pill
-         "✕" (zettel-color :pill mode) (zettel-color :ink-3 mode)
-         (plist-get actions :on-clear-filter)
-         nil (zettel-color :hover mode) 'zettel-btn-clear-filter))
-      (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)) nil)
-      (zettel-views-action-pill
-       "+ New" (zettel-color :accent mode) (zettel-color :accent-fg mode)
-       (plist-get actions :on-open-new) t nil 'zettel-btn-new)
-      (zettel-views-action-pill
-       "T" (zettel-color :pill mode) (zettel-color :ink-2 mode)
-       (plist-get actions :on-theme) nil (zettel-color :hover mode) 'zettel-btn-theme)
-      (zettel-views-action-pill
-       "?" (zettel-color :pill mode) (zettel-color :ink-2 mode)
-       (plist-get actions :on-help) t (zettel-color :hover mode) 'zettel-btn-help))))
-   (etaf-node
-    'flex
-    (list :flex-direction 'row :align-items 'center
-          :width 'stretch :height '(lh 1) :padding '((lh 0) (ch 2)))
-    (list (zettel-views--search-pill
-           model has-query (max 24 (- cols 6)) mode actions)))))
-
-(defun zettel-views--topbar (model layout has-query mode actions)
-  "Render clean topbar with `+ New n' at top-right."
-  (let* ((cols (plist-get layout :cols))
-         (sidebar-p (plist-get layout :sidebar-p))
-         (two-row-p (= (plist-get layout :topbar-rows) 2))
-         (cur-view (etaf-value (plist-get model :view)))
-         (scope (etaf-value (plist-get model :filter)))
-         (filtered-p (and scope (not (eq scope 'all))))
-         (on-reset (lambda ()
-                     (when-let* ((fn (plist-get actions :on-clear-filter)))
-                       (funcall fn))
-                     (when-let* ((fn (plist-get actions :on-go-wall)))
-                       (funcall fn)))))
-    (etaf-node
-     'column
-     (list :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
-           :background-color (zettel-color :topbar mode)
-           :border-bottom (zettel-views-rule :card-border mode))
-     (if two-row-p
-         (zettel-views--topbar-narrow
-          model cols cur-view scope filtered-p has-query on-reset mode actions)
-       (zettel-views--topbar-wide
-        model cols sidebar-p cur-view scope filtered-p has-query on-reset mode actions)))))
-
-(defun zettel-views--sidebar-row
-    (label count scope-val cur-scope ref-sym cols mode on-pick &optional row-key)
-  "Render one 1-click navigation row in the left sidebar."
-  (let* ((active-p (equal cur-scope scope-val))
-         (cnt-str (format "%d" (or count 0)))
-         (lbl-budget (max 8 (- cols 6 (length cnt-str)))))
-    (etaf-node
-     'flex
-     (append
-      (when row-key (list :key row-key))
-      (list :ref ref-sym
-            :flex-direction 'row :align-items 'center
-            :width 'stretch :height '(lh 1) :flex-shrink 0
-            :padding '((lh 0) (ch 2))
-            :background-color (zettel-color (if active-p :accent-soft :sidebar) mode)
-            :border-left (zettel-views-focus-stripe active-p mode :sidebar)
-            :color (zettel-color (if active-p :accent :ink-1) mode)
-            :font-weight (if active-p 'bold 'normal)
-            :role 'option :aria-selected active-p :tab-index 0)
-      (if active-p
-          (list :on-press (lambda () (when on-pick (funcall on-pick scope-val))))
-        (list :pointer 'hand
-              :hover-style (list :background-color (zettel-color :hover mode))
-              :on-press (lambda () (when on-pick (funcall on-pick scope-val))))))
-     (list
-      (etaf-node 'box
-                 (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                       :height '(lh 1) :wrap-mode 'none :overflow 'hidden)
-                 (list (etaf-node 'text nil
-                                  (list (zettel-views-clip label lbl-budget)))))
-      (etaf-node 'box
-                 (list :flex-shrink 0
-                       :color (zettel-color (if active-p :accent :ink-3) mode))
-                 (list (etaf-node 'text nil (list cnt-str))))))))
-
-(defun zettel-views--sidebar (model layout summary mode actions)
-  "Render collapsible left label and `#tag' sidebar (`\\' toggle, `Tab' pane)."
-  (let* ((sidebar-px (plist-get layout :sidebar-px))
-         (sidebar-cols (plist-get layout :sidebar-cols))
-         (body-rows (plist-get layout :body-rows))
-         (cur-scope (etaf-value (plist-get model :filter)))
-         (tags (plist-get summary :tags))
-         (on-pick (plist-get actions :on-pick-filter))
-         (tag-max-rows (max 3 (- body-rows 11))))
-    (etaf-node
-     'flex
-     (list :flex-direction 'column
-           :width (list 'px sidebar-px) :height (list 'lh body-rows)
-           :flex-shrink 0 :box-sizing 'border-box
-           :padding '((lh 1) (ch 0)) :gap '((lh 0) (ch 0))
-           :background-color (zettel-color :sidebar mode)
-           :border-right (zettel-views-rule :card-border mode)
-           :pane '(:id sidebar :label "Labels & Tags" :enter zettel-nav-all))
-     (list
-      (zettel-views--sidebar-row
-       "All Notes" (plist-get summary :total) 'all cur-scope
-       'zettel-nav-all sidebar-cols mode on-pick)
-      (zettel-views--sidebar-row
-       "Pinned" (plist-get summary :pinned) 'pinned cur-scope
-       'zettel-nav-pinned sidebar-cols mode on-pick)
-      (zettel-views--sidebar-row
-       "Untagged" (plist-get summary :untagged) 'untagged cur-scope
-       'zettel-nav-untagged sidebar-cols mode on-pick)
-      (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil)
-      (etaf-node 'box
-                 (list :height '(lh 1) :flex-shrink 0
-                       :padding '((lh 0) (ch 2))
-                       :font-weight 'bold :color (zettel-color :ink-3 mode))
-                 (list (etaf-node 'text nil (list "TAGS"))))
-      (etaf-node
-       'column
-       (list :width 'stretch :max-height (list 'lh tag-max-rows)
-             :overflow 'scroll :item-gap '(lh 0))
-       (if (null tags)
-           (list (etaf-node 'box
-                            (list :padding '((lh 0) (ch 2))
-                                  :color (zettel-color :ink-3 mode))
-                            (list (etaf-node 'text nil (list "No #tags yet")))))
-         (mapcar
-          (lambda (row)
-            (let* ((tg (plist-get row :tag))
-                   (cnt (plist-get row :count))
-                   (depth (plist-get row :depth))
-                   (indent (make-string (* (min 2 depth) 2) ?\s))
-                   (tref (intern (concat "zettel-nav-tag-" tg))))
-              (zettel-views--sidebar-row
-               (concat indent tg) cnt tg cur-scope
-               tref sidebar-cols mode on-pick (concat "nav-" tg))))
-          tags)))
-      (etaf-node 'box
-                 (list :height '(lh 1) :flex-shrink 0
-                       :margin '((lh 0) (ch 2))
-                       :border-bottom (zettel-views-rule :card-border mode))
-                 nil)
-      (zettel-views--sidebar-row
-       "Trash" (plist-get summary :trash) 'trash cur-scope
-       'zettel-nav-trash sidebar-cols mode on-pick)
-      (etaf-node 'box (list :flex-grow 1 :flex-basis '(lh 0)) nil)
-      (etaf-node 'box
-                 (list :ref 'zettel-btn-hide-sidebar
-                       :height '(lh 1) :flex-shrink 0
-                       :padding '((lh 0) (ch 2))
-                       :color (zettel-color :ink-3 mode)
-                       :role 'button :tab-index 0 :pointer 'hand
-                       :hover-style (list :color (zettel-color :ink-1 mode))
-                       :on-press (plist-get actions :on-toggle-sidebar))
-                 (list (etaf-node 'text nil (list "\\ hide sidebar"))))))))
+(require 'zettel-views-chrome)
 
 (defun zettel-views--render-one-card-row
-    (row-cards row-key model layout inbound active-scope mode actions &optional bottom-gap-p)
+    (row-cards row-key model layout inbound active-scope mode actions
+               &optional bottom-gap-p hide-group-p)
   "Render one horizontal flex row of reactive `zettel-card-item' leaves."
   (let* ((card-px (plist-get layout :card-px))
          (card-cols (plist-get layout :card-cols))
@@ -334,6 +52,7 @@
                                 :row-body-lines row-body-lines
                                 :inbound-cnt (length (gethash cid inbound))
                                 :active-scope active-scope
+                                :hide-group-p hide-group-p
                                 :mode mode :actions actions)
                           nil)))
            row-cards row-excerpts)))
@@ -348,7 +67,8 @@
      row-nodes)))
 
 (defun zettel-views--render-card-rows
-    (rows-of-cards zone-key model layout inbound active-scope mode actions)
+    (rows-of-cards zone-key model layout inbound active-scope mode actions
+                   &optional hide-group-p)
   "Render keyed flex rows of reactive `zettel-card-item' leaves."
   (let ((row-idx 0))
     (mapcar
@@ -356,7 +76,7 @@
        (setq row-idx (1+ row-idx))
        (zettel-views--render-one-card-row
         row-cards (format "%s-row-%d" zone-key row-idx)
-        model layout inbound active-scope mode actions))
+        model layout inbound active-scope mode actions nil hide-group-p))
      rows-of-cards)))
 
 (defun zettel-views--section-label (text mode &optional bottom-gap-p)
@@ -369,28 +89,51 @@
                    :font-weight 'bold :color (zettel-color :ink-3 mode))
              (list (etaf-node 'text nil (list text)))))
 
-(defun zettel-views--build-virtual-wall-items (pinned-rows other-rows two-zone-p)
-  "Build virtualized wall items vector and card-id -> row-key lookup table."
+(defun zettel-views--build-virtual-wall-items (sections-plist)
+  "Build virtualized wall items list and card-id -> row-key lookup table."
   (let ((items nil)
-        (id-to-row (make-hash-table :test #'equal))
-        (pidx 0)
-        (oidx 0))
-    (when pinned-rows
-      (when two-zone-p
-        (push (list :key "sec-PINNED" :kind 'section :label "PINNED") items))
-      (dolist (rc pinned-rows)
-        (setq pidx (1+ pidx))
-        (let ((rk (format "pinned-row-%d" pidx)))
-          (dolist (c rc) (puthash (plist-get c :id) rk id-to-row))
-          (push (list :key rk :kind 'row :cards rc) items))))
-    (when other-rows
-      (when two-zone-p
-        (push (list :key "sec-OTHERS" :kind 'section :label "OTHERS") items))
-      (dolist (rc other-rows)
-        (setq oidx (1+ oidx))
-        (let ((rk (format "others-row-%d" oidx)))
-          (dolist (c rc) (puthash (plist-get c :id) rk id-to-row))
-          (push (list :key rk :kind 'row :cards rc) items))))
+        (id-to-row (make-hash-table :test #'equal)))
+    (if (plist-get sections-plist :grouped-p)
+        (dolist (sec (plist-get sections-plist :sections))
+          (let* ((skey (plist-get sec :key))
+                 (hide-grp (and (eq (plist-get sec :kind) 'group)
+                                (plist-get sec :group)
+                                t))
+                 (ridx 0))
+            (push (list :key (concat "sec-" skey)
+                        :kind 'grouped-section
+                        :sec sec)
+                  items)
+            (dolist (rc (plist-get sec :rows))
+              (setq ridx (1+ ridx))
+              (let ((rk (format "%s-row-%d" skey ridx)))
+                (dolist (c rc) (puthash (plist-get c :id) rk id-to-row))
+                (push (list :key rk :kind 'row :cards rc
+                            :hide-group-p hide-grp)
+                      items)))))
+      (let ((pinned-rows (plist-get sections-plist :pinned-rows))
+            (other-rows (plist-get sections-plist :other-rows))
+            (two-zone-p (plist-get sections-plist :two-zone-p))
+            (pidx 0)
+            (oidx 0))
+        (when pinned-rows
+          (when two-zone-p
+            (push (list :key "sec-PINNED" :kind 'section :label "PINNED")
+                  items))
+          (dolist (rc pinned-rows)
+            (setq pidx (1+ pidx))
+            (let ((rk (format "pinned-row-%d" pidx)))
+              (dolist (c rc) (puthash (plist-get c :id) rk id-to-row))
+              (push (list :key rk :kind 'row :cards rc) items))))
+        (when other-rows
+          (when two-zone-p
+            (push (list :key "sec-OTHERS" :kind 'section :label "OTHERS")
+                  items))
+          (dolist (rc other-rows)
+            (setq oidx (1+ oidx))
+            (let ((rk (format "others-row-%d" oidx)))
+              (dolist (c rc) (puthash (plist-get c :id) rk id-to-row))
+              (push (list :key rk :kind 'row :cards rc) items))))))
     (cons (nreverse items) id-to-row)))
 
 (etaf-define-component zettel-wall-vlist
@@ -421,20 +164,25 @@
       :render-item render-item))))
 
 (defun zettel-views--wall-virtual-list
-    (pinned-rows other-rows two-zone-p vlist-h model layout inbound scope mode actions)
+    (sections-plist vlist-h model layout inbound scope mode actions)
   "Render large Card Wall (> 20 visual rows) via `zettel-wall-vlist'."
-  (let* ((built (zettel-views--build-virtual-wall-items
-                 pinned-rows other-rows two-zone-p))
+  (let* ((built (zettel-views--build-virtual-wall-items sections-plist))
          (vitems (car built))
          (id-to-row (cdr built))
          (est-h (+ (plist-get layout :max-body-lines) 7))
          (render-fn
           (lambda (it _idx _sel-p)
-            (if (eq (plist-get it :kind) 'section)
-                (zettel-views--section-label (plist-get it :label) mode t)
-              (zettel-views--render-one-card-row
-               (plist-get it :cards) (plist-get it :key)
-               model layout inbound scope mode actions t)))))
+            (pcase (plist-get it :kind)
+              ('section
+               (zettel-views--section-label (plist-get it :label) mode t))
+              ('grouped-section
+               (zettel-views-wall-section-header
+                (plist-get it :sec) mode actions t))
+              (_
+               (zettel-views--render-one-card-row
+                (plist-get it :cards) (plist-get it :key)
+                model layout inbound scope mode actions
+                t (plist-get it :hide-group-p)))))))
     (etaf-node
      'zettel-wall-vlist
      (list :key 'wall-vlist
@@ -445,6 +193,20 @@
            :vlist-h vlist-h
            :render-item render-fn)
      nil)))
+
+(defun zettel-views--wall-group-banner (group-path count mode)
+  "Render calm 1-lh context line when browsing a folder group."
+  (etaf-node
+   'box
+   (list :key 'group-banner :width 'stretch :height '(lh 1) :flex-shrink 0
+         :wrap-mode 'none :overflow 'hidden
+         :color (zettel-color :ink-3 mode))
+   (list (etaf-node
+          'text nil
+          (list (format "GROUP: %s/  ·  %d %s  (+ New n saves directly into %s/)"
+                        group-path count
+                        (if (= count 1) "note" "notes")
+                        group-path))))))
 
 (defun zettel-views--wall-trash-banner (count mode actions)
   "Render Trash scope banner with restore/delete hint and back pill."
@@ -464,60 +226,90 @@
      (plist-get actions :on-clear-filter)
      nil (zettel-color :hover mode) 'zettel-btn-trash-all))))
 
+(defun zettel-views--wall-empty (trash-p grp-path actions)
+  "Render empty-state card wall notice for TRASH-P or GRP-PATH."
+  (let ((title (cond
+                (trash-p "Trash is empty")
+                (grp-path (format "Group %s/ is empty" grp-path))
+                (t "No matching notes")))
+        (desc (cond
+               (trash-p
+                "Moved-to-trash notes appear here before permanent removal.")
+               (grp-path
+                (format "Click `+ New n' (or press `n') to write directly in %s/."
+                        grp-path))
+               (t
+                "Click `+ New n' in the top-right bar (or press `n') to write a note."))))
+    (list
+     (etaf-node
+      'box (list :key 'empty-wall :width 'stretch :padding '((lh 2) (ch 2)))
+      (list
+       (etaf-view
+        (etaf-ui-empty
+         :title title
+         :description desc
+         :action-label (if trash-p "Show All Notes" "+ New Note  n")
+         :on-action (if trash-p
+                        (plist-get actions :on-clear-filter)
+                      (plist-get actions :on-open-new)))))))))
+
 (defun zettel-views--wall (model layout mode actions)
-  "Render uncompressed `PINNED' / `OTHERS' 2D Card Wall (virtualized when large)."
+  "Render flat or grouped 2D Card Wall (virtualized when large)."
   (let* ((grid-cols (plist-get layout :grid-cols))
          (sections (zettel-model-wall-sections model grid-cols))
          (vis (plist-get sections :vis))
+         (grouped-p (plist-get sections :grouped-p))
+         (sec-list (plist-get sections :sections))
          (two-zone-p (plist-get sections :two-zone-p))
          (pinned-rows (plist-get sections :pinned-rows))
          (other-rows (plist-get sections :other-rows))
-         (total-rows (length (plist-get sections :visual-rows)))
-         (virtual-p (> total-rows 20))
+         (visual-rows (plist-get sections :visual-rows))
+         (virtual-p (> (+ (length visual-rows) (length sec-list)) 20))
          (scope (etaf-value (plist-get model :filter)))
          (trash-p (eq scope 'trash))
+         (grp-path (zettel-group-scope-path scope))
          (inbound (zettel-model--inbound-map model))
-         (canvas-px (plist-get layout :canvas-px))
-         (outer-pad (plist-get layout :outer-pad))
          (body-rows (plist-get layout :body-rows))
-         (enter-ref (cond
-                     ((null vis) nil)
-                     (virtual-p 'zettel-wall-vlist)
-                     (t (intern (concat "zettel-wall-" (plist-get (car vis) :id)))))))
+         (first-card (caar visual-rows))
+         (enter-ref
+          (cond
+           ((null vis) nil)
+           (virtual-p 'zettel-wall-vlist)
+           (first-card (intern (concat "zettel-wall-" (plist-get first-card :id))))
+           (sec-list (intern (concat "zettel-sec-" (plist-get (car sec-list) :key)))))))
     (etaf-node
      'column
      (list :key 'zettel-view-wall
-           :width (list 'px canvas-px) :height (list 'lh body-rows)
+           :width (list 'px (plist-get layout :canvas-px))
+           :height (list 'lh body-rows)
            :flex-shrink 0 :box-sizing 'border-box
            :overflow (if virtual-p 'hidden 'scroll)
-           :padding (list '(lh 1) (list 'ch outer-pad))
+           :padding (list '(lh 1) (list 'ch (plist-get layout :outer-pad)))
            :item-gap '(lh 1)
            :background-color (zettel-color :desk mode)
            :pane (list :id 'wall :label "Card Wall" :enter enter-ref))
      (append
       (when trash-p
         (list (zettel-views--wall-trash-banner (length vis) mode actions)))
+      (when grp-path
+        (list (zettel-views--wall-group-banner grp-path (length vis) mode)))
       (cond
        ((null vis)
-        (list
-         (etaf-node
-          'box (list :key 'empty-wall :width 'stretch :padding '((lh 2) (ch 2)))
-          (list
-           (etaf-view
-            (etaf-ui-empty
-             :title (if trash-p "Trash is empty" "No matching notes")
-             :description (if trash-p
-                              "Moved-to-trash notes appear here before permanent removal."
-                            "Click `+ New n' in the top-right bar (or press `n') to write a note.")
-             :action-label (if trash-p "Show All Notes" "+ New Note  n")
-             :on-action (if trash-p
-                            (plist-get actions :on-clear-filter)
-                          (plist-get actions :on-open-new))))))))
+        (zettel-views--wall-empty trash-p grp-path actions))
        (virtual-p
         (list (zettel-views--wall-virtual-list
-               pinned-rows other-rows two-zone-p
-               (- body-rows (if trash-p 4 2))
+               sections (- body-rows (if (or trash-p grp-path) 4 2))
                model layout inbound scope mode actions)))
+       (grouped-p
+        (cl-mapcan
+         (lambda (sec)
+           (let ((hide-grp (and (eq (plist-get sec :kind) 'group)
+                                (plist-get sec :group) t)))
+             (cons (zettel-views-wall-section-header sec mode actions)
+                   (zettel-views--render-card-rows
+                    (plist-get sec :rows) (plist-get sec :key)
+                    model layout inbound scope mode actions hide-grp))))
+         sec-list))
        (t
         (append
          (when pinned-rows
@@ -559,48 +351,8 @@
         (if new-p
             (zettel-views-new-card-sheet
              model sheet-cols sheet-rows mode actions)
-           (zettel-views-peek-content
-            model ctx sheet-cols sheet-rows mode actions)))))))
-
-(defun zettel-views--footer (model layout summary mode)
-  "Render the calm 1-row shortcut hint bar above Emacs's native mode-line."
-  (let* ((cur-view (etaf-value (plist-get model :view)))
-         (editing-p (etaf-value (plist-get model :editing-id)))
-         (scope (etaf-value (plist-get model :filter)))
-         (cols (plist-get layout :cols))
-         (msg (etaf-value (plist-get model :status-msg)))
-         (hints
-          (cond
-           ((or editing-p (eq cur-view 'new))
-            "C-c C-c save  ·  M-TAB complete #tag / [[note]]  ·  P placement  ·  C-c C-k / Esc cancel")
-           ((eq scope 'trash)
-            "Click note or R to restore  ·  d delete permanently  ·  u undo")
-           ((eq cur-view 'detail)
-            "Click text or e to edit  ·  w copy [[link]]  ·  o Emacs .md  ·  P placement  ·  [ step back  ·  Esc / C-g close")
-           (t
-            "Click card or RET to open  ·  hjkl / arrows move  ·  n new  ·  t filter  ·  w copy [[link]]  ·  . actions  ·  P placement"))))
-    (etaf-node
-     'flex
-     (list :flex-direction 'row :align-items 'center
-           :width 'stretch :height '(lh 1) :flex-shrink 0
-           :padding '((lh 0) (ch 2))
-           :background-color (zettel-color :topbar mode)
-           :border-top (zettel-views-rule :card-border mode))
-     (list
-      (etaf-node 'box
-                 (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                       :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                       :color (zettel-color :ink-3 mode))
-                 (list (etaf-node 'text nil
-                                  (list (zettel-views-clip hints (- cols 26))))))
-      (etaf-node 'box
-                 (list :flex-shrink 0
-                       :color (zettel-color (if msg :accent :ink-3) mode))
-                 (list (etaf-node 'text nil
-                                  (list (if (and msg (not (string-empty-p msg)))
-                                            (zettel-views-clip msg 30)
-                                          (format "%d notes"
-                                                  (plist-get summary :total)))))))))))
+          (zettel-views-peek-content
+           model ctx sheet-cols sheet-rows mode actions)))))))
 
 (defun zettel-views--panel (model layout mode actions)
   "Render the compact floating `etaf-posframe' Quick Capture panel (`C-c e c')."
@@ -627,7 +379,7 @@
                   (etaf-value (plist-get model :height))
                   (etaf-value (plist-get model :width-px))
                   nil (etaf-value (plist-get model :sidebar-open)))))
-    (zettel-views--topbar model layout (etaf-value has-query-ref) mode actions)))
+    (zettel-views-topbar model layout (etaf-value has-query-ref) mode actions)))
 
 (etaf-define-component zettel-sidebar-pane (&key model actions)
   "Isolated left `#tag' sidebar immune to card navigation and modal opens."
@@ -639,7 +391,7 @@
                   (etaf-value (plist-get model :width-px))
                   nil (etaf-value (plist-get model :sidebar-open)))))
     (if (plist-get layout :sidebar-p)
-        (zettel-views--sidebar
+        (zettel-views-sidebar
          model layout (zettel-model-tag-tree model) mode actions)
       (etaf-node 'fragment nil nil))))
 
@@ -663,7 +415,7 @@
                   (etaf-value (plist-get model :height))
                   (etaf-value (plist-get model :width-px))
                   nil t)))
-    (zettel-views--footer model layout (zettel-model-tag-tree model) mode)))
+    (zettel-views-footer model layout (zettel-model-tag-tree model) mode)))
 
 (etaf-define-component zettel-overlay-pane (&key model actions)
   "Isolated overlay host mounting 5-way Note Sheet and Filter dialog."
@@ -696,9 +448,9 @@
 
 (defconst zettel-help-notes
   (list
-   "Card Wall & Panes: pure 3-column flat grid (`PINNED' above `OTHERS') alongside a collapsible left `#tag' sidebar (`\\' toggles sidebar, `Tab' / `S-Tab' switches between Sidebar and Card Wall, `1..4' switches scopes, `t' opens tag filter, `/' searches)."
+   "Card Wall, Groups & Tags: 3-column paper grid alongside a collapsible left `GROUPS' & `TAGS' sidebar (`\\' toggles sidebar, `Tab' / `S-Tab' switches panes, `G' cycles Card Wall grouping across Off / Folder / `#tag' with collapsible section headers, `m' moves a card into a folder group, `1..4' switches scopes, `/' searches)."
    "5-Way Note Sheet (`zettel-sheet-placement', cycled live with `P'): opens docked to `right' (default), `bottom', `top', `left' or `center' with gentle customizable backdrop dimming (`zettel-backdrop-brightness' / `etaf-ui-modal-backdrop-brightness')."
-   "Natural Actions & Native Keymaps: `n' writes on borderless paper (`C-c C-c' saves), `e' edits inline, `w' copies `[[Note Title]]', `.' opens the mnemonic action menu, `M-f' shows spatial jump labels, and `zettel-wall-map' / `zettel-sheet-map' work natively with `C-h k' and `keymap-set'.")
+   "Natural Actions & Native Keymaps: `n' writes on borderless paper (inheriting the active group or `#tag'; `C-c C-c' saves), `e' edits inline, `w' copies `[[Note Title]]', `.' opens the mnemonic action menu, and `zettel-keys' / `zettel-wall-map' / `zettel-sheet-map' customize bindings.")
   "Usage notes displayed in ETAF's native `?' help modal.")
 
 (defvar zettel--buffer-model)

@@ -1,11 +1,11 @@
 # Zettel
 
-`Zettel` is a local-first spatial card-note workspace for Emacs built on [ETAF](https://github.com/emacs-taf/etaf), modeled on Google Keep and Heptabase. Git-friendly plain-text Markdown files (`<id>.md` with flat YAML frontmatter, `#multi/level` tags, and `[[wiki-links]]`) remain the single source of truth on disk, paired with a rebuildable `etaf-db` SQLite index.
+`Zettel` is a local-first spatial card-note workspace for Emacs built on [ETAF](https://github.com/emacs-taf/etaf), modeled on Google Keep and Heptabase. Git-friendly plain-text Markdown files (`<id>.md` or `<group>/<id>.md` with flat YAML frontmatter, `tags:` / `#multi/level` tags, and `[[wiki-links]]`) remain the single source of truth on disk, paired with a rebuildable `etaf-db` SQLite index.
 
 ## Capabilities
 
-- **Uncompressed two-zone Card Wall & left `#tag` rail**: browse `PINNED` and `OTHERS` card grids starting immediately at Row 1 alongside a collapsible left label and `#tag` sidebar (`\`), with 1-click `★/☆` pinning, clickable `#tag` chips directly on every card, content-fitted row heights, and instant search (`/`).
-- **Borderless paper `+ New  n` capture**: click `+ New  n` in the top-right bar (or press `n` / `a`) to write directly on a seamless borderless paper sheet (`# Optional Title` on line 1, `M-TAB` completion for `#tags` and `[[notes]]`, `C-c C-c` saves onto the Wall) without shifting or compressing the 3-column Card Wall, or summon `Zettel` as a floating `etaf-posframe` panel (`C-c e c`) over any buffer to auto-attach `file:line` source context.
+- **Folder Groups, `#tag` trees & collapsible Card Wall sections**: organize notes cleanly by disk folder groups (`GROUPS` in the collapsible left sidebar `\`, `m` to move any note into an existing or new folder group with lossless `u` undo) alongside multi-level `#tags` (and YAML `tags:`). Keep the 3-column Card Wall flat (`PINNED` / `OTHERS`) or press `G` to partition the Wall live into collapsible folder-group or `#tag` sections.
+- **Context-aware borderless paper `+ New  n` capture**: click `+ New  n` in the top-right bar (or press `n` / `a`) to write directly on a seamless borderless paper sheet (`# Optional Title` on line 1, `M-TAB` completion for `#tags` and `[[notes]]`, `C-c C-c` saves onto the Wall) that automatically inherits any active folder group or `#tag` filter, or summon `Zettel` as a floating `etaf-posframe` panel (`C-c e c`) over any buffer to auto-attach `file:line` source context.
 - **Configurable 5-way Note Sheet & Heptabase backlinks**: click any card once (or press `RET`) to open the Note Sheet (`zettel-sheet-placement`: `right` default, `left`, `top`, `bottom`, or `center`; cycle live with `P`) over a subtly dimmed Wall (`zettel-backdrop-brightness` / `etaf-ui-modal-backdrop-brightness`). Follow clickable `[[wiki-links]]` or compact `LINKED NOTES` (`← Backlink`, `→ Mentions`, and `✦ Related`), click card text or press `e` to edit inline on borderless paper, and press `o` to open the underlying `.md` file in a native Emacs buffer with live save sync.
 
 ## Requirements
@@ -66,8 +66,9 @@ Inside `*Zettel*`, press `?` for the searchable in-buffer help modal or `:` (`M-
 | `n` / `a` | `zettel-new` | Open borderless paper `New Note` sheet (`C-c C-c` saves onto Wall) |
 | `c` | `zettel-capture` | Quick one-line capture via minibuffer |
 | `e` / `o` | `zettel-edit` / `zettel-edit-source` | Edit inline on borderless paper / open native Emacs `.md` buffer |
+| `m` / `G` | `zettel-move-group` / `zettel-cycle-group-by` | Move note to folder group (or root Ungrouped) / cycle Card Wall grouping (`Off` / `Folder` / `#tag`) |
 | `w` | `zettel-copy-wiki-link` | Copy `[[Note Title]]` wiki-link of selected card |
-| `.` | `zettel-actions` | Open single-key mnemonic quick-action menu (`e` / `p` / `w` / `L` / `o` / `d`) |
+| `.` | `zettel-actions` | Open single-key mnemonic quick-action menu (`e` / `m` / `p` / `w` / `L` / `o` / `d`) |
 | `t` / `f` | `zettel-filter` | Open Filter Notes modal |
 | `1` / `2` / `3` / `4` | `zettel-filter-all` / `zettel-filter-pinned` / `zettel-filter-untagged` / `zettel-filter-trash` | Switch directly to All Notes, Pinned, Untagged, or Trash |
 | `P` / `\` | `zettel-cycle-placement` / `zettel-toggle-sidebar` | Cycle sheet placement (`right`/`bottom`/`top`/`left`/`center`) / toggle sidebar |

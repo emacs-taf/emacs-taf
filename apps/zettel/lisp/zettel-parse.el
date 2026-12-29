@@ -6,7 +6,8 @@
 ;;
 ;; Pure parsing and serialization utilities for `zettel' Markdown files:
 ;;   - Flat YAML frontmatter reader/writer preserving unknown user keys.
-;;   - Multi-level `#domain/topic' tag extraction outside code blocks/spans.
+;;   - Multi-level `#domain/topic' and YAML `tags:' extraction outside code.
+;;   - Relative folder `group' path normalization and ancestor expansion.
 ;;   - `[[target]]' and `[[target|label]]' wiki-link extraction and rewrite to
 ;;     `[label](card:target)' for `etaf-doc' inline link rendering.
 ;;   - Title fallback and plain-text excerpt derivation for untitled cards.
@@ -101,6 +102,78 @@
       (setq cur (if (string-empty-p cur) (concat "#" part) (concat cur "/" part)))
       (push cur acc))
     (nreverse acc)))
+
+(defun zettel-extract-frontmatter-tags (meta)
+  "Extract normalized `#tag' strings from YAML frontmatter META alist."
+  (let ((raw-vals (list (alist-get "tags" meta nil nil #'equal)
+                        (alist-get "tag" meta nil nil #'equal)))
+        (tokens nil)
+        (out nil))
+    (dolist (val raw-vals)
+      (cond
+       ((stringp val)
+        (dolist (part (split-string val "[, \t\n]+" t))
+          (push part tokens)))
+       ((consp val)
+        (dolist (item val)
+          (when (or (stringp item) (symbolp item))
+            (dolist (part (split-string (format "%s" item) "[, \t\n]+" t))
+              (push part tokens)))))))
+    (dolist (tok (nreverse tokens))
+      (let* ((clean (string-trim-right (string-remove-prefix "#" (string-trim tok))
+                                       "/+"))
+             (full (concat "#" clean)))
+        (when (and (zettel--valid-tag-p clean)
+                   (not (member full out)))
+          (push full out))))
+    (nreverse out)))
+
+(defun zettel-merge-tags (primary-tags secondary-tags)
+  "Return deduplicated union of PRIMARY-TAGS and SECONDARY-TAGS in order."
+  (let ((out nil))
+    (dolist (tg (append primary-tags secondary-tags))
+      (when (and (stringp tg) (not (member tg out)))
+        (push tg out)))
+    (nreverse out)))
+
+(defun zettel-normalize-group (group)
+  "Normalize relative folder GROUP path (`nil' for root Ungrouped cards).
+Signals `zettel-error' on traversal or hidden dot-directory segments."
+  (when (and (stringp group) (not (string-empty-p (string-trim group))))
+    (let* ((slashed (replace-regexp-in-string "\\\\" "/" (string-trim group)))
+           (parts (mapcar #'string-trim (split-string slashed "/" t))))
+      (when parts
+        (dolist (seg parts)
+          (when (or (string-empty-p seg)
+                    (string-prefix-p "." seg)
+                    (string-match-p "[\0\r\n]" seg))
+            (signal 'zettel-error
+                    (list (format "Invalid group folder name: %s" group)))))
+        (string-join parts "/")))))
+
+(defun zettel-relpath-group (relpath)
+  "Extract normalized folder group from card RELPATH, or nil at root."
+  (when (stringp relpath)
+    (let ((dir (file-name-directory
+                (replace-regexp-in-string "\\\\" "/" relpath))))
+      (when (and dir (not (member dir '("./" "/"))))
+        (let* ((clean (directory-file-name dir))
+               (parts (split-string clean "/" t)))
+          (when (and parts
+                     (cl-notany (lambda (s) (string-prefix-p "." s)) parts))
+            (string-join parts "/")))))))
+
+(defun zettel-group-ancestors (group)
+  "Expand `a/b/c' folder GROUP into `(\"a\" \"a/b\" \"a/b/c\")'."
+  (let ((norm (zettel-normalize-group group)))
+    (when norm
+      (let ((parts (split-string norm "/" t))
+            (acc nil)
+            (cur ""))
+        (dolist (part parts)
+          (setq cur (if (string-empty-p cur) part (concat cur "/" part)))
+          (push cur acc))
+        (nreverse acc)))))
 
 (defun zettel-extract-links (text)
   "Return deduplicated list of wiki-link target strings from `[[target|label]]'."

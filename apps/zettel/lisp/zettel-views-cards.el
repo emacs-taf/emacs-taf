@@ -163,23 +163,43 @@
                     (_ (zettel-color :ink-1 mode))))
      (list (etaf-node 'text nil (list line))))))
 
-(defun zettel-views--a6-card-footer (card tag-chips tag-budget right-meta mode)
-  "Render bottom 1-lh tag chips + metadata row for CARD."
-  (let ((archived (plist-get card :archived))
-        (source (plist-get card :source)))
+(defun zettel-views--a6-card-footer
+    (card tag-chips tag-budget right-meta mode &optional show-group-p actions)
+  "Render bottom 1-lh group link + tag chips + metadata row for CARD."
+  (let* ((cid (plist-get card :id))
+         (archived (plist-get card :archived))
+         (source (plist-get card :source))
+         (grp (and show-group-p (plist-get card :group)))
+         (on-pick (plist-get actions :on-pick-filter))
+         (grp-label (and grp (zettel-views-clip
+                              (concat grp "/")
+                              (max 8 (min 18 (- tag-budget 6))))))
+         (grp-node
+          (when grp-label
+            (etaf-node
+             'box
+             (list :ref (intern (format "zettel-card-grp-%s" cid))
+                   :flex-shrink 0 :height '(lh 1)
+                   :color (zettel-color :ink-3 mode)
+                   :role 'button :tab-index -1 :pointer 'hand
+                   :hover-style (list :color (zettel-color :accent mode))
+                   :on-press (lambda ()
+                               (when on-pick
+                                 (funcall on-pick (zettel-group-scope grp)))))
+             (list (etaf-node 'text nil (list grp-label)))))))
     (etaf-node
      'flex
      (list :flex-direction 'row :align-items 'center
            :width 'stretch :height '(lh 1) :flex-shrink 0
            :gap '((lh 0) (ch 1)))
      (list
-      (if tag-chips
+      (if (or grp-node tag-chips)
           (etaf-node
            'flex
            (list :flex-direction 'row :align-items 'center
                  :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                  :height '(lh 1) :overflow 'hidden :gap '((lh 0) (ch 1)))
-           tag-chips)
+           (delq nil (cons grp-node tag-chips)))
         (etaf-node
          'box
          (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
@@ -197,7 +217,8 @@
 
 (defun zettel-views-a6-card
     (card excerpts card-px card-cols row-body-lines
-          focused-p inbound-cnt active-scope mode actions)
+          focused-p inbound-cnt active-scope mode actions
+          &optional hide-group-p)
   "Render one row-fitted borderless paper card for the 2D Card Wall."
   (let* ((cid (plist-get card :id))
          (ref (intern (concat "zettel-wall-" cid)))
@@ -206,6 +227,14 @@
          (title (plist-get card :display-title))
          (pinned (plist-get card :pinned))
          (archived (plist-get card :archived))
+         (grp (plist-get card :group))
+         (show-grp-p (and grp
+                          (not archived)
+                          (not hide-group-p)
+                          (not (equal active-scope (zettel-group-scope grp)))))
+         (grp-reserve (if show-grp-p
+                          (min 19 (+ (string-width grp) 2))
+                        0))
          (card-bg-role (if focused-p :card-focus :card))
          (link-cnt (+ (length (plist-get card :links)) (or inbound-cnt 0)))
          (inner-cols (max 18 (- card-cols 5)))
@@ -220,10 +249,11 @@
            ((> link-cnt 0) (format "⇄ %d" link-cnt))
            (t (let ((u (or (plist-get card :updated) "")))
                 (if (>= (length u) 10) (substring u 5 10) u)))))
-         (tag-budget (max 10 (- inner-cols (string-width right-meta) 2)))
-         (tag-chips (and tags
+         (tag-budget (max 8 (- inner-cols (string-width right-meta) 2)))
+         (chip-budget (max 0 (- tag-budget grp-reserve)))
+         (tag-chips (and tags (> chip-budget 4)
                          (zettel-views--card-tag-chips
-                          cid tags active-scope tag-budget mode actions)))
+                          cid tags active-scope chip-budget mode actions)))
          (on-restore (plist-get actions :on-restore-card))
          (on-open (plist-get actions :on-open-card)))
     (etaf-node
@@ -250,11 +280,11 @@
                collect (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil))
       (list (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil)
             (zettel-views--a6-card-footer
-             card tag-chips tag-budget right-meta mode))))))
+             card tag-chips tag-budget right-meta mode show-grp-p actions))))))
 
 (etaf-define-component zettel-card-item
     (&key model card excerpts card-px card-cols row-body-lines
-          inbound-cnt active-scope mode actions)
+          inbound-cnt active-scope mode actions hide-group-p)
   "Isolated reactive card leaf; moving `:selected-id' dirties only 2 cards."
   :bindings
   ((focused-ref
@@ -264,7 +294,123 @@
   :render
   (zettel-views-a6-card
    card excerpts card-px card-cols row-body-lines
-   (etaf-value focused-ref) inbound-cnt active-scope mode actions))
+   (etaf-value focused-ref) inbound-cnt active-scope mode actions hide-group-p))
+
+(defun zettel-views-wall-section-header (sec mode actions &optional bottom-gap-p)
+  "Render a 1-lh collapsible section header row on a grouped Card Wall."
+  (let* ((skey (plist-get sec :key))
+         (kind (plist-get sec :kind))
+         (label (plist-get sec :label))
+         (cnt (or (plist-get sec :count) 0))
+         (col-p (plist-get sec :collapsed))
+         (grp (plist-get sec :group))
+         (tg (plist-get sec :tag))
+         (on-toggle (plist-get actions :on-toggle-section))
+         (on-new-ctx (plist-get actions :on-open-new-in))
+         (can-new-p (and on-new-ctx (memq kind '(group tag))))
+         (title-str (format "%s %s" (if col-p "▸" "▾") label))
+         (meta-str (if col-p
+                       (format "· %d  (click or RET to expand)" cnt)
+                     (format "· %d" cnt))))
+    (etaf-node
+     'flex
+     (list :key (concat "sec-" skey)
+           :flex-direction 'row :align-items 'center
+           :width 'stretch
+           :height (if bottom-gap-p '(lh 2) '(lh 1))
+           :flex-shrink 0 :gap '((lh 0) (ch 1)))
+     (delq
+      nil
+      (list
+       (etaf-node 'box
+                  (list :ref (intern (concat "zettel-sec-" skey))
+                        :flex-shrink 0 :height '(lh 1)
+                        :font-weight 'bold
+                        :color (zettel-color
+                                (if (eq kind 'pinned) :ink-3 :ink-2) mode)
+                        :role 'button :tab-index 0 :pointer 'hand
+                        :hover-style (list :color (zettel-color :accent mode))
+                        :on-press (lambda ()
+                                    (when on-toggle (funcall on-toggle skey))))
+                  (list (etaf-node 'text nil (list title-str))))
+       (etaf-node 'box
+                  (list :flex-shrink 0 :height '(lh 1)
+                        :color (zettel-color :ink-3 mode))
+                  (list (etaf-node 'text nil (list meta-str))))
+       (etaf-node 'box
+                  (list :flex-grow 1 :flex-basis '(ch 2) :min-width '(ch 1)
+                        :height '(lh 1)
+                        :border-bottom (zettel-views-rule :card-border mode))
+                  nil)
+       (when can-new-p
+         (etaf-node 'box
+                    (list :ref (intern (concat "zettel-sec-new-" skey))
+                          :flex-shrink 0 :height '(lh 1)
+                          :color (zettel-color :ink-3 mode)
+                          :role 'button :tab-index 0 :pointer 'hand
+                          :hover-style (list :color (zettel-color :accent mode))
+                          :on-press (lambda ()
+                                      (funcall on-new-ctx grp tg)))
+                    (list (etaf-node 'text nil (list "+ New"))))))))))
+
+(defun zettel-views-tree-nav-row
+    (item-key display-name count depth has-children collapsed-p
+              scope-val cur-scope ref-sym cols mode on-pick on-toggle)
+  "Render one collapsible hierarchical group or `#tag' row in the sidebar."
+  (let* ((active-p (equal cur-scope scope-val))
+         (cnt-str (format "%d" (or count 0)))
+         (indent (make-string (* (min 3 depth) 2) ?\s))
+         (prefix (if has-children (if collapsed-p "▸ " "▾ ") "  "))
+         (lbl-budget (max 6 (- cols 8 (length cnt-str) (length indent)))))
+    (etaf-node
+     'flex
+     (list :key (concat "tree-" item-key)
+           :flex-direction 'row :align-items 'center
+           :width 'stretch :height '(lh 1) :flex-shrink 0
+           :padding '((lh 0) (ch 2))
+           :background-color (zettel-color
+                              (if active-p :accent-soft :sidebar) mode)
+           :border-left (zettel-views-focus-stripe active-p mode :sidebar))
+     (list
+      (if has-children
+          (etaf-node 'box
+                     (list :ref (intern (concat "zettel-twisty-" item-key))
+                           :flex-shrink 0 :height '(lh 1)
+                           :color (zettel-color
+                                   (if active-p :accent :ink-3) mode)
+                           :role 'button :tab-index -1 :pointer 'hand
+                           :hover-style (list :color (zettel-color :accent mode))
+                           :on-press (lambda ()
+                                       (when on-toggle
+                                         (funcall on-toggle item-key))))
+                     (list (etaf-node 'text nil (list (concat indent prefix)))))
+        (etaf-node 'box
+                   (list :flex-shrink 0 :height '(lh 1)
+                         :color (zettel-color :ink-3 mode))
+                   (list (etaf-node 'text nil (list (concat indent prefix))))))
+      (etaf-node 'box
+                 (append
+                  (list :ref ref-sym
+                        :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                        :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+                        :color (zettel-color (if active-p :accent :ink-1) mode)
+                        :font-weight (if active-p 'bold 'normal)
+                        :role 'option :aria-selected active-p :tab-index 0)
+                  (if active-p
+                      (list :on-press
+                            (lambda () (when on-pick (funcall on-pick scope-val))))
+                    (list :pointer 'hand
+                          :hover-style (list :color (zettel-color :accent mode))
+                          :on-press
+                          (lambda () (when on-pick (funcall on-pick scope-val))))))
+                 (list (etaf-node 'text nil
+                                  (list (zettel-views-clip
+                                         display-name lbl-budget)))))
+      (etaf-node 'box
+                 (list :flex-shrink 0
+                       :color (zettel-color (if active-p :accent :ink-3) mode)
+                       :font-weight (if active-p 'bold 'normal))
+                 (list (etaf-node 'text nil (list cnt-str))))))))
 
 (provide 'zettel-views-cards)
 ;;; zettel-views-cards.el ends here

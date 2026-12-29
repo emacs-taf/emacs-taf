@@ -87,17 +87,54 @@
      (lambda () (etaf-set-value (plist-get model :draft-source) nil))
      nil (zettel-color :hover mode) 'zettel-btn-clear-source))))
 
+(defun zettel-views--new-sheet-context-bar (model cols mode)
+  "Render active target folder group and/or `#tag' context bar in `New Note'."
+  (let ((dgrp (etaf-value (plist-get model :draft-group)))
+        (dtag (etaf-value (plist-get model :draft-tag))))
+    (when (or dgrp dtag)
+      (etaf-node
+       'flex
+       (list :flex-direction 'row :align-items 'center
+             :width 'stretch :height '(lh 1) :flex-shrink 0
+             :gap '((lh 0) (ch 1)))
+       (delq
+        nil
+        (list
+         (etaf-node
+          'box
+          (list :flex-grow 1 :flex-basis '(ch 0) :overflow 'hidden
+                :wrap-mode 'none :color (zettel-color :accent mode))
+          (list (etaf-node
+                 'text nil
+                 (list (zettel-views-clip
+                        (string-join
+                         (delq nil
+                               (list (when dgrp (concat "Group: " dgrp "/"))
+                                     (when dtag (concat "Tag: " dtag))))
+                         "  ·  ")
+                        (- cols 14))))))
+         (zettel-views-action-pill
+          "Clear" (zettel-color :pill mode) (zettel-color :ink-3 mode)
+          (lambda ()
+            (etaf-batch
+             (etaf-set-value (plist-get model :draft-group) nil)
+             (etaf-set-value (plist-get model :draft-tag) nil)))
+          nil (zettel-color :hover mode) 'zettel-btn-clear-draft-ctx)))))))
+
 (defun zettel-views-new-card-sheet (model cols height-rows mode actions &optional panel-p)
   "Render the seamless borderless paper New Note sheet (`:variant \\='plain')."
   (let* ((draft-ref (plist-get model :draft))
          (draft-val (or (etaf-value draft-ref) ""))
          (source (etaf-value (plist-get model :draft-source)))
+         (has-src (and source (not (string-empty-p source))))
+         (has-ctx (or (etaf-value (plist-get model :draft-group))
+                      (etaf-value (plist-get model :draft-tag))))
          (placement (etaf-value (plist-get model :placement)))
          (capf (plist-get actions :capf))
          (tags (zettel-extract-tags draft-val))
          (links (zettel-extract-links draft-val))
          (vpad (if (>= height-rows 20) 1 0))
-         (chrome-rows (+ (* 2 vpad) (if source 5 4)))
+         (chrome-rows (+ (* 2 vpad) 4 (if has-src 1 0) (if has-ctx 1 0)))
          (input-rows (max 5 (- height-rows chrome-rows)))
          (footer-txt (format "%d tags · %d links  ·  M-TAB completes #tags & [[notes]]"
                              (length tags) (length links))))
@@ -114,7 +151,9 @@
       nil
       (list
        (zettel-views--new-sheet-topbar placement panel-p mode actions)
-       (when (and source (not (string-empty-p source)))
+       (when has-ctx
+         (zettel-views--new-sheet-context-bar model cols mode))
+       (when has-src
          (zettel-views--new-sheet-source-bar model source cols mode))
        (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil)
        (etaf-node
@@ -437,6 +476,7 @@
 (defun zettel-views--peek-bottom-bar (cid cols compact-bar-p mode actions)
   "Render sticky bottom action bar of the Note Sheet."
   (let ((on-edit (plist-get actions :on-begin-edit))
+        (on-move (plist-get actions :on-move-group))
         (on-file (plist-get actions :on-edit-file))
         (on-arch (plist-get actions :on-archive)))
     (etaf-node
@@ -449,50 +489,67 @@
        (list :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :flex-shrink 0
              :gap '((lh 0) (ch 1)))
-       (list
-        (zettel-views-action-pill
-         (if compact-bar-p "Edit e" "Edit  e")
-         (zettel-color :accent-soft mode) (zettel-color :accent mode)
-         (lambda () (when on-edit (funcall on-edit cid)))
-         t (zettel-color :hover mode) 'zettel-btn-edit)
-        (zettel-views-action-pill
-         (if compact-bar-p "Emacs o" "Open in Emacs  o")
-         (zettel-color :pill mode) (zettel-color :ink-1 mode)
-         (lambda () (when on-file (funcall on-file cid)))
-         nil (zettel-color :hover mode) 'zettel-btn-open-md)
-        (zettel-views-action-pill
-         (if compact-bar-p "+Link L" "+ Link  L")
-         (zettel-color :pill mode) (zettel-color :ink-2 mode)
-         (plist-get actions :on-insert-link)
-         nil (zettel-color :hover mode) 'zettel-btn-link)
-        (zettel-views-action-pill
-         (if (< cols 56) "Trash" "Trash  d")
-         (zettel-color :pill mode) (zettel-color :danger mode)
-         (lambda () (when on-arch (funcall on-arch cid)))
-         nil (zettel-color :hover mode) 'zettel-btn-trash)
-        (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)) nil)
-        (zettel-views-action-pill
-         "Close Esc"
-         (zettel-color :pill mode) (zettel-color :ink-1 mode)
-         (plist-get actions :on-go-wall)
-         t (zettel-color :hover mode) 'zettel-btn-back)))))))
+       (delq
+        nil
+        (list
+         (zettel-views-action-pill
+          (if compact-bar-p "Edit e" "Edit  e")
+          (zettel-color :accent-soft mode) (zettel-color :accent mode)
+          (lambda () (when on-edit (funcall on-edit cid)))
+          t (zettel-color :hover mode) 'zettel-btn-edit)
+         (when (>= cols 66)
+           (zettel-views-action-pill
+            (if compact-bar-p "Move m" "Group  m")
+            (zettel-color :pill mode) (zettel-color :ink-2 mode)
+            (lambda () (when on-move (funcall on-move cid)))
+            nil (zettel-color :hover mode) 'zettel-btn-move-group))
+         (zettel-views-action-pill
+          (if compact-bar-p "Emacs o" "Open in Emacs  o")
+          (zettel-color :pill mode) (zettel-color :ink-1 mode)
+          (lambda () (when on-file (funcall on-file cid)))
+          nil (zettel-color :hover mode) 'zettel-btn-open-md)
+         (zettel-views-action-pill
+          (if compact-bar-p "+Link L" "+ Link  L")
+          (zettel-color :pill mode) (zettel-color :ink-2 mode)
+          (plist-get actions :on-insert-link)
+          nil (zettel-color :hover mode) 'zettel-btn-link)
+         (zettel-views-action-pill
+          (if (< cols 56) "Trash" "Trash  d")
+          (zettel-color :pill mode) (zettel-color :danger mode)
+          (lambda () (when on-arch (funcall on-arch cid)))
+          nil (zettel-color :hover mode) 'zettel-btn-trash)
+         (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)) nil)
+         (zettel-views-action-pill
+          "Close Esc"
+          (zettel-color :pill mode) (zettel-color :ink-1 mode)
+          (plist-get actions :on-go-wall)
+          t (zettel-color :hover mode) 'zettel-btn-back))))))))
 
-(defun zettel-views--peek-tags-row (tags mode actions)
-  "Render clickable `#tag' pills inside Note Sheet interior."
+(defun zettel-views--peek-tags-row (group tags mode actions)
+  "Render clickable folder group and `#tag' pills inside Note Sheet interior."
   (let ((on-pick (plist-get actions :on-pick-filter)))
     (etaf-node
      'flex
      (list :flex-direction 'row :align-items 'center :flex-wrap 'wrap
            :width 'stretch :padding-top '(lh 0) :gap '((lh 0) (ch 1)))
-     (mapcar
-      (lambda (tg)
-        (let ((tag-val tg))
-          (zettel-views-action-pill
-           tag-val (zettel-color :chip-bg mode) (zettel-color :accent mode)
-           (lambda () (when on-pick (funcall on-pick tag-val)))
-           nil (zettel-color :hover mode)
-           (intern (format "zettel-peek-tag-%s" tag-val)))))
-      tags))))
+     (delq
+      nil
+      (cons
+       (when group
+         (zettel-views-action-pill
+          (concat group "/")
+          (zettel-color :pill mode) (zettel-color :ink-2 mode)
+          (lambda () (when on-pick (funcall on-pick (zettel-group-scope group))))
+          nil (zettel-color :hover mode) 'zettel-peek-group))
+       (mapcar
+        (lambda (tg)
+          (let ((tag-val tg))
+            (zettel-views-action-pill
+             tag-val (zettel-color :chip-bg mode) (zettel-color :accent mode)
+             (lambda () (when on-pick (funcall on-pick tag-val)))
+             nil (zettel-color :hover mode)
+             (intern (format "zettel-peek-tag-%s" tag-val)))))
+        tags))))))
 
 (defun zettel-views-peek-content (model ctx cols max-rows mode actions)
   "Render fixed top/bottom bars + scrollable paper interior of the note sheet."
@@ -504,6 +561,7 @@
          (vpad (if (>= max-rows 20) 1 0))
          (edit-input-rows (max 5 (- max-rows (+ (* 2 vpad) 6))))
          (title (plist-get card :display-title))
+         (group (plist-get card :group))
          (tags (plist-get card :tags))
          (body (or (plist-get ctx :body) ""))
          (source (plist-get card :source))
@@ -551,8 +609,8 @@
                                         (list (zettel-views-clip title (- inner-cols 20))))))
             (etaf-node 'box (list :flex-shrink 0 :color (zettel-color :ink-3 mode))
                        (list (etaf-node 'text nil (list (or (plist-get card :updated) "")))))))
-          (when (and (not editing-p) tags)
-            (zettel-views--peek-tags-row tags mode actions))
+          (when (and (not editing-p) (or group tags))
+            (zettel-views--peek-tags-row group tags mode actions))
           (when (and source (not (string-empty-p source)))
             (etaf-node
              'box
@@ -609,8 +667,10 @@
 (defun zettel-views-tags-modal (model summary placement mode actions)
   "Render the Filter Notes dialog (`t' / `f', and `☰' fallback on narrow frames)."
   (let* ((cur-scope (etaf-value (plist-get model :filter)))
+         (groups (plist-get summary :groups))
          (tags (plist-get summary :tags))
          (on-pick (plist-get actions :on-pick-filter))
+         (on-new-grp (plist-get actions :on-create-group))
          (on-close (plist-get actions :on-close-tags)))
     (etaf-node
      'etaf-ui-dialog
@@ -621,7 +681,7 @@
      (list
       (etaf-node
        'column
-       (list :width 'stretch :max-height '(lh 18) :overflow 'scroll :item-gap '(lh 0))
+       (list :width 'stretch :max-height '(lh 20) :overflow 'scroll :item-gap '(lh 0))
        (append
         (list
          (zettel-views--filter-scope-row
@@ -631,12 +691,55 @@
           "Pinned" 'pinned (plist-get summary :pinned)
           'zettel-filter-pinned cur-scope mode on-pick on-close)
          (zettel-views--filter-scope-row
+          "Ungrouped" 'ungrouped (or (plist-get summary :ungrouped) 0)
+          'zettel-filter-ungrouped cur-scope mode on-pick on-close)
+         (zettel-views--filter-scope-row
           "Untagged" 'untagged (plist-get summary :untagged)
           'zettel-filter-untagged cur-scope mode on-pick on-close)
          (zettel-views--filter-scope-row
           "Trash" 'trash (plist-get summary :trash)
           'zettel-filter-trash cur-scope mode on-pick on-close)
-         (etaf-node 'box (list :height '(lh 1)) nil))
+         (etaf-node 'box (list :height '(lh 1)) nil)
+         (etaf-node
+          'flex
+          (list :flex-direction 'row :align-items 'center
+                :width 'stretch :height '(lh 1) :padding '((lh 0) (ch 2)))
+          (list
+           (etaf-node 'box
+                      (list :flex-grow 1 :flex-basis '(ch 0)
+                            :font-weight 'bold :color (zettel-color :ink-3 mode))
+                      (list (etaf-node 'text nil (list "GROUPS"))))
+           (etaf-node 'box
+                      (list :ref 'zettel-modal-new-group
+                            :flex-shrink 0 :color (zettel-color :ink-3 mode)
+                            :role 'button :tab-index 0 :pointer 'hand
+                            :hover-style (list :color (zettel-color :accent mode))
+                            :on-press (lambda ()
+                                        (when on-new-grp (funcall on-new-grp))))
+                      (list (etaf-node 'text nil (list "+ New group")))))))
+        (if (null groups)
+            (list (etaf-node 'box
+                             (list :padding '((lh 0) (ch 2))
+                                   :color (zettel-color :ink-3 mode))
+                             (list (etaf-node 'text nil
+                                              (list "No groups yet — press m on any note.")))))
+          (mapcar
+           (lambda (row)
+             (let* ((g (plist-get row :group))
+                    (cnt (plist-get row :count))
+                    (indent (make-string (* (plist-get row :depth) 2) ?\s))
+                    (gref (intern (concat "zettel-filter-grp-" g))))
+               (zettel-views--filter-scope-row
+                (concat indent (plist-get row :name) "/")
+                (zettel-group-scope g) cnt gref
+                cur-scope mode on-pick on-close)))
+           groups))
+        (list
+         (etaf-node 'box (list :height '(lh 1)) nil)
+         (etaf-node 'box
+                    (list :height '(lh 1) :padding '((lh 0) (ch 2))
+                          :font-weight 'bold :color (zettel-color :ink-3 mode))
+                    (list (etaf-node 'text nil (list "TAGS")))))
         (if (null tags)
             (list (etaf-node 'box
                              (list :padding '((lh 0) (ch 2))

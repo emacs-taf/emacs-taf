@@ -544,5 +544,163 @@
         (when (get-buffer "*Zettel-VWall*")
           (zettel-close))))))
 
+(ert-deftest zettel-tests-folder-groups-move-undo-frontmatter-tags-and-rebuild ()
+  "Subdirectory groups, empty group creation, move + undo, YAML tags, and rebuild."
+  (zettel-test--with-temp-dir dir
+    ;; Pre-create a disk note in a nested folder with YAML `tags:` frontmatter:
+    (let ((sub-file (expand-file-name "reading/books/20261229-010000-bk1.md" dir)))
+      (make-directory (file-name-directory sub-file) t)
+      (with-temp-file sub-file
+        (insert "---\n"
+                "id: 20261229-010000-bk1\n"
+                "title: Smart Notes Chapter\n"
+                "tags: [literature, zettelkasten/history]\n"
+                "created: 2026-12-29 01:00\n"
+                "updated: 2026-12-29 01:00\n"
+                "---\n\n"
+                "Plain body with #notes.\n")))
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((st0 (zettel-state s))
+                 (gnames (mapcar (lambda (g) (plist-get g :group))
+                                 (plist-get st0 :groups)))
+                 (tnames (mapcar (lambda (r) (plist-get r :tag))
+                                 (plist-get st0 :tags))))
+            (should (= (plist-get st0 :total) 1))
+            (should (= (plist-get st0 :ungrouped) 0))
+            (should (equal gnames '("reading" "reading/books")))
+            (should (member "#literature" tnames))
+            (should (member "#zettelkasten" tnames))
+            (should (member "#zettelkasten/history" tnames))
+            (should (member "#notes" tnames))
+            ;; Create an empty folder group on disk -> appears immediately in `:groups`:
+            (should (equal (zettel-model-create-group s "emacs/etaf" t)
+                           "emacs/etaf"))
+            (should (file-directory-p (expand-file-name "emacs/etaf" dir)))
+            (should (equal (plist-get (zettel-state s) :filter)
+                           (zettel-group-scope "emacs/etaf")))
+            ;; Add a root ungrouped note, then move it into `emacs/etaf` and verify links + undo:
+            (let* ((root-id (zettel-model-add
+                             s "# Root Idea\n\nLinks to [[Smart Notes Chapter]]."))
+                   (root-path (expand-file-name (concat root-id ".md") dir))
+                   (moved-path (expand-file-name
+                                (concat "emacs/etaf/" root-id ".md") dir)))
+              (should (file-exists-p root-path))
+              (should (= (plist-get (zettel-state s) :ungrouped) 1))
+              (zettel-model-move-group s root-id "emacs/etaf")
+              (should-not (file-exists-p root-path))
+              (should (file-exists-p moved-path))
+              (should (= (plist-get (zettel-state s) :ungrouped) 0))
+              (should (equal (plist-get (car (seq-filter
+                                              (lambda (c)
+                                                (equal (plist-get c :id) root-id))
+                                              (plist-get (zettel-state s) :cards)))
+                                        :group)
+                             "emacs/etaf"))
+              ;; Cross-group wiki-link follow still resolves cleanly:
+              (zettel-model-open-card s root-id)
+              (should (equal (zettel-model-follow-link s "Smart Notes Chapter")
+                             "20261229-010000-bk1"))
+              ;; Lossless `undo` moves file back to root directory cleanly:
+              (should (zettel-model-undo s))
+              (should (file-exists-p root-path))
+              (should-not (file-exists-p moved-path))
+              (should (= (plist-get (zettel-state s) :ungrouped) 1))
+              ;; Move again so SQLite rebuild check verifies persisted disk layout:
+              (zettel-model-move-group s root-id "emacs/etaf")))
+        (zettel-destroy s)))
+    ;; Delete `.zettel/` completely -> reopen rebuilds all groups from disk folders!
+    (delete-directory (expand-file-name ".zettel" dir) t)
+    (let ((s2 (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((st2 (zettel-state s2))
+                 (g2 (mapcar (lambda (g) (plist-get g :group))
+                             (plist-get st2 :groups))))
+            (should (= (plist-get st2 :total) 2))
+            (should (member "emacs/etaf" g2))
+            (should (member "reading/books" g2)))
+        (zettel-destroy s2)))))
+
+(ert-deftest zettel-tests-wall-group-by-collapse-and-contextual-new-note ()
+  "Wall `G' grouping, collapsible sections, and context-inheriting `+ New' notes."
+  (zettel-test--with-temp-dir dir
+    (let ((zettel-buffer-name "*Zettel-Groups*")
+          (zettel-wall-group-by 'none))
+      (unwind-protect
+          (let* ((buf (zettel-open dir '(:viewport-width 1152 :viewport-height 34)))
+                 (rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              (cl-labels ((press (ref)
+                            (etaf-runtime-flush rt)
+                            (etaf-dispatch-event rt ref 'press)
+                            (etaf-runtime-flush rt))
+                          (snap ()
+                            (zettel-state (etaf-app-state)))
+                          (screen ()
+                            (buffer-substring-no-properties (point-min) (point-max))))
+                (should (eq (key-binding (kbd "m") t) #'zettel-move-group))
+                (should (eq (key-binding (kbd "G") t) #'zettel-cycle-group-by))
+                ;; 1. Move two cards into `emacs/etaf` and one into `reading`:
+                (let* ((vis (plist-get (snap) :visible-ids))
+                       (c1 (nth 2 vis))
+                       (c2 (nth 3 vis))
+                       (c3 (nth 4 vis)))
+                  (zettel-model-move-group (etaf-app-state) c1 "emacs/etaf")
+                  (zettel-model-move-group (etaf-app-state) c2 "emacs/etaf")
+                  (zettel-model-move-group (etaf-app-state) c3 "reading")
+                  (etaf-runtime-flush rt)
+                  ;; Sidebar now renders `GROUPS` with `emacs`, `etaf`, and `reading`:
+                  (should (string-match-p "GROUPS" (screen)))
+                  (should (string-match-p "emacs" (screen)))
+                  (should (string-match-p "reading" (screen)))
+                  ;; 2. Click `emacs/etaf` in sidebar -> filters to 2 notes; `+ New` saves right into `emacs/etaf/`!
+                  (press (intern "zettel-nav-grp-emacs/etaf"))
+                  (should (equal (plist-get (snap) :filter)
+                                 (zettel-group-scope "emacs/etaf")))
+                  (should (= (length (plist-get (snap) :visible-ids)) 2))
+                  (press 'zettel-btn-new)
+                  (should (string-match-p "Group: emacs/etaf/" (screen)))
+                  (etaf-text-input-begin rt 'zettel-new-input)
+                  (execute-kbd-macro "# Contextual Group Card\n\nStays visible in group")
+                  (press 'zettel-btn-save-new)
+                  (should (eq (plist-get (snap) :view) 'wall))
+                  (should (= (length (plist-get (snap) :visible-ids)) 3))
+                  ;; 3. Filtering by `#architecture` and creating a note without typing `#architecture` auto-inherits the tag!
+                  (press (intern "zettel-nav-tag-#architecture"))
+                  (let ((before-cnt (length (plist-get (snap) :visible-ids))))
+                    (press 'zettel-btn-new)
+                    (should (string-match-p "Tag: #architecture" (screen)))
+                    (etaf-text-input-begin rt 'zettel-new-input)
+                    (execute-kbd-macro "# Contextual Tag Card\n\nAuto-tagged cleanly")
+                    (press 'zettel-btn-save-new)
+                    (should (= (length (plist-get (snap) :visible-ids))
+                               (1+ before-cnt))))
+                  ;; 4. Return to All Notes, scroll back to top (`c1`), and press `G` -> `group`:
+                  (press 'zettel-nav-all)
+                  (etaf-set-value (plist-get (etaf-app-state) :selected-id) c1)
+                  (should (eq (zettel-cycle-group-by) 'group))
+                  (etaf-runtime-flush rt)
+                  (should (string-match-p "Group: Folder G" (screen)))
+                  (should (string-match-p "▾ emacs/etaf" (screen)))
+                  (should (string-match-p "▾ reading" (screen)))
+                  ;; Collapse `grp:emacs/etaf` section -> switches to `▸ emacs/etaf` and hides its cards!
+                  (press (intern "zettel-sec-grp:emacs/etaf"))
+                  (should (member "grp:emacs/etaf"
+                                  (plist-get (snap) :collapsed-sections)))
+                  (etaf-scroll-into-view rt (intern "zettel-sec-grp:emacs/etaf"))
+                  (etaf-runtime-flush rt)
+                  (should (string-match-p "▸ emacs/etaf" (screen)))
+                  (should-not (string-match-p "Contextual Group Card" (screen)))
+                  ;; Expand it back, then cycle `G` -> `tag` -> `none`:
+                  (press (intern "zettel-sec-grp:emacs/etaf"))
+                  (should-not (member "grp:emacs/etaf"
+                                      (plist-get (snap) :collapsed-sections)))
+                  (should (eq (zettel-cycle-group-by) 'tag))
+                  (etaf-runtime-flush rt)
+                  (should (string-match-p "Group: #tag G" (screen)))
+                  (should (eq (zettel-cycle-group-by) 'none))))))
+        (when (get-buffer "*Zettel-Groups*")
+          (zettel-close))))))
+
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

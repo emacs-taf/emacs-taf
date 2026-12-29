@@ -4,9 +4,10 @@
 
 ;;; Commentary:
 ;;
-;; Pure O(N) in-memory link graph indexing, `#tag' ancestor aggregation,
-;; excerpt re-wrapping, scope/search filtering, and two-zone (`PINNED' /
-;; `OTHERS') row partitioning with zero SQLite or disk I/O dependencies.
+;; Pure O(N) in-memory link graph indexing, hierarchical folder-group and
+;; `#tag' ancestor aggregation, tree collapse projection, excerpt re-wrapping,
+;; scope/search filtering, and flat or grouped (`PINNED' / folder / `#tag')
+;; Card Wall row partitioning with zero SQLite or disk I/O dependencies.
 
 ;;; Code:
 
@@ -14,6 +15,21 @@
 (require 'seq)
 (require 'subr-x)
 (require 'zettel-parse)
+
+(defun zettel-group-scope (group)
+  "Construct a filter scope value for normalized folder GROUP (nil -> ungrouped)."
+  (let ((norm (zettel-normalize-group group)))
+    (if norm (list :group norm) 'ungrouped)))
+
+(defun zettel-group-scope-p (scope)
+  "Return non-nil when filter SCOPE targets a specific folder group."
+  (and (consp scope)
+       (eq (car scope) :group)
+       (stringp (cadr scope))))
+
+(defun zettel-group-scope-path (scope)
+  "Return folder path string from group filter SCOPE, or nil."
+  (and (zettel-group-scope-p scope) (cadr scope)))
 
 (defun zettel-model--index-card-tags (tags counts all-tags)
   "Accumulate hierarchical ancestor counts for TAGS into COUNTS; return ALL-TAGS."
@@ -27,6 +43,26 @@
             (push anc tag-list))
           (puthash anc (1+ (gethash anc counts 0)) counts))))
     tag-list))
+
+(defun zettel-model--index-card-group (group counts all-groups)
+  "Accumulate ancestor counts for folder GROUP into COUNTS; return ALL-GROUPS."
+  (let ((group-list all-groups))
+    (dolist (anc (zettel-group-ancestors group))
+      (unless (gethash anc counts)
+        (push anc group-list))
+      (puthash anc (1+ (gethash anc counts 0)) counts))
+    group-list))
+
+(defun zettel-projection-visible-tree-rows (rows key-prop collapsed-list)
+  "Filter sorted hierarchical ROWS by hiding descendants of COLLAPSED-LIST."
+  (if (null collapsed-list)
+      rows
+    (let ((prefixes (mapcar (lambda (k) (concat k "/")) collapsed-list)))
+      (seq-remove
+       (lambda (row)
+         (let ((val (or (plist-get row key-prop) "")))
+           (seq-some (lambda (pfx) (string-prefix-p pfx val)) prefixes)))
+       rows))))
 
 (defun zettel-model--populate-inbound (cards by-id by-title by-display)
   "Build inbound backlink hash-table for CARDS using title/ID maps."
@@ -51,21 +87,53 @@
                     (puthash dst-id (cons src (gethash dst-id inbound)) inbound)))))))))
     inbound))
 
-(defun zettel-model--build-graph-index (cards)
-  "Build O(N) lookup, inbound backlink map and `#tag' summary for CARDS."
+(defun zettel-model--build-tree-rows (sorted-keys counts kind)
+  "Format SORTED-KEYS and COUNTS into hierarchical tree plists for KIND."
+  (let ((vec (vconcat sorted-keys))
+        (len (length sorted-keys))
+        (rows nil))
+    (dotimes (i len)
+      (let* ((k (aref vec i))
+             (next-k (and (< (1+ i) len) (aref vec (1+ i))))
+             (has-child (and next-k (string-prefix-p (concat k "/") next-k) t))
+             (clean (if (eq kind 'tag) (string-remove-prefix "#" k) k))
+             (parts (split-string clean "/" t))
+             (leaf (or (car (last parts)) k))
+             (depth (max 0 (1- (length parts)))))
+        (push (if (eq kind 'tag)
+                  (list :tag k :name (if (= depth 0) k leaf)
+                        :count (gethash k counts 0)
+                        :depth depth :has-children has-child)
+                (list :group k :name leaf
+                      :count (gethash k counts 0)
+                      :depth depth :has-children has-child))
+              rows)))
+    (nreverse rows)))
+
+(defun zettel-model--build-graph-index (cards &optional disk-groups)
+  "Build O(N) lookup, inbound backlink map, group tree and `#tag' summary."
   (let ((by-id (make-hash-table :test 'equal))
         (by-title (make-hash-table :test 'equal))
         (by-display (make-hash-table :test 'equal))
         (counts (make-hash-table :test 'equal))
+        (group-counts (make-hash-table :test 'equal))
         (all-tags nil)
+        (all-groups nil)
         (total 0)
         (pinned 0)
         (untagged 0)
+        (ungrouped 0)
         (trash 0))
+    (dolist (dg disk-groups)
+      (dolist (anc (zettel-group-ancestors dg))
+        (unless (gethash anc group-counts)
+          (puthash anc 0 group-counts)
+          (push anc all-groups))))
     (dolist (c cards)
       (let* ((id (plist-get c :id))
              (t1 (string-trim (or (plist-get c :title) "")))
-             (dt (plist-get c :display-title)))
+             (dt (plist-get c :display-title))
+             (grp (plist-get c :group)))
         (when id (puthash (downcase id) c by-id))
         (when (not (string-empty-p t1))
           (let ((k (downcase t1)))
@@ -77,23 +145,26 @@
             (setq trash (1+ trash))
           (setq total (1+ total))
           (when (plist-get c :pinned) (setq pinned (1+ pinned)))
+          (if grp
+              (setq all-groups
+                    (zettel-model--index-card-group grp group-counts all-groups))
+            (setq ungrouped (1+ ungrouped)))
           (if (null (plist-get c :tags))
               (setq untagged (1+ untagged))
             (setq all-tags (zettel-model--index-card-tags
                             (plist-get c :tags) counts all-tags))))))
     (let ((inbound (zettel-model--populate-inbound cards by-id by-title by-display))
-          (sorted (sort all-tags #'string<)))
+          (sorted-tags (sort all-tags #'string<))
+          (sorted-groups (sort all-groups #'string<)))
       (list :by-id by-id :by-title by-title :by-display by-display
             :inbound inbound
             :tag-tree
-            (list :total total :pinned pinned :untagged untagged :trash trash
-                  :tags (mapcar
-                         (lambda (tg)
-                           (list :tag tg :count (gethash tg counts 0)
-                                 :depth (1- (length (split-string
-                                                     (string-remove-prefix "#" tg)
-                                                     "/" t)))))
-                         sorted))))))
+            (list :total total :pinned pinned
+                  :untagged untagged :ungrouped ungrouped :trash trash
+                  :groups (zettel-model--build-tree-rows
+                           sorted-groups group-counts 'group)
+                  :tags (zettel-model--build-tree-rows
+                         sorted-tags counts 'tag))))))
 
 (defun zettel-model--rewrap-excerpt (excerpt max-lines inner-cols)
   "Re-wrap SQLite EXCERPT `(KIND . LINE)' pairs to MAX-LINES x INNER-COLS."
@@ -137,6 +208,14 @@
            ((or 'nil 'all) t)
            ('pinned (plist-get card :pinned))
            ('untagged (null (plist-get card :tags)))
+           ('ungrouped (null (plist-get card :group)))
+           ((pred zettel-group-scope-p)
+            (let* ((g (zettel-group-scope-path scope))
+                   (cg (plist-get card :group))
+                   (prefix (concat g "/")))
+              (and (stringp cg)
+                   (or (equal cg g)
+                       (string-prefix-p prefix cg)))))
            ((pred stringp)
             (let ((prefix (concat scope "/")))
               (seq-some (lambda (tg)
@@ -152,6 +231,7 @@
        (string-join
         (list (or (plist-get card :title) "")
               (or (plist-get card :display-title) "")
+              (or (plist-get card :group) "")
               (or (plist-get card :source) "")
               (string-join (plist-get card :tags) " ")
               (string-join (plist-get card :links) " ")
@@ -194,22 +274,125 @@
       (push (nreverse cur) rows))
     (nreverse rows)))
 
-(defun zettel-model--compute-wall-sections (vis scope cols)
-  "Partition VIS cards under SCOPE into NCOLS `PINNED' and `OTHERS' rows."
-  (let* ((split-zones-p (not (memq scope '(pinned trash))))
+(defun zettel-model--card-tag-bucket (card scope)
+  "Derive primary `#tag' section bucket string (or nil) for CARD under SCOPE."
+  (let ((tags (plist-get card :tags)))
+    (cond
+     ((null tags) nil)
+     ((and (stringp scope) (string-prefix-p "#" scope))
+      (let* ((pfx (concat scope "/"))
+             (hit (seq-find (lambda (tg)
+                              (or (equal tg scope)
+                                  (string-prefix-p pfx tg)))
+                            tags)))
+        (cond
+         ((null hit) (car (zettel-tag-ancestors (car tags))))
+         ((equal hit scope) scope)
+         (t (let* ((rest (substring hit (length pfx)))
+                   (sub (car (split-string rest "/" t))))
+              (if sub (concat scope "/" sub) scope))))))
+     (t (car (zettel-tag-ancestors (car tags)))))))
+
+(defun zettel-model--build-grouped-sections
+    (cards group-by scope cols collapsed-sections)
+  "Partition CARDS into sorted collapsible sections for GROUP-BY (`group'/`tag')."
+  (let ((buckets (make-hash-table :test #'equal))
+        (named-keys nil)
+        (fallback-cards nil)
+        (sections nil))
+    (dolist (c cards)
+      (let ((bkey (if (eq group-by 'group)
+                      (plist-get c :group)
+                    (zettel-model--card-tag-bucket c scope))))
+        (if (null bkey)
+            (push c fallback-cards)
+          (unless (gethash bkey buckets)
+            (push bkey named-keys))
+          (puthash bkey (cons c (gethash bkey buckets)) buckets))))
+    (dolist (k (sort named-keys #'string<))
+      (let* ((bcards (nreverse (gethash k buckets)))
+             (skey (concat (if (eq group-by 'group) "grp:" "tag:") k))
+             (col-p (and (member skey collapsed-sections) t)))
+        (push (list :key skey
+                    :kind group-by
+                    :label k
+                    :group (when (eq group-by 'group) k)
+                    :tag (when (eq group-by 'tag) k)
+                    :scope (if (eq group-by 'group) (zettel-group-scope k) k)
+                    :count (length bcards)
+                    :collapsed col-p
+                    :cards bcards
+                    :rows (unless col-p
+                            (zettel-model--partition-rows bcards cols)))
+              sections)))
+    (when fallback-cards
+      (let* ((fcards (nreverse fallback-cards))
+             (skey (if (eq group-by 'group) "grp::ungrouped" "tag::untagged"))
+             (lbl (if (eq group-by 'group) "Ungrouped" "Untagged"))
+             (col-p (and (member skey collapsed-sections) t)))
+        (push (list :key skey
+                    :kind group-by
+                    :label lbl
+                    :group nil
+                    :tag nil
+                    :scope (if (eq group-by 'group) 'ungrouped 'untagged)
+                    :count (length fcards)
+                    :collapsed col-p
+                    :cards fcards
+                    :rows (unless col-p
+                            (zettel-model--partition-rows fcards cols)))
+              sections)))
+    (nreverse sections)))
+
+(defun zettel-model--compute-wall-sections
+    (vis scope cols &optional group-by collapsed-sections)
+  "Partition VIS cards under SCOPE into NCOLS flat or grouped Wall sections."
+  (let* ((eff-group-by (if (or (eq scope 'trash)
+                               (not (memq group-by '(group tag))))
+                           'none
+                         group-by))
+         (grouped-p (not (eq eff-group-by 'none)))
+         (split-zones-p (not (memq scope '(pinned trash))))
          (pinned (when split-zones-p
                    (seq-filter (lambda (c) (plist-get c :pinned)) vis)))
          (others (if split-zones-p
                      (seq-remove (lambda (c) (plist-get c :pinned)) vis)
                    vis))
-         (two-zone-p (and split-zones-p (not (null pinned)) (not (null others))))
-         (pinned-rows (when pinned (zettel-model--partition-rows pinned cols)))
-         (other-rows (when others (zettel-model--partition-rows others cols))))
-    (list :vis vis :two-zone-p two-zone-p
-          :pinned pinned :others others
-          :pinned-rows pinned-rows :other-rows other-rows
-          :visual-rows (append pinned-rows other-rows)
-          :cols cols)))
+         (two-zone-p (and (not grouped-p)
+                          split-zones-p (not (null pinned)) (not (null others))))
+         (pinned-rows (when pinned (zettel-model--partition-rows pinned cols))))
+    (if (not grouped-p)
+        (let ((other-rows (when others (zettel-model--partition-rows others cols))))
+          (list :vis vis :grouped-p nil :group-by 'none
+                :two-zone-p two-zone-p
+                :pinned pinned :others others
+                :pinned-rows pinned-rows :other-rows other-rows
+                :sections nil
+                :visual-rows (append pinned-rows other-rows)
+                :cols cols))
+      (let* ((pin-collapsed (and (member "zone:PINNED" collapsed-sections) t))
+             (pin-sec
+              (when pinned
+                (list (list :key "zone:PINNED"
+                            :kind 'pinned
+                            :label "PINNED"
+                            :count (length pinned)
+                            :collapsed pin-collapsed
+                            :cards pinned
+                            :rows (unless pin-collapsed pinned-rows)))))
+             (body-secs (zettel-model--build-grouped-sections
+                         others eff-group-by scope cols collapsed-sections))
+             (all-secs (append pin-sec body-secs))
+             (vrows (cl-mapcan (lambda (s) (copy-sequence (plist-get s :rows)))
+                               all-secs)))
+        (list :vis vis :grouped-p t :group-by eff-group-by
+              :two-zone-p nil
+              :pinned pinned :others others
+              :pinned-rows (unless pin-collapsed pinned-rows)
+              :other-rows nil
+              :sections all-secs
+              :visual-rows vrows
+              :cols cols)))))
 
 (defun zettel-model--related-cards (cards id my-tags connected-ids)
   "Return top 3 cards in CARDS sharing MY-TAGS with ID outside CONNECTED-IDS."
