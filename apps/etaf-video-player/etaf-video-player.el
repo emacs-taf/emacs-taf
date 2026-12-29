@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.3.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.30") (etaf-media "0.1.8") (etaf-ui "0.3.25"))
+;; Version: 0.3.7
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.31") (etaf-media "0.1.9") (etaf-ui "0.3.27"))
 ;; Keywords: multimedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-video-player
 

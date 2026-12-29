@@ -4,7 +4,7 @@
 
 ;; Author: Geekinney <vhkdzszh@gmail.com>
 ;; URL: https://github.com/emacs-taf/etaf
-;; Version: 0.1.7
+;; Version: 0.1.8
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: lisp, extensions
 ;; SPDX-License-Identifier: GPL-3.0-or-later
