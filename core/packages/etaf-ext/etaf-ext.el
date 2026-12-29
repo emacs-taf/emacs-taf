@@ -471,7 +471,37 @@
                                 (file-exists-p (expand-file-name "etaf-ext.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf-ext.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-ext-core" "etaf-ext-store" "etaf-ext-runtime"
+                      "etaf-ext-keys" "etaf-ext-ui-detail" "etaf-ext-ui"
+                      "etaf-ext-highlight" "etaf-ext-export-color"
+                      "etaf-ext-export-snapshot" "etaf-ext-export-svg"
+                      "etaf-ext-export-pdf" "etaf-ext-export-preview"
+                      "etaf-ext-export-ui"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-ext-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 (require 'etaf)
 (require 'etaf-ext-core)

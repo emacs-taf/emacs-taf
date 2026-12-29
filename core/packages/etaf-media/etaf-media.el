@@ -635,7 +635,8 @@
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
-           (dolist (file (list (and load-file-name
+           (dolist (file (list (bound-and-true-p byte-compile-current-file)
+                               (and load-file-name
                                     (not (string-suffix-p ".eln" load-file-name))
                                     load-file-name)
                                (locate-library "etaf-media")
@@ -649,7 +650,44 @@
                                 (file-exists-p (expand-file-name "etaf-media.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf-media.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-media-source" "etaf-media-mpv-gpu"
+                      "etaf-media-probe" "etaf-media-artwork"
+                      "etaf-media-audio" "etaf-media-mpv"
+                      "etaf-media-session" "etaf-media-anim-decode"
+                      "etaf-media-anim-backends" "etaf-media-animation"
+                      "etaf-media-video-render" "etaf-media-video"
+                      "etaf-media-pip" "etaf-media-fullscreen"
+                      "etaf-media-controls" "etaf-media-viewer-theme"
+                      "etaf-media-transport" "etaf-media-viewer"
+                      "etaf-media-browser" "etaf-media-card-parts"
+                      "etaf-media-card" "etaf-media-workbench"
+                      "etaf-media-workbench-views" "etaf-media-image-cache"
+                      "etaf-media-history" "etaf-media-pip-kit"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-media-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 (require 'etaf)
 (require 'ebox)

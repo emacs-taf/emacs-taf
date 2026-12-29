@@ -810,7 +810,8 @@
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
-           (dolist (file (list (and load-file-name
+           (dolist (file (list (bound-and-true-p byte-compile-current-file)
+                               (and load-file-name
                                     (not (string-suffix-p ".eln" load-file-name))
                                     load-file-name)
                                (locate-library "etaf-doc")
@@ -824,7 +825,47 @@
                                 (file-exists-p (expand-file-name "etaf-doc.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf-doc.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-doc-frontmatter" "etaf-doc-span" "etaf-doc-theme"
+                      "etaf-doc-components" "etaf-doc-markdown-syntax"
+                      "etaf-doc-markdown-inline" "etaf-doc-markdown-parse"
+                      "etaf-doc-highlight-lex" "etaf-doc-highlight"
+                      "etaf-doc-markdown-inline-view" "etaf-doc-markdown-code"
+                      "etaf-doc-markdown-table" "etaf-doc-markdown"
+                      "etaf-doc-svg" "etaf-doc-cache" "etaf-doc-qrcode"
+                      "etaf-doc-typeset" "etaf-doc-typeset-figure"
+                      "etaf-doc-assets" "etaf-doc-protocol"
+                      "etaf-doc-registry" "etaf-doc-widgets" "etaf-doc-ctx"
+                      "etaf-doc-table" "etaf-doc-outline" "etaf-doc-live"
+                      "etaf-doc-nodes-layout" "etaf-doc-nodes-collections"
+                      "etaf-doc-nodes-interactive" "etaf-doc-widgets-viz"
+                      "etaf-doc-widgets-live" "etaf-doc-catalog-base"
+                      "etaf-doc-catalog-containers" "etaf-doc-catalog-widgets"
+                      "etaf-doc-catalog"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-doc-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 (require 'etaf)
 (require 'etaf-doc-frontmatter)

@@ -1006,5 +1006,144 @@
       (delete-other-windows)
       (delete-directory tmp t))))
 
+(ert-deftest etaf-install-test-update-isolates-byte-compile-across-struct-abi-change ()
+  "Upgrading a loaded multi-file package across a `cl-defstruct' slot shift never poisons `.elc'."
+  (etaf-install-test-run-child-emacs
+   "(let* ((tmp (make-temp-file \"etaf-abi-upd-\" t))
+          (archive (expand-file-name \"archive\" tmp))
+          (elpa (expand-file-name \"elpa\" tmp))
+          (build-tar
+           (lambda (tar-path dir-name files)
+             (with-temp-buffer
+               (set-buffer-multibyte nil)
+               (dolist (spec files)
+                 (let* ((name (format \"%s/%s\" dir-name (car spec)))
+                        (body (encode-coding-string (cdr spec) 'utf-8))
+                        (size (length body))
+                        (hdr (make-string 512 0))
+                        (put (lambda (off s)
+                               (dotimes (i (length s))
+                                 (aset hdr (+ off i) (aref s i))))))
+                   (funcall put 0 name)
+                   (funcall put 100 \"0000644\\0\")
+                   (funcall put 108 \"0000000\\0\")
+                   (funcall put 116 \"0000000\\0\")
+                   (funcall put 124 (format \"%011o\\0\" size))
+                   (funcall put 136 \"00000000000\\0\")
+                   (funcall put 148 \"        \")
+                   (aset hdr 156 ?0)
+                   (funcall put 257 \"ustar\\0\")
+                   (funcall put 263 \"00\")
+                   (let ((sum 0))
+                     (dotimes (i 512) (setq sum (+ sum (aref hdr i))))
+                     (funcall put 148 (format \"%06o\\0 \" sum)))
+                   (insert hdr body)
+                   (let ((rem (% size 512)))
+                     (when (> rem 0)
+                       (insert (make-string (- 512 rem) 0))))))
+               (insert (make-string 1024 0))
+               (let ((coding-system-for-write 'no-conversion))
+                 (write-region (point-min) (point-max) tar-path nil 'silent)))))
+          (write-archive
+           (lambda (core-ver extra-slot-p)
+             (let ((slots (if extra-slot-p \"a inserted target\" \"a target\"))
+                   (ctor-args (if extra-slot-p
+                                  \":a 'wrong-slot :inserted 'shifted :target 'ok-target\"
+                                \":a 'old-a :target 'old-target\")))
+               (funcall build-tar
+                        (expand-file-name (format \"core-abi-%s.tar\" core-ver) archive)
+                        (format \"core-abi-%s\" core-ver)
+                        (list
+                         (cons \"core-abi-pkg.el\"
+                               (format \"(define-package \\\"core-abi\\\" \\\"%s\\\" \\\"Core\\\" '((emacs \\\"29.1\\\")))\\n\"
+                                       core-ver))
+                         (cons \"core-abi.el\"
+                               (concat
+                                \";;; core-abi.el --- Core -*- lexical-binding: t; -*-\\n\"
+                                (format \";; Version: %s\\n;; Package-Requires: ((emacs \\\"29.1\\\"))\\n\" core-ver)
+                                \"(eval-and-compile (let ((d (expand-file-name \\\"lisp\\\" (file-name-directory (or (bound-and-true-p byte-compile-current-file) load-file-name))))) (when (file-directory-p d) (add-to-list 'load-path d))))\\n\"
+                                \"(require 'core-abi-node)\\n(require 'core-abi-alpha)\\n(provide 'core-abi)\\n\"))
+                         ;; Alphabetically BEFORE `core-abi-node.el', just like `ebox-node-style.el' < `ebox-node.el'!
+                         (cons \"lisp/core-abi-alpha.el\"
+                               (concat
+                                \";;; core-abi-alpha.el --- Reader -*- lexical-binding: t; -*-\\n\"
+                                \"(require 'core-abi-node)\\n\"
+                                \"(defun core-abi-read-target (n) (core-abi-node-target n))\\n\"
+                                \"(provide 'core-abi-alpha)\\n\"))
+                         (cons \"lisp/core-abi-node.el\"
+                               (concat
+                                \";;; core-abi-node.el --- Struct -*- lexical-binding: t; -*-\\n\"
+                                \"(require 'cl-lib)\\n\"
+                                (format \"(let ((cl--optimize-safety 0)) (eval '(cl-defstruct (core-abi-node (:constructor core-abi-node--make) (:copier nil)) %s)))\\n\"
+                                        slots)
+                                (format \"(defun core-abi-make-sample () (core-abi-node--make %s))\\n\"
+                                        ctor-args)
+                                \"(provide 'core-abi-node)\\n\"))))
+               (funcall build-tar
+                        (expand-file-name \"app-abi-0.1.0.tar\" archive)
+                        \"app-abi-0.1.0\"
+                        (list
+                         (cons \"app-abi-pkg.el\"
+                               \"(define-package \\\"app-abi\\\" \\\"0.1.0\\\" \\\"App\\\" '((emacs \\\"29.1\\\") (core-abi \\\"0.1.0\\\")))\\n\")
+                         (cons \"app-abi.el\"
+                               (concat
+                                \";;; app-abi.el --- App -*- lexical-binding: t; -*-\\n\"
+                                \";; Version: 0.1.0\\n;; Package-Requires: ((emacs \\\"29.1\\\") (core-abi \\\"0.1.0\\\"))\\n\"
+                                \"(require 'core-abi)\\n\"
+                                \"(defun app-abi-direct-target () (core-abi-node-target (core-abi-make-sample)))\\n\"
+                                \"(defun app-abi-via-alpha () (core-abi-read-target (core-abi-make-sample)))\\n\"
+                                \"(provide 'app-abi)\\n\"))))
+               (with-temp-file (expand-file-name \"manifest.json\" archive)
+                 (insert (json-encode
+                          `((schema . 2)
+                            (packages . [((name . \"core-abi\") (version . ,core-ver)
+                                          (file . ,(format \"core-abi-%s.tar\" core-ver))
+                                          (sha256 . \"0000\") (summary . \"Core\")
+                                          (requirements . [[\"emacs\" \"29.1\"]]))
+                                         ((name . \"app-abi\") (version . \"0.1.0\")
+                                          (file . \"app-abi-0.1.0.tar\")
+                                          (sha256 . \"1111\") (summary . \"App\")
+                                          (requirements . [[\"emacs\" \"29.1\"] [\"core-abi\" \"0.1.0\"]]))])
+                            (catalog . ((app-abi . ((group . \"application\") (label . \"App\")))))))))
+               (with-temp-file (expand-file-name \"archive-contents\" archive)
+                 (insert (format \"(1\\n (core-abi . [%S ((emacs (29 1))) \\\"Core\\\" tar nil])\\n (app-abi . [(0 1 0) ((emacs (29 1)) (core-abi (0 1 0))) \\\"App\\\" tar nil]))\\n\"
+                                 (version-to-list core-ver))))))))
+     (unwind-protect
+         (progn
+           (make-directory archive t)
+           (make-directory elpa t)
+           (funcall write-archive \"0.1.0\" nil)
+           (setq package-user-dir elpa
+                 package-archives (list (cons \"etaf\" (file-name-as-directory archive)))
+                 etaf-install-archive-url (file-name-as-directory archive)
+                 etaf-install-auto-native nil)
+           (package-initialize)
+           ;; Install and load 0.1.0 into this running Emacs process so old 2-slot
+           ;; `core-abi-node' macros and features are live in memory!
+           (etaf-install 'app-abi t)
+           (require 'app-abi)
+           (unless (eq (app-abi-via-alpha) 'old-target)
+             (error \"Unexpected initial value: %S\" (app-abi-via-alpha)))
+           ;; Publish core-abi 0.2.0 with a newly inserted slot BEFORE `target'
+           ;; while leaving `app-abi' at 0.1.0, then upgrade in-place!
+           (funcall write-archive \"0.2.0\" t)
+           (let ((report (etaf-install-update 'app-abi)))
+             (unless (equal (plist-get report :updated) '((core-abi . \"0.2.0\")))
+               (error \"Expected core-abi 0.2.0 updated, got: %S\" report))
+             (when (plist-get report :failed)
+               (error \"Unexpected failure during update: %S\" report)))
+           ;; Restart a fresh Emacs from `elpa' and verify BOTH `core-abi-alpha.elc'
+           ;; and dependent `app-abi.elc' read the new shifted slot (`ok-target')!
+           (with-temp-buffer
+             (let ((code (call-process
+                          (expand-file-name invocation-name invocation-directory)
+                          nil t nil \"-Q\" \"--batch\" \"--eval\"
+                          (format \"(progn (setq package-user-dir %S) (package-initialize) (require 'app-abi) (unless (and (eq (app-abi-via-alpha) 'ok-target) (eq (app-abi-direct-target) 'ok-target)) (error \\\"Poisoned elc slot read: alpha=%%S direct=%%S\\\" (app-abi-via-alpha) (app-abi-direct-target))))\"
+                                  elpa))))
+               (unless (eql code 0)
+                 (error \"Fresh restarted Emacs failed after struct ABI upgrade: %s\"
+                        (buffer-string))))))
+       (delete-directory tmp t)))"))
+
 (provide 'etaf-install-tests)
 ;;; etaf-install-tests.el ends here

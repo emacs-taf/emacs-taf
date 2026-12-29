@@ -961,7 +961,41 @@
                        (file-directory-p ekp-dir)
                        (or (file-exists-p (expand-file-name "ekp.elc" ekp-dir))
                            (file-exists-p (expand-file-name "ekp.el" ekp-dir))))
-              (add-to-list 'load-path ekp-dir))))))))
+              (add-to-list 'load-path ekp-dir)))))
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "ebox.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("ebox-text-metrics" "ebox-size" "ebox-style-schema"
+                      "ebox-style" "ebox-style-scope" "ebox-measure"
+                      "ebox-emoji" "ebox-kitty" "ebox-image" "ebox-node"
+                      "ebox-node-style" "ebox-inline" "ebox-inline-optimal"
+                      "ebox-damage" "ebox-layout" "ebox-relayout" "ebox-flex"
+                      "ebox-grid" "ebox-paint-backdrop" "ebox-paint"
+                      "ebox-writer" "ebox-buffer" "ebox-query" "ebox-viewport"
+                      "ebox-scroll" "ebox-focus" "ebox-drag" "ebox-pointer"
+                      "ebox-input" "ebox-cursor" "ebox-region" "ebox-mode"
+                      "ebox-file"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/ebox-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 (require 'ekp)
 (require 'ebox-text-metrics)

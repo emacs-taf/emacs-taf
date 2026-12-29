@@ -4045,7 +4045,53 @@
                                 (file-exists-p (expand-file-name "etaf.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-reactive" "etaf-context" "etaf-view" "etaf-measure"
+                      "etaf-compiler" "etaf-component" "etaf-observer"
+                      "etaf-behavior" "etaf-txn" "etaf-host-bridge"
+                      "etaf-reconcile" "etaf-presentation" "etaf-error-boundary"
+                      "etaf-runtime" "etaf-portal" "etaf-controlled-behavior"
+                      "etaf-events" "etaf-keys-core" "etaf-keys-workspace"
+                      "etaf-keys" "etaf-pane" "etaf-viewport"
+                      "etaf-performance" "etaf-inspect" "etaf-animation"
+                      "etaf-async" "etaf-data-source" "etaf-data-controller"
+                      "etaf-store" "etaf-process" "etaf-cli-service"
+                      "etaf-list-cache" "etaf-db-conn" "etaf-db-schema"
+                      "etaf-db-query" "etaf-db-store" "etaf-gpu-backend"
+                      "etaf-color" "etaf-host-theme" "etaf-editor" "etaf-field"
+                      "etaf-canvas" "etaf-svg" "etaf-tile-grid"
+                      "etaf-svg-stage" "etaf-text-grid" "etaf-drop" "etaf-app"
+                      "etaf-dual-theme-specs" "etaf-dual-theme" "etaf-activity"
+                      "etaf-keys-palette" "etaf-jump" "etaf-help"
+                      "etaf-shell-key-help" "etaf-posframe-options"
+                      "etaf-posframe-pool" "etaf-posframe-chrome"
+                      "etaf-posframe-layout" "etaf-posframe-panel"
+                      "etaf-posframe-app" "etaf-posframe-modal"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (let ((etaf--loading t))
+              (dolist (mod mods)
+                (load (expand-file-name (concat mod ".el") lisp-dir) nil t t)))))))))
 
 ;;;; Tier 1: Reactive Kernel, View DSL, Compiler, Components, Context & Behaviors
 

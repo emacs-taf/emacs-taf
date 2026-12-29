@@ -157,7 +157,36 @@
                                 (file-exists-p (expand-file-name "etaf-install.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf-install.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-install-cli" "etaf-install-catalog"
+                      "etaf-install-compile"
+                      "etaf-install-native-fetch" "etaf-install-native"
+                      "etaf-install-doctor" "etaf-install-ops"
+                      "etaf-install-manage"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-install-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 ;; package.el evaluates this when enabling the installed package.  Registering
 ;; an archive is local work, not a refresh; respect an existing same-named source.
@@ -167,6 +196,7 @@
     (add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/"))))
 
 (require 'etaf-install-catalog)
+(require 'etaf-install-compile)
 (require 'etaf-install-native)
 (require 'etaf-install-doctor)
 (require 'etaf-install-ops)

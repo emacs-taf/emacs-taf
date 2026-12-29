@@ -393,7 +393,39 @@
                                 (file-exists-p (expand-file-name "etaf-video-player.elc" dir))))
                    (throw 'found sub))))))))
     (when lisp-dir
-      (add-to-list 'load-path lisp-dir))))
+      (add-to-list 'load-path lisp-dir)
+      (when (and (bound-and-true-p byte-compile-current-file)
+                 (equal (file-name-nondirectory byte-compile-current-file)
+                        "etaf-video-player.el"))
+        (let ((pkg-dir (file-name-directory (directory-file-name lisp-dir)))
+              (mods '("etaf-video-player-theme" "etaf-video-player-subtitle"
+                      "etaf-video-player-media" "etaf-video-player-history"
+                      "etaf-video-player-views" "etaf-video-player-views-media"
+                      "etaf-video-player-views-studio"
+                      "etaf-video-player-model" "etaf-video-player-layout"
+                      "etaf-video-player-controls"
+                      "etaf-video-player-commands" "etaf-video-player-pip"
+                      "etaf-video-player-app"))
+              clean-lp stale)
+          (dolist (p load-path)
+            (unless (and (stringp p)
+                         (not (equal (directory-file-name (expand-file-name p))
+                                     (directory-file-name lisp-dir)))
+                         (string-match-p "/etaf-video-player-[0-9][^/]*/lisp/?\\'" p))
+              (push p clean-lp)))
+          (setq load-path (nreverse clean-lp))
+          (dolist (mod mods)
+            (when (featurep (intern mod))
+              (let ((hist load-history) src)
+                (while (and hist (not src))
+                  (when (member (cons 'provide (intern mod)) (cdar hist))
+                    (setq src (caar hist)))
+                  (setq hist (cdr hist)))
+                (when (or (null src) (not (file-in-directory-p src pkg-dir)))
+                  (setq stale t)))))
+          (when stale
+            (dolist (mod mods)
+              (load (expand-file-name (concat mod ".el") lisp-dir) nil t t))))))))
 
 (require 'etaf-media)
 (require 'etaf-video-player-app)

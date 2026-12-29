@@ -12,6 +12,7 @@
 (require 'package)
 (require 'subr-x)
 (require 'etaf-install-catalog)
+(require 'etaf-install-compile)
 (require 'etaf-install-native)
 (require 'etaf-install-doctor)
 
@@ -22,24 +23,6 @@
   "Internal collector for native installation results during batch ensure.")
 
 ;;; Source checkout and loaded-library guards
-
-(defun etaf-install--built-in-file-p (file)
-  "Return non-nil when FILE belongs to this Emacs's own Lisp tree."
-  (and file
-       (let ((directory (or (and (boundp 'lisp-directory) lisp-directory)
-                            (expand-file-name "../lisp" data-directory))))
-         (file-in-directory-p file (file-name-as-directory directory)))))
-
-(defun etaf-install--package-dir-match-p (file dir)
-  "Return non-nil when FILE lies inside directory DIR."
-  (and (stringp file) (stringp dir)
-       (let ((norm-dir (file-name-as-directory dir)))
-         (or (file-in-directory-p file norm-dir)
-             (and (file-exists-p file)
-                  (file-exists-p norm-dir)
-                  (file-in-directory-p (file-truename file)
-                                       (file-name-as-directory
-                                        (file-truename norm-dir))))))))
 
 (defun etaf-install--feature-load-file (feature)
   "Return the file path in `load-history' that provided FEATURE, or nil."
@@ -167,17 +150,6 @@ ALLOW-LOADED permits upgrading already-loaded installed packages during
           (setcdr entry remaining)
         (setq package-alist (delq entry package-alist))))))
 
-(defun etaf-install--drop-load-path-dir (dir)
-  "Remove directory DIR from `load-path' when present."
-  (when (stringp dir)
-    (let ((norm (directory-file-name (expand-file-name dir))))
-      (setq load-path
-            (cl-remove-if
-             (lambda (entry)
-               (and (stringp entry)
-                    (equal (directory-file-name (expand-file-name entry)) norm)))
-             load-path)))))
-
 (defun etaf-install--rollback-added (before before-load-path selected)
   "Roll back packages added since BEFORE and restore SELECTED and `load-path'."
   (setq etaf-install--restart-required t
@@ -231,10 +203,14 @@ ALLOW-LOADED permits upgrading already-loaded installed packages during
         (progn
           (message "ETAF: installing %s and its dependencies…" package)
           ;; Do not persist selected-package configuration until installation
-          ;; and entry loading have both succeeded.
-          (package-install descriptor t)
+          ;; and entry loading have both succeeded.  Compile in an isolated
+          ;; clean subprocess so in-memory macros or structs never poison `.elc'.
+          (etaf-install--call-without-in-process-compile
+           (lambda () (package-install descriptor t)))
           (unless (package-installed-p package)
             (error "Package installation did not activate %s" package))
+          (etaf-install--compile-packages-isolated
+           (mapcar #'package-desc-name (etaf-install--added-packages before)))
           (require package)
           (etaf-install--save-selected package)
           ;; Remove superseded older ETAF versions only after load and selection.
@@ -416,44 +392,6 @@ Return a plist with `:installed', `:already', `:native-installed' and
   (let ((descriptor (etaf-install--archive-desc package)))
     (and descriptor (package-desc-version descriptor))))
 
-(defun etaf-install--package-reqs (package)
-  "Return direct dependency symbols of PACKAGE from archive or installed data."
-  (let ((desc (or (etaf-install--archive-desc package)
-                  (cadr (assq package package-archive-contents))
-                  (etaf-install--newest-installed-desc package))))
-    (when desc
-      (delq 'emacs (mapcar #'car (package-desc-reqs desc))))))
-
-(defun etaf-install--sort-by-dependencies (packages)
-  "Return PACKAGES ordered bottom-up so dependencies precede dependents.
-Preserves input order for unrelated packages and guards against cycles."
-  (let ((allowed (copy-sequence packages))
-        (visited (make-hash-table :test #'eq))
-        (visiting (make-hash-table :test #'eq))
-        result)
-    (cl-labels
-        ((visit (pkg)
-           (unless (or (gethash pkg visited) (gethash pkg visiting))
-             (puthash pkg t visiting)
-             (dolist (dep (etaf-install--package-reqs pkg))
-               (when (memq dep allowed)
-                 (visit dep)))
-             (remhash pkg visiting)
-             (puthash pkg t visited)
-             (push pkg result))))
-      (dolist (pkg packages)
-        (visit pkg)))
-    (nreverse result)))
-
-(defun etaf-install--descriptor-deletable-p (desc)
-  "Return non-nil when DESC lives inside `package-user-dir' and is removable."
-  (let ((dir (and (package-desc-p desc) (package-desc-dir desc))))
-    (and (stringp dir)
-         (not (and (fboundp 'package-vc-p) (funcall 'package-vc-p desc)))
-         (file-in-directory-p
-          dir
-          (file-name-as-directory (expand-file-name package-user-dir))))))
-
 (defun etaf-install--descriptor-retained-p (desc)
   "Return non-nil when Emacs retention policy or `package-load-list' keeps DESC."
   (let* ((name (package-desc-name desc))
@@ -509,6 +447,7 @@ install or update.  Return deleted full package names."
                         (package-delete desc t t)
                         (unless (file-directory-p dir)
                           (setcdr entry (delq desc (cdr entry)))
+                          (etaf-install--drop-load-path-dir dir)
                           (push (package-desc-full-name desc) pruned)))
                     (error
                      (message "ETAF: could not remove old %s: %s"
@@ -644,7 +583,8 @@ Return (NAME . VERSION-STRING) when upgraded, or nil when already current."
         (user-error "Use `package-vc-upgrade' for VC package %s" name))
       (etaf-install--check-source name)
       (etaf-install--check-plan avail-desc nil t)
-      (package-install avail-desc 'dont-select)
+      (etaf-install--call-without-in-process-compile
+       (lambda () (package-install avail-desc 'dont-select)))
       (cons name (etaf-install--version-string available)))))
 
 (defun etaf-install--update-prune-scope (ordered added-names)
@@ -708,7 +648,13 @@ Emacs when a loaded package changes; package.el remains the package manager."
               (setq updated
                     (delq nil (mapcar (lambda (n) (assq n updated)) order)))))
           (setq pruned (etaf-install--prune-obsolete-packages
-                        (etaf-install--update-prune-scope ordered added-names))))))
+                        (etaf-install--update-prune-scope ordered added-names)))
+          (when updated
+            (condition-case compile-err
+                (etaf-install--compile-packages-isolated (mapcar #'car updated))
+              (error
+               (push (cons 'compile (error-message-string compile-err))
+                     failed)))))))
     (let (native-installed native-failed)
       (when updated
         (setq etaf-install--restart-needed t)
@@ -765,6 +711,7 @@ installed.  With NO-CONFIRM, skip the prompt."
       ;; Delete newest first so a refusal leaves older installations untouched.
       (package-delete newest nil t)
       (etaf-install--remove-from-package-alist newest)
+      (etaf-install--drop-load-path-dir newest-raw)
       (dolist (desc (remq newest descs))
         (let* ((dir (and (package-desc-p desc) (package-desc-dir desc)))
                (true-dir (and (stringp dir) (file-directory-p dir)
