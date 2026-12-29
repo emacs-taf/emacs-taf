@@ -201,7 +201,7 @@ Every entry is public: it is part of its package's supported interface, and an i
 ## Versions
 
 <!-- BEGIN:GENERATED:manual-versions-en -->
-This edition describes `ecss 0.1.8`, `ekp 1.0.15`, `ebox 3.1.25`, `etaf 0.3.31`, `etaf-ui 0.3.27`, `etaf-media 0.1.9` and `etaf-doc 0.1.9`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
+This edition describes `ecss 0.1.8`, `ekp 1.0.15`, `ebox 3.1.25`, `etaf 0.3.32`, `etaf-ui 0.3.27`, `etaf-media 0.1.10` and `etaf-doc 0.1.9`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
 <!-- END:GENERATED:manual-versions-en -->
 
 ## Reading this manual in Emacs

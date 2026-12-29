@@ -3,8 +3,8 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; Author: ETAF contributors
-;; Version: 0.1.9
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.31") (ebox "3.1.25"))
+;; Version: 0.1.10
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.32") (ebox "3.1.25"))
 ;; Keywords: multimedia, ui, tools
 ;; URL: https://github.com/emacs-taf/etaf
 
