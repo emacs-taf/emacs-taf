@@ -6,6 +6,8 @@
 (require 'ert)
 (require 'etaf-gamekit)
 
+(declare-function imagep "image.c" (object))
+
 (defconst etaf-gamekit-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
 
@@ -74,7 +76,8 @@
       (while (< position end)
         (let ((next (next-single-property-change position 'display nil end)))
           (when-let* ((value (get-text-property position 'display)))
-            (when (imagep value) (push value values)))
+            (when (and (fboundp 'imagep) (imagep value))
+              (push value values)))
           (setq position next)))
       (nreverse values))))
 
