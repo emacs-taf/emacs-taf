@@ -31,11 +31,26 @@
     ('pinned "Pinned")
     ('untagged "Untagged")
     ('ungrouped "Ungrouped")
+    ('orphans "Orphans")
     ('trash "Trash")
     ((pred zettel-group-scope-p)
      (concat (zettel-group-scope-path scope) "/"))
     ((pred stringp) scope)
     (_ "All Notes")))
+
+(defun zettel-views--sort-pill (sort-by compact-p mode actions)
+  "Render active non-default sort order badge (`s' cycles sort)."
+  (when (memq sort-by '(created title links))
+    (let ((label (pcase sort-by
+                   ('created (if compact-p "s Created" "Sort: Created s"))
+                   ('title   (if compact-p "s A-Z" "Sort: A-Z s"))
+                   ('links   (if compact-p "s Links" "Sort: Links s")))))
+      (zettel-views-action-pill
+       label
+       (zettel-color :accent-soft mode)
+       (zettel-color :accent mode)
+       (plist-get actions :on-cycle-sort)
+       t nil 'zettel-btn-sort))))
 
 (defun zettel-views--group-by-pill (group-by compact-p mode actions)
   "Render topbar pill cycling Card Wall grouping (`none' / `group' / `tag')."
@@ -90,16 +105,19 @@
 (defun zettel-views--topbar-wide
     (model cols sidebar-p cur-view scope filtered-p has-query on-reset mode actions)
   "Render 1-row wide/medium desktop topbar without clipping right-edge CTAs."
-  (let* ((compact-p (< cols 114))
+  (let* ((compact-p (< cols 118))
+         (sort-by (etaf-value (plist-get model :sort-by)))
+         (sort-active-p (memq sort-by '(created title links)))
          (show-filter-p (or (not sidebar-p) filtered-p))
          (filter-clip (if compact-p 10 16))
          (filter-reserve (if show-filter-p
                              (+ filter-clip 6 (if filtered-p 4 0))
                            0))
+         (sort-reserve (if sort-active-p (if compact-p 12 18) 0))
          (grp-reserve (if compact-p 11 18))
          (cta-reserve (if compact-p 20 26))
          (search-w (min (if compact-p 32 42)
-                        (max 16 (- cols 19 filter-reserve
+                        (max 14 (- cols 19 filter-reserve sort-reserve
                                    grp-reserve cta-reserve)))))
     (list
      (etaf-node
@@ -143,6 +161,7 @@
            nil (zettel-color :hover mode) 'zettel-btn-clear-filter))
         (zettel-views--group-by-pill
          (etaf-value (plist-get model :group-by)) compact-p mode actions)
+        (zettel-views--sort-pill sort-by compact-p mode actions)
         (etaf-node 'box
                    (list :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1))
                    nil)
@@ -322,7 +341,8 @@
               (plist-get row :depth) (plist-get row :has-children)
               (and (member g col-groups) t)
               (zettel-group-scope g) cur-scope
-              gref sidebar-cols mode on-pick on-tog-grp)))
+              gref sidebar-cols mode on-pick on-tog-grp
+              (plist-get row :hidden))))
          vis-groups))))))
 
 (defun zettel-views--sidebar-tags-block
@@ -370,7 +390,7 @@
          (vis-tags (zettel-projection-visible-tree-rows
                     (plist-get summary :tags) :tag col-tags))
          (on-pick (plist-get actions :on-pick-filter))
-         (avail-rows (max 4 (- body-rows 14)))
+         (avail-rows (max 4 (- body-rows 15)))
          (grp-max (min (max 1 (length vis-groups)) (max 2 (/ avail-rows 2))))
          (tag-max (max 2 (- avail-rows grp-max))))
     (etaf-node
@@ -385,7 +405,9 @@
      (append
       (list
        (zettel-views--sidebar-row
-        "All Notes" (plist-get summary :total) 'all cur-scope
+        "All Notes" (or (plist-get summary :all-notes)
+                        (plist-get summary :total))
+        'all cur-scope
         'zettel-nav-all sidebar-cols mode on-pick)
        (zettel-views--sidebar-row
         "Pinned" (plist-get summary :pinned) 'pinned cur-scope
@@ -396,6 +418,9 @@
        (zettel-views--sidebar-row
         "Untagged" (plist-get summary :untagged) 'untagged cur-scope
         'zettel-nav-untagged sidebar-cols mode on-pick)
+       (zettel-views--sidebar-row
+        "Orphans" (or (plist-get summary :orphans) 0) 'orphans cur-scope
+        'zettel-nav-orphans sidebar-cols mode on-pick)
        (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil))
       (zettel-views--sidebar-groups-block
        vis-groups col-groups cur-scope sidebar-cols grp-max mode actions)
@@ -438,16 +463,19 @@
                      (format "%d notes · %d %s"
                              tot gcnt (if (= gcnt 1) "group" "groups"))
                    (format "%d notes" tot))))
+         (marked-cnt (length (etaf-value (plist-get model :marked-ids))))
          (hints
           (cond
            ((or editing-p (eq cur-view 'new))
             "C-c C-c save  ·  M-TAB complete #tag / [[note]]  ·  P placement  ·  C-c C-k / Esc cancel")
+           ((> marked-cnt 0)
+            "SPC mark  ·  m move  ·  # tag  ·  p pin  ·  M merge  ·  W compile  ·  d trash  ·  U / Esc clear")
            ((eq scope 'trash)
-            "Click note or R to restore  ·  d delete permanently  ·  u undo")
+            "Click note or R to restore  ·  d delete permanently  ·  E empty trash  ·  u undo")
            ((eq cur-view 'detail)
-            "Click text or e to edit  ·  m move group  ·  w copy [[link]]  ·  o Emacs .md  ·  P placement  ·  Esc close")
+            "Click text or e edit  ·  m group  ·  # tag  ·  x todo  ·  w copy [[link]]  ·  o .md  ·  Esc close")
            (t
-            "RET open  ·  hjkl move  ·  n new  ·  m move group  ·  G group wall  ·  t filter  ·  w copy [[link]]  ·  . actions"))))
+            "RET open  ·  SPC mark  ·  n new  ·  m group  ·  # tag  ·  G group wall  ·  s sort  ·  z random  ·  . actions"))))
     (etaf-node
      'flex
      (list :flex-direction 'row :align-items 'center

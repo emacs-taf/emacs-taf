@@ -194,37 +194,186 @@
            :render-item render-fn)
      nil)))
 
-(defun zettel-views--wall-group-banner (group-path count mode)
-  "Render calm 1-lh context line when browsing a folder group."
-  (etaf-node
-   'box
-   (list :key 'group-banner :width 'stretch :height '(lh 1) :flex-shrink 0
-         :wrap-mode 'none :overflow 'hidden
-         :color (zettel-color :ink-3 mode))
-   (list (etaf-node
-          'text nil
-          (list (format "GROUP: %s/  ·  %d %s  (+ New n saves directly into %s/)"
-                        group-path count
-                        (if (= count 1) "note" "notes")
-                        group-path))))))
+(defun zettel-views--text-link (label ref-sym color hover-color on-press)
+  "Render a single-line borderless text action link without button background."
+  (etaf-node 'box
+             (list :ref ref-sym :flex-shrink 0 :height '(lh 1)
+                   :color color :role 'button :tab-index 0 :pointer 'hand
+                   :hover-style (list :color hover-color)
+                   :on-press on-press)
+             (list (etaf-node 'text nil (list label)))))
+
+(defun zettel-views--wall-group-banner (group-path count hidden-p mode actions)
+  "Render 1-lh group header with `+ New', `Rename', `Hide/Show in All', `Delete'."
+  (let ((on-new (plist-get actions :on-open-new))
+        (on-ren (plist-get actions :on-rename-group))
+        (on-hid (plist-get actions :on-toggle-group-hidden))
+        (on-del (plist-get actions :on-delete-group)))
+    (etaf-node
+     'flex
+     (list :key 'group-banner :flex-direction 'row :align-items 'center
+           :width 'stretch :height '(lh 1) :flex-shrink 0 :gap '((lh 0) (ch 2)))
+     (list
+      (etaf-node
+       'box
+       (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+             :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+             :color (zettel-color :ink-3 mode))
+       (list (etaf-node 'text nil
+                        (list (format "GROUP: %s/  ·  %d %s%s"
+                                      group-path count
+                                      (if (= count 1) "note" "notes")
+                                      (if hidden-p
+                                          "  ·  hidden in All Notes"
+                                        ""))))))
+      (zettel-views--text-link
+       "+ New" 'zettel-btn-grp-new
+       (zettel-color :ink-2 mode) (zettel-color :accent mode) on-new)
+      (zettel-views--text-link
+       "Rename" 'zettel-btn-grp-rename
+       (zettel-color :ink-2 mode) (zettel-color :accent mode)
+       (lambda () (when on-ren (funcall on-ren group-path))))
+      (zettel-views--text-link
+       (if hidden-p "Show in All" "Hide in All") 'zettel-btn-grp-hide
+       (zettel-color (if hidden-p :accent :ink-2) mode)
+       (zettel-color :accent mode)
+       (lambda () (when on-hid (funcall on-hid group-path))))
+      (zettel-views--text-link
+       "Delete" 'zettel-btn-grp-delete
+       (zettel-color :danger mode) (zettel-color :ink-1 mode)
+       (lambda () (when on-del (funcall on-del group-path))))))))
+
+(defun zettel-views--wall-tag-banner (tag-str count mode actions)
+  "Render 1-lh `#tag' context header with `+ New', `Rename', and `Remove'."
+  (let ((on-new (plist-get actions :on-open-new))
+        (on-ren (plist-get actions :on-rename-tag))
+        (on-del (plist-get actions :on-delete-tag)))
+    (etaf-node
+     'flex
+     (list :key 'tag-banner :flex-direction 'row :align-items 'center
+           :width 'stretch :height '(lh 1) :flex-shrink 0 :gap '((lh 0) (ch 2)))
+     (list
+      (etaf-node
+       'box
+       (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+             :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+             :color (zettel-color :ink-3 mode))
+       (list (etaf-node 'text nil
+                        (list (format "TAG: %s  ·  %d %s"
+                                      tag-str count
+                                      (if (= count 1) "note" "notes"))))))
+      (zettel-views--text-link
+       "+ New" 'zettel-btn-tag-new
+       (zettel-color :ink-2 mode) (zettel-color :accent mode) on-new)
+      (zettel-views--text-link
+       "Rename" 'zettel-btn-tag-rename
+       (zettel-color :ink-2 mode) (zettel-color :accent mode)
+       (lambda () (when on-ren (funcall on-ren tag-str))))
+      (zettel-views--text-link
+       "Remove" 'zettel-btn-tag-delete
+       (zettel-color :danger mode) (zettel-color :ink-1 mode)
+       (lambda () (when on-del (funcall on-del tag-str))))))))
 
 (defun zettel-views--wall-trash-banner (count mode actions)
-  "Render Trash scope banner with restore/delete hint and back pill."
+  "Render Trash scope banner with restore/delete hint, Empty Trash, and back."
   (etaf-node
    'flex
    (list :key 'trash-banner :flex-direction 'row :align-items 'center
          :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2)))
-   (list
-    (etaf-node 'box
-               (list :font-weight 'bold :color (zettel-color :warn mode))
-               (list (etaf-node
-                      'text nil
-                      (list (format "Trash (%d archived  ·  click card or R to restore, d to delete permanently)"
-                                    count)))))
-    (zettel-views-action-pill
-     "← All Notes" (zettel-color :pill mode) (zettel-color :ink-1 mode)
-     (plist-get actions :on-clear-filter)
-     nil (zettel-color :hover mode) 'zettel-btn-trash-all))))
+   (delq
+    nil
+    (list
+     (etaf-node
+      'box
+      (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+            :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+            :font-weight 'bold :color (zettel-color :warn mode))
+      (list (etaf-node
+             'text nil
+             (list (format "Trash (%d archived  ·  click or R restore, d delete)"
+                           count)))))
+     (when (> count 0)
+       (zettel-views-action-pill
+        "Empty Trash  E" (zettel-color :pill mode) (zettel-color :danger mode)
+        (plist-get actions :on-empty-trash)
+        nil (zettel-color :hover mode) 'zettel-btn-empty-trash))
+     (zettel-views-action-pill
+      "← All Notes" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+      (plist-get actions :on-clear-filter)
+      nil (zettel-color :hover mode) 'zettel-btn-trash-all)))))
+
+(etaf-define-component zettel-batch-bar-pane (&key model actions)
+  "Isolated 1-lh multi-select batch toolbar (hidden when 0 notes are marked)."
+  :render
+  (let* ((marked (etaf-value (plist-get model :marked-ids)))
+         (cnt (length marked)))
+    (if (= cnt 0)
+        (etaf-node 'fragment nil nil)
+      (let ((mode (etaf-value (plist-get model :theme-mode)))
+            (trash-p (eq (etaf-value (plist-get model :filter)) 'trash)))
+        (etaf-node
+         'flex
+         (list :key 'batch-banner :flex-direction 'row :align-items 'center
+               :width 'stretch :height '(lh 1) :flex-shrink 0
+               :gap '((lh 0) (ch 1)))
+         (delq
+          nil
+          (list
+           (etaf-node 'box
+                      (list :flex-shrink 0 :font-weight 'bold
+                            :color (zettel-color :accent mode))
+                      (list (etaf-node 'text nil
+                                       (list (format "%d selected" cnt)))))
+           (unless trash-p
+             (zettel-views-action-pill
+              "Move m" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+              (lambda ()
+                (when-let* ((fn (plist-get actions :on-move-group)))
+                  (funcall fn)))
+              nil (zettel-color :hover mode) 'zettel-btn-batch-move))
+           (unless trash-p
+             (zettel-views-action-pill
+              "Tag #" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+              (lambda ()
+                (when-let* ((fn (plist-get actions :on-tag-card)))
+                  (funcall fn)))
+              nil (zettel-color :hover mode) 'zettel-btn-batch-tag))
+           (unless trash-p
+             (zettel-views-action-pill
+              "Pin p" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+              (lambda ()
+                (when-let* ((fn (plist-get actions :on-toggle-pin)))
+                  (funcall fn nil)))
+              nil (zettel-color :hover mode) 'zettel-btn-batch-pin))
+           (when (and (not trash-p) (>= cnt 2))
+             (zettel-views-action-pill
+              "Merge M" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+              (plist-get actions :on-merge-cards)
+              nil (zettel-color :hover mode) 'zettel-btn-batch-merge))
+           (unless trash-p
+             (zettel-views-action-pill
+              "Compile W" (zettel-color :pill mode) (zettel-color :ink-1 mode)
+              (plist-get actions :on-compile-notes)
+              nil (zettel-color :hover mode) 'zettel-btn-batch-compile))
+           (when trash-p
+             (zettel-views-action-pill
+              "Restore R" (zettel-color :accent-soft mode)
+              (zettel-color :accent mode)
+              (lambda ()
+                (when-let* ((fn (plist-get actions :on-restore-card)))
+                  (funcall fn nil)))
+              t (zettel-color :hover mode) 'zettel-btn-batch-restore))
+           (zettel-views-action-pill
+            (if trash-p "Delete d" "Trash d")
+            (zettel-color :pill mode) (zettel-color :danger mode)
+            (lambda ()
+              (when-let* ((fn (plist-get actions :on-archive)))
+                (funcall fn nil)))
+            nil (zettel-color :hover mode) 'zettel-btn-batch-trash)
+           (zettel-views-action-pill
+            "Clear U" (zettel-color :pill mode) (zettel-color :ink-3 mode)
+            (plist-get actions :on-clear-marks)
+            nil (zettel-color :hover mode) 'zettel-btn-batch-clear))))))))
 
 (defun zettel-views--wall-empty (trash-p grp-path actions)
   "Render empty-state card wall notice for TRASH-P or GRP-PATH."
@@ -268,6 +417,8 @@
          (scope (etaf-value (plist-get model :filter)))
          (trash-p (eq scope 'trash))
          (grp-path (zettel-group-scope-path scope))
+         (tag-scope (and (stringp scope) (string-prefix-p "#" scope) scope))
+         (has-banner-p (or trash-p grp-path tag-scope))
          (inbound (zettel-model--inbound-map model))
          (body-rows (plist-get layout :body-rows))
          (first-card (caar visual-rows))
@@ -289,16 +440,25 @@
            :background-color (zettel-color :desk mode)
            :pane (list :id 'wall :label "Card Wall" :enter enter-ref))
      (append
+      (list (etaf-node 'zettel-batch-bar-pane
+                       (list :key 'batch-bar :model model :actions actions)
+                       nil))
       (when trash-p
         (list (zettel-views--wall-trash-banner (length vis) mode actions)))
       (when grp-path
-        (list (zettel-views--wall-group-banner grp-path (length vis) mode)))
+        (let ((grp-hid (zettel-group-hidden-p
+                        grp-path
+                        (etaf-value (plist-get model :hidden-groups)))))
+          (list (zettel-views--wall-group-banner
+                 grp-path (length vis) grp-hid mode actions))))
+      (when tag-scope
+        (list (zettel-views--wall-tag-banner tag-scope (length vis) mode actions)))
       (cond
        ((null vis)
         (zettel-views--wall-empty trash-p grp-path actions))
        (virtual-p
         (list (zettel-views--wall-virtual-list
-               sections (- body-rows (if (or trash-p grp-path) 4 2))
+               sections (- body-rows (if has-banner-p 4 2))
                model layout inbound scope mode actions)))
        (grouped-p
         (cl-mapcan
@@ -472,7 +632,8 @@
          (rows (etaf-value (plist-get model :height)))
          (panel-p (plist-get model :panel-p))
          (has-wall-filter-p
-          (or (not (string-empty-p (or (etaf-value (plist-get model :search)) "")))
+          (or (etaf-value (plist-get model :marked-ids))
+              (not (string-empty-p (or (etaf-value (plist-get model :search)) "")))
               (not (memq (etaf-value (plist-get model :filter)) '(nil all)))))
          (layout (zettel-compute-layout cols rows w-px panel-p t)))
     (etaf-node

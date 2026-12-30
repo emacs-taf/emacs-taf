@@ -702,5 +702,152 @@
         (when (get-buffer "*Zettel-Groups*")
           (zettel-close))))))
 
+(ert-deftest zettel-tests-group-tag-full-crud-rename-delete-and-atomic-undo ()
+  "Group rename/delete (ungroup & trash) and global `#tag' rename/delete + undo."
+  (zettel-test--with-temp-dir dir
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((c1 (zettel-model-add s "# Note One\n\nBody #old/sub #keep"
+                                       :group "work/alpha"))
+                 (c2 (zettel-model-add s "# Note Two\n\n`#old/sub` in code #old"
+                                       :group "work/beta")))
+            ;; 1. Rename parent group `work` -> `projects/work` while filtered on `work/alpha`:
+            (etaf-set-value (plist-get s :filter) (zettel-group-scope "work/alpha"))
+            (zettel-model-rename-group s "work" "projects/work")
+            (should-not (file-directory-p (expand-file-name "work" dir)))
+            (should (file-directory-p (expand-file-name "projects/work/alpha" dir)))
+            (should (equal (plist-get (zettel-state s) :filter)
+                           (zettel-group-scope "projects/work/alpha")))
+            ;; Single `undo` restores `work/alpha`, `work/beta`, and the active filter!
+            (should (zettel-model-undo s))
+            (should (file-directory-p (expand-file-name "work/alpha" dir)))
+            (should-not (file-directory-p (expand-file-name "projects" dir)))
+            (should (equal (plist-get (zettel-state s) :filter)
+                           (zettel-group-scope "work/alpha")))
+            ;; 2. Delete group `work` with `ungroup` -> notes kept safely at root, folder removed!
+            (zettel-model-delete-group s "work" 'ungroup)
+            (should-not (file-directory-p (expand-file-name "work" dir)))
+            (should (= (plist-get (zettel-state s) :total) 2))
+            (should (= (plist-get (zettel-state s) :ungrouped) 2))
+            (should (eq (plist-get (zettel-state s) :filter) 'all))
+            ;; Single `undo` restores `work/alpha` and `work/beta` folders and file paths!
+            (should (zettel-model-undo s))
+            (should (= (plist-get (zettel-state s) :ungrouped) 0))
+            (should (file-directory-p (expand-file-name "work/alpha" dir)))
+            ;; 3. Delete group `work/beta` with `trash` -> `c2` moved to Trash, `work/beta` dir pruned!
+            (zettel-model-delete-group s "work/beta" 'trash)
+            (should-not (file-directory-p (expand-file-name "work/beta" dir)))
+            (should (= (plist-get (zettel-state s) :total) 1))
+            (should (= (plist-get (zettel-state s) :trash) 1))
+            (should (zettel-model-undo s))
+            (should (= (plist-get (zettel-state s) :total) 2))
+            (should (= (plist-get (zettel-state s) :trash) 0))
+            ;; 4. Global `#tag` rename `#old` -> `#new/topic` cascades subtags and skips inline code:
+            (should (= (zettel-model-rename-tag s "#old" "#new/topic") 2))
+            (let ((tlist (mapcar (lambda (r) (plist-get r :tag))
+                                 (plist-get (zettel-state s) :tags))))
+              (should-not (member "#old" tlist))
+              (should (member "#new/topic" tlist))
+              (should (member "#new/topic/sub" tlist)))
+            (should (string-match-p "`#old/sub`" (zettel-model-body s c2)))
+            ;; Global `#tag` delete strips `#new` without deleting notes, and `undo` restores it:
+            (should (= (zettel-model-delete-tag s "#new") 2))
+            (should-not (member "#new/topic"
+                                (mapcar (lambda (r) (plist-get r :tag))
+                                        (plist-get (zettel-state s) :tags))))
+            (should (= (plist-get (zettel-state s) :total) 2))
+            (should (zettel-model-undo s))
+            (should (member "#new/topic/sub"
+                            (mapcar (lambda (r) (plist-get r :tag))
+                                    (plist-get (zettel-state s) :tags))))
+            ;; Batch card tag modification on `[c1 c2]`:
+            (zettel-model-modify-tags s (list c1 c2) '("#batch") '("#keep"))
+            (dolist (cid (list c1 c2))
+              (let ((c (seq-find (lambda (x) (equal (plist-get x :id) cid))
+                                 (plist-get (zettel-state s) :cards))))
+                (should (member "#batch" (plist-get c :tags)))
+                (should-not (member "#keep" (plist-get c :tags)))))
+            ;; 5. Hide group `work/beta` from `All Notes` -> excluded in `'all`, kept in `GROUPS`, persisted & undoable:
+            (etaf-set-value (plist-get s :filter) 'all)
+            (should (= (length (plist-get (zettel-state s) :visible-ids)) 2))
+            (should (zettel-model-toggle-group-hidden s "work/beta"))
+            (should (equal (plist-get (zettel-state s) :visible-ids) (list c1)))
+            (should (= (plist-get (zettel-state s) :all-notes) 1))
+            (should (= (plist-get (zettel-state s) :total) 2))
+            (etaf-set-value (plist-get s :filter) (zettel-group-scope "work/beta"))
+            (should (equal (plist-get (zettel-state s) :visible-ids) (list c2)))
+            (etaf-set-value (plist-get s :filter) 'all)
+            (should (zettel-model-undo s))
+            (should (= (length (plist-get (zettel-state s) :visible-ids)) 2))
+            (should (zettel-model-toggle-group-hidden s "work/beta")))
+        (zettel-destroy s))
+      ;; Reopening directory preserves `.zettel/prefs.eld` hidden group state:
+      (let ((s2 (zettel-create :directory dir :seed nil)))
+        (unwind-protect
+            (progn
+              (should (equal (plist-get (zettel-state s2) :hidden-groups)
+                             '("work/beta")))
+              (should (= (length (plist-get (zettel-state s2) :visible-ids)) 1)))
+          (zettel-destroy s2))))))
+
+(ert-deftest zettel-tests-backlink-refactor-batch-merge-checklist-sort-and-compile ()
+  "Title rename refactors backlinks; checklists, marks, merge, orphans, sort & compile."
+  (zettel-test--with-temp-dir dir
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((a (zettel-model-add s "# Original Concept\n\n- [ ] Step 1\n- [x] Step 2\n\n#core"))
+                 (b (zettel-model-add s "# Consumer Card\n\nDepends on [[Original Concept]] and [[Original Concept|alias]].\n\n#app"))
+                 (c (zettel-model-add s "# Lonely Orphan\n\nNo links in or out.")))
+            ;; 1. Orphans count detects `c` alone (`a` and `b` are linked):
+            (should (= (plist-get (zettel-state s) :orphans) 1))
+            (etaf-set-value (plist-get s :filter) 'orphans)
+            (should (equal (plist-get (zettel-state s) :visible-ids) (list c)))
+            (etaf-set-value (plist-get s :filter) 'all)
+            ;; 2. Checklist tally & in-place toggle + undo:
+            (should (equal (zettel-model-toggle-checkbox s a) '(2 . 2)))
+            (should (zettel-model-undo s))
+            (let ((ca (seq-find (lambda (x) (equal (plist-get x :id) a))
+                                (plist-get (zettel-state s) :cards))))
+              (should (equal (plist-get ca :todo) '(1 . 2))))
+            ;; 3. Rename `a`'s `# Title` -> automatically rewrites `b`'s `[[Original Concept]]`!
+            (zettel-model-update-body
+             s a "# Renamed Concept\n\n- [ ] Step 1\n- [x] Step 2\n\n#core")
+            (let ((b-body (zettel-model-body s b)))
+              (should (string-match-p "\\[\\[Renamed Concept\\]\\]" b-body))
+              (should (string-match-p "\\[\\[Renamed Concept|alias\\]\\]" b-body)))
+            ;; Single atomic `undo` reverts both `a`'s title and `b`'s wiki-links!
+            (should (zettel-model-undo s))
+            (should (string-match-p "\\[\\[Original Concept\\]\\]"
+                                    (zettel-model-body s b)))
+            ;; 4. Sort cycling (`updated` -> `created` -> `title` -> `links` -> `updated`):
+            (should (eq (zettel-model-cycle-sort s) 'created))
+            (should (eq (zettel-model-cycle-sort s) 'title))
+            (should (equal (car (plist-get (zettel-state s) :visible-ids)) b))
+            (should (eq (zettel-model-cycle-sort s) 'links))
+            (should (eq (zettel-model-cycle-sort s) 'updated))
+            ;; 5. Multi-select mark + compile manuscript + duplicate + merge + empty trash:
+            (zettel-model-toggle-mark s a)
+            (zettel-model-toggle-mark s c)
+            (should (equal (plist-get (zettel-state s) :marked-ids) (list a c)))
+            (let ((ms (zettel-model-compile-markdown s)))
+              (should (string-match-p "Compiled Notes (2)" ms))
+              (should (string-match-p "Original Concept" ms))
+              (should (string-match-p "Lonely Orphan" ms)))
+            (zettel-model-merge s (list c a))
+            ;; Merging `a` into `c` redirects `b`'s link to `Lonely Orphan` and trashes `a`!
+            (should (= (plist-get (zettel-state s) :trash) 1))
+            (should (string-match-p "\\[\\[Lonely Orphan\\]\\]"
+                                    (zettel-model-body s b)))
+            (let ((dup-id (zettel-model-duplicate s c)))
+              (should dup-id)
+              (should (= (plist-get (zettel-state s) :total) 3)))
+            (should (zettel-model-random-card s))
+            (should (eq (plist-get (zettel-state s) :view) 'detail))
+            (should (= (zettel-model-empty-trash s) 1))
+            (should (= (plist-get (zettel-state s) :trash) 0))
+            (should (zettel-model-undo s))
+            (should (= (plist-get (zettel-state s) :trash) 1)))
+        (zettel-destroy s)))))
+
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

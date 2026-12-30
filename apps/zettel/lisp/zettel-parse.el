@@ -136,6 +136,149 @@
         (push tg out)))
     (nreverse out)))
 
+(defun zettel-normalize-tag (tag)
+  "Normalize user TAG string to `#domain/topic'; signal `zettel-error' if invalid."
+  (let* ((trimmed (string-trim (or tag "")))
+         (raw (string-trim-right (string-remove-prefix "#" trimmed) "/+")))
+    (unless (zettel--valid-tag-p raw)
+      (signal 'zettel-error (list (format "Invalid #tag name: %s" tag))))
+    (concat "#" raw)))
+
+(defun zettel--map-non-code (text fn)
+  "Apply FN to non-code segments of Markdown TEXT, leaving code untouched."
+  (let ((src (or text ""))
+        (pos 0)
+        (chunks nil)
+        (code-re (concat "\\(?:^\\|\n\\)[ \t]*\\(?:```+\\|~~~+\\)[^\n]*\n"
+                         "\\(?:.\\|\n\\)*?"
+                         "\\(?:^\\|\n\\)[ \t]*\\(?:```+\\|~~~+\\)[ \t]*"
+                         "\\|`[^`\n]+`")))
+    (while (< pos (length src))
+      (let ((cpos (string-match code-re src pos)))
+        (if (not cpos)
+            (progn
+              (push (funcall fn (substring src pos)) chunks)
+              (setq pos (length src)))
+          (when (> cpos pos)
+            (push (funcall fn (substring src pos cpos)) chunks))
+          (push (match-string 0 src) chunks)
+          (setq pos (match-end 0)))))
+    (apply #'concat (nreverse chunks))))
+
+(defun zettel--tag-matches-prefix-p (tag prefix-tag)
+  "Return non-nil when TAG equals PREFIX-TAG or sits under `PREFIX-TAG/...'."
+  (or (equal tag prefix-tag)
+      (string-prefix-p (concat prefix-tag "/") tag)))
+
+(defun zettel--replace-tag-match (m old-norm new-norm)
+  "Rewrite regex match M from OLD-NORM to NEW-NORM (or strip when nil)."
+  (let ((lead (match-string 1 m))
+        (raw-m (match-string 2 m)))
+    (save-match-data
+      (let* ((clean (string-trim-right raw-m "/+"))
+             (trail (substring raw-m (length clean)))
+             (full (concat "#" clean)))
+        (if (not (and (zettel--valid-tag-p clean)
+                      (zettel--tag-matches-prefix-p full old-norm)))
+            m
+          (if new-norm
+              (concat lead new-norm (substring full (length old-norm)) trail)
+            (if (memq (string-to-char (or lead "")) '(?\s ?\t)) "" lead)))))))
+
+(defun zettel-rewrite-body-tag (body old-tag &optional new-tag)
+  "Rename or remove OLD-TAG (and children) in non-code regions of BODY.
+When NEW-TAG is nil, matching `#tag' tokens are stripped cleanly."
+  (let* ((old-norm (zettel-normalize-tag old-tag))
+         (new-norm (and new-tag (not (string-empty-p (string-trim new-tag)))
+                        (zettel-normalize-tag new-tag)))
+         (tag-re "\\(\\`\\|[ \t\n(（「[\"']\\)#\\([^]# \t\n.,;:!?()（）[{}\"'`<>|]+\\)")
+         (rewritten
+          (zettel--map-non-code
+           body
+           (lambda (seg)
+             (replace-regexp-in-string
+              tag-re
+              (lambda (m) (zettel--replace-tag-match m old-norm new-norm))
+              seg t t)))))
+    (string-trim-right
+     (replace-regexp-in-string "\n\\{3,\\}" "\n\n"
+                               (replace-regexp-in-string "[ \t]+\n" "\n"
+                                                         rewritten)))))
+
+(defun zettel-rewrite-meta-tags (meta old-tag &optional new-tag)
+  "Rename or remove OLD-TAG inside YAML frontmatter META `tags'/`tag' entries."
+  (if (null meta)
+      nil
+    (let ((old-norm (zettel-normalize-tag old-tag))
+          (new-norm (and new-tag (not (string-empty-p (string-trim new-tag)))
+                         (zettel-normalize-tag new-tag)))
+          (out nil))
+      (dolist (pair meta)
+        (if (not (member (car pair) '("tags" "tag")))
+            (push pair out)
+          (let ((cur-tags (zettel-extract-frontmatter-tags (list pair)))
+                (mapped nil))
+            (dolist (tg cur-tags)
+              (let ((next-tg (if (zettel--tag-matches-prefix-p tg old-norm)
+                                 (and new-norm
+                                      (concat new-norm
+                                              (substring tg (length old-norm))))
+                               tg)))
+                (when (and next-tg
+                           (not (member (string-remove-prefix "#" next-tg)
+                                        mapped)))
+                  (push (string-remove-prefix "#" next-tg) mapped))))
+            (when mapped
+              (push (cons (car pair) (nreverse mapped)) out)))))
+      (nreverse out))))
+
+(defun zettel-sync-body-tags (body add-tags remove-tags)
+  "Apply ADD-TAGS and REMOVE-TAGS to Markdown BODY cleanly."
+  (let ((cur (or body "")))
+    (dolist (rm remove-tags)
+      (setq cur (zettel-rewrite-body-tag cur rm nil)))
+    (let ((present (zettel-extract-tags cur))
+          (missing nil))
+      (dolist (raw-add add-tags)
+        (let ((norm (zettel-normalize-tag raw-add)))
+          (unless (or (member norm present) (member norm missing))
+            (push norm missing))))
+      (when missing
+        (let* ((to-append (string-join (nreverse missing) " "))
+               (trimmed (string-trim-right cur))
+               (lines (split-string trimmed "\n")))
+          (setq cur
+                (cond
+                 ((string-empty-p trimmed) to-append)
+                 ((zettel--tag-only-line-p (string-trim (car (last lines))))
+                  (concat trimmed " " to-append))
+                 (t (concat trimmed "\n\n" to-append)))))))
+    (string-trim-right cur)))
+
+(defun zettel-rewrite-wikilink-target (body old-target new-target)
+  "Rewrite `[[OLD-TARGET]]' and `[[OLD-TARGET|alias]]' to NEW-TARGET in BODY."
+  (let ((old-trim (string-trim (or old-target "")))
+        (new-trim (string-trim (or new-target ""))))
+    (if (or (string-empty-p old-trim)
+            (string-empty-p new-trim)
+            (equal old-trim new-trim))
+        (or body "")
+      (zettel--map-non-code
+       body
+       (lambda (seg)
+         (replace-regexp-in-string
+          "\\[\\[\\([^]\n|]+\\)\\(?:|\\([^]\n]+\\)\\)?\\]\\]"
+          (lambda (m)
+            (let ((raw-t (match-string 1 m))
+                  (raw-l (match-string 2 m)))
+              (save-match-data
+                (if (not (string-equal-ignore-case (string-trim raw-t) old-trim))
+                    m
+                  (if raw-l
+                      (format "[[%s|%s]]" new-trim (string-trim raw-l))
+                    (format "[[%s]]" new-trim))))))
+          seg t t))))))
+
 (defun zettel-normalize-group (group)
   "Normalize relative folder GROUP path (`nil' for root Ungrouped cards).
 Signals `zettel-error' on traversal or hidden dot-directory segments."
@@ -380,6 +523,22 @@ actually overflows MAX-LINES."
                 (if (>= (length all) limit-lines)
                     (progn (setq overflow t) (throw 'done nil))
                   (push (cons 'quote wln) all)))))
+           ((string-match "\\`[-*+][ \t]+\\[[xX]\\][ \t]+\\(.*\\)" trimmed)
+            (let ((wrapped (zettel-wrap-line
+                            (zettel-clean-inline (match-string 1 trimmed))
+                            limit-cols "☑ " "  ")))
+              (dolist (wln wrapped)
+                (if (>= (length all) limit-lines)
+                    (progn (setq overflow t) (throw 'done nil))
+                  (push (cons 'todo-done wln) all)))))
+           ((string-match "\\`[-*+][ \t]+\\[ \\][ \t]+\\(.*\\)" trimmed)
+            (let ((wrapped (zettel-wrap-line
+                            (zettel-clean-inline (match-string 1 trimmed))
+                            limit-cols "☐ " "  ")))
+              (dolist (wln wrapped)
+                (if (>= (length all) limit-lines)
+                    (progn (setq overflow t) (throw 'done nil))
+                  (push (cons 'todo-open wln) all)))))
            ((string-match "\\`[-*+][ \t]+\\(.*\\)" trimmed)
             (let ((wrapped (zettel-wrap-line
                             (zettel-clean-inline (match-string 1 trimmed))
@@ -414,6 +573,67 @@ actually overflows MAX-LINES."
     (truncate-string-to-width
      (zettel-clean-inline (or hit (car lines) ""))
      cols 0 nil "…")))
+
+(defun zettel-list-checkboxes (body)
+  "Return `((INDEX DONE-P LABEL) ...)' for Markdown task items in BODY."
+  (let ((in-fence nil)
+        (idx 0)
+        (items nil))
+    (dolist (ln (split-string (or body "") "\n"))
+      (let ((trimmed (string-trim ln)))
+        (if (string-match-p "\\`\\(?:```+\\|~~~+\\)" trimmed)
+            (setq in-fence (not in-fence))
+          (when (and (not in-fence)
+                     (string-match
+                      "\\`[ \t]*[-*+][ \t]+\\[\\([ xX]\\)\\][ \t]*\\(.*\\)\\'"
+                      ln))
+            (let ((mark (match-string 1 ln))
+                  (txt (match-string 2 ln)))
+              (push (list idx
+                          (not (equal mark " "))
+                          (zettel-clean-inline txt))
+                    items)
+              (setq idx (1+ idx)))))))
+    (nreverse items)))
+
+(defun zettel-count-checkboxes (body)
+  "Return `(DONE . TOTAL)' checkbox counts in BODY, or nil when none."
+  (let ((items (zettel-list-checkboxes body)))
+    (when items
+      (cons (cl-count-if (lambda (it) (nth 1 it)) items)
+            (length items)))))
+
+(defun zettel-toggle-nth-checkbox (body &optional index)
+  "Toggle checkbox INDEX (default first unchecked, else 0) in BODY."
+  (let* ((items (zettel-list-checkboxes body))
+         (target-idx
+          (or index
+              (nth 0 (seq-find (lambda (it) (not (nth 1 it))) items))
+              0))
+         (in-fence nil)
+         (cur-idx 0)
+         (out nil))
+    (if (null items)
+        (or body "")
+      (dolist (ln (split-string (or body "") "\n"))
+        (let ((trimmed (string-trim ln)))
+          (cond
+           ((string-match-p "\\`\\(?:```+\\|~~~+\\)" trimmed)
+            (setq in-fence (not in-fence))
+            (push ln out))
+           ((and (not in-fence)
+                 (string-match
+                  "\\`\\([ \t]*[-*+][ \t]+\\[\\)\\([ xX]\\)\\(\\][ \t]*.*\\)\\'"
+                  ln))
+            (let ((p1 (match-string 1 ln))
+                  (mk (match-string 2 ln))
+                  (p3 (match-string 3 ln)))
+              (if (= cur-idx target-idx)
+                  (push (concat p1 (if (equal mk " ") "x" " ") p3) out)
+                (push ln out))
+              (setq cur-idx (1+ cur-idx))))
+           (t (push ln out)))))
+      (string-join (nreverse out) "\n"))))
 
 (provide 'zettel-parse)
 ;;; zettel-parse.el ends here

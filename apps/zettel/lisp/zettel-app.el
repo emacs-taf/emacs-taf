@@ -21,10 +21,12 @@
 (require 'zettel-store)
 (require 'zettel-layout)
 (require 'zettel-model)
+(require 'zettel-model-ops)
 (require 'zettel-views-cards)
 (require 'zettel-views-peek)
 (require 'zettel-views)
 (require 'zettel-actions)
+(require 'zettel-callbacks)
 
 (defvar zettel--before-view-hook nil)
 
@@ -304,13 +306,140 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
       (zettel--prompt-create-group m))))
 
 (defun zettel-move-group (&optional target-group)
-  "Move focused note into folder TARGET-GROUP (prompts interactively)."
+  "Move focused or marked notes into folder TARGET-GROUP."
   (interactive)
   (zettel--end-input)
   (let ((m (zettel--current)))
     (if (called-interactively-p 'interactive)
         (zettel--prompt-move-group m)
       (zettel-model-move-group m nil target-group))))
+
+(defun zettel-rename-group (&optional old-group new-group)
+  "Rename or merge folder OLD-GROUP (and subgroups) to NEW-GROUP."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp old-group) (stringp new-group))
+        (zettel-model-rename-group m old-group new-group)
+      (zettel--prompt-rename-group m old-group))))
+
+(defun zettel-delete-group (&optional group mode)
+  "Delete folder GROUP (`ungroup' keeps notes at root; `trash' archives them)."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp group) (not (called-interactively-p 'interactive)))
+        (zettel-model-delete-group m group mode)
+      (zettel--prompt-delete-group m group))))
+
+(defun zettel-toggle-group-hidden (&optional group)
+  "Toggle whether folder GROUP is hidden from the `All Notes' Card Wall."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp group) (not (called-interactively-p 'interactive)))
+        (zettel-model-toggle-group-hidden m group)
+      (zettel--prompt-toggle-group-hidden m group))))
+
+(defun zettel-tag-card ()
+  "Interactively edit `#tags' on the focused note or batch-tag marked notes."
+  (interactive)
+  (zettel--end-input)
+  (zettel--prompt-tag-card (zettel--current)))
+
+(defun zettel-rename-tag (&optional old-tag new-tag)
+  "Rename OLD-TAG (and subtags) to NEW-TAG across all notes."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp old-tag) (stringp new-tag))
+        (zettel-model-rename-tag m old-tag new-tag)
+      (zettel--prompt-rename-tag m old-tag))))
+
+(defun zettel-delete-tag (&optional tag)
+  "Remove `#tag' TAG globally from all notes without deleting the notes."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (and (stringp tag) (not (called-interactively-p 'interactive)))
+        (zettel-model-delete-tag m tag)
+      (zettel--prompt-delete-tag m tag))))
+
+(defun zettel-cycle-sort ()
+  "Cycle Card Wall sort across `updated', `created', `title', and `links'."
+  (interactive)
+  (zettel--end-input)
+  (let* ((m (zettel--current))
+         (next (zettel-model-cycle-sort m)))
+    (zettel--sync-wall-focus m)
+    next))
+
+(defun zettel-toggle-mark ()
+  "Toggle multi-select mark on the focused card (`SPC')."
+  (interactive)
+  (zettel--end-input)
+  (zettel-model-toggle-mark (zettel--current)))
+
+(defun zettel-mark-all ()
+  "Select all currently visible cards on the Card Wall (`*')."
+  (interactive)
+  (zettel--end-input)
+  (zettel-model-mark-all-visible (zettel--current)))
+
+(defun zettel-unmark-all ()
+  "Clear all multi-select card marks (`U')."
+  (interactive)
+  (zettel--end-input)
+  (zettel-model-clear-marks (zettel--current)))
+
+(defun zettel-duplicate ()
+  "Duplicate the focused card in its current folder group (`D')."
+  (interactive)
+  (zettel--end-input)
+  (let* ((m (zettel--current))
+         (id (zettel-model-duplicate m)))
+    (zettel--sync-wall-focus m)
+    id))
+
+(defun zettel-merge-cards ()
+  "Merge marked notes (or focused note + chosen note) into one card (`M')."
+  (interactive)
+  (zettel--end-input)
+  (let* ((m (zettel--current))
+         (id (zettel--prompt-merge-cards m)))
+    (zettel--sync-wall-focus m)
+    id))
+
+(defun zettel-toggle-checkbox ()
+  "Toggle `- [ ]' / `- [x]' task checkbox on the focused note (`x')."
+  (interactive)
+  (zettel--end-input)
+  (zettel--prompt-toggle-checkbox (zettel--current)))
+
+(defun zettel-random ()
+  "Open a random active note in the Note Sheet for serendipitous review (`z')."
+  (interactive)
+  (zettel--end-input)
+  (let* ((m (zettel--current))
+         (id (zettel-model-random-card m)))
+    (when id
+      (zettel--focus-ref-async 'zettel-btn-edit))
+    id))
+
+(defun zettel-compile-notes ()
+  "Compile marked or visible notes into a `*Zettel Manuscript*' buffer (`W')."
+  (interactive)
+  (zettel--end-input)
+  (zettel--open-compiled-buffer (zettel--current)))
+
+(defun zettel-empty-trash ()
+  "Empty all archived notes from Trash (`E')."
+  (interactive)
+  (zettel--end-input)
+  (let ((m (zettel--current)))
+    (if (called-interactively-p 'interactive)
+        (zettel--prompt-empty-trash m)
+      (zettel-model-empty-trash m))))
 
 (defun zettel-filter ()
   "Toggle the Filter Notes modal dialog."
@@ -322,9 +451,9 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
                         nil 'tags))))
 
 (defun zettel-toggle-pin ()
-  "Pin or unpin the selected card."
+  "Pin or unpin the focused or marked cards."
   (interactive)
-  (zettel-model-toggle-pin (zettel--current)))
+  (zettel-model-batch-pin (zettel--current)))
 
 (defun zettel-insert-link ()
   "Prompt for a target card and append a `[[wiki-link]]' to the selected card."
@@ -332,16 +461,21 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   (zettel--insert-link-for (zettel--current)))
 
 (defun zettel-archive ()
-  "Move selected card to Trash, or delete permanently inside Trash."
+  "Delete focused sidebar group/tag, or archive/delete focused/marked notes."
   (interactive)
-  (let ((m (zettel--current)))
-    (zettel-model-archive m)
-    (zettel--sync-wall-focus m)))
+  (zettel--end-input)
+  (let ((m (zettel--current))
+        (sb (zettel--focused-sidebar-entity)))
+    (pcase (car-safe sb)
+      ('group (zettel--prompt-delete-group m (cdr sb)))
+      ('tag   (zettel--prompt-delete-tag m (cdr sb)))
+      (_      (zettel-model-batch-archive m)
+              (zettel--sync-wall-focus m)))))
 
 (defun zettel-restore ()
-  "Restore selected card from Trash."
+  "Restore focused or marked cards from Trash."
   (interactive)
-  (zettel-model-restore (zettel--current)))
+  (zettel-model-batch-restore (zettel--current)))
 
 (defun zettel-undo ()
   "Undo the last card mutation."
@@ -364,32 +498,101 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
       (etaf-set-value (plist-get m :status-msg) (format "Copied %s" link))
       link)))
 
+(defun zettel--card-action-items (card)
+  "Build single-card `etaf-action-menu' entries for CARD."
+  (if (plist-get card :archived)
+      (list (list "R" "Restore from Trash" #'zettel-restore)
+            (list "E" "Empty entire Trash" #'zettel-empty-trash :danger t)
+            (list "d" "Delete permanently" #'zettel-archive :danger t))
+    (delq
+     nil
+     (list (list "e" "Edit inline" #'zettel-edit)
+           (list "m" "Move to group…" #'zettel-move-group)
+           (list "#" "Edit #tags…" #'zettel-tag-card)
+           (when (plist-get card :todo)
+             (list "x" "Toggle checkbox" #'zettel-toggle-checkbox))
+           (list "p" (if (plist-get card :pinned) "Unpin note" "Pin note")
+                 #'zettel-toggle-pin)
+           (list "D" "Duplicate note" #'zettel-duplicate)
+           (list "w" "Copy [[wiki-link]]" #'zettel-copy-wiki-link)
+           (list "L" "Link to another note" #'zettel-insert-link)
+           (list "o" "Open .md in Emacs" #'zettel-edit-source)
+           (list "d" "Move to Trash" #'zettel-archive :danger t)))))
+
 (defun zettel-actions ()
-  "Open mnemonic single-key action menu (`etaf-action-menu') for selected note."
+  "Open context-aware single-key action menu for sidebar group/tag, marks, or card."
   (interactive)
   (zettel--end-input)
   (let* ((m (zettel--current))
          (rt (zettel--runtime))
+         (sb (zettel--focused-sidebar-entity))
+         (marked (seq-filter (lambda (id) (zettel-model-find m id))
+                             (etaf-value (plist-get m :marked-ids))))
          (cid (zettel-model-focused-id m))
          (card (and cid (zettel-model-find m cid))))
-    (unless (and rt (etaf-runtime-mounted-p rt) card)
-      (user-error "No note selected"))
-    (let ((archived (plist-get card :archived))
-          (pinned (plist-get card :pinned))
-          (title (zettel-views-clip (plist-get card :display-title) 28)))
+    (unless (and rt (etaf-runtime-mounted-p rt))
+      (user-error "Zettel workspace is not mounted"))
+    (cond
+     ((eq (car-safe sb) 'group)
+      (let* ((grp (cdr sb))
+             (hid-p (zettel-group-hidden-p
+                     grp (etaf-value (plist-get m :hidden-groups)))))
+        (etaf-action-menu
+         (format "Group: %s/" grp)
+         (list (list "n" "New note in group"
+                     (lambda ()
+                       (interactive)
+                       (funcall (plist-get (zettel--build-actions m)
+                                           :on-open-new-in)
+                                grp nil)))
+               (list "h" (if hid-p "Show in All Notes" "Hide from All Notes")
+                     (lambda ()
+                       (interactive)
+                       (zettel-model-toggle-group-hidden m grp)
+                       (zettel--sync-wall-focus m)))
+               (list "r" "Rename / move group…"
+                     (lambda () (interactive) (zettel--prompt-rename-group m grp)))
+               (list "d" "Delete / ungroup…"
+                     (lambda () (interactive) (zettel--prompt-delete-group m grp))
+                     :danger t))
+         rt)))
+     ((eq (car-safe sb) 'tag)
+      (let ((tg (cdr sb)))
+        (etaf-action-menu
+         (format "Tag: %s" tg)
+         (list (list "n" "New note with #tag"
+                     (lambda ()
+                       (interactive)
+                       (funcall (plist-get (zettel--build-actions m)
+                                           :on-open-new-in)
+                                nil tg)))
+               (list "r" "Rename #tag across notes…"
+                     (lambda () (interactive) (zettel--prompt-rename-tag m tg)))
+               (list "d" "Remove #tag from notes…"
+                     (lambda () (interactive) (zettel--prompt-delete-tag m tg))
+                     :danger t))
+         rt)))
+     (marked
       (etaf-action-menu
-       (format "Note: %s" title)
-       (if archived
-           (list (list "R" "Restore from Trash" #'zettel-restore)
-                 (list "d" "Delete permanently" #'zettel-archive :danger t))
-         (list (list "e" "Edit inline" #'zettel-edit)
-               (list "m" "Move to group…" #'zettel-move-group)
-               (list "p" (if pinned "Unpin note" "Pin note") #'zettel-toggle-pin)
-               (list "w" "Copy [[wiki-link]]" #'zettel-copy-wiki-link)
-               (list "L" "Link to another note" #'zettel-insert-link)
-               (list "o" "Open .md in Emacs" #'zettel-edit-source)
-               (list "d" "Move to Trash" #'zettel-archive :danger t)))
-       rt))))
+       (format "Batch (%d selected)" (length marked))
+       (delq
+        nil
+        (list (list "m" "Move to group…" #'zettel-move-group)
+              (list "#" "Batch edit #tags…" #'zettel-tag-card)
+              (list "p" "Toggle pin" #'zettel-toggle-pin)
+              (when (>= (length marked) 2)
+                (list "M" "Merge into one note" #'zettel-merge-cards))
+              (list "W" "Compile to Markdown" #'zettel-compile-notes)
+              (list "U" "Clear selection" #'zettel-unmark-all)
+              (list "d" "Move to Trash" #'zettel-archive :danger t)))
+       rt))
+     (card
+      (etaf-action-menu
+       (format "Note: %s"
+               (zettel-views-clip (plist-get card :display-title) 28))
+       (zettel--card-action-items card)
+       rt))
+     (t (user-error "No note selected")))))
 
 (defun zettel--set-scope (scope label)
   "Switch active `*Zettel*' filter to SCOPE and announce LABEL."
@@ -429,6 +632,11 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   "Show archived notes in Trash (`4')."
   (interactive)
   (zettel--set-scope 'trash "Trash"))
+
+(defun zettel-filter-orphans ()
+  "Show unlinked Orphan notes on the Card Wall (`5')."
+  (interactive)
+  (zettel--set-scope 'orphans "Orphans"))
 
 (defun zettel-cycle-theme ()
   "Cycle workspace theme across `auto', `dark', and `light' (`T')."

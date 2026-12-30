@@ -111,10 +111,12 @@
     (nreverse chips)))
 
 (defun zettel-views--a6-card-header
-    (cid title untitled-p pinned archived title-budget card-bg-role mode actions)
-  "Render top 1-lh title + pin button row for card CID."
+    (cid title untitled-p pinned marked-p archived title-budget card-bg-role mode actions)
+  "Render top 1-lh title + mark badge + pin button row for card CID."
   (let ((pin-ref (intern (concat "zettel-card-pin-" cid)))
-        (on-pin (plist-get actions :on-toggle-pin)))
+        (mark-ref (intern (concat "zettel-card-mark-" cid)))
+        (on-pin (plist-get actions :on-toggle-pin))
+        (on-mark (plist-get actions :on-toggle-mark)))
     (etaf-node
      'flex
      (list :flex-direction 'row :align-items 'center
@@ -130,6 +132,15 @@
                         :color (zettel-color (if untitled-p :ink-2 :ink-1) mode))
                   (list (etaf-node 'text nil
                                    (list (zettel-views-clip title title-budget)))))
+       (when marked-p
+         (etaf-node 'box
+                    (list :ref mark-ref :flex-shrink 0 :height '(lh 1)
+                          :background-color (zettel-color :accent-soft mode)
+                          :color (zettel-color :accent mode)
+                          :font-weight 'bold
+                          :role 'button :tab-index -1 :pointer 'hand
+                          :on-press (lambda () (when on-mark (funcall on-mark cid))))
+                    (list (etaf-node 'text nil (list " ✓ ")))))
        (unless archived
          (etaf-node
           'box
@@ -160,6 +171,7 @@
            :color (pcase kind
                     ('code (zettel-color :accent mode))
                     ('quote (zettel-color :ink-2 mode))
+                    ('todo-done (zettel-color :ink-3 mode))
                     (_ (zettel-color :ink-1 mode))))
      (list (etaf-node 'text nil (list line))))))
 
@@ -218,7 +230,7 @@
 (defun zettel-views-a6-card
     (card excerpts card-px card-cols row-body-lines
           focused-p inbound-cnt active-scope mode actions
-          &optional hide-group-p)
+          &optional hide-group-p marked-p)
   "Render one row-fitted borderless paper card for the 2D Card Wall."
   (let* ((cid (plist-get card :id))
          (ref (intern (concat "zettel-wall-" cid)))
@@ -227,6 +239,7 @@
          (title (plist-get card :display-title))
          (pinned (plist-get card :pinned))
          (archived (plist-get card :archived))
+         (todo (plist-get card :todo))
          (grp (plist-get card :group))
          (show-grp-p (and grp
                           (not archived)
@@ -238,7 +251,7 @@
          (card-bg-role (if focused-p :card-focus :card))
          (link-cnt (+ (length (plist-get card :links)) (or inbound-cnt 0)))
          (inner-cols (max 18 (- card-cols 5)))
-         (title-budget (max 12 (- inner-cols 5)))
+         (title-budget (max 10 (- inner-cols (if marked-p 9 5))))
          (body-rows (max 2 row-body-lines))
          (card-rows (+ body-rows 6))
          (pad-rows (max 0 (- body-rows (length excerpts))))
@@ -246,6 +259,10 @@
          (right-meta
           (cond
            (archived "R Restore")
+           ((and todo (> link-cnt 0))
+            (format "☑ %d/%d · ⇄ %d" (car todo) (cdr todo) link-cnt))
+           (todo
+            (format "☑ %d/%d" (car todo) (cdr todo)))
            ((> link-cnt 0) (format "⇄ %d" link-cnt))
            (t (let ((u (or (plist-get card :updated) "")))
                 (if (>= (length u) 10) (substring u 5 10) u)))))
@@ -263,7 +280,8 @@
            :flex-shrink 0 :box-sizing 'border-box :overflow 'hidden
            :item-gap '(lh 0) :padding '((lh 1) (ch 2))
            :background-color (zettel-color card-bg-role mode)
-           :border-left (zettel-views-focus-stripe focused-p mode card-bg-role)
+           :border-left (zettel-views-focus-stripe
+                         (or focused-p marked-p) mode card-bg-role)
            :ref ref :role 'button :tab-index 0 :pointer 'hand
            :on-press (lambda ()
                        (if archived
@@ -271,7 +289,7 @@
                          (when on-open (funcall on-open cid)))))
      (append
       (list (zettel-views--a6-card-header
-             cid title untitled-p pinned archived
+             cid title untitled-p pinned marked-p archived
              title-budget card-bg-role mode actions)
             (etaf-node 'box (list :height '(lh 1) :flex-shrink 0) nil))
       (mapcar (lambda (pair) (zettel-views--a6-excerpt-row pair inner-cols mode))
@@ -285,16 +303,22 @@
 (etaf-define-component zettel-card-item
     (&key model card excerpts card-px card-cols row-body-lines
           inbound-cnt active-scope mode actions hide-group-p)
-  "Isolated reactive card leaf; moving `:selected-id' dirties only 2 cards."
+  "Isolated reactive card leaf; moving or marking dirties only target cards."
   :bindings
   ((focused-ref
     (let ((cid (plist-get card :id))
           (sel-ref (plist-get model :selected-id)))
-      (etaf-computed (lambda () (equal (etaf-value sel-ref) cid))))))
+      (etaf-computed (lambda () (equal (etaf-value sel-ref) cid)))))
+   (marked-ref
+    (let ((cid (plist-get card :id))
+          (mref (plist-get model :marked-ids)))
+      (etaf-computed
+       (lambda () (and mref (member cid (etaf-value mref)) t))))))
   :render
   (zettel-views-a6-card
    card excerpts card-px card-cols row-body-lines
-   (etaf-value focused-ref) inbound-cnt active-scope mode actions hide-group-p))
+   (etaf-value focused-ref) inbound-cnt active-scope mode actions
+   hide-group-p (etaf-value marked-ref)))
 
 (defun zettel-views-wall-section-header (sec mode actions &optional bottom-gap-p)
   "Render a 1-lh collapsible section header row on a grouped Card Wall."
@@ -355,9 +379,11 @@
 
 (defun zettel-views-tree-nav-row
     (item-key display-name count depth has-children collapsed-p
-              scope-val cur-scope ref-sym cols mode on-pick on-toggle)
+              scope-val cur-scope ref-sym cols mode on-pick on-toggle
+              &optional muted-p)
   "Render one collapsible hierarchical group or `#tag' row in the sidebar."
   (let* ((active-p (equal cur-scope scope-val))
+         (fg-role (cond (active-p :accent) (muted-p :ink-3) (t :ink-1)))
          (cnt-str (format "%d" (or count 0)))
          (indent (make-string (* (min 3 depth) 2) ?\s))
          (prefix (if has-children (if collapsed-p "▸ " "▾ ") "  "))
@@ -393,7 +419,7 @@
                   (list :ref ref-sym
                         :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                         :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                        :color (zettel-color (if active-p :accent :ink-1) mode)
+                        :color (zettel-color fg-role mode)
                         :font-weight (if active-p 'bold 'normal)
                         :role 'option :aria-selected active-p :tab-index 0)
                   (if active-p

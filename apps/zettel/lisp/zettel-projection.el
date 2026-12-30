@@ -31,6 +31,17 @@
   "Return folder path string from group filter SCOPE, or nil."
   (and (zettel-group-scope-p scope) (cadr scope)))
 
+(defun zettel-group-hidden-p (group hidden-groups)
+  "Return non-nil when folder GROUP sits in or under any HIDDEN-GROUPS entry."
+  (and (stringp group)
+       hidden-groups
+       (seq-some (lambda (hg)
+                   (and (stringp hg)
+                        (or (equal group hg)
+                            (string-prefix-p (concat hg "/") group))))
+                 hidden-groups)
+       t))
+
 (defun zettel-model--index-card-tags (tags counts all-tags)
   "Accumulate hierarchical ancestor counts for TAGS into COUNTS; return ALL-TAGS."
   (let ((seen-anc nil)
@@ -87,7 +98,8 @@
                     (puthash dst-id (cons src (gethash dst-id inbound)) inbound)))))))))
     inbound))
 
-(defun zettel-model--build-tree-rows (sorted-keys counts kind)
+(defun zettel-model--build-tree-rows
+    (sorted-keys counts kind &optional hidden-groups)
   "Format SORTED-KEYS and COUNTS into hierarchical tree plists for KIND."
   (let ((vec (vconcat sorted-keys))
         (len (length sorted-keys))
@@ -106,11 +118,12 @@
                         :depth depth :has-children has-child)
                 (list :group k :name leaf
                       :count (gethash k counts 0)
-                      :depth depth :has-children has-child))
+                      :depth depth :has-children has-child
+                      :hidden (zettel-group-hidden-p k hidden-groups)))
               rows)))
     (nreverse rows)))
 
-(defun zettel-model--build-graph-index (cards &optional disk-groups)
+(defun zettel-model--build-graph-index (cards &optional disk-groups hidden-groups)
   "Build O(N) lookup, inbound backlink map, group tree and `#tag' summary."
   (let ((by-id (make-hash-table :test 'equal))
         (by-title (make-hash-table :test 'equal))
@@ -120,6 +133,7 @@
         (all-tags nil)
         (all-groups nil)
         (total 0)
+        (all-visible 0)
         (pinned 0)
         (untagged 0)
         (ungrouped 0)
@@ -144,6 +158,8 @@
         (if (plist-get c :archived)
             (setq trash (1+ trash))
           (setq total (1+ total))
+          (unless (zettel-group-hidden-p grp hidden-groups)
+            (setq all-visible (1+ all-visible)))
           (when (plist-get c :pinned) (setq pinned (1+ pinned)))
           (if grp
               (setq all-groups
@@ -154,15 +170,26 @@
             (setq all-tags (zettel-model--index-card-tags
                             (plist-get c :tags) counts all-tags))))))
     (let ((inbound (zettel-model--populate-inbound cards by-id by-title by-display))
+          (orphan-ids (make-hash-table :test 'equal))
+          (orphans 0)
           (sorted-tags (sort all-tags #'string<))
           (sorted-groups (sort all-groups #'string<)))
+      (dolist (c cards)
+        (unless (plist-get c :archived)
+          (let ((cid (plist-get c :id)))
+            (when (and (null (plist-get c :links))
+                       (null (gethash cid inbound)))
+              (puthash cid t orphan-ids)
+              (setq orphans (1+ orphans))))))
       (list :by-id by-id :by-title by-title :by-display by-display
             :inbound inbound
+            :orphan-ids orphan-ids
             :tag-tree
-            (list :total total :pinned pinned
-                  :untagged untagged :ungrouped ungrouped :trash trash
+            (list :total total :all-notes all-visible :pinned pinned
+                  :untagged untagged :ungrouped ungrouped
+                  :orphans orphans :trash trash
                   :groups (zettel-model--build-tree-rows
-                           sorted-groups group-counts 'group)
+                           sorted-groups group-counts 'group hidden-groups)
                   :tags (zettel-model--build-tree-rows
                          sorted-tags counts 'tag))))))
 
@@ -175,8 +202,10 @@
       (let ((k (car pair))
             (txt (cdr pair))
             (prev (car merged)))
-        (if (and prev (eq (car prev) k) (memq k '(text quote))
-                 (not (string-prefix-p "· " txt)))
+        (if (and prev (eq (car prev) k) (memq k '(text quote todo-open todo-done))
+                 (not (string-prefix-p "· " txt))
+                 (not (string-prefix-p "☐ " txt))
+                 (not (string-prefix-p "☑ " txt)))
             (setcdr prev (concat (cdr prev) " " (string-trim-left txt)))
           (push (cons k txt) merged))))
     (catch 'done
@@ -188,6 +217,14 @@
                   ('code (list (truncate-string-to-width
                                 txt (max 8 (- inner-cols 2)) 0 nil "…")))
                   ('quote (zettel-wrap-line txt inner-cols "" " "))
+                  ('todo-open
+                   (zettel-wrap-line
+                    (if (string-prefix-p "☐ " txt) (substring txt 2) txt)
+                    inner-cols "☐ " "  "))
+                  ('todo-done
+                   (zettel-wrap-line
+                    (if (string-prefix-p "☑ " txt) (substring txt 2) txt)
+                    inner-cols "☑ " "  "))
                   (_ (if (string-prefix-p "· " txt)
                          (zettel-wrap-line (substring txt 2) inner-cols "· " "  ")
                        (zettel-wrap-line txt inner-cols))))))
@@ -199,16 +236,21 @@
       (setcdr (car out) (zettel--append-ellipsis (cdar out) inner-cols)))
     (nreverse out)))
 
-(defun zettel-model--card-in-scope-p (card scope)
+(defun zettel-model--card-in-scope-p
+    (card scope &optional orphan-ids hidden-groups)
   "Return non-nil when CARD belongs to active filter SCOPE."
   (if (eq scope 'trash)
       (plist-get card :archived)
     (and (not (plist-get card :archived))
          (pcase scope
-           ((or 'nil 'all) t)
+           ((or 'nil 'all)
+            (not (zettel-group-hidden-p (plist-get card :group)
+                                        hidden-groups)))
            ('pinned (plist-get card :pinned))
            ('untagged (null (plist-get card :tags)))
            ('ungrouped (null (plist-get card :group)))
+           ('orphans (and orphan-ids
+                          (gethash (plist-get card :id) orphan-ids)))
            ((pred zettel-group-scope-p)
             (let* ((g (zettel-group-scope-path scope))
                    (cg (plist-get card :group))
@@ -247,16 +289,62 @@
       (cl-every (lambda (tok) (string-match-p (regexp-quote tok) blob))
                 tokens))))
 
-(defun zettel-model--compute-visible-cards (cards scope query)
-  "Filter in-memory CARDS by SCOPE and QUERY with zero SQLite queries."
+(defun zettel-sort-cards (cards sort-by &optional inbound)
+  "Return a new list of CARDS ordered according to SORT-BY (pinned first)."
+  (if (or (null sort-by) (eq sort-by 'updated))
+      cards
+    (sort
+     (copy-sequence cards)
+     (lambda (a b)
+       (let ((pa (plist-get a :pinned))
+             (pb (plist-get b :pinned)))
+         (if (not (eq pa pb))
+             pa
+           (pcase sort-by
+             ('created
+              (let ((ca (or (plist-get a :created) ""))
+                    (cb (or (plist-get b :created) "")))
+                (if (not (equal ca cb))
+                    (string> ca cb)
+                  (string> (or (plist-get a :id) "")
+                           (or (plist-get b :id) "")))))
+             ('title
+              (let ((ta (downcase (or (plist-get a :display-title) "")))
+                    (tb (downcase (or (plist-get b :display-title) ""))))
+                (if (not (equal ta tb))
+                    (string< ta tb)
+                  (string> (or (plist-get a :updated) "")
+                           (or (plist-get b :updated) "")))))
+             ('links
+              (let ((la (+ (length (plist-get a :links))
+                           (if inbound
+                               (length (gethash (plist-get a :id) inbound))
+                             0)))
+                    (lb (+ (length (plist-get b :links))
+                           (if inbound
+                               (length (gethash (plist-get b :id) inbound))
+                             0))))
+                (if (/= la lb)
+                    (> la lb)
+                  (string> (or (plist-get a :updated) "")
+                           (or (plist-get b :updated) "")))))
+             (_ (string> (or (plist-get a :updated) "")
+                         (or (plist-get b :updated) ""))))))))))
+
+(defun zettel-model--compute-visible-cards
+    (cards scope query &optional sort-by inbound orphan-ids hidden-groups)
+  "Filter and sort in-memory CARDS by SCOPE, QUERY, and SORT-BY."
   (let* ((trimmed (string-trim (or query "")))
          (tokens (unless (string-empty-p trimmed)
-                   (split-string (downcase trimmed) "[ \t]+" t))))
-    (seq-filter
-     (lambda (c)
-       (and (zettel-model--card-in-scope-p c scope)
-            (zettel-model--card-matches-query-p c tokens)))
-     cards)))
+                   (split-string (downcase trimmed) "[ \t]+" t)))
+         (filtered
+          (seq-filter
+           (lambda (c)
+             (and (zettel-model--card-in-scope-p
+                   c scope orphan-ids hidden-groups)
+                  (zettel-model--card-matches-query-p c tokens)))
+           cards)))
+    (zettel-sort-cards filtered sort-by inbound)))
 
 (defun zettel-model--partition-rows (items ncols)
   "Group ITEMS into horizontal rows of up to NCOLS items each."

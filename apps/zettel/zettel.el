@@ -61,6 +61,12 @@
 ;; Variable: zettel-wall-group-by
 ;; Default spatial section grouping on the Card Wall (`none', `group', `tag').
 ;;
+;; Variable: zettel-sort-by
+;; Default card sort order on the Card Wall (`updated', `created', `title', `links').
+;;
+;; Variable: zettel-hidden-groups
+;; Folder groups excluded from the `All Notes' stream by default.
+;;
 ;; Variable: zettel-keys
 ;; Customizable `(KEY COMMAND LABEL)' keybinding table compiled into `zettel-wall-map'.
 ;;
@@ -114,6 +120,9 @@
 ;; Function: zettel-state (model)
 ;; Return a detached read-only snapshot plist of session MODEL.
 ;;
+;; Function: zettel-model-body (model id)
+;; Return Markdown body string of card ID in MODEL, loading on demand.
+;;
 ;; Function: zettel-destroy (model)
 ;; Release SQLite store resources held by headless session MODEL.
 ;;
@@ -156,14 +165,71 @@
 ;; Function: zettel-model-create-group (model group &optional focus-p)
 ;; Create folder GROUP directory in MODEL and optionally focus its filter scope.
 ;;
-;; Function: zettel-model-move-group (model &optional id target-group)
-;; Move card ID (default focused card) into folder TARGET-GROUP (`nil' = root).
+;; Function: zettel-model-move-group (model &optional id-or-ids target-group)
+;; Move ID-OR-IDS (or marked/focused cards) into TARGET-GROUP (`nil' = root).
+;;
+;; Function: zettel-model-rename-group (model old-group new-group)
+;; Rename or merge folder OLD-GROUP (and nested subgroups) to NEW-GROUP.
+;;
+;; Function: zettel-model-delete-group (model group &optional mode)
+;; Delete folder GROUP (`ungroup' keeps notes at root; `trash' archives them).
+;;
+;; Function: zettel-model-toggle-group-hidden (model group)
+;; Toggle whether folder GROUP is excluded from `All Notes' in MODEL.
+;;
+;; Function: zettel-model-modify-tags (model id-or-ids add-tags &optional remove-tags)
+;; Add ADD-TAGS and strip REMOVE-TAGS across ID-OR-IDS in MODEL.
+;;
+;; Function: zettel-model-rename-tag (model old-tag new-tag)
+;; Rename OLD-TAG (and subtags) to NEW-TAG across all notes in MODEL.
+;;
+;; Function: zettel-model-delete-tag (model tag)
+;; Remove TAG (and subtags) from all notes in MODEL without deleting notes.
+;;
+;; Function: zettel-model-toggle-mark (model &optional id)
+;; Toggle multi-select mark on card ID (default focused card) in MODEL.
+;;
+;; Function: zettel-model-mark-all-visible (model)
+;; Mark all currently visible cards on MODEL's Card Wall.
+;;
+;; Function: zettel-model-clear-marks (model)
+;; Clear all multi-select card marks in MODEL.
+;;
+;; Function: zettel-model-batch-pin (model &optional id-or-ids)
+;; Toggle `:pinned' status across ID-OR-IDS (or marked/focused cards) in MODEL.
+;;
+;; Function: zettel-model-batch-archive (model &optional id-or-ids)
+;; Move ID-OR-IDS to Trash, or delete permanently when already archived.
+;;
+;; Function: zettel-model-batch-restore (model &optional id-or-ids)
+;; Restore archived ID-OR-IDS from Trash in MODEL.
+;;
+;; Function: zettel-model-empty-trash (model)
+;; Permanently remove all archived notes in MODEL's Trash (with batch undo).
+;;
+;; Function: zettel-model-duplicate (model &optional id)
+;; Duplicate card ID (default focused card) in its same group and select copy.
+;;
+;; Function: zettel-model-merge (model ids)
+;; Merge 2+ card IDS into `(car IDS)', redirecting backlinks and trashing rest.
+;;
+;; Function: zettel-model-toggle-checkbox (model &optional id index)
+;; Toggle task checkbox INDEX on card ID (default focused card) in MODEL.
 ;;
 ;; Function: zettel-model-cycle-group-by (model)
 ;; Cycle MODEL Card Wall grouping across `none', `group' and `tag'.
 ;;
+;; Function: zettel-model-cycle-sort (model)
+;; Cycle MODEL Card Wall sort across `updated', `created', `title' and `links'.
+;;
 ;; Function: zettel-model-toggle-section (model section-key)
 ;; Collapse or expand Card Wall SECTION-KEY in MODEL.
+;;
+;; Function: zettel-model-random-card (model)
+;; Open a random active card in MODEL's Note Sheet for serendipitous review.
+;;
+;; Function: zettel-model-compile-markdown (model &optional ids)
+;; Synthesize IDS (or marked/visible notes) into a single Markdown draft string.
 ;;
 ;; Function: zettel-view-wall ()
 ;; Interactive command closing any open modal/composer and returning to the Wall.
@@ -208,7 +274,55 @@
 ;; Interactive command creating a folder group directory and focusing it.
 ;;
 ;; Function: zettel-move-group (&optional target-group)
-;; Interactive command moving focused note into a folder group (or Ungrouped).
+;; Interactive command moving focused or marked notes into a folder group.
+;;
+;; Function: zettel-rename-group (&optional old-group new-group)
+;; Interactive command renaming or merging a folder group (and subgroups).
+;;
+;; Function: zettel-delete-group (&optional group mode)
+;; Interactive command deleting a folder group (keeping or trashing its notes).
+;;
+;; Function: zettel-toggle-group-hidden (&optional group)
+;; Interactive command hiding or showing a folder group in `All Notes'.
+;;
+;; Function: zettel-tag-card ()
+;; Interactive command editing `#tags' on focused note or batch-tagging marks.
+;;
+;; Function: zettel-rename-tag (&optional old-tag new-tag)
+;; Interactive command renaming a `#tag' (and subtags) across all notes.
+;;
+;; Function: zettel-delete-tag (&optional tag)
+;; Interactive command removing a `#tag' globally without deleting notes.
+;;
+;; Function: zettel-cycle-sort ()
+;; Interactive command cycling Card Wall sort (`updated', `created', `title', `links').
+;;
+;; Function: zettel-toggle-mark ()
+;; Interactive command toggling multi-select mark on the focused card.
+;;
+;; Function: zettel-mark-all ()
+;; Interactive command selecting all currently visible cards on the Card Wall.
+;;
+;; Function: zettel-unmark-all ()
+;; Interactive command clearing all multi-select card marks.
+;;
+;; Function: zettel-duplicate ()
+;; Interactive command duplicating the focused card in its current group.
+;;
+;; Function: zettel-merge-cards ()
+;; Interactive command merging marked cards (or focused + chosen card).
+;;
+;; Function: zettel-toggle-checkbox ()
+;; Interactive command toggling `- [ ]' / `- [x]' task checkbox on focused note.
+;;
+;; Function: zettel-random ()
+;; Interactive command opening a random active note for serendipitous review.
+;;
+;; Function: zettel-compile-notes ()
+;; Interactive command compiling marked/visible notes into `*Zettel Manuscript*'.
+;;
+;; Function: zettel-empty-trash ()
+;; Interactive command emptying all archived notes from Trash.
 ;;
 ;; Function: zettel-filter ()
 ;; Interactive command toggling the Filter Notes modal dialog.
@@ -248,6 +362,9 @@
 ;;
 ;; Function: zettel-filter-trash ()
 ;; Interactive command showing archived notes in Trash.
+;;
+;; Function: zettel-filter-orphans ()
+;; Interactive command showing unlinked Orphan notes on the Card Wall.
 ;;
 ;; Function: zettel-cycle-theme ()
 ;; Interactive command cycling workspace theme (`auto', `dark', `light').
@@ -296,11 +413,13 @@
 (require 'zettel-layout)
 (require 'zettel-projection)
 (require 'zettel-model)
+(require 'zettel-model-ops)
 (require 'zettel-views-cards)
 (require 'zettel-views-peek)
 (require 'zettel-views-chrome)
 (require 'zettel-views)
 (require 'zettel-actions)
+(require 'zettel-callbacks)
 (require 'zettel-app)
 (require 'zettel-keys)
 

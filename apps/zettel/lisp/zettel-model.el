@@ -55,6 +55,27 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
                  (const :tag "Group wall by #tag" tag))
   :group 'zettel)
 
+(defcustom zettel-sort-by 'updated
+  "Default card sort order within Card Wall zones and sections.
+`updated' orders most recently edited notes first; `created' fixes notes in
+chronological creation positions so edits never shift spatial landmarks;
+`title' sorts alphabetically; `links' surfaces highest-connected hub notes.
+Can be cycled live inside `*Zettel*' with `s' (`zettel-cycle-sort')."
+  :type '(choice (const :tag "Recently updated first" updated)
+                 (const :tag "Creation order (stable spatial landmarks)" created)
+                 (const :tag "Title A -> Z" title)
+                 (const :tag "Most linked hubs first" links))
+  :group 'zettel)
+
+(defcustom zettel-hidden-groups nil
+  "Folder groups excluded from the `All Notes' stream by default.
+Each entry is a relative folder group path (such as `\"archive\"' or
+`\"work/logs\"').  Hidden groups remain accessible in the left `GROUPS'
+sidebar and `Filter Notes' modal, and can also be toggled interactively per
+workspace via `Hide in All' or `M-x zettel-toggle-group-hidden'."
+  :type '(repeat string)
+  :group 'zettel)
+
 (defun zettel-model--ensure-body-entry (model id)
   "Return cached `(MTIME . PARSED)' for card ID in MODEL, loading on demand."
   (when id
@@ -89,7 +110,9 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
       (etaf-value gref)
     (zettel-model--build-graph-index
      (etaf-value (plist-get model :cards))
-     (zettel-store-disk-groups (plist-get model :store)))))
+     (zettel-store-disk-groups (plist-get model :store))
+     (and (plist-get model :hidden-groups)
+          (etaf-value (plist-get model :hidden-groups))))))
 
 (defun zettel-model-find (model id-or-title)
   "Find card plist in MODEL matching ID-OR-TITLE in O(1)."
@@ -132,10 +155,17 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
   "Return memoized visible cards on MODEL's Card Wall with zero SQLite calls."
   (if-let* ((vref (plist-get model :visible-cards)))
       (etaf-value vref)
-    (zettel-model--compute-visible-cards
-     (etaf-value (plist-get model :cards))
-     (etaf-value (plist-get model :filter))
-     (etaf-value (plist-get model :search)))))
+    (let ((g (zettel-model--graph model)))
+      (zettel-model--compute-visible-cards
+       (etaf-value (plist-get model :cards))
+       (etaf-value (plist-get model :filter))
+       (etaf-value (plist-get model :search))
+       (and (plist-get model :sort-by)
+            (etaf-value (plist-get model :sort-by)))
+       (plist-get g :inbound)
+       (plist-get g :orphan-ids)
+       (and (plist-get model :hidden-groups)
+            (etaf-value (plist-get model :hidden-groups)))))))
 
 (defun zettel-model-wall-sections (model &optional ncols)
   "Return memoized flat or grouped Card Wall sections for MODEL."
@@ -213,12 +243,45 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
                            (etaf-value (plist-get model :selected-id)))))))
       (etaf-set-value ctx-ref (and id (zettel-model-card-context model id))))))
 
+(defun zettel-model--make-derived-refs
+    (store cards-ref groups-rev-ref hidden-grp-ref filter-ref search-ref
+           sort-by-ref group-by-ref collapsed-sec-ref width-ref width-px-ref
+           height-ref panel-p sb-ref)
+  "Build reactive `:graph-index', `:visible-cards', and `:wall-sections' refs."
+  (let* ((graph-ref
+          (etaf-computed
+           (lambda ()
+             (etaf-value groups-rev-ref)
+             (zettel-model--build-graph-index
+              (etaf-value cards-ref)
+              (zettel-store-disk-groups store)
+              (etaf-value hidden-grp-ref)))))
+         (vis-ref
+          (etaf-computed
+           (lambda ()
+             (let ((g (etaf-value graph-ref)))
+               (zettel-model--compute-visible-cards
+                (etaf-value cards-ref) (etaf-value filter-ref)
+                (etaf-value search-ref) (etaf-value sort-by-ref)
+                (plist-get g :inbound) (plist-get g :orphan-ids)
+                (etaf-value hidden-grp-ref))))))
+         (sections-ref
+          (etaf-computed
+           (lambda ()
+             (let* ((lay (zettel-compute-layout
+                          (etaf-value width-ref) (etaf-value height-ref)
+                          (etaf-value width-px-ref) panel-p (etaf-value sb-ref)))
+                    (gcols (max 1 (or (plist-get lay :grid-cols) 3))))
+               (zettel-model--compute-wall-sections
+                (etaf-value vis-ref) (etaf-value filter-ref) gcols
+                (etaf-value group-by-ref) (etaf-value collapsed-sec-ref)))))))
+    (list :graph graph-ref :visible vis-ref :sections sections-ref)))
+
 (defun zettel-create (&rest options)
   "Create a headless `zettel' session from keyword OPTIONS."
   (let* ((dir (plist-get options :directory))
-         (seed-mode (if (plist-member options :seed)
-                        (if (plist-get options :seed) :seed :no-seed)
-                      nil))
+         (seed-mode (when (plist-member options :seed)
+                      (if (plist-get options :seed) :seed :no-seed)))
          (panel-p (and (plist-get options :panel) t))
          (init-w (or (plist-get options :width) (if panel-p 58 144)))
          (init-h (or (plist-get options :height) (if panel-p 14 34)))
@@ -229,12 +292,21 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
          (cards (zettel-store-list store))
          (cards-ref (etaf-ref cards))
          (groups-rev-ref (etaf-ref 0))
+         (init-hidden
+          (delete-dups
+           (delq nil (mapcar #'zettel-normalize-group
+                             (append zettel-hidden-groups
+                                     (zettel-store-hidden-groups store)
+                                     (plist-get options :hidden-groups))))))
+         (hidden-grp-ref (etaf-ref init-hidden))
          (filter-ref (etaf-ref 'all))
          (search-ref (etaf-ref ""))
-         (group-by-init (let ((g (or (plist-get options :group-by)
-                                     zettel-wall-group-by)))
-                          (if (memq g '(none group tag)) g 'none)))
-         (group-by-ref (etaf-ref group-by-init))
+         (gby (or (plist-get options :group-by) zettel-wall-group-by))
+         (group-by-ref (etaf-ref (if (memq gby '(none group tag)) gby 'none)))
+         (sby (or (plist-get options :sort-by) zettel-sort-by))
+         (sort-by-ref
+          (etaf-ref (if (memq sby '(updated created title links)) sby 'updated)))
+         (marked-ref (etaf-ref nil))
          (collapsed-sec-ref (etaf-ref nil))
          (collapsed-grp-ref (etaf-ref nil))
          (collapsed-tag-ref (etaf-ref nil))
@@ -242,30 +314,17 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
          (width-px-ref (etaf-ref (* init-w 8)))
          (height-ref (etaf-ref init-h))
          (sb-ref (etaf-ref sb-init))
-         (graph-ref (etaf-computed
-                     (lambda ()
-                       (etaf-value groups-rev-ref)
-                       (zettel-model--build-graph-index
-                        (etaf-value cards-ref)
-                        (zettel-store-disk-groups store)))))
-         (vis-ref (etaf-computed
-                   (lambda ()
-                     (zettel-model--compute-visible-cards
-                      (etaf-value cards-ref)
-                      (etaf-value filter-ref)
-                      (etaf-value search-ref)))))
-         (sections-ref
-          (etaf-computed
-           (lambda ()
-             (let* ((lay (zettel-compute-layout
-                          (etaf-value width-ref) (etaf-value height-ref)
-                          (etaf-value width-px-ref) panel-p (etaf-value sb-ref)))
-                    (gcols (max 1 (or (plist-get lay :grid-cols) 3))))
-               (zettel-model--compute-wall-sections
-                (etaf-value vis-ref) (etaf-value filter-ref) gcols
-                (etaf-value group-by-ref)
-                (etaf-value collapsed-sec-ref))))))
-         (first-active (seq-find (lambda (c) (not (plist-get c :archived))) cards))
+         (derived (zettel-model--make-derived-refs
+                   store cards-ref groups-rev-ref hidden-grp-ref filter-ref
+                   search-ref sort-by-ref group-by-ref collapsed-sec-ref
+                   width-ref width-px-ref height-ref panel-p sb-ref))
+         (first-active
+          (or (seq-find (lambda (c)
+                          (and (not (plist-get c :archived))
+                               (not (zettel-group-hidden-p
+                                     (plist-get c :group) init-hidden))))
+                        cards)
+              (seq-find (lambda (c) (not (plist-get c :archived))) cards)))
          (first-id (and first-active (plist-get first-active :id)))
          (bk (plist-get store :rebuild-backup)))
     (list :store store
@@ -274,9 +333,10 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
           :doc-cache (make-hash-table :test 'equal)
           :cards cards-ref
           :disk-groups-rev groups-rev-ref
-          :graph-index graph-ref
-          :visible-cards vis-ref
-          :wall-sections sections-ref
+          :hidden-groups hidden-grp-ref
+          :graph-index (plist-get derived :graph)
+          :visible-cards (plist-get derived :visible)
+          :wall-sections (plist-get derived :sections)
           :wall-sections-memo (list nil)
           :theme-mode (etaf-ref 'auto)
           :width width-ref :width-px width-px-ref :height height-ref
@@ -284,6 +344,8 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
           :placement (etaf-ref (or (plist-get options :placement)
                                    zettel-sheet-placement))
           :group-by group-by-ref
+          :sort-by sort-by-ref
+          :marked-ids marked-ref
           :collapsed-sections collapsed-sec-ref
           :collapsed-groups collapsed-grp-ref
           :collapsed-tags collapsed-tag-ref
@@ -321,6 +383,9 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
           :view (etaf-value (plist-get model :view))
           :placement (etaf-value (plist-get model :placement))
           :group-by (etaf-value (plist-get model :group-by))
+          :sort-by (etaf-value (plist-get model :sort-by))
+          :hidden-groups (etaf-value (plist-get model :hidden-groups))
+          :marked-ids (etaf-value (plist-get model :marked-ids))
           :collapsed-sections (etaf-value (plist-get model :collapsed-sections))
           :sidebar-open (etaf-value (plist-get model :sidebar-open))
           :filter (etaf-value (plist-get model :filter))
@@ -330,9 +395,11 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
           :trail (etaf-value (plist-get model :trail))
           :editing-id (etaf-value (plist-get model :editing-id))
           :total (plist-get summary :total)
+          :all-notes (plist-get summary :all-notes)
           :pinned (plist-get summary :pinned)
           :untagged (plist-get summary :untagged)
           :ungrouped (plist-get summary :ungrouped)
+          :orphans (plist-get summary :orphans)
           :trash (plist-get summary :trash)
           :visible-ids (mapcar (lambda (c) (plist-get c :id)) vis)
           :groups (plist-get summary :groups)
@@ -413,11 +480,13 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
                 hit)
       (zettel-store-read-card (plist-get model :store) id))))
 
-(defun zettel-model--upsert-memory-card (model saved body extra-meta)
-  "Update SAVED card and BODY in MODEL's memory caches without full DB reload."
+(defun zettel-model--upsert-memory-card
+    (model saved body extra-meta &optional base-cards)
+  "Update SAVED card and BODY in MODEL's memory caches without full DB reload.
+Optional BASE-CARDS threads an in-flight batch accumulator list."
   (let* ((id (plist-get saved :id))
          (cache (plist-get model :body-cache))
-         (old-cards (etaf-value (plist-get model :cards)))
+         (old-cards (or base-cards (etaf-value (plist-get model :cards))))
          (filtered (seq-remove (lambda (c) (equal (plist-get c :id) id))
                                old-cards))
          (next-cards (sort (cons saved filtered) #'zettel-card-less-p)))
@@ -516,21 +585,71 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
        (etaf-set-value (plist-get model :view) 'wall)))
     id))
 
+(defun zettel-model--refactor-backlinks (model target-id old-title new-title now)
+  "Rewrite `[[OLD-TITLE]]' references to NEW-TITLE across cards in MODEL.
+Returns `(NEXT-CARDS . UNDO-STEPS)' without pushing to `:undo-stack' yet."
+  (let* ((store (plist-get model :store))
+         (cards (etaf-value (plist-get model :cards)))
+         (undo-steps nil))
+    (when (and (stringp old-title) (not (string-empty-p old-title))
+               (stringp new-title) (not (string-empty-p new-title))
+               (not (equal old-title new-title)))
+      (dolist (c cards)
+        (let ((cid (plist-get c :id)))
+          (when (and (not (equal cid target-id))
+                     (seq-some (lambda (lnk)
+                                 (string-equal-ignore-case
+                                  (string-trim lnk) old-title))
+                               (plist-get c :links)))
+            (let* ((snap (zettel-model--card-snapshot model cid))
+                   (old-b (or (plist-get snap :body) ""))
+                   (new-b (zettel-rewrite-wikilink-target
+                           old-b old-title new-title)))
+              (unless (equal old-b new-b)
+                (let* ((meta (plist-get snap :raw-meta))
+                       (saved (zettel-store-write-card
+                               store (append (list :body new-b :updated now)
+                                             snap)
+                               meta)))
+                  (push (list :op 'snapshot :id cid :card snap :meta meta)
+                        undo-steps)
+                  (setq cards (zettel-model--upsert-memory-card
+                               model saved new-b meta cards)))))))))
+    (cons cards (nreverse undo-steps))))
+
 (defun zettel-model-update-body (model id new-text)
-  "Update card ID's Markdown body (and optional leading `# Title') in MODEL."
+  "Update card ID's Markdown body (and `# Title', refactoring backlinks)."
   (let ((prev (zettel-model--card-snapshot model id)))
     (unless prev
       (signal 'zettel-error (list (format "Card not found: %s" id))))
-    (let* ((trimmed (string-trim (or new-text "")))
+    (let* ((now (zettel--now-string))
+           (old-title (string-trim (or (plist-get prev :title) "")))
+           (trimmed (string-trim (or new-text "")))
            (has-h1 (string-match-p "\\`#[ \t]+[^\n]+" trimmed))
-           (split (if has-h1 (zettel-model--split-heading trimmed "") (cons "" trimmed)))
-           (updated (append (list :title (car split) :body (cdr split)
-                                  :updated (zettel--now-string))
-                            prev)))
+           (split (if has-h1
+                      (zettel-model--split-heading trimmed "")
+                    (cons "" trimmed)))
+           (new-title (car split))
+           (refactored (zettel-model--refactor-backlinks
+                        model id old-title new-title now))
+           (bl-steps (cdr refactored))
+           (main-step (list :op 'snapshot :id id :card prev
+                            :meta (plist-get prev :raw-meta)))
+           (undo-entry (if bl-steps
+                           (list :op 'batch
+                                 :steps (cons main-step bl-steps))
+                         main-step))
+           (updated (append (list :title new-title :body (cdr split)
+                                  :updated now)
+                            prev))
+           (msg (if bl-steps
+                    (format "Saved note (updated %d %s)"
+                            (length bl-steps)
+                            (if (= (length bl-steps) 1) "backlink" "backlinks"))
+                  "Saved note")))
+      (etaf-set-value (plist-get model :cards) (car refactored))
       (zettel-model--commit-card
-       model updated (plist-get prev :raw-meta)
-       (list :op 'snapshot :id id :card prev :meta (plist-get prev :raw-meta))
-       "Saved note")
+       model updated (plist-get prev :raw-meta) undo-entry msg)
       (etaf-batch
        (etaf-set-value (plist-get model :editing-id) nil)
        (etaf-set-value (plist-get model :editing-draft) "")))))
@@ -562,110 +681,6 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
      (etaf-set-value (plist-get model :overlay) nil)
      (etaf-set-value (plist-get model :view) 'detail))
     real-id))
-
-(defun zettel-model-step-adjacent (model delta)
-  "Move Center Peek `:detail-id' by DELTA (`-1' prev, `1' next) across Wall."
-  (let* ((vis (zettel-model-visible-cards model))
-         (len (length vis))
-         (cur (or (etaf-value (plist-get model :detail-id))
-                  (etaf-value (plist-get model :selected-id)))))
-    (when (> len 1)
-      (let* ((idx (or (cl-position-if
-                       (lambda (c) (equal (plist-get c :id) cur))
-                       vis)
-                      0))
-             (next-idx (min (1- len) (max 0 (+ idx delta))))
-             (next-id (plist-get (nth next-idx vis) :id)))
-        (unless (equal next-id cur)
-          (let ((ctx (zettel-model-card-context model next-id)))
-            (etaf-batch
-             (etaf-set-value (plist-get model :selected-id) next-id)
-             (etaf-set-value (plist-get model :detail-id) next-id)
-             (etaf-set-value (plist-get model :detail-ctx) ctx)
-             (etaf-set-value (plist-get model :trail) nil)
-             (etaf-set-value (plist-get model :editing-id) nil))))
-        next-id))))
-
-(defun zettel-model-follow-link (model target-str)
-  "Navigate to `[[TARGET-STR]]' in Center Peek, creating the card if missing."
-  (let* ((cur-id (etaf-value (plist-get model :detail-id)))
-         (found (zettel-model-find model target-str))
-         (next-id
-          (if found
-              (plist-get found :id)
-            (let ((clean (string-trim (or target-str ""))))
-              (zettel-model-add
-               model
-               (format "# %s\n\nLinked from [[%s]]."
-                       clean
-                       (or (plist-get (zettel-model-find model cur-id)
-                                      :display-title)
-                           cur-id "note")))))))
-    (when next-id
-      (let ((trail (etaf-value (plist-get model :trail)))
-            (ctx (zettel-model-card-context model next-id)))
-        (etaf-batch
-         (when (and cur-id (not (equal cur-id next-id)))
-           (etaf-set-value (plist-get model :trail)
-                           (append (remove next-id trail) (list cur-id))))
-         (etaf-set-value (plist-get model :selected-id) next-id)
-         (etaf-set-value (plist-get model :detail-id) next-id)
-         (etaf-set-value (plist-get model :detail-ctx) ctx)
-         (etaf-set-value (plist-get model :editing-id) nil)
-         (etaf-set-value (plist-get model :view) 'detail)))
-      next-id)))
-
-(defun zettel-model-step-back (model &optional target-id)
-  "Step back along MODEL's link `:trail', or close Center Peek when at root."
-  (let ((trail (etaf-value (plist-get model :trail))))
-    (cond
-     ((null trail)
-      (etaf-batch
-       (etaf-set-value (plist-get model :editing-id) nil)
-       (etaf-set-value (plist-get model :detail-ctx) nil)
-       (etaf-set-value (plist-get model :view) 'wall))
-      nil)
-     ((and target-id (member target-id trail))
-      (let ((prefix nil)
-            (rest trail)
-            (ctx (zettel-model-card-context model target-id)))
-        (while (and rest (not (equal (car rest) target-id)))
-          (push (car rest) prefix)
-          (setq rest (cdr rest)))
-        (etaf-batch
-         (etaf-set-value (plist-get model :trail) (nreverse prefix))
-         (etaf-set-value (plist-get model :detail-id) target-id)
-         (etaf-set-value (plist-get model :detail-ctx) ctx)
-         (etaf-set-value (plist-get model :selected-id) target-id)
-         (etaf-set-value (plist-get model :editing-id) nil))
-        target-id))
-     (t
-      (let* ((prev-id (car (last trail)))
-             (shorter (butlast trail))
-             (ctx (zettel-model-card-context model prev-id)))
-        (etaf-batch
-         (etaf-set-value (plist-get model :trail) shorter)
-         (etaf-set-value (plist-get model :detail-id) prev-id)
-         (etaf-set-value (plist-get model :detail-ctx) ctx)
-         (etaf-set-value (plist-get model :selected-id) prev-id)
-         (etaf-set-value (plist-get model :editing-id) nil))
-        prev-id)))))
-
-(defun zettel-model-link-two (model from-id to-id)
-  "Append a `[[wiki-link]]' reference from FROM-ID to TO-ID in MODEL."
-  (let* ((src (zettel-model--card-snapshot model from-id))
-         (dst (zettel-model-find model to-id)))
-    (when (and src dst (not (equal from-id to-id)))
-      (let* ((t1 (plist-get dst :title))
-             (label (if (and t1 (not (string-empty-p t1))) t1 (plist-get dst :id)))
-             (old-body (string-trim-right (or (plist-get src :body) "")))
-             (new-body (concat old-body "\n\nSee also: [[" label "]]"))
-             (updated (append (list :body new-body :updated (zettel--now-string))
-                              src)))
-        (zettel-model--commit-card
-         model updated (plist-get src :raw-meta)
-         (list :op 'snapshot :id from-id :card src :meta (plist-get src :raw-meta))
-         (format "Linked to [[%s]]" label))))))
 
 (defun zettel-model-archive (model &optional id)
   "Move card ID to Trash, or delete permanently when already archived."
@@ -709,45 +724,79 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
          (list :op 'snapshot :id cid :card prev :meta (plist-get prev :raw-meta))
          "Restored note from Trash")))))
 
+(defun zettel-model--apply-undo-step (model store entry cards)
+  "Apply one atomic undo ENTRY against STORE and in-memory CARDS list."
+  (let ((op (plist-get entry :op))
+        (cid (plist-get entry :id)))
+    (pcase op
+      ('create
+       (let ((cur (seq-find (lambda (c) (equal (plist-get c :id) cid)) cards)))
+         (zettel-store-delete-hard store cid (and cur (plist-get cur :relpath)))
+         (remhash cid (plist-get model :body-cache))
+         (seq-remove (lambda (c) (equal (plist-get c :id) cid)) cards)))
+      ('move
+       (let* ((from-rel (plist-get entry :from))
+              (from-grp (zettel-relpath-group from-rel))
+              (moved (zettel-store-move-card store cid from-grp from-rel)))
+         (sort (cons moved
+                     (seq-remove (lambda (c) (equal (plist-get c :id) cid))
+                                 cards))
+               #'zettel-card-less-p)))
+      ('snapshot
+       (let* ((snap-card (plist-get entry :card))
+              (snap-meta (plist-get entry :meta))
+              (snap-rel (plist-get snap-card :relpath))
+              (cur (seq-find (lambda (c) (equal (plist-get c :id) cid)) cards))
+              (cur-rel (and cur (plist-get cur :relpath))))
+         (when (and cur-rel snap-rel (not (equal cur-rel snap-rel)))
+           (let ((stale (expand-file-name cur-rel (plist-get store :root))))
+             (when (file-exists-p stale) (delete-file stale))))
+         (let* ((saved (zettel-store-write-card store snap-card snap-meta))
+                (cache (plist-get model :body-cache)))
+           (when cache
+             (puthash cid (cons (plist-get saved :mtime)
+                                (list :meta snap-meta
+                                      :body (or (plist-get snap-card :body) "")))
+                      cache))
+           (sort (cons saved
+                       (seq-remove (lambda (c) (equal (plist-get c :id) cid))
+                                   cards))
+                 #'zettel-card-less-p))))
+      ('ensure-group
+       (zettel-store-ensure-group store (plist-get entry :group))
+       cards)
+      ('prune-group
+       (zettel-store-prune-group-dir store (plist-get entry :group))
+       cards)
+      ('set-filter
+       (etaf-set-value (plist-get model :filter) (plist-get entry :filter))
+       cards)
+      ('set-hidden-groups
+       (let ((hg (plist-get entry :groups)))
+         (zettel-store-set-hidden-groups store hg)
+         (etaf-set-value (plist-get model :hidden-groups) hg)
+         cards))
+      ('batch
+       (let ((acc cards))
+         (dolist (sub (plist-get entry :steps))
+           (setq acc (zettel-model--apply-undo-step model store sub acc)))
+         acc))
+      (_ cards))))
+
 (defun zettel-model-undo (model)
-  "Undo the most recent card mutation in MODEL."
+  "Undo the most recent single or batch card/group/tag mutation in MODEL."
   (let* ((cell (plist-get model :undo-stack))
          (top (car (car cell))))
     (if (not top)
         (progn (etaf-set-value (plist-get model :status-msg) "Nothing to undo") nil)
       (setcar cell (cdr (car cell)))
-      (let ((store (plist-get model :store))
-            (op (plist-get top :op))
-            (cid (plist-get top :id))
-            (next-cards nil))
-        (pcase op
-          ('create
-           (let ((cur (zettel-model-find model cid)))
-             (zettel-store-delete-hard store cid (and cur (plist-get cur :relpath)))
-             (remhash cid (plist-get model :body-cache))
-             (setq next-cards
-                   (seq-remove (lambda (c) (equal (plist-get c :id) cid))
-                               (etaf-value (plist-get model :cards))))))
-          ('move
-           (let* ((from-rel (plist-get top :from))
-                  (from-grp (zettel-relpath-group from-rel))
-                  (moved (zettel-store-move-card store cid from-grp from-rel))
-                  (old-cards (etaf-value (plist-get model :cards))))
-             (setq next-cards
-                   (sort (cons moved
-                               (seq-remove (lambda (c)
-                                             (equal (plist-get c :id) cid))
-                                           old-cards))
-                         #'zettel-card-less-p))))
-          ('snapshot
-           (let* ((snap-card (plist-get top :card))
-                  (snap-meta (plist-get top :meta))
-                  (saved (zettel-store-write-card store snap-card snap-meta)))
-             (setq next-cards
-                   (zettel-model--upsert-memory-card
-                    model saved (plist-get snap-card :body) snap-meta)))))
+      (let* ((store (plist-get model :store))
+             (next-cards (zettel-model--apply-undo-step
+                          model store top
+                          (etaf-value (plist-get model :cards)))))
         (etaf-batch
          (etaf-set-value (plist-get model :cards) next-cards)
+         (zettel-model--bump-groups-rev model)
          (etaf-set-value (plist-get model :status-msg) "Undid last change")
          (zettel-model-ensure-selection model)
          (when (eq (etaf-value (plist-get model :view)) 'detail)
@@ -783,83 +832,6 @@ Can be cycled live inside `*Zettel*' with `G' (`zettel-cycle-group-by')."
         (when next-id
           (etaf-set-value (plist-get model :selected-id) next-id))
         next-id))))
-
-(defun zettel-model-create-group (model group &optional focus-p)
-  "Create folder GROUP directory in MODEL; focus its scope when FOCUS-P."
-  (let* ((store (plist-get model :store))
-         (norm (zettel-store-ensure-group store group)))
-    (etaf-batch
-     (zettel-model--bump-groups-rev model)
-     (when focus-p
-       (etaf-set-value (plist-get model :filter) (zettel-group-scope norm))
-       (etaf-set-value (plist-get model :view) 'wall)
-       (etaf-set-value (plist-get model :overlay) nil)
-       (zettel-model-ensure-selection model))
-     (etaf-set-value (plist-get model :status-msg)
-                     (format "Created group %s/" norm)))
-    norm))
-
-(defun zettel-model-move-group (model &optional id target-group)
-  "Move card ID (default focused card) into folder TARGET-GROUP (nil = root)."
-  (when-let* ((cid (or id (zettel-model-focused-id model)))
-              (cur (zettel-model-find model cid))
-              (store (plist-get model :store)))
-    (let* ((old-rel (plist-get cur :relpath))
-           (norm (zettel-normalize-group target-group))
-           (moved (zettel-store-move-card store cid norm))
-           (new-rel (plist-get moved :relpath)))
-      (unless (equal old-rel new-rel)
-        (let* ((old-cards (etaf-value (plist-get model :cards)))
-               (next-cards
-                (sort (cons moved
-                            (seq-remove (lambda (c)
-                                          (equal (plist-get c :id) cid))
-                                        old-cards))
-                      #'zettel-card-less-p)))
-          (zettel-model--push-undo
-           model (list :op 'move :id cid :from old-rel :to new-rel))
-          (etaf-batch
-           (etaf-set-value (plist-get model :cards) next-cards)
-           (zettel-model--bump-groups-rev model)
-           (etaf-set-value (plist-get model :status-msg)
-                           (if norm
-                               (format "Moved note to %s/" norm)
-                             "Moved note to Ungrouped (root)"))
-           (zettel-model-ensure-selection model)
-           (when (eq (etaf-value (plist-get model :view)) 'detail)
-             (zettel-model--sync-detail-ctx model)))))
-      moved)))
-
-(defun zettel-model-cycle-group-by (model)
-  "Cycle MODEL Card Wall grouping across `none' -> `group' -> `tag' -> `none'."
-  (let* ((cur (etaf-value (plist-get model :group-by)))
-         (next (pcase cur
-                 ('none 'group)
-                 ('group 'tag)
-                 (_ 'none)))
-         (label (pcase next
-                  ('group "Folder")
-                  ('tag "#tag")
-                  (_ "Off"))))
-    (etaf-batch
-     (etaf-set-value (plist-get model :group-by) next)
-     (zettel-model-ensure-selection model)
-     (etaf-set-value (plist-get model :status-msg)
-                     (format "Group wall by: %s" label)))
-    next))
-
-(defun zettel-model-toggle-section (model section-key)
-  "Collapse or expand Card Wall SECTION-KEY in MODEL."
-  (when (stringp section-key)
-    (let* ((ref (plist-get model :collapsed-sections))
-           (cur (etaf-value ref))
-           (next (if (member section-key cur)
-                     (remove section-key cur)
-                   (cons section-key cur))))
-      (etaf-batch
-       (etaf-set-value ref next)
-       (zettel-model-ensure-selection model))
-      next)))
 
 (provide 'zettel-model)
 ;;; zettel-model.el ends here

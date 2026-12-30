@@ -525,22 +525,31 @@
           (plist-get actions :on-go-wall)
           t (zettel-color :hover mode) 'zettel-btn-back))))))))
 
-(defun zettel-views--peek-tags-row (group tags mode actions)
-  "Render clickable folder group and `#tag' pills inside Note Sheet interior."
-  (let ((on-pick (plist-get actions :on-pick-filter)))
+(defun zettel-views--peek-tags-row (cid group tags todo mode actions)
+  "Render clickable group, `#tag' pills, `#tag' editor, and checklist badge."
+  (let ((on-pick (plist-get actions :on-pick-filter))
+        (on-tag (plist-get actions :on-tag-card))
+        (on-todo (plist-get actions :on-toggle-checkbox)))
     (etaf-node
      'flex
      (list :flex-direction 'row :align-items 'center :flex-wrap 'wrap
            :width 'stretch :padding-top '(lh 0) :gap '((lh 0) (ch 1)))
      (delq
       nil
-      (cons
+      (append
+       (when todo
+         (list (zettel-views-action-pill
+                (format "☑ %d/%d  x" (car todo) (cdr todo))
+                (zettel-color :accent-soft mode) (zettel-color :accent mode)
+                (lambda () (when on-todo (funcall on-todo cid)))
+                t (zettel-color :hover mode) 'zettel-peek-todo)))
        (when group
-         (zettel-views-action-pill
-          (concat group "/")
-          (zettel-color :pill mode) (zettel-color :ink-2 mode)
-          (lambda () (when on-pick (funcall on-pick (zettel-group-scope group))))
-          nil (zettel-color :hover mode) 'zettel-peek-group))
+         (list (zettel-views-action-pill
+                (concat group "/")
+                (zettel-color :pill mode) (zettel-color :ink-2 mode)
+                (lambda () (when on-pick
+                             (funcall on-pick (zettel-group-scope group))))
+                nil (zettel-color :hover mode) 'zettel-peek-group)))
        (mapcar
         (lambda (tg)
           (let ((tag-val tg))
@@ -549,7 +558,11 @@
              (lambda () (when on-pick (funcall on-pick tag-val)))
              nil (zettel-color :hover mode)
              (intern (format "zettel-peek-tag-%s" tag-val)))))
-        tags))))))
+        tags)
+       (list (zettel-views-action-pill
+              "+ #tag" (zettel-color :pill mode) (zettel-color :ink-3 mode)
+              (lambda () (when on-tag (funcall on-tag cid)))
+              nil (zettel-color :hover mode) 'zettel-peek-edit-tags)))))))
 
 (defun zettel-views-peek-content (model ctx cols max-rows mode actions)
   "Render fixed top/bottom bars + scrollable paper interior of the note sheet."
@@ -563,6 +576,7 @@
          (title (plist-get card :display-title))
          (group (plist-get card :group))
          (tags (plist-get card :tags))
+         (todo (plist-get card :todo))
          (body (or (plist-get ctx :body) ""))
          (source (plist-get card :source))
          (prev-id (car (last (etaf-value (plist-get model :trail)))))
@@ -609,8 +623,8 @@
                                         (list (zettel-views-clip title (- inner-cols 20))))))
             (etaf-node 'box (list :flex-shrink 0 :color (zettel-color :ink-3 mode))
                        (list (etaf-node 'text nil (list (or (plist-get card :updated) "")))))))
-          (when (and (not editing-p) (or group tags))
-            (zettel-views--peek-tags-row group tags mode actions))
+          (unless editing-p
+            (zettel-views--peek-tags-row cid group tags todo mode actions))
           (when (and source (not (string-empty-p source)))
             (etaf-node
              'box
@@ -685,7 +699,8 @@
        (append
         (list
          (zettel-views--filter-scope-row
-          "All Notes" 'all (plist-get summary :total)
+          "All Notes" 'all
+          (or (plist-get summary :all-notes) (plist-get summary :total))
           'zettel-filter-all cur-scope mode on-pick on-close)
          (zettel-views--filter-scope-row
           "Pinned" 'pinned (plist-get summary :pinned)
@@ -696,6 +711,9 @@
          (zettel-views--filter-scope-row
           "Untagged" 'untagged (plist-get summary :untagged)
           'zettel-filter-untagged cur-scope mode on-pick on-close)
+         (zettel-views--filter-scope-row
+          "Orphans" 'orphans (or (plist-get summary :orphans) 0)
+          'zettel-filter-orphans cur-scope mode on-pick on-close)
          (zettel-views--filter-scope-row
           "Trash" 'trash (plist-get summary :trash)
           'zettel-filter-trash cur-scope mode on-pick on-close)
@@ -730,7 +748,8 @@
                     (indent (make-string (* (plist-get row :depth) 2) ?\s))
                     (gref (intern (concat "zettel-filter-grp-" g))))
                (zettel-views--filter-scope-row
-                (concat indent (plist-get row :name) "/")
+                (concat indent (plist-get row :name) "/"
+                        (if (plist-get row :hidden) "  (hidden in All)" ""))
                 (zettel-group-scope g) cnt gref
                 cur-scope mode on-pick on-close)))
            groups))

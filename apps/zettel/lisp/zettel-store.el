@@ -155,6 +155,40 @@ Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
   "Return sorted list of known folder group paths on disk for STORE."
   (and store (plist-get store :disk-groups)))
 
+(defun zettel-store--prefs-file (store)
+  "Return `.zettel/prefs.eld' path for STORE."
+  (expand-file-name ".zettel/prefs.eld" (plist-get store :root)))
+
+(defun zettel-store--load-hidden-groups (store)
+  "Read normalized `:hidden-groups' list from STORE's `.zettel/prefs.eld'."
+  (let ((file (zettel-store--prefs-file store)))
+    (when (file-readable-p file)
+      (let ((txt (string-trim (zettel--read-file-text file))))
+        (unless (string-empty-p txt)
+          (let* ((data (car (read-from-string txt)))
+                 (raw (and (listp data) (plist-get data :hidden-groups))))
+            (when (listp raw)
+              (delete-dups
+               (delq nil (mapcar #'zettel-normalize-group raw))))))))))
+
+(defun zettel-store-hidden-groups (store)
+  "Return persisted hidden folder group paths for STORE."
+  (and store (plist-get store :hidden-groups)))
+
+(defun zettel-store-set-hidden-groups (store groups)
+  "Persist normalized hidden folder GROUPS into STORE's `.zettel/prefs.eld'."
+  (let* ((clean (sort (delete-dups
+                       (delq nil (mapcar #'zettel-normalize-group groups)))
+                      #'string<))
+         (file (zettel-store--prefs-file store)))
+    (plist-put store :hidden-groups clean)
+    (if clean
+        (zettel--write-file-text
+         file (concat (prin1-to-string (list :hidden-groups clean)) "\n"))
+      (when (file-exists-p file)
+        (delete-file file)))
+    clean))
+
 (defun zettel--read-file-text (abs-file)
   "Read UTF-8 text of ABS-FILE."
   (with-temp-buffer
@@ -315,6 +349,21 @@ Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
          :created "2026-12-15 10:30" :updated "2026-12-15 10:30"
          :body "Human memory anchors naturally to 2D spatial landmarks (top-left, center-right). A 3-column A6 card wall surfaces nine distinct notes simultaneously.\n\n#design/layout #notes")))
 
+(defun zettel--excerpt-todo-counts (excerpt)
+  "Fallback `(DONE . TOTAL)' checkbox tally derived from EXCERPT pairs."
+  (let ((done 0)
+        (open 0))
+    (dolist (pair excerpt)
+      (cond
+       ((and (eq (car pair) 'todo-done)
+             (string-prefix-p "☑ " (cdr pair)))
+        (setq done (1+ done)))
+       ((and (eq (car pair) 'todo-open)
+             (string-prefix-p "☐ " (cdr pair)))
+        (setq open (1+ open)))))
+    (when (> (+ done open) 0)
+      (cons done (+ done open)))))
+
 (defun zettel--hydrate-row (row)
   "Convert SQLite ROW plist into normalized memory card metadata plist."
   (let* ((relpath (plist-get row :relpath))
@@ -322,15 +371,19 @@ Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
          (tags-str (or (plist-get row :tags) ""))
          (links-str (or (plist-get row :links) ""))
          (exc-str (or (plist-get row :excerpt) ""))
+         (body-str (plist-get row :body))
          (tags (if (string-empty-p tags-str) nil (split-string tags-str " " t)))
          (links (if (string-empty-p links-str) nil (split-string links-str "\n" t)))
          (excerpt
           (when (not (string-empty-p exc-str))
             (mapcar (lambda (ln)
-                      (if (string-match "\\`\\([a-z]+\\)\t\\(.*\\)\\'" ln)
+                      (if (string-match "\\`\\([a-z-]+\\)\t\\(.*\\)\\'" ln)
                           (cons (intern (match-string 1 ln)) (match-string 2 ln))
                         (cons 'text ln)))
                     (split-string exc-str "\n" t))))
+         (todo (if (stringp body-str)
+                   (zettel-count-checkboxes body-str)
+                 (zettel--excerpt-todo-counts excerpt)))
          (explicit-title (or (plist-get row :title) ""))
          (created (or (plist-get row :created) ""))
          (id (plist-get row :id))
@@ -342,7 +395,7 @@ Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
                   (or (plist-get row :source) "")
                   tags-str
                   links-str
-                  (or (plist-get row :body) exc-str))
+                  (or body-str exc-str))
             "\n"))))
     (list :id id
           :relpath relpath
@@ -356,6 +409,7 @@ Returns `(:files RELPATHS :groups GROUP-PATHS)' sorted lexicographically."
           :source (plist-get row :source)
           :tags tags
           :links links
+          :todo todo
           :excerpt excerpt
           :search-text search-text
           :pinned (eql (plist-get row :pinned) 1)
@@ -383,7 +437,9 @@ and nil consults `zettel-seed-demo-on-empty'."
                       :db-file db-file
                       :db db
                       :disk-groups nil
+                      :hidden-groups nil
                       :rebuild-backup backup)))
+    (plist-put store :hidden-groups (zettel-store--load-hidden-groups store))
     (when (and do-seed (null (zettel--disk-card-files root)))
       (dolist (card (zettel--seed-cards))
         (let* ((id (plist-get card :id))
@@ -682,6 +738,42 @@ Optional EXACT-RELPATH restores an exact relative path during undo."
             (etaf-db-with-transaction db
               (etaf-db-upsert db 'cards next-row))
             (zettel--hydrate-row next-row)))))))
+
+(defun zettel-store-prune-group-dir (store group)
+  "Remove empty directories under folder GROUP (and empty parents) in STORE."
+  (let* ((root (file-name-as-directory
+                (expand-file-name (plist-get store :root))))
+         (norm (zettel-normalize-group group))
+         (target (and norm (expand-file-name norm root))))
+    (when (and target (file-directory-p target))
+      (cl-labels
+          ((prune-down (dir)
+             (when (and (file-directory-p dir) (not (file-symlink-p dir)))
+               (dolist (entry (directory-files dir nil "\\`[^.]"))
+                 (let ((sub (expand-file-name entry dir)))
+                   (when (file-directory-p sub)
+                     (prune-down sub))))
+               ;; Remove innocuous OS metadata if it is the sole obstacle, else only delete truly empty dir:
+               (let ((ds (expand-file-name ".DS_Store" dir)))
+                 (when (file-exists-p ds) (delete-file ds)))
+               (when (null (directory-files dir nil "\\`[^.]\\|\\`\\.[^.]"))
+                 (delete-directory dir)))))
+        (prune-down target))
+      ;; Also prune now-empty ancestor group directories up toward ROOT:
+      (let ((anc (file-name-directory (directory-file-name target))))
+        (while (and anc
+                    (not (equal (file-name-as-directory anc) root))
+                    (string-prefix-p root (file-name-as-directory anc))
+                    (file-directory-p anc))
+          (let ((ds (expand-file-name ".DS_Store" anc)))
+            (when (file-exists-p ds) (delete-file ds)))
+          (if (null (directory-files anc nil "\\`[^.]\\|\\`\\.[^.]"))
+              (progn
+                (delete-directory anc)
+                (setq anc (file-name-directory (directory-file-name anc))))
+            (setq anc nil)))))
+    (plist-put store :disk-groups
+               (plist-get (zettel--walk-workspace root) :groups))))
 
 (defun zettel-store-delete-hard (store id &optional known-relpath)
   "Permanently delete card ID's `.md' file and SQLite rows from STORE in O(1)."

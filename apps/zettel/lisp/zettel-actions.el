@@ -20,6 +20,7 @@
 (require 'zettel-store)
 (require 'zettel-layout)
 (require 'zettel-model)
+(require 'zettel-model-ops)
 (require 'zettel-views-cards)
 (require 'zettel-views-peek)
 (require 'zettel-views)
@@ -324,6 +325,10 @@
      (had-input
       (zettel--sync-wall-focus model)
       t)
+     ((etaf-value (plist-get model :marked-ids))
+      (zettel-model-clear-marks model)
+      (zettel--sync-wall-focus model)
+      t)
      ((not (string-empty-p (or (etaf-value (plist-get model :search)) "")))
       (etaf-batch
        (etaf-set-value (plist-get model :search) "")
@@ -337,6 +342,19 @@
       (zettel--sync-wall-focus model)
       t)
      (t nil))))
+
+(defun zettel--focused-sidebar-entity ()
+  "Return `(group . PATH)' or `(tag . #TAG)' when Ebox focus is on sidebar."
+  (when-let* ((rt (zettel--runtime))
+              ((etaf-runtime-mounted-p rt))
+              (ref (etaf-focused-host-ref rt)))
+    (let ((name (symbol-name ref)))
+      (cond
+       ((string-prefix-p "zettel-nav-grp-" name)
+        (cons 'group (substring name (length "zettel-nav-grp-"))))
+       ((string-prefix-p "zettel-nav-tag-" name)
+        (cons 'tag (substring name (length "zettel-nav-tag-"))))
+       (t nil)))))
 
 (defun zettel--focused-in-sidebar-p ()
   "Return non-nil when current Ebox focus sits on a left-sidebar item."
@@ -424,19 +442,24 @@
         norm))))
 
 (defun zettel--prompt-move-group (model &optional card-id)
-  "Prompt for an existing or new folder group (or root) and move CARD-ID."
-  (let* ((cid (or card-id (zettel-model-focused-id model)))
-         (card (and cid (zettel-model-find model cid))))
-    (unless card
+  "Prompt for an existing or new folder group (or root) and move target cards."
+  (let ((ids (zettel-model-target-ids model card-id)))
+    (unless ids
       (user-error "No note selected"))
-    (let* ((root-choice "/ (Ungrouped — root directory)")
+    (let* ((root-choice "/ (Ungrouped - root directory)")
            (summary (zettel-model-tag-tree model))
            (known (mapcar (lambda (r) (plist-get r :group))
                           (plist-get summary :groups)))
            (choices (cons root-choice known))
-           (cur-grp (plist-get card :group))
-           (prompt (format "Move \"%s\" to group%s: "
-                           (zettel-views-clip (plist-get card :display-title) 28)
+           (first-card (zettel-model-find model (car ids)))
+           (cur-grp (and (= (length ids) 1) (plist-get first-card :group)))
+           (subject (if (= (length ids) 1)
+                        (format "\"%s\""
+                                (zettel-views-clip
+                                 (plist-get first-card :display-title) 28))
+                      (format "%d selected notes" (length ids))))
+           (prompt (format "Move %s to group%s: "
+                           subject
                            (if cur-grp (format " (current: %s/)" cur-grp) "")))
            (pick (string-trim
                   (completing-read prompt choices nil nil nil nil
@@ -446,237 +469,212 @@
                            (equal pick root-choice))
                        nil
                      (string-trim-right pick "/+"))))
-      (zettel-model-move-group model cid target))))
+      (zettel-model-move-group model ids target))))
 
-;;; ---------------------------------------------------------------------------
-;;; Decomposed UI Callback Builders
-;;; ---------------------------------------------------------------------------
+(defun zettel--resolve-group-arg (model &optional explicit-group prompt)
+  "Resolve EXPLICIT-GROUP, focused sidebar group, active filter, or PROMPT."
+  (or (and (stringp explicit-group)
+           (zettel-normalize-group explicit-group))
+      (let ((sb (zettel--focused-sidebar-entity)))
+        (and (eq (car-safe sb) 'group) (cdr sb)))
+      (zettel-group-scope-path (etaf-value (plist-get model :filter)))
+      (let ((known (mapcar (lambda (r) (plist-get r :group))
+                           (plist-get (zettel-model-tag-tree model) :groups))))
+        (unless known
+          (user-error "No folder groups exist yet"))
+        (completing-read (or prompt "Folder group: ") known nil t))))
 
-(defun zettel--append-missing-draft-tag (text draft-tag)
-  "Append DRAFT-TAG to TEXT when neither exact nor child `#tag' is present."
-  (if (not (and (stringp draft-tag) (string-prefix-p "#" draft-tag)))
-      text
-    (let* ((existing (zettel-extract-tags text))
-           (pfx (concat draft-tag "/"))
-           (covered (seq-some (lambda (tg)
-                                (or (equal tg draft-tag)
-                                    (string-prefix-p pfx tg)))
-                              existing)))
-      (if covered text (concat text "\n\n" draft-tag)))))
+(defun zettel--prompt-rename-group (model &optional old-group)
+  "Prompt for new folder name and rename OLD-GROUP in MODEL."
+  (let* ((src (zettel--resolve-group-arg model old-group "Rename group: "))
+         (dst (string-trim
+               (read-string (format "Rename group %s/ to: " src) src))))
+    (when (and (not (string-empty-p dst)) (not (equal dst src)))
+      (let ((res (zettel-model-rename-group model src dst)))
+        (zettel--sync-wall-focus model)
+        res))))
 
-(defun zettel--submit-new-note (model &optional txt)
-  "Commit borderless `New Note' draft TXT into MODEL and sync live workspace."
-  (zettel--end-input)
-  (let* ((raw (or txt (etaf-value (plist-get model :draft))))
-         (trimmed (string-trim (or raw ""))))
-    (if (string-empty-p trimmed)
-        (etaf-set-value (plist-get model :status-msg)
-                        "Write note text first (or press Esc to cancel)")
-      (let* ((src (etaf-value (plist-get model :draft-source)))
-             (dgrp (etaf-value (plist-get model :draft-group)))
-             (dtag (etaf-value (plist-get model :draft-tag)))
-             (final-text (zettel--append-missing-draft-tag trimmed dtag)))
-        (zettel-model-add model final-text :source src :group dgrp)
-        (etaf-set-value (plist-get model :draft-source) nil)
-        (when-let* (((plist-get model :panel-p))
-                    (live-model (zettel--find-live-model)))
-          (unless (eq live-model model)
-            (zettel-model-refresh live-model)))
-        (if (plist-get model :panel-p)
-            (when (fboundp 'etaf-posframe-app-quit)
-              (funcall 'etaf-posframe-app-quit 'zettel))
-          (zettel--sync-wall-focus model))))))
+(defun zettel--prompt-toggle-group-hidden (model &optional group)
+  "Toggle whether folder GROUP is excluded from `All Notes' in MODEL."
+  (let* ((target (zettel--resolve-group-arg
+                  model group "Toggle visibility in All Notes for group: "))
+         (res (zettel-model-toggle-group-hidden model target)))
+    (zettel--sync-wall-focus model)
+    res))
 
-(defun zettel--build-nav-actions (model)
-  "Build workspace navigation, filter, search, and chrome callbacks for MODEL."
-  (list
-   :on-direction (lambda (dir) (zettel--handle-direction model dir))
-   :on-dismiss (lambda () (zettel--dismiss-layer model))
-   :on-theme (lambda () (zettel--end-input) (zettel--cycle-theme model))
-   :on-cycle-placement (lambda () (zettel--end-input) (zettel--cycle-placement model))
-   :on-cycle-group-by
-   (lambda ()
-     (zettel--end-input)
-     (zettel-model-cycle-group-by model)
-     (zettel--sync-wall-focus model))
-   :on-toggle-section
-   (lambda (skey)
-     (zettel--end-input)
-     (zettel-model-toggle-section model skey))
-   :on-toggle-group-node
-   (lambda (gkey)
-     (zettel--end-input)
-     (zettel--toggle-ref-member (plist-get model :collapsed-groups) gkey))
-   :on-toggle-tag-node
-   (lambda (tkey)
-     (zettel--end-input)
-     (zettel--toggle-ref-member (plist-get model :collapsed-tags) tkey))
-   :on-create-group
-   (lambda ()
-     (zettel--end-input)
-     (run-at-time 0 nil (lambda () (zettel--prompt-create-group model))))
-   :on-help
-   (lambda ()
-     (zettel--end-input)
-     (when-let* ((rt (zettel--runtime))
-                 ((etaf-runtime-mounted-p rt)))
-       (etaf-help rt)))
-   :on-toggle-sidebar
-   (lambda ()
-     (zettel--end-input)
-     (if (< (etaf-value (plist-get model :width)) 96)
-         (etaf-set-value (plist-get model :overlay)
-                         (if (eq (etaf-value (plist-get model :overlay)) 'tags)
-                             nil 'tags))
-       (etaf-set-value (plist-get model :sidebar-open)
-                       (not (etaf-value (plist-get model :sidebar-open))))
-       (zettel--sync-wall-focus model)))
-   :on-go-wall
-   (lambda ()
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :editing-id) nil)
-      (etaf-set-value (plist-get model :overlay) nil)
-      (etaf-set-value (plist-get model :detail-ctx) nil)
-      (etaf-set-value (plist-get model :view) 'wall))
-     (zettel--sync-wall-focus model))
-   :on-open-tags
-   (lambda ()
-     (zettel--end-input)
-     (let ((closing (eq (etaf-value (plist-get model :overlay)) 'tags)))
-       (etaf-set-value (plist-get model :overlay) (if closing nil 'tags))
-       (when closing (zettel--sync-wall-focus model))))
-   :on-close-tags
-   (lambda ()
-     (zettel--end-input)
-     (etaf-set-value (plist-get model :overlay) nil)
-     (zettel--sync-wall-focus model))
-   :on-pick-filter
-   (lambda (next-scope)
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :filter) next-scope)
-      (etaf-set-value (plist-get model :editing-id) nil)
-      (etaf-set-value (plist-get model :detail-ctx) nil)
-      (etaf-set-value (plist-get model :view) 'wall)
-      (etaf-set-value (plist-get model :overlay) nil)
-      (zettel-model-ensure-selection model))
-     (zettel--sync-wall-focus model))
-   :on-clear-filter
-   (lambda ()
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :filter) 'all)
-      (zettel-model-ensure-selection model))
-     (zettel--sync-wall-focus model))
-   :on-clear-search
-   (lambda ()
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :search) "")
-      (zettel-model-ensure-selection model))
-     (zettel--sync-wall-focus model))
-   :on-search-submit
-   (lambda (&optional _txt)
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :detail-ctx) nil)
-      (etaf-set-value (plist-get model :view) 'wall)
-      (zettel-model-ensure-selection model))
-     (zettel--sync-wall-focus model))))
+(defun zettel--prompt-delete-group (model &optional group)
+  "Prompt to ungroup or trash non-empty folder GROUP, then delete its folder."
+  (let* ((target (zettel--resolve-group-arg model group "Delete group: "))
+         (cnt (cl-count-if
+               (lambda (c)
+                 (let ((g (plist-get c :group)))
+                   (and (stringp g)
+                        (or (equal g target)
+                            (string-prefix-p (concat target "/") g)))))
+               (etaf-value (plist-get model :cards)))))
+    (if (= cnt 0)
+        (progn
+          (zettel-model-delete-group model target 'ungroup)
+          (zettel--sync-wall-focus model))
+      (let* ((opt-keep (format "Keep %d notes (move to root Ungrouped)" cnt))
+             (opt-trash (format "Move %d notes to Trash and delete group" cnt))
+             (pick (completing-read
+                    (format "Delete group %s/ (%d notes): " target cnt)
+                    (list opt-keep opt-trash) nil t nil nil opt-keep))
+             (mode (if (equal pick opt-trash) 'trash 'ungroup)))
+        (zettel-model-delete-group model target mode)
+        (zettel--sync-wall-focus model)))))
 
-(defun zettel--build-card-actions (model)
-  "Build card open, composer, edit, link, pin, and archive callbacks for MODEL."
-  (list
-   :on-select-card
-   (lambda (cid)
-     (zettel--end-input)
-     (etaf-set-value (plist-get model :selected-id) cid))
-   :on-open-card
-   (lambda (cid)
-     (zettel--end-input)
-     (zettel-model-open-card model cid)
-     (zettel--focus-ref-async 'zettel-btn-edit))
-   :on-adjacent-card
-   (lambda (delta)
-     (zettel--end-input)
-     (zettel-model-step-adjacent model delta)
-     (zettel--focus-ref-async 'zettel-btn-edit))
-   :on-restore-card
-   (lambda (cid) (zettel--end-input) (zettel-model-restore model cid))
-   :on-step-back
-   (lambda (&optional target-id)
-     (zettel--end-input)
-     (if (zettel-model-step-back model target-id)
-         (zettel--focus-ref-async 'zettel-btn-edit)
-       (zettel--sync-wall-focus model)))
-   :on-open-new
-   (lambda ()
-     (zettel--end-input)
-     (zettel-model-begin-new model)
-     (zettel--focus-field 'zettel-new-input))
-   :on-open-new-in
-   (lambda (grp tg)
-     (zettel--end-input)
-     (zettel-model-begin-new model nil grp tg)
-     (zettel--focus-field 'zettel-new-input))
-   :on-move-group
-   (lambda (&optional cid)
-     (zettel--end-input)
-     (run-at-time 0 nil (lambda () (zettel--prompt-move-group model cid))))
-   :on-submit-new (lambda (&optional txt) (zettel--submit-new-note model txt))
-   :on-cancel-new
-   (lambda (&optional _txt)
-     (zettel--end-input)
-     (if (plist-get model :panel-p)
-         (when (fboundp 'etaf-posframe-app-quit)
-           (funcall 'etaf-posframe-app-quit 'zettel))
-       (zettel-model-cancel-new model)
-       (zettel--sync-wall-focus model)))
-   :on-begin-edit
-   (lambda (cid)
-     (zettel--end-input)
-     (unless (eq (etaf-value (plist-get model :view)) 'detail)
-       (zettel-model-open-card model cid))
-     (etaf-batch
-      (etaf-set-value (plist-get model :editing-id) cid)
-      (etaf-set-value (plist-get model :editing-draft)
-                      (zettel-model-editable-text model cid)))
-     (zettel--focus-field 'zettel-edit-input))
-   :on-save-edit
-   (lambda (cid &optional txt)
-     (zettel--end-input)
-     (zettel-model-update-body
-      model cid (or txt (etaf-value (plist-get model :editing-draft))))
-     (zettel--focus-ref-async 'zettel-btn-edit))
-   :on-cancel-edit
-   (lambda (&optional _txt)
-     (zettel--end-input)
-     (etaf-batch
-      (etaf-set-value (plist-get model :editing-id) nil)
-      (etaf-set-value (plist-get model :editing-draft) ""))
-     (zettel--focus-ref-async 'zettel-btn-edit))
-   :on-edit-file (lambda (cid) (zettel--end-input) (zettel--open-native-buffer model cid))
-   :on-insert-link (lambda () (zettel--end-input) (zettel--insert-link-for model))
-   :on-link-two (lambda (from-id to-id) (zettel--end-input) (zettel-model-link-two model from-id to-id))
-   :on-toggle-pin (lambda (cid) (zettel--end-input) (zettel-model-toggle-pin model cid))
-   :on-archive
-   (lambda (cid)
-     (zettel--end-input)
-     (zettel-model-archive model cid)
-     (zettel--sync-wall-focus model))
-   :on-follow-link
-   (lambda (target)
-     (zettel--end-input)
-     (zettel-model-follow-link model target)
-     (zettel--focus-ref-async 'zettel-btn-edit))
-   :on-jump-source (lambda (src) (zettel--end-input) (zettel--jump-to-source src))))
+(defun zettel--resolve-tag-arg (model &optional explicit-tag prompt)
+  "Resolve EXPLICIT-TAG, focused sidebar `#tag', active filter, or PROMPT."
+  (or (and (stringp explicit-tag) (zettel-normalize-tag explicit-tag))
+      (let ((sb (zettel--focused-sidebar-entity)))
+        (and (eq (car-safe sb) 'tag) (cdr sb)))
+      (let ((sc (etaf-value (plist-get model :filter))))
+        (and (stringp sc) (string-prefix-p "#" sc) sc))
+      (let ((known (mapcar (lambda (r) (plist-get r :tag))
+                           (plist-get (zettel-model-tag-tree model) :tags))))
+        (unless known
+          (user-error "No #tags exist yet"))
+        (completing-read (or prompt "Select #tag: ") known nil t))))
 
-(defun zettel--build-actions (model)
-  "Build UI callback plist binding MODEL mutations to views."
-  (append (list :capf (zettel--make-capf model))
-          (zettel--build-nav-actions model)
-          (zettel--build-card-actions model)))
+(defun zettel--prompt-tag-card (model &optional card-id)
+  "Edit `#tags' on single CARD-ID or batch add/remove `#tags' on marked cards."
+  (let ((ids (zettel-model-target-ids model card-id)))
+    (unless ids
+      (user-error "No note selected"))
+    (if (= (length ids) 1)
+        (let* ((card (zettel-model-find model (car ids)))
+               (cur-tags (plist-get card :tags))
+               (init (string-join cur-tags " "))
+               (minibuffer-local-completion-map
+                minibuffer-local-completion-map)
+               (raw (minibuffer-with-setup-hook
+                        (lambda ()
+                          (add-hook 'completion-at-point-functions
+                                    (zettel--make-capf model) nil t))
+                      (read-from-minibuffer
+                       (format "#tags for \"%s\" (M-TAB completes): "
+                               (zettel-views-clip
+                                (plist-get card :display-title) 24))
+                       (if (string-empty-p init) "" (concat init " ")))))
+               (wanted (mapcar #'zettel-normalize-tag
+                               (split-string raw "[, \t\n]+" t)))
+               (to-add (seq-difference wanted cur-tags #'equal))
+               (to-rm (seq-difference cur-tags wanted #'equal)))
+          (zettel-model-modify-tags model ids to-add to-rm))
+      (let* ((raw (minibuffer-with-setup-hook
+                      (lambda ()
+                        (add-hook 'completion-at-point-functions
+                                  (zettel--make-capf model) nil t))
+                    (read-from-minibuffer
+                     (format "Batch #tags for %d notes (#add or -#remove): "
+                             (length ids)))))
+             (tokens (split-string raw "[, \t\n]+" t))
+             (to-add nil)
+             (to-rm nil))
+        (dolist (tok tokens)
+          (if (string-prefix-p "-" tok)
+              (push (zettel-normalize-tag (substring tok 1)) to-rm)
+            (push (zettel-normalize-tag (string-remove-prefix "+" tok))
+                  to-add)))
+        (zettel-model-modify-tags
+         model ids (nreverse to-add) (nreverse to-rm))))))
+
+(defun zettel--prompt-rename-tag (model &optional old-tag)
+  "Prompt for new `#tag' name and rename OLD-TAG globally across MODEL."
+  (let* ((src (zettel--resolve-tag-arg model old-tag "Rename #tag: "))
+         (dst (string-trim
+               (read-string (format "Rename %s across all notes to: " src)
+                            src))))
+    (when (and (not (string-empty-p dst)) (not (equal dst src)))
+      (zettel-model-rename-tag model src dst))))
+
+(defun zettel--prompt-delete-tag (model &optional tag)
+  "Confirm and remove `#tag' TAG globally across notes in MODEL."
+  (let* ((target (zettel--resolve-tag-arg model tag "Remove #tag: "))
+         (row (seq-find (lambda (r) (equal (plist-get r :tag) target))
+                        (plist-get (zettel-model-tag-tree model) :tags)))
+         (cnt (or (plist-get row :count) 0)))
+    (when (y-or-n-p
+           (format "Remove %s from %d notes (notes themselves are kept)? "
+                   target cnt))
+      (zettel-model-delete-tag model target))))
+
+(defun zettel--prompt-toggle-checkbox (model &optional card-id)
+  "Toggle single checkbox directly, or prompt when CARD-ID holds 2+ items."
+  (let* ((cid (or card-id (zettel-model-focused-id model)))
+         (items (and cid (zettel-list-checkboxes (zettel-model-body model cid)))))
+    (cond
+     ((null cid) (user-error "No note selected"))
+     ((null items) (user-error "Selected note has no `- [ ]' task items"))
+     ((= (length items) 1)
+      (zettel-model-toggle-checkbox model cid 0))
+     (t
+      (let* ((cands (mapcar (lambda (it)
+                              (cons (format "%s %d. %s"
+                                            (if (nth 1 it) "☑" "☐")
+                                            (1+ (nth 0 it))
+                                            (nth 2 it))
+                                    (nth 0 it)))
+                            items))
+             (def (car (or (seq-find (lambda (c) (string-prefix-p "☐" (car c)))
+                                     cands)
+                           cands)))
+             (pick (completing-read "Toggle task item: "
+                                    (mapcar #'car cands) nil t nil nil def)))
+        (zettel-model-toggle-checkbox
+         model cid (cdr (assoc pick cands))))))))
+
+(defun zettel--prompt-merge-cards (model)
+  "Merge marked cards (when >= 2) or prompt for a partner card to merge."
+  (let ((marked (seq-filter (lambda (id) (zettel-model-find model id))
+                            (etaf-value (plist-get model :marked-ids)))))
+    (if (>= (length marked) 2)
+        (zettel-model-merge model marked)
+      (let* ((cid (zettel-model-focused-id model))
+             (others (seq-filter
+                      (lambda (c)
+                        (and (not (plist-get c :archived))
+                             (not (equal (plist-get c :id) cid))))
+                      (etaf-value (plist-get model :cards))))
+             (choices (mapcar (lambda (c)
+                                (cons (format "%s (%s)"
+                                              (plist-get c :display-title)
+                                              (plist-get c :id))
+                                      (plist-get c :id)))
+                              others)))
+        (unless cid (user-error "No note selected"))
+        (unless choices (user-error "No other notes available to merge"))
+        (let* ((pick (completing-read "Merge current note with: "
+                                      (mapcar #'car choices) nil t))
+               (other-id (cdr (assoc pick choices))))
+          (when other-id
+            (zettel-model-merge model (list cid other-id))))))))
+
+(defun zettel--open-compiled-buffer (model)
+  "Compile marked or visible cards into `*Zettel Manuscript*' buffer."
+  (let ((md (zettel-model-compile-markdown model))
+        (buf (get-buffer-create "*Zettel Manuscript*")))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (if (fboundp 'markdown-mode) (funcall 'markdown-mode) (text-mode))
+        (insert md)
+        (goto-char (point-min))))
+    (etaf-set-value (plist-get model :status-msg)
+                    "Compiled notes into *Zettel Manuscript*")
+    (pop-to-buffer buf)))
+
+(defun zettel--prompt-empty-trash (model)
+  "Confirm and empty all archived notes in MODEL's Trash."
+  (let ((cnt (plist-get (zettel-model-tag-tree model) :trash)))
+    (if (= (or cnt 0) 0)
+        (etaf-set-value (plist-get model :status-msg) "Trash is already empty")
+      (when (yes-or-no-p
+             (format "Permanently delete %d archived notes in Trash? " cnt))
+        (zettel-model-empty-trash model)
+        (zettel--sync-wall-focus model)))))
 
 (provide 'zettel-actions)
 ;;; zettel-actions.el ends here
