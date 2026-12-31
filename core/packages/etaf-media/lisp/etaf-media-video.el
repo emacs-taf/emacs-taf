@@ -69,7 +69,7 @@ directly without requiring text-buffer row SPANS."
                        (end (cddr span)))
                    (or (<= end beg)
                        (not (eq (get-text-property beg 'etaf-video-canvas-owner)
-                                instance))
+                                (etaf-video--instance-owner-token instance)))
                        (< (or (next-single-property-change
                                beg 'etaf-video-canvas-owner nil end)
                               end)

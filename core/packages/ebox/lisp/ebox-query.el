@@ -94,11 +94,12 @@ X and WIDTH are pixels, Y and HEIGHT root lines; nil when not laid out."
   "Return `(ROW BEG . END)' for text NODE on the current buffer line, or nil."
   (let* ((bol (line-beginning-position))
          (eol (line-end-position))
-         (run (text-property-any bol eol 'ebox-node node)))
+         (nid (ebox--node-handle node))
+         (run (text-property-any bol eol 'ebox-node nid)))
     (when run
       (let ((stop eol))
         (while (and (> stop run)
-                    (not (eq (get-text-property (1- stop) 'ebox-node) node)))
+                    (not (eq (get-text-property (1- stop) 'ebox-node) nid)))
           (setq stop (1- stop)))
         (while (and (> stop run)
                     (eq (car-safe (get-text-property (1- stop) 'display)) 'space))
@@ -331,12 +332,13 @@ Uses MOUNT's pre-sorted overlay occlusion intervals built once per flush."
 
 (defun ebox--text-bounds-stop (node run end all-lines)
   "Return exclusive end buffer position for text NODE starting at RUN before END."
-  (let ((stop (if all-lines
-                  (let ((last end))
-                    (while (not (eq (get-text-property (1- last) 'ebox-node) node))
-                      (setq last (1- last)))
-                    last)
-                (or (text-property-not-all run end 'ebox-node node) end))))
+  (let* ((nid (ebox--node-handle node))
+         (stop (if all-lines
+                   (let ((last end))
+                     (while (not (eq (get-text-property (1- last) 'ebox-node) nid))
+                       (setq last (1- last)))
+                     last)
+                 (or (text-property-not-all run end 'ebox-node nid) end))))
     (while (and (> stop run)
                 (eq (car-safe (get-text-property (1- stop) 'display)) 'space))
       (setq stop (1- stop)))
@@ -352,7 +354,7 @@ Uses MOUNT's pre-sorted overlay occlusion intervals built once per flush."
           (ebox--goto-line mount (plist-get geometry :y))
           (let* ((start (point))
                  (end (progn (forward-line (plist-get geometry :height)) (point)))
-                 (run (text-property-any start end 'ebox-node node)))
+                 (run (text-property-any start end 'ebox-node (ebox--node-handle node))))
             (when run
               (let ((stop (ebox--text-bounds-stop node run end all-lines)))
                 (and (> stop run) (cons run stop))))))))))
@@ -433,7 +435,7 @@ With ALL-LINES, END instead ends NODE's last painted line."
   (let ((buffer (if buffer-or-name (get-buffer buffer-or-name) (current-buffer))))
     (with-current-buffer buffer
       (let* ((pos (or position (point)))
-             (node (and (< pos (point-max)) (get-text-property pos 'ebox-node))))
+             (node (and (< pos (point-max)) (ebox--text-node-at pos))))
         (if (and node (ebox-node-text-p node))
             node
           (let* ((mount ebox--buffer-mount)

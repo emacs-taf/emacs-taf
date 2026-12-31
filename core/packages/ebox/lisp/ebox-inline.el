@@ -491,6 +491,28 @@ A unit straddling X is replaced by spaces of the two partial widths."
     (add-face-text-property (car span) (cdr span) '(:underline t) nil string))
   string)
 
+(defvar ebox--node-handle-counter 0
+  "Monotonic integer counter for `ebox-node' text-property handles.")
+
+(defvar ebox--node-handles (make-hash-table :test #'eq :weakness 'key)
+  "Weak-key map from live `ebox-node' records to integer handles.")
+
+(defvar ebox--nodes-by-handle (make-hash-table :test #'eql :weakness 'value)
+  "Weak-value map from integer handles back to live `ebox-node' records.")
+
+(defun ebox--node-handle (node)
+  "Return the opaque integer text-property handle for `ebox-node' NODE."
+  (or (gethash node ebox--node-handles)
+      (let ((id (cl-incf ebox--node-handle-counter)))
+        (puthash node id ebox--node-handles)
+        (puthash id node ebox--nodes-by-handle)
+        id)))
+
+(defun ebox--text-node-at (pos &optional object)
+  "Return the live `ebox-node' stamped at POS in OBJECT (nil for current buffer)."
+  (when-let* ((id (get-text-property pos 'ebox-node object)))
+    (if (ebox-node-p id) id (gethash id ebox--nodes-by-handle))))
+
 (defun ebox--decorate-text (text face node)
   "Return TEXT carrying FACE (after its own faces) and NODE ownership."
   (let ((string (copy-sequence text)) (len (length text)))
@@ -498,7 +520,7 @@ A unit straddling X is replaced by spaces of the two partial widths."
       (if (and face (ebox--plain-string-p text))
           (put-text-property 0 len 'face face string)
         (when face (add-face-text-property 0 len face t string)))
-      (put-text-property 0 len 'ebox-node node string)
+      (put-text-property 0 len 'ebox-node (ebox--node-handle node) string)
       (when (and (not noninteractive) (ebox--fit-candidate-string-p text))
         (ebox--fit-glyphs string text (ebox-cs-fontface (ebox-node-cs node)))))
     string))

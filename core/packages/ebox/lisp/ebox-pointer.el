@@ -86,7 +86,7 @@
   "Return text properties painting NODE's interaction capabilities."
   (or (ebox-node-inter-cache node)
       (let ((inter (ebox-node-inter node))
-            (props (list 'ebox-node node)))
+            (props (list 'ebox-node (ebox--node-handle node))))
         (when (plist-member inter :keymap)
           (setq props (append props
                               (list 'keymap
@@ -97,7 +97,10 @@
           (setq props (append props (list 'keymap ebox--empty-keymap
                                           'rear-nonsticky '(keymap)))))
         (when (plist-member inter :help-echo)
-          (setq props (append props (list 'help-echo (plist-get inter :help-echo)))))
+          (let ((help (plist-get inter :help-echo)))
+            (when (and (functionp help) (not (symbolp help)))
+              (setq help (ebox--make-internal-command "ebox-help-echo" help)))
+            (setq props (append props (list 'help-echo help)))))
         (when (plist-member inter :pointer)
           (setq props (append props (list 'pointer (plist-get inter :pointer)))))
         (when (plist-member inter :hover-style)
@@ -300,19 +303,21 @@
                     (key-description keys))))))
 
 (defun ebox--command (callback &optional activation-p)
-  "Wrap CALLBACK as a command; ACTIVATION-P uses logical focus."
-  (lambda (&optional event)
-    (interactive (list (and (mouse-event-p last-input-event) last-input-event)))
-    (if (null event)
-        (let ((focus (and activation-p (not ebox--dispatching-activation)
-                          (ebox--focus-around-point))))
-          (if focus (ebox--focused-key focus) (funcall callback)))
-      (let* ((position (event-start event))
-             (window (posn-window position)))
-        (unless (and (window-live-p window) (null (posn-area position)))
-          (user-error "Ebox activation requires a live text window"))
-        (with-current-buffer (window-buffer window)
-          (funcall callback))))))
+  "Wrap CALLBACK as an uninterned command symbol; ACTIVATION-P uses logical focus."
+  (ebox--make-internal-command
+   (if activation-p "ebox-activate-command" "ebox-key-command")
+   (lambda (&optional event)
+     (interactive (list (and (mouse-event-p last-input-event) last-input-event)))
+     (if (null event)
+         (let ((focus (and activation-p (not ebox--dispatching-activation)
+                           (ebox--focus-around-point))))
+           (if focus (ebox--focused-key focus) (funcall callback)))
+       (let* ((position (event-start event))
+              (window (posn-window position)))
+         (unless (and (window-live-p window) (null (posn-area position)))
+           (user-error "Ebox activation requires a live text window"))
+         (with-current-buffer (window-buffer window)
+           (funcall callback)))))))
 
 (defconst ebox--activation-keys '([13] [return] [32] [mouse-1])
   "Keys an :activate callback receives when the keymap has no :drag.")
@@ -384,12 +389,14 @@
       (dolist (entry bindings)
         (setq keys (ebox--keymap-add-binding map entry keys)))
       (when drag
-        (let ((track (lambda (press)
-                       (interactive (list last-input-event))
-                       (ebox--track-drag
-                        press drag nil
-                        (and lock (memq lock (event-modifiers press)))
-                        edge))))
+        (let ((track (ebox--make-internal-command
+                      "ebox-drag-command"
+                      (lambda (press)
+                        (interactive (list last-input-event))
+                        (ebox--track-drag
+                         press drag nil
+                         (and lock (memq lock (event-modifiers press)))
+                         edge)))))
           (dolist (event ebox--claimed-mouse-events)
             (unless (lookup-key map (vector event))
               (define-key map (vector event)
@@ -402,17 +409,19 @@
                (or (autoloadp (indirect-function function))
                    (zerop (car (func-arity function)))))
     (error "Ebox help requires a zero-argument function"))
-  (lambda (window object _position)
-    (let ((buffer (cond ((bufferp object) object)
-                        ((overlayp object) (overlay-buffer object))
-                        ((and (stringp object) (window-live-p window))
-                         (window-buffer window)))))
-      (when (buffer-live-p buffer)
-        (with-current-buffer buffer
-          (let ((value (funcall function)))
-            (unless (or (null value) (stringp value))
-              (error "Ebox help function must return a string or nil"))
-            value))))))
+  (ebox--make-internal-command
+   "ebox-help-echo"
+   (lambda (window object _position)
+     (let ((buffer (cond ((bufferp object) object)
+                         ((overlayp object) (overlay-buffer object))
+                         ((and (stringp object) (window-live-p window))
+                          (window-buffer window)))))
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (let ((value (funcall function)))
+             (unless (or (null value) (stringp value))
+               (error "Ebox help function must return a string or nil"))
+             value)))))))
 
 (defun ebox-activate (&optional position noerror)
   "Invoke the RET binding of the node at POSITION, defaulting to point."
@@ -501,7 +510,7 @@
 (defun ebox--hover-owner (position)
   "Return the innermost node with :hover-content painted at POSITION."
   (ebox--hover-content-owner
-   (and (< position (point-max)) (get-text-property position 'ebox-node))))
+   (and (< position (point-max)) (ebox--text-node-at position))))
 
 (defun ebox--hover-members (mount group)
   "Return MOUNT's hover-content nodes in GROUP."
@@ -670,7 +679,7 @@ When NO-RESTYLE is non-nil, clear hover flags without scheduling a flush."
   "Return restyle-hover `(NODE . MODE)' entries painted at buffer POINT."
   (when (and (integer-or-marker-p point) (< point (point-max)))
     (ebox--restyle-hover-entries
-     (get-text-property point 'ebox-node)
+     (ebox--text-node-at point)
      point)))
 
 (defun ebox--pointer-buffer-position (window)
@@ -698,7 +707,7 @@ When NO-RESTYLE is non-nil, clear hover flags without scheduling a flush."
   (ebox--node-hover-cb-chain
    (and (integer-or-marker-p position)
         (< position (point-max))
-        (get-text-property position 'ebox-node))))
+        (ebox--text-node-at position))))
 
 (defun ebox--hover-cb-sync (mount new-nodes)
   "Update MOUNT's hovered `:hover' callback chain to NEW-NODES."

@@ -154,11 +154,14 @@ it on unmount, so the control functions always address a live session.")
 
 (cl-defstruct (etaf-video--instance (:constructor etaf-video--instance--make))
   "Mounted state owned by one `etaf-video' Component instance."
+  (owner-token (make-symbol "etaf-video-owner"))
   handle ref cell sources runtime session applied autoplay image-scale
   image-max-width image-max-height image-last image-retired
   gpu-occluded gpu-snapshot-image gpu-sync-timers
   gpu-span-rev gpu-spans gpu-occluded-cached gpu-last-visible
   kitty-stream kitty-width kitty-height)
+
+(cl-pushnew 'etaf-video-canvas-owner yank-excluded-properties)
 
 (defvar etaf-video--gpu-instances nil
   "Active `etaf-video' instances currently backed by a native GPU surface.")
@@ -188,7 +191,11 @@ GPU occlusion checks can detect any in-buffer overlay covering the canvas."
                           (number-sequence 1 (max 1 (or rows 1)))
                           "\n")))
     (when owner
-      (put-text-property 0 (length text) 'etaf-video-canvas-owner owner text))
+      (put-text-property 0 (length text) 'etaf-video-canvas-owner
+                         (if (etaf-video--instance-p owner)
+                             (etaf-video--instance-owner-token owner)
+                           owner)
+                         text))
     text))
 
 (defun etaf-video--instance-clear-canvas (instance &optional owner)
@@ -482,7 +489,11 @@ and HEIGHT in logical pixels."
            (number-sequence 0 (1- rows))
            "\n")))
     (when owner
-      (put-text-property 0 (length text) 'etaf-video-canvas-owner owner text))
+      (put-text-property 0 (length text) 'etaf-video-canvas-owner
+                         (if (etaf-video--instance-p owner)
+                             (etaf-video--instance-owner-token owner)
+                           owner)
+                         text))
     text))
 
 (defun etaf-video--instance-destroy-kitty (instance)

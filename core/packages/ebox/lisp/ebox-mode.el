@@ -304,8 +304,8 @@
 (defvar-local ebox--saved-show-paren nil
   "Original local flag and value of `show-paren-mode' while the mode is on.")
 
-(defvar-local ebox--saved-region-hooks nil
-  "Saved `(HIGHLIGHT UNHIGHLIGHT EXTRACT)' triples while the mode is on.")
+(dolist (prop '(ebox-node ebox-help-echo ebox-border ebox-kitty-image ebox-offset))
+  (cl-pushnew prop yank-excluded-properties))
 
 (defconst ebox--graphic-cursor-min-cells 3
   "Minimum cell width for a display image to suppress the blinking box cursor.")
@@ -437,10 +437,13 @@
                 (cons (local-variable-p 'redisplay-unhighlight-region-function)
                       redisplay-unhighlight-region-function)
                 (cons (local-variable-p 'region-extract-function)
-                      region-extract-function))))
+                      region-extract-function)
+                (cons (local-variable-p 'filter-buffer-substring-function)
+                      filter-buffer-substring-function))))
   (setq-local redisplay-highlight-region-function #'ebox--highlight-region)
   (setq-local redisplay-unhighlight-region-function #'ebox--unhighlight-region)
   (setq-local region-extract-function #'ebox--extract-region)
+  (setq-local filter-buffer-substring-function #'ebox--filter-buffer-substring)
   (add-hook 'activate-mark-hook #'ebox--refuse-mark nil t)
   (add-hook 'activate-mark-hook #'ebox--record-mark-anchor nil t)
   (add-hook 'deactivate-mark-hook #'ebox--clear-mark-anchor nil t)
@@ -478,7 +481,7 @@
   (kill-local-variable 'ebox--cursor-mark-anchor)
   (kill-local-variable 'ebox--cursor-region-cache)
   (when ebox--saved-region-hooks
-    (pcase-let ((`(,hl ,uhl ,ext) ebox--saved-region-hooks))
+    (pcase-let ((`(,hl ,uhl ,ext ,flt) ebox--saved-region-hooks))
       (if (car hl)
           (setq-local redisplay-highlight-region-function (cdr hl))
         (kill-local-variable 'redisplay-highlight-region-function))
@@ -487,7 +490,10 @@
         (kill-local-variable 'redisplay-unhighlight-region-function))
       (if (car ext)
           (setq-local region-extract-function (cdr ext))
-        (kill-local-variable 'region-extract-function)))
+        (kill-local-variable 'region-extract-function))
+      (if (car flt)
+          (setq-local filter-buffer-substring-function (cdr flt))
+        (kill-local-variable 'filter-buffer-substring-function)))
     (setq ebox--saved-region-hooks nil))
   (when ebox--saved-overline-margin
     (if (car ebox--saved-overline-margin)

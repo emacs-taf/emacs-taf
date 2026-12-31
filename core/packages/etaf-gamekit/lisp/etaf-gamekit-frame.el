@@ -58,10 +58,13 @@ the (BLOCK LINE WIDTH ASCENT) presentation of strip IMAGES and SERIALS.
 EGFX-CV, RAW-BUFFER, RAW-ID, RAW-SHAPE, APPLIED-BG, OCCLUDED-IMG, and SYNCING
 manage the optional direct GPU pixel stream.  KITTY-STREAM and KITTY-SIZE
 manage the optional Kitty terminal pixel stream."
+  (owner-token (make-symbol "etaf-gamekit-frame-owner"))
   runtime ref box-ref cell geometry directory ascent background frame fallback-text
   shown images serials cells retired (presented 0)
   egfx-cv raw-buffer raw-id raw-shape applied-bg occluded-img syncing
   kitty-stream kitty-size)
+
+(cl-pushnew 'etaf-gamekit-frame-owner yank-excluded-properties)
 
 (defun etaf-gamekit--frame-target-frame (&optional canvas)
   "Return the live Emacs frame displaying CANVAS, or `selected-frame'."
@@ -185,7 +188,9 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
          (cols (if tagged (max 1 (or (plist-get geometry :columns) 1)) 1))
          (text (mapconcat #'identity (make-list rows (make-string cols ?\s)) "\n")))
     (when tagged
-      (put-text-property 0 (length text) 'etaf-gamekit-frame-owner canvas text))
+      (put-text-property 0 (length text) 'etaf-gamekit-frame-owner
+                       (etaf-gamekit--frame-canvas-owner-token canvas)
+                       text))
     text))
 
 ;;; Direct GPU (`egfx') pixel streaming
@@ -286,7 +291,7 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                       (let ((beg (cadr sp)) (end (cddr sp)))
                         (or (<= end beg)
                             (not (eq (get-text-property beg 'etaf-gamekit-frame-owner)
-                                     canvas))
+                                     (etaf-gamekit--frame-canvas-owner-token canvas)))
                             (< (or (next-single-property-change
                                     beg 'etaf-gamekit-frame-owner nil end)
                                    end)
@@ -327,7 +332,9 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                              sliced-img)))))
                 (number-sequence 0 (1- rows))
                 "\n")))
-    (put-text-property 0 (length text) 'etaf-gamekit-frame-owner canvas text)
+    (put-text-property 0 (length text) 'etaf-gamekit-frame-owner
+                       (etaf-gamekit--frame-canvas-owner-token canvas)
+                       text)
     (cons sliced-img text)))
 
 (defun etaf-gamekit--frame-canvas-clear-occluded-img (canvas)

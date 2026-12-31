@@ -457,7 +457,8 @@
              (let ((beg (cadr sp)) (end (cddr sp)))
                (or (not (integerp beg)) (not (integerp end))
                    (<= end beg) (< beg (point-min)) (> end pmax)
-                   (not (eq (get-text-property beg 'etaf-anim-owner) instance))
+                   (not (eq (get-text-property beg 'etaf-anim-owner)
+                            (etaf-animated-image--instance-owner-token instance)))
                    (< (or (next-single-property-change
                            beg 'etaf-anim-owner nil end)
                           end)

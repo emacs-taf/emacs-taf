@@ -1245,4 +1245,93 @@ so the resting paint stays intact."
         (should (equal (get-char-property lbl-pos 'face)
                        '((:foreground "#999999") (:background "#111111"))))))))
 
+(ert-deftest ebox-describe-char-and-pp-stay-compact-without-print-circle ()
+  "Character help and pretty-printing stay bounded with `print-circle' nil."
+  (require 'descr-text)
+  (require 'pp)
+  (let* ((cyclic (list 'state nil))
+         (_ (setcar (cdr cyclic) cyclic))
+         (root nil)
+         (act-map (ebox-keymap-create
+                   :activate (lambda () (list root cyclic))))
+         (drag-map (ebox-keymap-create
+                    :drag (lambda (_g) (list root cyclic))))
+         (help-fn (ebox-help-create
+                   (lambda () (and root cyclic "Tip"))))
+         (had-help (get-buffer "*Help*"))
+         (buffer (generate-new-buffer " *ebox-describe-char-test*")))
+    (unwind-protect
+        (progn
+          (setq root
+                (ebox-mount
+                 buffer
+                 `(column :width (ch 24) :padding ((lh 0) (ch 2))
+                          (box :id "hdr" "Heading")
+                          (row (box :id "link" :tab-index 0 :keymap ,act-map
+                                    :help-echo ,help-fn :pointer hand
+                                    :hover-style (:color "#ffffff")
+                                    "Click")
+                               (box :id "knob" :keymap ,drag-map "Drag")))))
+          (let ((print-circle nil)
+                (print-length nil)
+                (print-level nil))
+            (with-current-buffer buffer
+              (dolist (needle '("Heading" "Click" "Drag"))
+                (goto-char (point-min))
+                (should (search-forward needle nil t))
+                (goto-char (match-beginning 0))
+                (should (ebox-node-p (ebox-node-at (point))))
+                (cl-loop for (_k val) on (text-properties-at (point)) by #'cddr
+                         do (should (< (length (format "%S" val)) 4096))
+                            (should (< (length (pp-to-string val)) 4096)))
+                (save-window-excursion
+                  (describe-char (point))
+                  (with-current-buffer "*Help*"
+                    (should (< (buffer-size) 4096))))))))
+      (unless had-help
+        (when-let* ((hbuf (get-buffer "*Help*")))
+          (kill-buffer hbuf)))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer)))))
+
+(ert-deftest ebox-substring-copy-and-yank-strip-canvas-properties-and-release-gc ()
+  "Substring filtering and yanking strip canvas state and retain no node graph."
+  (let ((weak (make-hash-table :test #'eq :weakness 'value))
+        (filtered nil)
+        (raw-slice nil))
+    (let ((buffer (generate-new-buffer " *ebox-yank-gc-test*")))
+      (unwind-protect
+          (let* ((root nil)
+                 (map (ebox-keymap-create :activate (lambda () root))))
+            (setq root
+                  (ebox-mount
+                   buffer
+                   `(column :width (ch 20) :padding ((lh 0) (ch 3))
+                            (box "Title")
+                            (box :tab-index 0 :keymap ,map :pointer hand "Click"))))
+            (puthash 'root root weak)
+            (with-current-buffer buffer
+              (goto-char (point-min))
+              (should (search-forward "Click" nil t))
+              (let ((bol (line-beginning-position))
+                    (eol (line-end-position)))
+                (setq filtered (filter-buffer-substring
+                                bol (min (point-max) (1+ eol)))
+                      raw-slice (buffer-substring bol eol))))
+            (setq root nil map nil))
+        (when (buffer-live-p buffer)
+          (kill-buffer buffer))))
+    (should (member filtered '("Click" "Click\n")))
+    (should-not (text-properties-at 0 filtered))
+    (with-temp-buffer
+      (insert-for-yank raw-slice)
+      (goto-char (point-min))
+      (should (search-forward "Click" nil t))
+      (let ((p (match-beginning 0)))
+        (dolist (prop '(ebox-node ebox-help-echo ebox-border
+                        ebox-kitty-image ebox-offset keymap help-echo mouse-face))
+          (should-not (get-text-property p prop)))))
+    (garbage-collect)
+    (should (zerop (hash-table-count weak)))))
+
 ;;; ebox-interaction-tests.el ends here

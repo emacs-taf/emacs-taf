@@ -296,7 +296,7 @@ was live, or nil when absent."
            (idx 0)
            (p start))
       (while (and (< p limit) (< idx len))
-        (when (and (eq (get-text-property p 'ebox-node) node)
+        (when (and (eq (ebox-node-at p) node)
                    (not (eql (char-after p) ?\u200b))
                    (not (eq (car-safe (get-text-property p 'display)) 'space)))
           (let ((ch (char-after p))

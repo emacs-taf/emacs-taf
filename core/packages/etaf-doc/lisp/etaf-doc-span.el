@@ -17,6 +17,8 @@
 
 (require 'cl-lib)
 
+(cl-pushnew 'etaf-doc-source-span yank-excluded-properties)
+
 (defun etaf-doc-span-propertize (text span)
   "Return a copy of TEXT stamped with `etaf-doc-source-span' from SPAN.
 SPAN is `(BEG . END)' in 0-based half-open source character offsets.

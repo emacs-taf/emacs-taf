@@ -4766,3 +4766,60 @@ middle, end and `C-s' cursor positions."
       (when (buffer-live-p prev-buf)
         (with-current-buffer prev-buf (ignore-errors (etaf-md-close))))
       (delete-directory dir t))))
+
+(ert-deftest etaf-md-tests-describe-char-and-yank-stay-bounded-without-print-circle ()
+  "Inspecting or yanking a rendered link with `print-circle' nil stays compact."
+  (require 'descr-text)
+  (let* ((dir (make-temp-file "etaf-md-descr-char-" t))
+         (md (expand-file-name "short.md" dir))
+         (etaf-md-remote-images nil)
+         (etaf-md-interactive-checkbox nil)
+         (etaf-md-allow-local-read nil)
+         (etaf-md-allow-actions nil)
+         (had-help (get-buffer "*Help*"))
+         (src-buf nil)
+         (prev-buf nil))
+    (unwind-protect
+        (let ((print-circle nil)
+              (print-length nil)
+              (print-level nil))
+          (write-region "# A\n\n[点击](#a)\n" nil md nil 'silent)
+          (setq src-buf (find-file-noselect md)
+                prev-buf (with-current-buffer src-buf (etaf-md-open md)))
+          (with-current-buffer prev-buf
+            (dolist (target '("A" "点击"))
+              (goto-char (point-min))
+              (should (search-forward target nil t))
+              (goto-char (match-beginning 0))
+              (save-window-excursion
+                (describe-char (point))
+                (with-current-buffer "*Help*"
+                  (should (< (buffer-size) 4096)))))
+            (goto-char (point-min))
+            (should (search-forward "点击" nil t))
+            (let* ((bol (line-beginning-position))
+                   (eol (line-end-position))
+                   (line-copy (filter-buffer-substring
+                               bol (min (point-max) (1+ eol))))
+                   (raw-copy (buffer-substring bol eol)))
+              (should (member line-copy '("点击" "点击\n")))
+              (should-not (text-properties-at 0 line-copy))
+              (with-temp-buffer
+                (insert-for-yank raw-copy)
+                (goto-char (point-min))
+                (should (search-forward "点击" nil t))
+                (goto-char (match-beginning 0))
+                (should-not (get-text-property (point) 'ebox-node))
+                (should-not (get-text-property (point) 'etaf-doc-source-span))
+                (save-window-excursion
+                  (describe-char (point))
+                  (with-current-buffer "*Help*"
+                    (should (< (buffer-size) 4096))))))))
+      (unless had-help
+        (when-let* ((hbuf (get-buffer "*Help*")))
+          (kill-buffer hbuf)))
+      (when (buffer-live-p prev-buf)
+        (with-current-buffer prev-buf (ignore-errors (etaf-md-close))))
+      (when (buffer-live-p src-buf)
+        (kill-buffer src-buf))
+      (delete-directory dir t))))

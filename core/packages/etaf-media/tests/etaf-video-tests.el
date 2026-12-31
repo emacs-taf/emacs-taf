@@ -1758,5 +1758,29 @@ overlay overwrites cells of its canvas."
         (ignore-errors (delete-file mp3))
         (ignore-errors (delete-file mp4))))))
 
+(ert-deftest etaf-animated-image-placeholder-properties-stay-compact-without-print-circle ()
+  "Animated image placeholder text properties stay compact with `print-circle' nil."
+  (let* ((buf (generate-new-buffer " *etaf-anim-print-test*"))
+         (gif (expand-file-name "anim.gif" etaf-video-tests--fixtures))
+         (runtime nil))
+    (unwind-protect
+        (progn
+          (etaf-mount buf
+                      (etaf-view
+                       (etaf-animated-image :src gif :columns 8 :rows 2
+                                            :autoplay nil))
+                      (list :viewport-width 40 :viewport-height 6))
+          (setq runtime (etaf-runtime-for-buffer buf))
+          (let ((print-circle nil)
+                (print-length nil)
+                (print-level nil))
+            (with-current-buffer buf
+              (cl-loop for (_k val) on (text-properties-at (point-min)) by #'cddr
+                       do (should (< (length (format "%S" val)) 2048))))))
+      (when (and runtime (etaf-runtime-mounted-p runtime))
+        (etaf-unmount runtime))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))))
+
 (provide 'etaf-video-tests)
 ;;; etaf-video-tests.el ends here

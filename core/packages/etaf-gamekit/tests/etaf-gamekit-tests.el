@@ -620,6 +620,11 @@
                       :format "rgba8" :raw "frame-1.rgba"))
           (accept-process-output nil 0.02)
           (should (etaf-runtime-mounted-p runtime))
+          (let ((print-circle nil)
+                (print-length nil)
+                (print-level nil))
+            (cl-loop for (_k val) on (text-properties-at (point-min)) by #'cddr
+                     do (should (< (length (format "%S" val)) 2048))))
           ;; Switching to a strip frame still works cleanly on the same mounted canvas.
           (etaf-gamekit-test--strip-png (expand-file-name "0-2.png" directory))
           (etaf-gamekit-test--strip-png (expand-file-name "1-2.png" directory))

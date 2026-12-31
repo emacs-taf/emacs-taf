@@ -27,6 +27,9 @@
 (defvar-local ebox--cursor-region-cache nil
   "Per-window alist `((WINDOW KEY . OVERLAYS) ...)' for region highlights.")
 
+(defvar-local ebox--saved-region-hooks nil
+  "Saved `(HIGHLIGHT UNHIGHLIGHT EXTRACT SUBSTRING-FILTER)' while mode is on.")
+
 ;;;; Mark-pane command
 
 (defun ebox-cursor-mark-pane (&optional whole-buffer)
@@ -349,8 +352,9 @@ With prefix ARG, keep the mark inactive when already inactive."
             (disp (get-text-property p 'display line)))
         (cond
          ((eq ch ?\u200b) nil)
+         ((get-text-property p 'ebox-kitty-image line) nil)
          ((and (ebox--fixed-space-width disp)
-               (let ((node (get-text-property p 'ebox-node line)))
+               (let ((node (ebox--text-node-at p line)))
                  (not (and (ebox-node-p node) (ebox-node-text-p node)))))
           (let ((cols (max 1 (round (ebox--fixed-space-width disp) (max 1 cw)))))
             (push (make-string cols ?\s) chunks)))
@@ -462,6 +466,50 @@ With prefix ARG, keep the mark inactive when already inactive."
         ('nil (if m (ebox--extract-pane-region-text mount pane m)
                 (buffer-substring-no-properties (region-beginning) (region-end))))
         (_ (signal 'buffer-read-only (list (current-buffer))))))))
+
+(defun ebox--format-filtered-rows (rows at-bol)
+  "Join `(INDENT . TEXT)' ROWS with `\\n', dedenting lines when AT-BOL."
+  (let* ((indents (delq nil (mapcar #'car (if at-bol rows (cdr rows)))))
+         (min-ind (if indents (apply #'min indents) 0))
+         (first t))
+    (mapconcat
+     (lambda (pair)
+       (let ((is-first first)
+             (ind (car pair))
+             (txt (cdr pair)))
+         (setq first nil)
+         (cond
+          ((null ind) "")
+          ((and is-first (not at-bol)) txt)
+          ((> ind min-ind) (concat (make-string (- ind min-ind) ?\s) txt))
+          (t txt))))
+     rows "\n")))
+
+(defun ebox--filter-buffer-substring (beg end &optional delete)
+  "Extract clean authored text from BEG..END without canvas properties or spacers."
+  (if (or (null ebox--buffer-mount) (ebox-input-active-p))
+      (let ((filter-buffer-substring-function
+             (or (cdr (nth 3 ebox--saved-region-hooks))
+                 #'buffer-substring--filter)))
+        (filter-buffer-substring beg end delete))
+    (when (> beg end) (cl-rotatef beg end))
+    (when delete (delete-region beg end))
+    (let* ((raw (buffer-substring beg end))
+           (len (length raw))
+           (metrics (and (> len 0) (ebox-display-metrics (current-buffer))))
+           (cw (max 1 (or (plist-get metrics :char-width) 1))))
+      (cond
+       ((zerop len) "")
+       ((not (string-search "\n" raw))
+        (if (cl-every (lambda (idx) (ebox--real-cell-at-p idx raw))
+                      (number-sequence 0 (1- len)))
+            (substring-no-properties raw)
+          (cdr (ebox--clean-pane-line-segment raw cw))))
+       (t
+        (let ((at-bol (save-excursion (goto-char beg) (bolp)))
+              (rows (mapcar (lambda (ln) (ebox--clean-pane-line-segment ln cw))
+                            (split-string raw "\n"))))
+          (ebox--format-filtered-rows rows at-bol)))))))
 
 ;;;; Canvas primary-pointer text / non-text routing
 

@@ -122,6 +122,7 @@ A Component passing `:autoplay t' or `:autoplay nil' overrides this default;
                (:predicate etaf-animated-image--instance-p)
                (:copier nil))
   "Mounted state owned by one `etaf-animated-image' Component instance."
+  (owner-token (make-symbol "etaf-anim-owner"))
   handle ref cell sources runtime applied
   path data img-type frame-count delays width height has-alpha
   loaded-p playing loop speed ended frame-index accum
@@ -135,6 +136,8 @@ A Component passing `:autoplay t' or `:autoplay nil' overrides this default;
   gpu-start-timers gpu-snap-seq gpu-snap-image
   span-rev span-list span-beg span-end host-synced
   frame-cache retired-images last-image on-ended)
+
+(cl-pushnew 'etaf-anim-owner yank-excluded-properties)
 
 (defun etaf-animated-image--next-id ()
   "Return a unique canvas Host ID string."
@@ -257,7 +260,9 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
          (rows (max 1 (or (plist-get applied :rows) 1)))
          (line (make-string cols ?\s))
          (text (mapconcat #'identity (make-list rows line) "\n")))
-    (put-text-property 0 (length text) 'etaf-anim-owner instance text)
+    (put-text-property 0 (length text) 'etaf-anim-owner
+                       (etaf-animated-image--instance-owner-token instance)
+                       text)
     text))
 
 (defun etaf-animated-image--flush-entry (entry)
@@ -363,7 +368,9 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
                      (propertize " " 'display (car res))))))
              (number-sequence 0 (1- rows))
              "\n"))))
-    (put-text-property 0 (length text) 'etaf-anim-owner instance text)
+    (put-text-property 0 (length text) 'etaf-anim-owner
+                       (etaf-animated-image--instance-owner-token instance)
+                       text)
     (cons text (cons specs row-disps))))
 
 (defun etaf-animated-image--dir-bytes (dir)
@@ -614,7 +621,8 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
            (with-current-buffer buf
              (let ((probe (max first-beg wstart)))
                (and (< probe (point-max))
-                    (eq (get-text-property probe 'etaf-anim-owner) instance))))))))
+                    (eq (get-text-property probe 'etaf-anim-owner)
+                        (etaf-animated-image--instance-owner-token instance)))))))))
 
 (defun etaf-animated-image--visible-p (instance)
   "Return non-nil when INSTANCE is currently visible on screen."
@@ -650,7 +658,8 @@ every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
               (unless (and (integerp beg) (integerp end)
                            (= (- end beg) 1)
                            (< beg pmax) (<= end pmax)
-                           (eq (get-text-property beg 'etaf-anim-owner) instance))
+                           (eq (get-text-property beg 'etaf-anim-owner)
+                               (etaf-animated-image--instance-owner-token instance)))
                 (setq ok nil)))
             (setq rest (cdr rest)))
           (when ok

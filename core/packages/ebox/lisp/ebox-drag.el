@@ -12,6 +12,7 @@
 
 (require 'cl-lib)
 (require 'ebox-node)
+(require 'ebox-inline)
 (require 'ebox-writer)
 (require 'ebox-buffer)
 (require 'ebox-query)
@@ -57,7 +58,7 @@
   "Return the keymap owner node painted at buffer POSITION."
   (when (and (integer-or-marker-p position)
              (<= (point-min) position) (< position (point-max)))
-    (let ((node (get-text-property position 'ebox-node)))
+    (let ((node (ebox--text-node-at position)))
       (and node (ebox--keymap-owner node)))))
 
 ;;;; Pointer coordinate helpers and TTY mouse decoding
