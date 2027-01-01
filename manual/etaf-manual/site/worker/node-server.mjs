@@ -38,9 +38,32 @@ const sqlAdapter = {
   },
 };
 
-const store = new SponsorStore(sqlAdapter);
+const store = new SponsorStore(sqlAdapter, {
+  brandPrefix: process.env.SPONSOR_BRAND_LABEL || "ETAF",
+  apiPublicBase: process.env.SPONSOR_API_PUBLIC_BASE || "/api/sponsor",
+});
 store.initSchema();
 const sponsorStub = createSponsorStub(store);
+
+const ALLOWED_CORS_ORIGINS = new Set(
+  (process.env.SPONSOR_CORS_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+
+function resolveCorsHeaders(req) {
+  const origin = req.headers.origin;
+  if (!origin || ALLOWED_CORS_ORIGINS.size === 0) return {};
+  if (!ALLOWED_CORS_ORIGINS.has(origin) && !ALLOWED_CORS_ORIGINS.has("*")) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "Content-Type, Authorization",
+    "access-control-max-age": "86400",
+    vary: "Origin",
+  };
+}
 
 function extractClientIp(req) {
   for (const hdr of ["ali-cdn-real-ip", "cf-connecting-ip", "x-real-ip", "x-forwarded-for"]) {
@@ -109,9 +132,24 @@ function sendSmtpTlsMail({ from, to, subject, text }) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const corsHeaders = resolveCorsHeaders(req);
   try {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, {
+        allow: "GET, POST, OPTIONS",
+        "cache-control": "no-store",
+        ...corsHeaders,
+      });
+      res.end();
+      return;
+    }
+
     if (req.url === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.writeHead(200, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        ...corsHeaders,
+      });
       res.end(req.method === "HEAD" ? undefined : '{"ok":true}\n');
       return;
     }
@@ -149,10 +187,17 @@ const server = http.createServer(async (req, res) => {
       { sponsorStub, sendEmailFn: sendSmtpTlsMail },
     );
 
-    res.writeHead(webResp.status, Object.fromEntries(webResp.headers.entries()));
+    res.writeHead(webResp.status, {
+      ...Object.fromEntries(webResp.headers.entries()),
+      ...corsHeaders,
+    });
     res.end(Buffer.from(await webResp.arrayBuffer()));
   } catch (err) {
-    res.writeHead(500, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.writeHead(500, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...corsHeaders,
+    });
     res.end(JSON.stringify({ ok: false, error: "Internal server error" }) + "\n");
   }
 });

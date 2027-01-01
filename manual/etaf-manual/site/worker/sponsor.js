@@ -144,14 +144,14 @@ export function parseAndValidateAvatarData(rawDataUrl) {
   };
 }
 
-export function generateShortCode() {
+export function generateShortCode(prefix = "ETAF") {
   const bytes = new Uint8Array(4);
   crypto.getRandomValues(bytes);
   let suffix = "";
   for (let i = 0; i < 4; i++) {
     suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
-  return `ETAF-${suffix}`;
+  return `${prefix}-${suffix}`;
 }
 
 export function generateSixDigitCode() {
@@ -227,7 +227,7 @@ export function validateSubmissionInput(body) {
   let avatarUrl = "";
   if (isPublic && body.avatar_url) {
     const rawAv = trimStr(body.avatar_url, 300);
-    if (rawAv.startsWith("/api/sponsor/avatar/")) {
+    if (rawAv.startsWith("/api/")) {
       avatarUrl = rawAv;
     } else {
       const avCheck = validateHttpsUrl(rawAv, "avatar_url");
@@ -327,8 +327,10 @@ export function renderSupporterBadgeSvg({ label = "ETAF", status = "Sponsor", ac
 }
 
 export class SponsorStore {
-  constructor(sql) {
+  constructor(sql, opts = {}) {
     this.sql = sql;
+    this.brandPrefix = opts.brandPrefix || "ETAF";
+    this.apiPublicBase = (opts.apiPublicBase || "/api/sponsor").replace(/\/+$/, "");
   }
 
   initSchema() {
@@ -458,7 +460,7 @@ export class SponsorStore {
       avatarObj.byteLength,
       nowSec,
     );
-    return `/api/sponsor/avatar/${key}.${avatarObj.ext}?v=${nowSec}`;
+    return `${this.apiPublicBase}/avatar/${key}.${avatarObj.ext}?v=${nowSec}`;
   }
 
   getAvatar(key) {
@@ -475,7 +477,7 @@ export class SponsorStore {
 
     let code = "";
     for (let attempt = 0; attempt < 8; attempt++) {
-      const candidate = generateShortCode();
+      const candidate = generateShortCode(this.brandPrefix);
       const existing = this.sql.exec("SELECT id FROM submissions WHERE code = ?", candidate).toArray();
       if (existing.length === 0) {
         code = candidate;
@@ -1524,10 +1526,10 @@ async function sendTelegramNotification(text, env, fetchFn, inlineButtons = null
   }
 }
 
-async function sendManageEmail({ to, code, manageUrl, lang }, env, fetchFn, customSendFn = null) {
-  const from = env.SPONSOR_FROM_EMAIL || "ETAF <sponsor@etaf.top>";
+async function sendManageEmail({ to, code, manageUrl, lang, brand = "ETAF" }, env, fetchFn, customSendFn = null) {
+  const from = env.SPONSOR_FROM_EMAIL || `${brand} <sponsor@etaf.top>`;
   const isEn = lang === "en";
-  const subject = isEn ? `Your ETAF verification code: ${code}` : `ETAF 赞助管理验证码：${code}`;
+  const subject = isEn ? `Your ${brand} verification code: ${code}` : `${brand} 赞助管理验证码：${code}`;
   const text = isEn
     ? `Your verification code is ${code} (valid for 15 minutes).\n\nOr sign in directly:\n${manageUrl}\n`
     : `你的赞助管理验证码为：${code}（15 分钟内有效）。\n\n也可以直接打开管理链接：\n${manageUrl}\n`;
@@ -1582,6 +1584,9 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const path = url.pathname;
+  const brand = trimStr(env.SPONSOR_BRAND_LABEL || "ETAF", 24) || "ETAF";
+  const siteOrigin = (env.SPONSOR_SITE_ORIGIN || url.origin).replace(/\/+$/, "");
+  const apiPublicBase = (env.SPONSOR_API_PUBLIC_BASE || `${url.origin}/api/sponsor`).replace(/\/+$/, "");
 
   if (method === "OPTIONS") {
     return new Response(null, {
@@ -1638,7 +1643,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
           ? "Monthly Sponsor"
           : "Sponsor";
     const svg = renderSupporterBadgeSvg({
-      label: "ETAF",
+      label: brand,
       status: statusLabel,
       accent: Boolean(info && info.tier === "patron"),
     });
@@ -1735,7 +1740,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
 
     const baseApi = env.CREEM_API_BASE || "https://api.creem.io";
     const returnPath = bodyLangIsEn(parsed.value) ? "/sponsor/" : "/zh-cn/sponsor/";
-    const successUrl = `${url.origin}${returnPath}?paid=1&id=${encodeURIComponent(created.data.id)}`;
+    const successUrl = `${siteOrigin}${returnPath}?paid=1&id=${encodeURIComponent(created.data.id)}`;
     const creemResp = await fetchFn(`${baseApi}/v1/checkouts`, {
       method: "POST",
       headers: {
@@ -1898,8 +1903,8 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     const challenge = await stub.createMagicChallenge(emailCheck.value);
     if (challenge && challenge.matched) {
       const managePath = lang === "en" ? "/sponsor/" : "/zh-cn/sponsor/";
-      const manageUrl = `${url.origin}${managePath}?manage=${encodeURIComponent(challenge.magic_token)}`;
-      schedule(sendManageEmail({ to: challenge.email, code: challenge.code, manageUrl, lang }, env, fetchFn, deps.sendEmailFn));
+      const manageUrl = `${siteOrigin}${managePath}?manage=${encodeURIComponent(challenge.magic_token)}`;
+      schedule(sendManageEmail({ to: challenge.email, code: challenge.code, manageUrl, lang, brand }, env, fetchFn, deps.sendEmailFn));
 
       if (String(env.SPONSOR_SANDBOX || "").toLowerCase() === "true") {
         return jsonResponse({
@@ -1928,15 +1933,15 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     }
     const isSandbox = String(env.SPONSOR_SANDBOX || "").toLowerCase() === "true";
     const enrichedRecords = verified.records.map((r) => {
-      const badgeUrl = `${url.origin}/api/sponsor/badge/${r.id}.svg`;
-      const sponsorsUrl = `${url.origin}/sponsors/`;
+      const badgeUrl = `${apiPublicBase}/badge/${r.id}.svg`;
+      const sponsorsUrl = `${siteOrigin}/sponsors/`;
       return {
         ...r,
         portal_url:
           r.portal_url ||
           (isSandbox && r.cadence === "monthly" ? `/__local_test/card-portal?id=${encodeURIComponent(r.id)}` : ""),
         badge_url: badgeUrl,
-        badge_markdown: `[![Sponsor of ETAF](${badgeUrl})](${sponsorsUrl})`,
+        badge_markdown: `[![Sponsor of ${brand}](${badgeUrl})](${sponsorsUrl})`,
       };
     });
     return jsonResponse({
@@ -1991,8 +1996,8 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse(
       {
         ...res,
-        invite_url_zh: `${url.origin}/zh-cn/sponsor/?invite=${encodeURIComponent(res.code)}`,
-        invite_url_en: `${url.origin}/sponsor/?invite=${encodeURIComponent(res.code)}`,
+        invite_url_zh: `${siteOrigin}/zh-cn/sponsor/?invite=${encodeURIComponent(res.code)}`,
+        invite_url_en: `${siteOrigin}/sponsor/?invite=${encodeURIComponent(res.code)}`,
       },
       201,
     );
