@@ -39,6 +39,24 @@ const ICON_CACHE = new Map();
 const ICON_CACHE_MAX = 256;
 const ICON_CACHE_TTL_MS = 3600 * 1000;
 
+// Profile pages on these platforms serve the platform's own favicon, which
+// would misrepresent the supporter; they fall back to the generated avatar.
+const PLATFORM_PROFILE_HOSTS = [
+  "x.com", "twitter.com", "weibo.com", "weibo.cn", "bilibili.com", "b23.tv",
+  "zhihu.com", "douyin.com", "xiaohongshu.com", "xhslink.com", "douban.com",
+  "youtube.com", "youtu.be", "instagram.com", "facebook.com", "threads.net",
+  "tiktok.com", "linkedin.com", "reddit.com", "t.me", "telegram.me",
+  "discord.com", "discord.gg", "mastodon.social", "bsky.app", "medium.com",
+  "dev.to", "juejin.cn", "v2ex.com", "sspai.com", "emacs-china.org",
+  "mp.weixin.qq.com", "gitlab.com", "gitee.com", "codeberg.org", "sr.ht",
+  "huggingface.co", "stackoverflow.com", "npmjs.com", "pypi.org", "crates.io",
+];
+
+export function isPlatformProfileHost(rawHost) {
+  const host = String(rawHost || "").toLowerCase().replace(/^www\./, "");
+  return PLATFORM_PROFILE_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
 const ALLOWED_CHANNELS = new Set(["direct", "wechat", "alipay", "card", "invite"]);
 const ALLOWED_CADENCES = new Set(["once", "monthly"]);
 const ALLOWED_KINDS = new Set(["individual", "brand", "project"]);
@@ -345,6 +363,7 @@ export async function resolveExternalIcon(rawUrl, fetchFn = fetch, { useCache = 
   } catch {
     return null;
   }
+  if (isPlatformProfileHost(parsed.hostname)) return remember(null);
 
   // 1. Parse <link rel="icon"|"apple-touch-icon"> from target page HTML <head>
   try {

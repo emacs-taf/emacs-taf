@@ -204,11 +204,18 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 </label>
               </div>
 
-              <p class="tier-caption" data-tier-caption>{w.equalCaption}</p>
+            </div>
+
+            <div class="vis-row" data-vis-row>
+              <div class="view-switch" role="group" aria-label={w.visLabel}>
+                <button type="button" class="view-btn is-active" data-vis="public" aria-pressed="true">{w.visPublic}</button>
+                <button type="button" class="view-btn" data-vis="anon" aria-pressed="false">{w.visAnon}</button>
+              </div>
+              <p class="vis-hint" data-vis-hint>{w.visPublicHint}</p>
             </div>
 
             <div class="profile-fields">
-              <div class="two-col">
+              <div class="two-col" data-public-only>
                 <div class="field-item">
                   <div class="label-row">
                     <label class="field-label" for="sp-name">{w.nameLabel}</label>
@@ -225,7 +232,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 </div>
               </div>
               <div class="two-col">
-                <div class="field-item">
+                <div class="field-item" data-public-only>
                   <label class="field-label" for="sp-tagline">{w.taglineLabel}</label>
                   <input id="sp-tagline" name="tagline" class="input" type="text" maxlength="140" placeholder={w.taglinePlaceholder} data-field="tagline" />
                 </div>
@@ -400,19 +407,29 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         </div>
 
         <aside class="side-sheet" aria-label={w.previewEyebrow}>
-          <span class="eyebrow">{w.previewEyebrow}</span>
-          <div class="preview-tile" data-preview-card>
-            <div class="specimen-top">
-              <span class="specimen-title-wrap">
-                <img class="sp-avatar-img" alt="" width="22" height="22" hidden data-preview-avatar-img />
-                <span class="sp-name" data-preview-name>{w.previewAnonTitle}</span>
-              </span>
-              <span class="sp-meta" data-preview-meta>¥30</span>
-            </div>
-            <p class="sp-tagline" data-preview-tagline>{w.previewAnonSub}</p>
-            <div class="sp-links" data-preview-links hidden></div>
+          <div class="pv-head">
+            <span class="eyebrow">{w.previewEyebrow}</span>
+            <a class="pv-all" href={t.sponsorsHref}>{w.previewViewAll} →</a>
           </div>
-
+          <div class="pv-ledger">
+            <div class="pv-row pv-th" aria-hidden="true">
+              <span>{t.wall.colSeat}</span><span>{t.wall.colSupporter}</span><span class="pv-right">{t.wall.colDate}</span>
+            </div>
+            <div class="pv-row pv-you" data-pv-you>
+              <span class="pv-seat" data-pv-seat>#—</span>
+              <div class="pv-who">
+                <span class="sp-avatar-box"><img class="sp-table-avatar" alt="" width="36" height="36" data-preview-avatar-img /></span>
+                <div class="pv-text">
+                  <div class="pv-name is-placeholder" data-preview-name>{w.previewNamePlaceholder}</div>
+                  <div class="pv-link" data-preview-links hidden></div>
+                  <p class="pv-tag" data-preview-tagline hidden></p>
+                </div>
+              </div>
+              <span class="pv-date pv-right">{w.previewPending}</span>
+            </div>
+            <p class="pv-anon" data-pv-anon hidden>{w.previewAnonNote}</p>
+            <div data-pv-context></div>
+          </div>
           <p class="colophon">{w.colophon}</p>
         </aside>
       </div>
@@ -1139,6 +1156,8 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           submissionId: '',
           editToken: '',
           offlineMode: false,
+          isPublic: true,
+          nextSeat: 0,
           selectedApps: new Set(),
         };
         let autoIconTimer = null;
@@ -1194,7 +1213,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           });
           if (step === 'pay') {
             readLiveFormDom();
-            const cleanName = state.name.trim();
+            const cleanName = state.isPublic ? state.name.trim() : '';
             q('[data-pay-heading]').textContent = (cleanName ? w.payHeadingNamed : w.payHeadingAnon)
               .replace('{amount}', formatAmount());
             const noteEl = q('[data-pay-note]');
@@ -1353,31 +1372,93 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           }, 320);
         }
 
+        function compactPreviewLink(rawUrl) {
+          try {
+            const u = new URL(rawUrl);
+            const host = u.hostname.replace(/^www\./i, '');
+            const p = u.pathname.replace(/\/+$/, '');
+            const full = p ? `${host}${p}` : host;
+            return full.length > 30 ? `${full.slice(0, 29)}…` : full;
+          } catch {
+            return rawUrl;
+          }
+        }
+
+        function previewAvatarSrc(s) {
+          const link = s.url || s.github || '';
+          if (s.avatar) return s.avatar.startsWith('/') ? `${new URL(apiRoot).origin}${s.avatar}` : s.avatar;
+          return link ? `${apiRoot}/icon?url=${encodeURIComponent(link)}` : defaultAvatarDataUri(s.name);
+        }
+
+        function renderPreviewContext(data) {
+          const list = Array.isArray(data?.sponsors) ? data.sponsors.filter((s) => s.status !== 'past') : [];
+          const seats = list.map((s) => Number(s.seat_no) || 0);
+          state.nextSeat = (seats.length ? Math.max(...seats) : 0) + 1;
+          const box = q('[data-pv-context]');
+          if (box) {
+            box.textContent = '';
+            list.slice(0, 2).forEach((s) => {
+              const row = document.createElement('div');
+              row.className = 'pv-row pv-ctx';
+              const seat = document.createElement('span');
+              seat.className = 'pv-seat';
+              seat.textContent = `#${String(Number(s.seat_no) || 0).padStart(3, '0')}`;
+              const who = document.createElement('div');
+              who.className = 'pv-who';
+              const avBox = document.createElement('span');
+              avBox.className = 'sp-avatar-box';
+              const av = document.createElement('img');
+              av.className = 'sp-table-avatar';
+              av.alt = '';
+              av.width = 36;
+              av.height = 36;
+              av.loading = 'lazy';
+              const fb = defaultAvatarDataUri(s.name);
+              av.onerror = () => { av.onerror = null; av.src = fb; };
+              av.src = previewAvatarSrc(s);
+              avBox.appendChild(av);
+              const text = document.createElement('div');
+              text.className = 'pv-text';
+              const nm = document.createElement('div');
+              nm.className = 'pv-name';
+              nm.textContent = s.name;
+              text.appendChild(nm);
+              const link = s.url || s.github || '';
+              if (link) {
+                const lk = document.createElement('div');
+                lk.className = 'pv-link';
+                lk.textContent = `${compactPreviewLink(link)} ↗`;
+                text.appendChild(lk);
+              }
+              who.append(avBox, text);
+              const date = document.createElement('span');
+              date.className = 'pv-date pv-right';
+              date.textContent = s.latest_since || s.since || '';
+              row.append(seat, who, date);
+              box.appendChild(row);
+            });
+          }
+          syncPreview();
+        }
+
         function syncPreview() {
           readLiveFormDom();
+          const youRow = q('[data-pv-you]');
+          if (!youRow) return;
+          const anonNote = q('[data-pv-anon]');
+          youRow.hidden = !state.isPublic;
+          if (anonNote) anonNote.hidden = state.isPublic;
+          if (!state.isPublic) return;
+
           const cleanName = state.name.trim();
-          const tier = tierObjForAmount(state.amount);
           const nameEl = q('[data-preview-name]');
-          const avImg = q('[data-preview-avatar-img]');
-          const metaEl = q('[data-preview-meta]');
-          const tagEl = q('[data-preview-tagline]');
-          const linksEl = q('[data-preview-links]');
+          nameEl.textContent = cleanName || w.previewNamePlaceholder;
+          nameEl.classList.toggle('is-placeholder', !cleanName);
+          const seatEl = q('[data-pv-seat]');
+          if (seatEl) seatEl.textContent = state.nextSeat ? `#${String(state.nextSeat).padStart(3, '0')}` : '#—';
 
-          if (!cleanName) {
-            nameEl.textContent = w.previewAnonTitle;
-            if (avImg) {
-              avImg.src = defaultAvatarDataUri('');
-              avImg.hidden = false;
-            }
-            metaEl.textContent = formatAmount();
-            tagEl.textContent = w.previewAnonSub;
-            tagEl.hidden = false;
-            linksEl.hidden = true;
-            return;
-          }
-
-          nameEl.textContent = cleanName;
           const cleanUrl = normalizeOptionalUrl(state.url);
+          const avImg = q('[data-preview-avatar-img]');
           if (avImg) {
             if (state.avatarData) {
               avImg.src = state.avatarData;
@@ -1386,27 +1467,42 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
               scheduleAutoIconPreview(cleanUrl, cleanName);
             }
           }
-          const tierText = cfg.tierLabel[tier.id] || '';
-          metaEl.textContent = `${tierText} · ${formatAmount()}`;
-          const cleanTag = state.tagline.trim();
-          tagEl.textContent = cleanTag || w.previewDefaultTagline;
-          tagEl.hidden = !tagEl.textContent;
 
+          const tagEl = q('[data-preview-tagline]');
+          const cleanTag = state.tagline.trim();
+          tagEl.textContent = cleanTag;
+          tagEl.hidden = !cleanTag;
+
+          const linksEl = q('[data-preview-links]');
           if (cleanUrl && validOptionalHttps(cleanUrl)) {
-            let previewLink = hostOf(cleanUrl);
-            try {
-              const u = new URL(cleanUrl);
-              const host = u.hostname.replace(/^www\./i, '');
-              const p = u.pathname.replace(/\/+$/, '');
-              const full = p ? `${host}${p}` : host;
-              previewLink = full.length > 34 ? `${full.slice(0, 33)}…` : full;
-            } catch {}
-            linksEl.textContent = `${previewLink} ↗`;
+            linksEl.textContent = `${compactPreviewLink(cleanUrl)} ↗`;
             linksEl.hidden = false;
           } else {
             linksEl.hidden = true;
           }
         }
+
+        function syncVisibility() {
+          qAll('[data-vis]').forEach((btn) => {
+            const active = (btn.dataset.vis === 'public') === state.isPublic;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          qAll('[data-public-only]').forEach((el) => {
+            el.hidden = !state.isPublic;
+          });
+          const hint = q('[data-vis-hint]');
+          if (hint) hint.textContent = state.isPublic ? w.visPublicHint : w.visAnonHint;
+          q('[data-form-error]').hidden = true;
+          syncPreview();
+        }
+
+        qAll('[data-vis]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.isPublic = btn.dataset.vis === 'public';
+            syncVisibility();
+          });
+        });
 
         const logoBtn = q('[data-logo-btn]');
         const logoInput = q('[data-logo-input]');
@@ -1505,11 +1601,17 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
             return;
           }
 
+          const cleanName = state.isPublic ? state.name.trim() : '';
+          const isPublic = state.isPublic;
+          if (isPublic && !cleanName) {
+            errEl.textContent = w.errorNeedName;
+            errEl.hidden = false;
+            q('[data-field="name"]')?.focus();
+            return;
+          }
+
           const submitBtn = q('[data-submit-btn]');
           submitBtn.disabled = true;
-
-          const cleanName = state.name.trim();
-          const isPublic = cleanName.length > 0;
           const kind = state.amount >= 100 && (state.tagline.trim() || state.avatarData) ? 'brand' : 'individual';
           const payload = {
             lang: cfg.lang,
@@ -1779,18 +1881,27 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
         syncCadence();
         syncAmount();
-        syncPreview();
+        syncVisibility();
 
-        if (location.hostname !== '127.0.0.1') {
-          fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => {
-              if (data && typeof data.card_enabled === 'boolean') {
-                applyCardAvailability(data.card_enabled);
-              }
-            })
-            .catch(() => {});
-        }
+        const previewCacheKey = `etaf_sponsor_wall_v1:${cfg.apiBase}`;
+        try {
+          const cachedFeed = JSON.parse(localStorage.getItem(previewCacheKey) || 'null');
+          if (cachedFeed) renderPreviewContext(cachedFeed);
+        } catch {}
+        const cardGateLive = location.hostname !== '127.0.0.1';
+        fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data) return;
+            if (cardGateLive && typeof data.card_enabled === 'boolean') {
+              applyCardAvailability(data.card_enabled);
+            }
+            if (Array.isArray(data.sponsors)) {
+              try { localStorage.setItem(previewCacheKey, JSON.stringify(data)); } catch {}
+              renderPreviewContext(data);
+            }
+          })
+          .catch(() => {});
       }
 
       // ------------------------------------------------ Page 2: /sponsors/ Live Table Hydration
@@ -2200,8 +2311,8 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   .wrap { margin-inline: auto; max-width: 1160px; padding-inline: clamp(1.25rem, 4vw, 2.5rem); width: 100%; }
 
   .nav-links, .btn, .cross-link, .text-btn, .eyebrow, .view-switch, .amt-btn,
-  .custom-amt-wrap, .chip-btn, .field-label, .sp-meta, .sp-apps, .sp-foot,
-  .sp-links, .qr-title, .tier-tag, .manage-trigger, .mono-input, .mono-field,
+  .custom-amt-wrap, .chip-btn, .field-label, .sp-apps, .sp-foot,
+  .qr-title, .tier-tag, .manage-trigger, .mono-input, .mono-field,
   .card-methods-hint, .card-brands-line, .footer nav {
     font-family: var(--etaf-font-mono);
   }
@@ -2466,14 +2577,20 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   .tier-caption strong { color: var(--etaf-ink-2); font-weight: 500; }
   .tier-caption .sep { margin-inline: 0.4rem; }
 
+  .vis-row { align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; }
+  .vis-row .view-switch { align-self: auto; }
+  .vis-hint { color: var(--etaf-ink-3); font-size: 0.86rem; margin: 0; text-wrap: pretty; }
+
   /* Sharp 2px-3px inputs matching archive_pages.py .filter */
   .profile-fields { display: flex; flex-direction: column; gap: 0.8rem; }
   .two-col { display: grid; gap: 0.75rem 0.9rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .three-col { display: grid; gap: 0.5rem; grid-template-columns: 0.8fr 1.1fr 1.2fr; margin-top: 0.25rem; }
   .field-item { display: flex; flex-direction: column; gap: 0.28rem; }
-  .label-row { align-items: baseline; display: flex; gap: 0.5rem; justify-content: space-between; }
+  .label-row { align-items: center; display: flex; gap: 0.5rem; justify-content: space-between; min-height: 1.2rem; }
+  .field-item > label.field-label { align-items: center; display: flex; min-height: 1.2rem; }
   .field-label { color: var(--etaf-ink-3); font-size: 0.72rem; letter-spacing: 0.02em; }
-  .logo-btn { font-size: 0.72rem; }
+  .logo-slot { align-items: center; display: inline-flex; line-height: 1; }
+  .logo-btn { font-size: 0.72rem; line-height: 1; }
 
   .input {
     background: var(--etaf-paper);
@@ -2576,31 +2693,59 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     letter-spacing: 0.11em;
     text-transform: uppercase;
   }
-  .preview-tile {
-    background: var(--etaf-paper);
-    border: 1px solid var(--etaf-rule);
-    border-radius: 3px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.9rem 1rem;
+
+  .pv-head { align-items: baseline; display: flex; gap: 1rem; justify-content: space-between; }
+  .pv-all { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.74rem; transition: color 0.15s; white-space: nowrap; }
+  .pv-all:hover { color: var(--etaf-ink); }
+  .pv-ledger { display: flex; flex-direction: column; }
+  .pv-row {
+    align-items: center;
+    border-bottom: 1px solid var(--etaf-rule);
+    display: grid;
+    gap: 0.7rem;
+    grid-template-columns: 3rem minmax(0, 1fr) auto;
+    padding: 0.7rem 0.5rem;
   }
-  .specimen-top { align-items: center; display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; justify-content: space-between; }
-  .specimen-title-wrap { align-items: center; display: inline-flex; gap: 0.45rem; min-width: 0; }
-  .sp-name {
+  .pv-th {
+    border-bottom-color: var(--etaf-rule-strong);
+    color: var(--etaf-ink-3);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.09em;
+    padding-block: 0.35rem 0.45rem;
+    text-transform: uppercase;
+  }
+  .pv-right { text-align: right; }
+  .pv-seat { color: var(--etaf-accent); font-family: var(--etaf-font-mono); font-size: 0.78rem; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .pv-who { align-items: center; display: flex; gap: 0.7rem; min-width: 0; }
+  .pv-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .pv-name {
     color: var(--etaf-ink);
     font-family: var(--etaf-font-display);
-    font-size: 1.1rem;
+    font-size: 1rem;
     font-weight: 600;
     line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pv-name.is-placeholder { color: var(--etaf-ink-3); font-weight: 500; }
+  .pv-link { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-tag {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--etaf-ink-2);
+    display: -webkit-box;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    margin: 0.1rem 0 0;
+    overflow: hidden;
     overflow-wrap: anywhere;
   }
-  .sp-name a { align-items: baseline; display: inline-flex; gap: 0.25rem; }
-  .sp-name .ext { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.78rem; font-weight: 400; }
-  .sp-name a:hover { opacity: 0.85; }
-  .sp-meta { color: var(--etaf-ink-3); font-size: 0.72rem; }
-  .sp-tagline { color: var(--etaf-ink-2); font-size: 0.88rem; line-height: 1.55; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-  .sp-links { color: var(--etaf-ink-3); font-size: 0.73rem; margin-top: 0.1rem; overflow-wrap: anywhere; }
+  .pv-date { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.74rem; white-space: nowrap; }
+  .pv-you { background: var(--etaf-paper); }
+  .pv-ctx { opacity: 0.6; }
+  .pv-anon { border-bottom: 1px solid var(--etaf-rule); color: var(--etaf-ink-3); font-size: 0.86rem; line-height: 1.55; margin: 0; padding: 0.75rem 0.5rem; text-wrap: pretty; }
 
   .colophon {
     border-top: 1px solid var(--etaf-rule);
@@ -2653,7 +2798,6 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
   .acks-stack { display: flex; flex-direction: column; gap: 0.35rem; }
   .acks-group { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.2rem; }
-  .sp-avatar-img { border-radius: 3px; flex: none; height: 22px; object-fit: cover; width: 22px; }
 
   .ledger-bar {
     align-items: center;

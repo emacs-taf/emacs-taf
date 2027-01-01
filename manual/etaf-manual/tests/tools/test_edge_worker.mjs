@@ -903,6 +903,23 @@ test("GitHub avatar & website favicon auto-fetch, dynamic sponsors.svg board, an
   );
   assert.equal(ssrfResp.status, 404);
 
+  // Social profile links never borrow the platform's own favicon as the supporter avatar
+  let platformFetches = 0;
+  const countingFetch = async (u) => {
+    if (String(u).includes("x.com") || String(u).includes("bilibili.com")) platformFetches += 1;
+    return iconFetch(u);
+  };
+  for (const social of ["https://x.com/alice", "https://space.bilibili.com/12345"]) {
+    const socialResp = await handleRequest(
+      new Request(`https://etaf.top/api/sponsor/icon?url=${encodeURIComponent(social)}`),
+      env,
+      ctx,
+      { sponsorStub, iconFetch: countingFetch },
+    );
+    assert.equal(socialResp.status, 404);
+  }
+  assert.equal(platformFetches, 0);
+
   // 2. Small-amount (¥10) GitHub supporter and ¥200 website supporter BOTH auto-persist avatars and appear equally in sponsors.svg
   const sub1 = await handleRequest(
     new Request("https://etaf.top/api/sponsor/submit", {
