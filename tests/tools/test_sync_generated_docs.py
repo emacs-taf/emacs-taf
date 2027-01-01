@@ -60,7 +60,8 @@ class SyncGeneratedDocsTests(unittest.TestCase):
                 "<!-- BEGIN:GENERATED:root-badges-en -->\nstale\n<!-- END:GENERATED:root-badges-en -->\n"
                 "<!-- BEGIN:GENERATED:root-overview-en -->\nstale\n<!-- END:GENERATED:root-overview-en -->\n"
                 "<!-- BEGIN:GENERATED:root-packages-en -->\nstale\n<!-- END:GENERATED:root-packages-en -->\n"
-                "<!-- BEGIN:GENERATED:root-layout-en -->\nstale\n<!-- END:GENERATED:root-layout-en -->\n",
+                "<!-- BEGIN:GENERATED:root-layout-en -->\nstale\n<!-- END:GENERATED:root-layout-en -->\n"
+                "<!-- BEGIN:GENERATED:root-sponsors-en -->\nstale\n<!-- END:GENERATED:root-sponsors-en -->\n",
                 encoding="utf-8",
             )
             (root / "apps/demo-app/README.md").write_text(
@@ -80,6 +81,10 @@ class SyncGeneratedDocsTests(unittest.TestCase):
             self.assertEqual([], errors_w)
             self.assertEqual(3, len(changed_w))
 
+            root_readme = (root / "README.md").read_text(encoding="utf-8")
+            self.assertIn("https://etaf.top/sponsor/", root_readme)
+            self.assertIn("sponsors.svg", root_readme)
+
             demo_readme = (root / "apps/demo-app/README.md").read_text(encoding="utf-8")
             self.assertIn("(etaf-install-ensure '(demo-app))", demo_readme)
             self.assertIn('"ecss" "etaf"', demo_readme)
@@ -92,6 +97,40 @@ class SyncGeneratedDocsTests(unittest.TestCase):
             changed2, errors2 = SYNC.sync(root, write=False)
             self.assertEqual([], errors2)
             self.assertEqual([], changed2)
+
+    def test_missing_required_sponsors_fence_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "workspace.json").write_text(json.dumps({"schema": 3, "packages": {}}), encoding="utf-8")
+            (root / "README.md").write_text(
+                "# Test\n"
+                "<!-- BEGIN:GENERATED:root-badges-en -->\n<!-- END:GENERATED:root-badges-en -->\n"
+                "<!-- BEGIN:GENERATED:root-overview-en -->\n<!-- END:GENERATED:root-overview-en -->\n"
+                "<!-- BEGIN:GENERATED:root-packages-en -->\n<!-- END:GENERATED:root-packages-en -->\n"
+                "<!-- BEGIN:GENERATED:root-layout-en -->\n<!-- END:GENERATED:root-layout-en -->\n",
+                encoding="utf-8",
+            )
+            _changed, errors = SYNC.sync(root, write=True)
+            self.assertIn("README.md: missing required generated fence root-sponsors-en", errors)
+
+    def test_root_sponsors_renders_public_entries_only(self):
+        facts = {
+            "sponsors": {
+                "sponsors": [
+                    {"name": "Alice", "url": "https://alice.example", "amount_cny": 100, "status": "active", "public": True},
+                    {"name": "Hidden", "url": "https://hidden.example", "amount_cny": 500, "status": "active", "public": False},
+                    {"name": "Former", "url": "https://former.example", "amount_cny": 30, "status": "past", "public": True},
+                ],
+            },
+        }
+        en = SYNC.render_root_sponsors(facts, "en")
+        self.assertIn("[Alice](https://alice.example)", en)
+        self.assertIn("[Former](https://former.example)", en)
+        self.assertNotIn("Hidden", en)
+        zh = SYNC.render_root_sponsors(facts, "zh")
+        self.assertIn("赞助者名单", zh)
+        self.assertIn("[Alice](https://alice.example)", zh)
+        self.assertNotIn("Hidden", zh)
 
 
 if __name__ == "__main__":

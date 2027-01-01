@@ -221,6 +221,106 @@ def plan_scope(graph, changed_paths):
     return _add_transitive(graph, impacts, touched)
 
 
+TOOL_TRIGGER_FILES = frozenset({
+    'workspace.json',
+    'release-dependencies.json',
+    'doc-coupling.json',
+    'manual/etaf-manual/site/src/data/sponsors.json',
+    'manual/etaf-manual/book/book.json',
+})
+
+
+def _references_file(text, target_rel):
+    """Return True if TEXT references TARGET_REL by path, filename, or Python import."""
+    if target_rel in text:
+        return True
+    p = Path(target_rel)
+    name = p.name
+    if name in text and ('.' in name or target_rel.startswith('.githooks/')):
+        if re.search(rf'(?<![A-Za-z0-9_./-]){re.escape(name)}(?![A-Za-z0-9_.-])', text):
+            return True
+    if p.suffix == '.py' and p.stem.isidentifier():
+        if re.search(rf'(?m)^\s*(?:import|from)\s+{re.escape(p.stem)}\b', text):
+            return True
+    return False
+
+
+def plan_tool_tests(root, changed_paths):
+    """Return {test_rel: Impact} for tests/tools/test_*.py affected by CHANGED_PATHS."""
+    tools_dir = root / 'tests' / 'tools'
+    if not tools_dir.is_dir():
+        return {}
+    test_files = sorted(
+        p.relative_to(root).as_posix()
+        for p in tools_dir.glob('test_*.py')
+        if p.is_file()
+    )
+    if not test_files:
+        return {}
+
+    rel_changed = []
+    for p in changed_paths:
+        rp = Path(p).resolve()
+        try:
+            rel = rp.relative_to(root).as_posix()
+        except ValueError:
+            rel = Path(p).as_posix().lstrip('./')
+        if rel not in rel_changed:
+            rel_changed.append(rel)
+
+    reasons_by_test = {}
+    trigger_paths = []
+    test_set = set(test_files)
+    for rel in rel_changed:
+        if rel in test_set:
+            reasons_by_test.setdefault(rel, []).append('changed tool test')
+        elif (
+            rel.startswith(('scripts/', '.githooks/'))
+            and '__pycache__' not in Path(rel).parts
+            and not rel.endswith('.elc')
+        ) or rel in TOOL_TRIGGER_FILES:
+            trigger_paths.append(rel)
+
+    if trigger_paths:
+        script_nodes = sorted(
+            p.relative_to(root).as_posix()
+            for base in ('scripts', '.githooks')
+            if (root / base).is_dir()
+            for p in (root / base).rglob('*')
+            if p.is_file() and '__pycache__' not in p.parts and not p.name.endswith('.elc')
+        )
+        all_nodes = script_nodes + test_files
+        texts = {}
+        for node in all_nodes:
+            try:
+                texts[node] = (root / node).read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                texts[node] = ''
+
+        for start in trigger_paths:
+            queue = [(start, None)]
+            seen = {start}
+            while queue:
+                cur, via = queue.pop(0)
+                for cand in all_nodes:
+                    if cand == cur or cand in seen:
+                        continue
+                    if _references_file(texts[cand], cur):
+                        seen.add(cand)
+                        if cand in test_set:
+                            reason = f'uses {start}' if via is None else f'uses {start} (via {via})'
+                            bucket = reasons_by_test.setdefault(cand, [])
+                            if reason not in bucket:
+                                bucket.append(reason)
+                        else:
+                            queue.append((cand, cand))
+
+    return {
+        rel: Impact(rel, ('L2',), tuple(reasons))
+        for rel, reasons in sorted(reasons_by_test.items())
+    }
+
+
 def plan_for_symbol(graph, symbol):
     """The affected units for a symbol change, without assuming its file."""
     provider = graph.owners.get(symbol)
@@ -383,16 +483,19 @@ def add_change_arguments(parser):
     source.add_argument('--symbol', help='a symbol whose contract changed')
     parser.add_argument('--no-transitive', action='store_true',
                         help='omit units that only require a changed unit')
+    parser.add_argument('--tools-only', action='store_true',
+                        help='only plan/run affected tests/tools/ suites (skip Elisp symbol graph)')
 
 
-def collect_impacts(graph, root, args):
+def collect_impacts(graph, root, args, changed=None):
     """Pick the planning route the arguments asked for."""
     if getattr(args, 'symbol', None):
         impacts = plan_for_symbol(graph, args.symbol)
         if impacts is None:
             raise SystemExit(f'unknown symbol: {args.symbol}')
     else:
-        impacts = plan_scope(graph, collect_changed(root, args))
+        paths = collect_changed(root, args) if changed is None else changed
+        impacts = plan_scope(graph, paths)
     if getattr(args, 'no_transitive', False):
         impacts = {name: impact for name, impact in impacts.items()
                    if not all(reason.startswith('transitive:')
@@ -406,25 +509,37 @@ def collect_changed(root, args):
     return resolve_paths(root, args.changed)
 
 
-def print_plan(graph, impacts, root, as_json=False):
-    order = execution_order(graph, impacts)
+def print_plan(graph, impacts, root, as_json=False, tool_impacts=None):
+    order = execution_order(graph, impacts) if impacts else []
+    tools = sorted(tool_impacts or ())
     if as_json:
         import json
-        print(json.dumps([{'unit': name, 'levels': list(impacts[name].levels),
-                           'reasons': list(impacts[name].reasons)} for name in order],
-                         indent=2))
+        rows = [{'unit': name, 'levels': list(impacts[name].levels),
+                 'reasons': list(impacts[name].reasons)} for name in order]
+        rows += [{'unit': rel, 'levels': list(tool_impacts[rel].levels),
+                  'reasons': list(tool_impacts[rel].reasons), 'kind': 'tool'}
+                 for rel in tools]
+        print(json.dumps(rows, indent=2))
         return
-    if not order:
+    if not order and not tools:
         print('nothing to re-check: no unit owns a changed file')
         return
-    width = max(len(name) for name in order)
+    width = max(len(name) for name in list(order) + tools)
     for name in order:
         impact = impacts[name]
         print(f'{name:<{width}}  {"+".join(impact.levels):<6}  {"; ".join(impact.reasons)}')
-    human = [name for name in order if 'L2' in impacts[name].levels]
+    for rel in tools:
+        impact = tool_impacts[rel]
+        print(f'{rel:<{width}}  {"+".join(impact.levels):<6}  {"; ".join(impact.reasons)}')
     print()
-    print(f'{len(order)} unit(s): {len(human)} need tests, '
-          f'{len(order) - len(human)} need a compile')
+    parts = []
+    if order:
+        human = [name for name in order if 'L2' in impacts[name].levels]
+        parts.append(f'{len(order)} unit(s): {len(human)} need tests, '
+                     f'{len(order) - len(human)} need a compile')
+    if tools:
+        parts.append(f'{len(tools)} tool test(s)')
+    print('; '.join(parts))
 
 
 def _run_unit(unit, impact):
@@ -444,10 +559,23 @@ def _run_unit(unit, impact):
     return unit.name, None, ''
 
 
-def run_plan(graph, impacts, assume_yes=False, jobs=1):
-    """Compile then test each unit in dependency order, optionally parallel per layer."""
-    layers = execution_layers(graph, impacts)
+def _run_tool_test(root, rel_path):
+    """Run one tests/tools unittest file; return (rel_path, error_or_none, output)."""
+    step = [sys.executable, '-m', 'unittest', rel_path]
+    rendered = f'python3 -m unittest {rel_path}'
+    print(f'run: {rendered}', flush=True)
+    result = subprocess.run(step, cwd=str(root), text=True, capture_output=True)
+    if result.returncode != 0:
+        detail = (result.stdout[-2000:] + '\n' + result.stderr[-2000:]).strip()
+        return rel_path, f'{rel_path}: {rendered} exited {result.returncode}', detail
+    return rel_path, None, ''
+
+
+def run_plan(graph, impacts, assume_yes=False, jobs=1, tool_impacts=None, root=None):
+    """Compile then test each unit in dependency order, plus affected tool tests."""
+    layers = execution_layers(graph, impacts) if impacts else []
     order = [name for layer in layers for name in layer]
+    tools = sorted(tool_impacts or ())
     if not assume_yes:
         for name in order:
             unit, impact = graph.units[name], impacts[name]
@@ -455,6 +583,8 @@ def run_plan(graph, impacts, assume_yes=False, jobs=1):
                 print(f'would run: make -C {unit.root} compile')
             if 'L2' in impact.levels:
                 print(f'would run: make -C {unit.root} test')
+        for rel in tools:
+            print(f'would run: python3 -m unittest {rel}')
         print('\n(dry run; pass --yes to execute)')
         return 0
     failures = []
@@ -479,10 +609,34 @@ def run_plan(graph, impacts, assume_yes=False, jobs=1):
                         failures.append(error)
         if failures:
             break
+    if not failures and tools:
+        tool_root = Path(root).resolve() if root is not None else Path.cwd()
+        if workers == 1 or len(tools) == 1:
+            for rel in tools:
+                _rel, error, detail = _run_tool_test(tool_root, rel)
+                if error:
+                    if detail:
+                        print(detail, file=sys.stderr)
+                    failures.append(error)
+                    break
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(tools))) as pool:
+                futures = [pool.submit(_run_tool_test, tool_root, rel) for rel in tools]
+                for future in concurrent.futures.as_completed(futures):
+                    _rel, error, detail = future.result()
+                    if error:
+                        if detail:
+                            print(detail, file=sys.stderr)
+                        failures.append(error)
     if failures:
         print('\n'.join(sorted(failures)), file=sys.stderr)
         return 1
-    print(f'ok: {len(order)} unit(s) passed')
+    if tools and not order:
+        print(f'ok: {len(tools)} tool test(s) passed')
+    elif tools:
+        print(f'ok: {len(order)} unit(s) and {len(tools)} tool test(s) passed')
+    else:
+        print(f'ok: {len(order)} unit(s) passed')
     return 0
 
 
@@ -942,6 +1096,20 @@ def main():
                 print(fmt(name))
         return 0
 
+    if args.command in ("plan", "run") and getattr(args, "tools_only", False):
+        if getattr(args, "symbol", None):
+            raise SystemExit("--tools-only cannot be combined with --symbol")
+        tool_impacts = plan_tool_tests(root, collect_changed(root, args))
+        if args.command == "plan":
+            print_plan(None, {}, root, as_json=args.json, tool_impacts=tool_impacts)
+            return 0
+        print_plan(None, {}, root, tool_impacts=tool_impacts)
+        if not tool_impacts:
+            return 0
+        print()
+        return run_plan(None, {}, assume_yes=args.yes, jobs=args.jobs,
+                        tool_impacts=tool_impacts, root=root)
+
     graph = build(root, check)
 
     if args.command == "check-requires":
@@ -970,15 +1138,20 @@ def main():
         return 0
 
     if args.command == "plan":
-        impacts = collect_impacts(graph, root, args)
-        print_plan(graph, impacts, root, as_json=args.json)
+        changed = None if getattr(args, 'symbol', None) else collect_changed(root, args)
+        impacts = collect_impacts(graph, root, args, changed=changed)
+        tool_impacts = {} if changed is None else plan_tool_tests(root, changed)
+        print_plan(graph, impacts, root, as_json=args.json, tool_impacts=tool_impacts)
         return 0
 
     if args.command == "run":
-        impacts = collect_impacts(graph, root, args)
-        print_plan(graph, impacts, root)
+        changed = None if getattr(args, 'symbol', None) else collect_changed(root, args)
+        impacts = collect_impacts(graph, root, args, changed=changed)
+        tool_impacts = {} if changed is None else plan_tool_tests(root, changed)
+        print_plan(graph, impacts, root, tool_impacts=tool_impacts)
         print()
-        return run_plan(graph, impacts, assume_yes=args.yes, jobs=args.jobs)
+        return run_plan(graph, impacts, assume_yes=args.yes, jobs=args.jobs,
+                        tool_impacts=tool_impacts, root=root)
 
     if args.command == "impact":
         if args.symbol:

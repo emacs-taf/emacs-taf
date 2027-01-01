@@ -4,7 +4,7 @@ EMACS ?= emacs
 JOBS ?= 1
 # Every package under core/packages/, devtools/, manual/, apps/, games/ in dependency order (providers first).
 PACKAGE_PATHS = python3 scripts/refscope.py order --paths
-.PHONY: compile test check clean structure-check setup-hooks order plan-affected check-affected dev-autoloads sync-docs
+.PHONY: compile test tool-check check clean structure-check setup-hooks order plan-affected check-affected dev-autoloads sync-docs
 dev-autoloads:
 	python3 scripts/dev-autoloads.py --emacs "$(EMACS)" $(if $(EXTRA),--extra "$(EXTRA)")
 sync-docs:
@@ -19,6 +19,7 @@ structure-check:
 	python3 scripts/check-keyboard-a11y.py --workspace .
 	python3 scripts/refscope.py check-requires
 	python3 scripts/refscope.py check-rings
+	python3 scripts/refscope.py run --rev '@' --tools-only --yes --jobs "$(JOBS)"
 setup-hooks:
 	@if [ -d .git ]; then \
 		git config --local core.hooksPath .githooks; \
@@ -32,14 +33,14 @@ order:
 	python3 scripts/refscope.py order --layers
 compile: installer-compile
 	@set -e; paths="$$($(PACKAGE_PATHS))"; for dir in $$paths; do $(MAKE) -C "$$dir" compile EMACS="$(EMACS)"; done
-test:
+tool-check:
 	python3 -m unittest discover -s tests/tools -p 'test_*.py'
+test: tool-check
 	@set -e; paths="$$($(PACKAGE_PATHS))"; for dir in $$paths; do $(MAKE) -C "$$dir" test EMACS="$(EMACS)"; done
 # Compile before the tool tests: the performance scenarios record whether the
 # libraries they load came from source or from byte code, so a stale `.elc'
 # beside a newer `.el' turns every sample invalid.
-check: structure-check compile
-	python3 -m unittest discover -s tests/tools -p 'test_*.py'
+check: structure-check compile tool-check
 	@set -e; paths="$$($(PACKAGE_PATHS))"; for dir in $$paths; do $(MAKE) -C "$$dir" check EMACS="$(EMACS)"; done
 
 # Preview or execute only the units a change reaches: a symbol nobody outside

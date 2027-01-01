@@ -295,6 +295,53 @@ class PlanningTests(Fixture):
         self.assertEqual(1, result.returncode)
         self.assertIn('upward dynamic load/locate-library', result.stderr)
 
+    def test_plan_and_run_cover_changed_scripts_and_transitive_tool_tests(self):
+        self.write(self.root / 'scripts' / 'helper_mod.py', 'VALUE = 1\n')
+        self.write(self.root / 'scripts' / 'sync-tool.py', 'import helper_mod\n')
+        self.write(
+            self.root / 'tests' / 'tools' / 'test_sync_tool.py',
+            'import unittest\n'
+            'TARGET = "scripts/sync-tool.py"\n'
+            'class SyncToolTest(unittest.TestCase):\n'
+            '    def test_ok(self):\n'
+            '        self.assertTrue(TARGET)\n',
+        )
+        self.write(
+            self.root / 'tests' / 'tools' / 'test_unrelated.py',
+            'import unittest\n'
+            'class UnrelatedTest(unittest.TestCase):\n'
+            '    def test_ok(self):\n'
+            '        self.assertTrue(True)\n',
+        )
+        # Direct script edit maps to the referencing tool test.
+        plan_direct = self.cli('plan', '--tools-only', '--changed', 'scripts/sync-tool.py')
+        self.assertEqual(0, plan_direct.returncode, plan_direct.stderr)
+        self.assertIn('tests/tools/test_sync_tool.py', plan_direct.stdout)
+        self.assertNotIn('test_unrelated.py', plan_direct.stdout)
+
+        # Shared helper edit propagates through scripts/sync-tool.py to the test.
+        plan_trans = self.cli('plan', '--tools-only', '--changed', 'scripts/helper_mod.py')
+        self.assertEqual(0, plan_trans.returncode, plan_trans.stderr)
+        self.assertIn('tests/tools/test_sync_tool.py', plan_trans.stdout)
+        self.assertIn('via scripts/sync-tool.py', plan_trans.stdout)
+
+        # Running with --yes executes the impacted unittest file and fails if broken.
+        run_ok = self.cli('run', '--tools-only', '--yes', '--changed', 'scripts/sync-tool.py')
+        self.assertEqual(0, run_ok.returncode, run_ok.stderr)
+        self.assertIn('ok: 1 tool test(s) passed', run_ok.stdout)
+
+        self.write(
+            self.root / 'tests' / 'tools' / 'test_sync_tool.py',
+            'import unittest\n'
+            'TARGET = "scripts/sync-tool.py"\n'
+            'class SyncToolTest(unittest.TestCase):\n'
+            '    def test_fail(self):\n'
+            '        self.fail("broken contract")\n',
+        )
+        run_fail = self.cli('run', '--tools-only', '--yes', '--changed', 'scripts/sync-tool.py')
+        self.assertEqual(1, run_fail.returncode)
+        self.assertIn('broken contract', run_fail.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
