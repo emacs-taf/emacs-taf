@@ -2019,15 +2019,18 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     else promise.catch(() => {});
   };
 
-  if (path === "/api/sponsor/public.json" && (method === "GET" || method === "POST")) {
+  const isReadMethod = method === "GET" || method === "HEAD";
+  const respBody = (body) => (method === "HEAD" ? null : body);
+
+  if (path === "/api/sponsor/public.json" && (isReadMethod || method === "POST")) {
     const feed = await stub.getPublicFeed();
     return jsonResponse({ ok: true, card_enabled: isCardGatewayEnabled(env), ...feed });
   }
 
-  if (path === "/api/sponsor/sponsors.svg" && method === "GET") {
+  if (path === "/api/sponsor/sponsors.svg" && isReadMethod) {
     const items = typeof stub.getPublicBoardItems === "function" ? await stub.getPublicBoardItems() : [];
     const svg = renderSponsorsBoardSvg({ brand, siteOrigin, items });
-    return new Response(svg, {
+    return new Response(respBody(svg), {
       status: 200,
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
@@ -2039,13 +2042,13 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     });
   }
 
-  if (path === "/api/sponsor/icon" && method === "GET") {
+  if (path === "/api/sponsor/icon" && isReadMethod) {
     const targetUrl = trimStr(url.searchParams.get("url") || "", 300);
     const icon = iconFetchFn
       ? await resolveExternalIcon(targetUrl, iconFetchFn, { useCache: !deps.iconFetch })
       : null;
     if (!icon) {
-      return new Response("Not Found\n", {
+      return new Response(respBody("Not Found\n"), {
         status: 404,
         headers: { "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
       });
@@ -2053,7 +2056,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     const bin = atob(icon.base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Response(bytes, {
+    return new Response(respBody(bytes), {
       status: 200,
       headers: {
         "content-type": icon.mime,
@@ -2065,14 +2068,14 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     });
   }
 
-  if (path.startsWith("/api/sponsor/avatar/") && method === "GET") {
+  if (path.startsWith("/api/sponsor/avatar/") && isReadMethod) {
     const key = path.slice("/api/sponsor/avatar/".length);
     const av = await stub.getAvatar(key);
-    if (!av) return new Response("Not Found\n", { status: 404, headers: { "cache-control": "no-store" } });
+    if (!av) return new Response(respBody("Not Found\n"), { status: 404, headers: { "cache-control": "no-store" } });
     const bin = atob(av.data_base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Response(bytes, {
+    return new Response(respBody(bytes), {
       status: 200,
       headers: {
         "content-type": av.mime,
@@ -2084,7 +2087,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     });
   }
 
-  if (path.startsWith("/api/sponsor/badge/") && method === "GET") {
+  if (path.startsWith("/api/sponsor/badge/") && isReadMethod) {
     const key = path.slice("/api/sponsor/badge/".length);
     const info = await stub.getBadgeInfo(key);
     const statusLabel = !info
@@ -2099,7 +2102,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
       status: statusLabel,
       accent: Boolean(info && info.tier === "patron"),
     });
-    return new Response(svg, {
+    return new Response(respBody(svg), {
       status: 200,
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
