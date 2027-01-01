@@ -21,13 +21,53 @@ const ogImage = `https://etaf.top${ogPath}${ogHash ? `?v=${ogHash}` : ''}`;
 const pageTitle = t.title;
 const telegramMark = 'M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z';
 const githubMark = 'M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z';
-const hostLabel = (rawUrl: string) => {
+const compactLinkLabel = (rawUrl: string) => {
   try {
-    return new URL(rawUrl).hostname.replace(/^www\./, '');
+    const u = new URL(rawUrl);
+    const host = u.hostname.replace(/^www\./i, '');
+    const path = u.pathname.replace(/\/+$/, '');
+    const full = path ? `${host}${path}` : host;
+    return full.length > 34 ? `${full.slice(0, 33)}…` : full;
   } catch {
-    return rawUrl;
+    return String(rawUrl || '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
   }
 };
+const IDENTICON_PALETTE = ['#7c63c4', '#4e7ca6', '#4f8a70', '#b8734b', '#9a5e85', '#8c7a4b'];
+const defaultAvatarOf = (rawName: string) => {
+  const clean = String(rawName || '').trim().toLowerCase();
+  let svg = '';
+  if (!clean) {
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="4" fill="#89877f" fill-opacity="0.14"/><circle cx="18" cy="13.5" r="4.6" fill="#89877f" fill-opacity="0.72"/><path d="M9.5 28.5c1.5-4.3 4.6-6.5 8.5-6.5s7 2.2 8.5 6.5" fill="#89877f" fill-opacity="0.72"/></svg>';
+  } else {
+    let h = 2166136261;
+    for (let i = 0; i < clean.length; i++) {
+      h ^= clean.codePointAt(i) || 0;
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const color = IDENTICON_PALETTE[h % IDENTICON_PALETTE.length];
+    let bits = ((h >>> 4) ^ Math.imul(h, 2654435761)) >>> 0;
+    if ((bits & 0x7fff) === 0) bits = 0x52a5;
+    const rects: string[] = [];
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 3; col++) {
+        let on = ((bits >>> (row * 3 + col)) & 1) === 1;
+        if (rects.length === 0 && row === 4 && col === 2) on = true;
+        if (!on) continue;
+        const y = (6 + row * 4.8).toFixed(1);
+        const x1 = (6 + col * 4.8).toFixed(1);
+        rects.push(`<rect x="${x1}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+        if (col < 2) {
+          const x2 = (6 + (4 - col) * 4.8).toFixed(1);
+          rects.push(`<rect x="${x2}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+        }
+      }
+    }
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="4" fill="${color}" fill-opacity="0.15"/>${rects.join('')}</svg>`;
+  }
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+};
+const pkgHrefOf = (pkgId: string) =>
+  !pkgId || pkgId === 'etaf-framework' ? t.contact.archive : `${t.contact.archive.replace(/\/+$/, '')}/${encodeURIComponent(pkgId)}/`;
 const defaultSupporterTier = t.tiers.find((tier) => tier.id === 'supporter') || t.tiers[0];
 const enAlt = view === 'sponsors' ? 'https://etaf.top/sponsors/' : 'https://etaf.top/sponsor/';
 const zhAlt = view === 'sponsors' ? 'https://etaf.top/zh-cn/sponsors/' : 'https://etaf.top/zh-cn/sponsor/';
@@ -107,7 +147,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     </div>
   </header>
 
-  <main class="wrap stage">
+  <main class={`wrap stage${view === 'sponsor' ? ' is-sponsor-view' : ''}`}>
     <header class="page-head">
       <div class="title-block">
         <h1>{t.heading}</h1>
@@ -117,6 +157,18 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         <span>{t.switchLabel}</span><span class="arrow" aria-hidden="true">→</span>
       </a>
     </header>
+
+    {view === 'sponsor' && (
+      <section class="sponsor-story" data-sponsor-story aria-label={t.heading}>
+        {t.story.map((item) => (
+          <div class="story-col">
+            <span class="story-idx">{item.index}</span>
+            <h2 class="story-title">{item.title}</h2>
+            <p class="story-body">{item.body}</p>
+          </div>
+        ))}
+      </section>
+    )}
 
     {view === 'sponsor' && (
       <div class="checkout-grid" data-sponsor-wizard>
@@ -378,72 +430,176 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         ) : null}
 
         <div class="acks-stack" data-wall-stack hidden={t.publicCount === 0}>
-          {t.activeSponsors.length > 0 && (
-            <div class="acks-group" data-wall-featured>
-              <span class="eyebrow">{t.wall.supportersHeading}</span>
-              <div class="featured-grid">
-                {t.activeSponsors.map((s) => (
-                  <article class="patron-tile">
-                    <div class="patron-head">
-                      {(s.avatar || s.url || s.github) && (
-                        <img
-                          class="sp-avatar-img"
-                          src={s.avatar || `/api/sponsor/icon?url=${encodeURIComponent(s.url || s.github)}`}
-                          alt=""
-                          width="22"
-                          height="22"
-                          loading="lazy"
-                          onerror="this.hidden=true"
-                        />
-                      )}
-                      <div class="sp-name">
-                        {s.url || s.github ? (
-                          <a href={s.url || s.github} rel="noopener noreferrer sponsored">
-                            <span>{s.name}</span><span class="ext" aria-hidden="true">↗</span>
-                          </a>
-                        ) : (
-                          <span>{s.name}</span>
-                        )}
-                      </div>
-                      {s.cadence === 'monthly' && <span class="sp-meta">{t.wall.monthlyTag}</span>}
-                    </div>
-                    {s.tagline && <p class="sp-tagline">{s.tagline}</p>}
-                    {s.quote && <blockquote class="sp-quote">“{s.quote}”</blockquote>}
-                    <div class="sp-foot">
-                      {s.url && <a href={s.url} rel="noopener noreferrer sponsored">{hostLabel(s.url)} ↗</a>}
-                      {s.github && s.github !== s.url && <a href={s.github} rel="noopener noreferrer sponsored">GitHub ↗</a>}
-                      {s.built_project?.url && (
-                        <a href={s.built_project.url} rel="noopener noreferrer sponsored">
-                          {t.wall.builtLabel}: {s.built_project.name} ↗
-                        </a>
-                      )}
-                    </div>
-                    {Array.isArray(s.using_apps) && s.using_apps.length > 0 && (
-                      <div class="sp-apps">{t.wall.usingLabel} · {s.using_apps.slice(0, 3).join(' / ')}</div>
-                    )}
-                  </article>
-                ))}
-              </div>
+          <div class="ledger-bar" data-wall-summary>
+            <div class="ledger-metrics" data-wall-metrics>
+              <span class="metric-item">
+                <span>{t.wall.metaSupporters}</span>
+                <strong>{t.wallSummary.public_count}</strong>
+              </span>
+              {t.wallSummary.anonymous_count > 0 && (
+                <>
+                  <span class="bar-sep" aria-hidden="true"></span>
+                  <span class="metric-item">
+                    <span>{t.wall.metaAnon}</span>
+                    <strong>{t.wallSummary.anonymous_count}{t.wall.metaAnonUnit ? ` ${t.wall.metaAnonUnit}` : ''}</strong>
+                  </span>
+                </>
+              )}
+              {t.wallSummary.first_since && (
+                <>
+                  <span class="bar-sep" aria-hidden="true"></span>
+                  <span class="metric-item">
+                    <span>{t.wall.metaFirst}</span>
+                    <strong>{t.wallSummary.first_since}</strong>
+                  </span>
+                </>
+              )}
+              {t.wallSummary.latest_since && (
+                <>
+                  <span class="bar-sep" aria-hidden="true"></span>
+                  <span class="metric-item">
+                    <span>{t.wall.metaLatest}</span>
+                    <strong>{t.wallSummary.latest_since}</strong>
+                  </span>
+                </>
+              )}
             </div>
-          )}
+            <a class="bar-gh-link" href={t.contact.github} rel="noopener noreferrer">
+              <span>{t.wall.metaGithubSync}</span><span aria-hidden="true">↗</span>
+            </a>
+          </div>
 
-          {t.past.length > 0 && (
-            <div class="acks-group">
-              <span class="eyebrow">{t.wall.pastHeading}</span>
-              <p class="past-inline">
-                {t.past.map((s, idx) => (
-                  <>
-                    {idx > 0 && <span class="sep"> · </span>}
-                    {s.url || s.github ? (
-                      <a href={s.url || s.github} rel="noopener noreferrer sponsored">{s.name}</a>
-                    ) : (
-                      <span>{s.name}</span>
-                    )}
-                  </>
-                ))}
-              </p>
-            </div>
-          )}
+          <div class="table-wrap" data-wall-table-wrap hidden={t.activeSponsors.length === 0}>
+            <table class="sponsors-table">
+              <thead>
+                <tr>
+                  <th class="col-seat" scope="col">{t.wall.colSeat}</th>
+                  <th class="col-supporter" scope="col">{t.wall.colSupporter}</th>
+                  <th class="col-link" scope="col">{t.wall.colLink}</th>
+                  <th class="col-notes" scope="col">{t.wall.colNotes}</th>
+                  <th class="col-date" scope="col">{t.wall.colDate}</th>
+                </tr>
+              </thead>
+              <tbody data-wall-tbody>
+                {t.activeSponsors.map((s, idx) => {
+                  const primaryLink = s.url || s.github || '';
+                  const fallbackAv = defaultAvatarOf(s.name);
+                  const avatarSrc = s.avatar || (primaryLink ? `/api/sponsor/icon?url=${encodeURIComponent(primaryLink)}` : fallbackAv);
+                  const seatStr = `#${String(s.seat_no || (t.activeSponsors.length - idx)).padStart(3, '0')}`;
+                  const allApps = Array.isArray(s.using_apps) ? s.using_apps.filter(Boolean) : [];
+                  const shownApps = allApps.slice(0, 3);
+                  const hasMoreApps = allApps.length > 3;
+                  const hasNotes = Boolean(s.tagline || s.quote || s.built_project?.url || shownApps.length > 0);
+                  const hasLinks = Boolean(s.url || s.github);
+                  return (
+                    <tr class="sp-row">
+                      <td class="col-seat">{seatStr}</td>
+                      <td class="col-supporter">
+                        <div class="sp-who">
+                          <span class="sp-avatar-box">
+                            <img
+                              class="sp-table-avatar"
+                              src={avatarSrc}
+                              data-fallback={fallbackAv}
+                              alt=""
+                              width="36"
+                              height="36"
+                              loading="lazy"
+                              onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback;}"
+                            />
+                          </span>
+                          <div class="sp-who-text">
+                            <div class="sp-table-name">
+                              {primaryLink ? (
+                                <a href={primaryLink} rel="noopener noreferrer sponsored">{s.name}</a>
+                              ) : (
+                                <span>{s.name}</span>
+                              )}
+                            </div>
+                            {s.cadence === 'monthly' && <div class="sp-sub-tag">{t.wall.monthlyTag}</div>}
+                          </div>
+                        </div>
+                      </td>
+                      <td class="col-link" data-empty={!hasLinks ? 'true' : undefined}>
+                        {hasLinks ? (
+                          <div class="sp-link-stack">
+                            {s.url && (
+                              <a href={s.url} rel="noopener noreferrer sponsored">
+                                <span>{compactLinkLabel(s.url)}</span><span class="ext" aria-hidden="true">↗</span>
+                              </a>
+                            )}
+                            {s.github && s.github !== s.url && (
+                              <a href={s.github} rel="noopener noreferrer sponsored">
+                                <span>{compactLinkLabel(s.github)}</span><span class="ext" aria-hidden="true">↗</span>
+                              </a>
+                            )}
+                          </div>
+                        ) : (
+                          <span class="cell-empty">—</span>
+                        )}
+                      </td>
+                      <td class="col-notes" data-empty={!hasNotes ? 'true' : undefined}>
+                        {hasNotes ? (
+                          <div class="sp-note-stack">
+                            {s.tagline && <p class="cell-tagline">{s.tagline}</p>}
+                            {s.quote && s.quote !== s.tagline && <p class="cell-quote">“{s.quote}”</p>}
+                            {(s.built_project?.url || shownApps.length > 0) && (
+                              <div class="cell-eco">
+                                {s.built_project?.url && (
+                                  <span>
+                                    {t.wall.builtLabel}:{' '}
+                                    <a href={s.built_project.url} rel="noopener noreferrer sponsored">{s.built_project.name} ↗</a>
+                                  </span>
+                                )}
+                                {shownApps.length > 0 && (
+                                  <span>
+                                    {t.wall.usingLabel}:{' '}
+                                    {shownApps.map((pkg, i) => (
+                                      <>
+                                        {i > 0 && <span class="app-dot"> / </span>}
+                                        <a href={pkgHrefOf(pkg)}>{pkg}</a>
+                                      </>
+                                    ))}
+                                    {hasMoreApps && <span>{t.wall.usingMoreSuffix}</span>}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span class="cell-empty">—</span>
+                        )}
+                      </td>
+                      <td class="col-date">{s.latest_sponsored_at_label || s.sponsored_at_label || s.since || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="acks-group" data-wall-past hidden={t.past.length === 0}>
+            <span class="eyebrow">{t.wall.pastHeading}</span>
+            <p class="past-inline" data-wall-past-list>
+              {t.past.map((s, idx) => (
+                <>
+                  {idx > 0 && <span class="sep"> · </span>}
+                  {s.url || s.github ? (
+                    <a href={s.url || s.github} rel="noopener noreferrer sponsored">{s.name}</a>
+                  ) : (
+                    <span>{s.name}</span>
+                  )}
+                </>
+              ))}
+            </p>
+          </div>
+        </div>
+
+        <div class="ledger-foot">
+          <p class="fund-note">{t.wall.fundNote}</p>
+          <button type="button" class="cross-link ledger-claim-btn" data-open-manage>
+            <span>{t.wall.claimBadgeBtn}</span><span class="arrow" aria-hidden="true">→</span>
+          </button>
         </div>
       </section>
     )}
@@ -560,7 +716,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         if (leadEl && cfg.view === 'sponsor') {
           leadEl.textContent = enabled ? (cfg.leadWithCard || cfg.leadDefault) : cfg.leadDefault;
         }
-        document.querySelectorAll('[data-open-manage]').forEach((btn) => {
+        document.querySelectorAll('.manage-trigger[data-open-manage]').forEach((btn) => {
           btn.textContent = enabled
             ? (cfg.manage.triggerLinkWithCard || cfg.manage.triggerLink)
             : cfg.manage.triggerLink;
@@ -672,6 +828,41 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           if (amount >= item.min_cny) return item;
         }
         return cfg.tiers[0];
+      }
+
+      const IDENTICON_PALETTE = ['#7c63c4', '#4e7ca6', '#4f8a70', '#b8734b', '#9a5e85', '#8c7a4b'];
+      function defaultAvatarDataUri(rawName) {
+        const clean = String(rawName || '').trim().toLowerCase();
+        let svg = '';
+        if (!clean) {
+          svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="4" fill="#89877f" fill-opacity="0.14"/><circle cx="18" cy="13.5" r="4.6" fill="#89877f" fill-opacity="0.72"/><path d="M9.5 28.5c1.5-4.3 4.6-6.5 8.5-6.5s7 2.2 8.5 6.5" fill="#89877f" fill-opacity="0.72"/></svg>';
+        } else {
+          let h = 2166136261;
+          for (let i = 0; i < clean.length; i++) {
+            h ^= clean.codePointAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+          }
+          const color = IDENTICON_PALETTE[h % IDENTICON_PALETTE.length];
+          let bits = ((h >>> 4) ^ Math.imul(h, 2654435761)) >>> 0;
+          if ((bits & 0x7fff) === 0) bits = 0x52a5;
+          const rects = [];
+          for (let row = 0; row < 5; row++) {
+            for (let col = 0; col < 3; col++) {
+              let on = ((bits >>> (row * 3 + col)) & 1) === 1;
+              if (rects.length === 0 && row === 4 && col === 2) on = true;
+              if (!on) continue;
+              const y = (6 + row * 4.8).toFixed(1);
+              const x1 = (6 + col * 4.8).toFixed(1);
+              rects.push(`<rect x="${x1}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+              if (col < 2) {
+                const x2 = (6 + (4 - col) * 4.8).toFixed(1);
+                rects.push(`<rect x="${x2}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+              }
+            }
+          }
+          svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="4" fill="${color}" fill-opacity="0.15"/>${rects.join('')}</svg>`;
+        }
+        return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
       }
 
       function hostOf(rawUrl) {
@@ -981,6 +1172,8 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         function setStep(step) {
           state.step = step;
           syncPreview();
+          const storyEl = document.querySelector('[data-sponsor-story]');
+          if (storyEl) storyEl.hidden = step !== 'form';
           qAll('[data-panel]').forEach((el) => {
             el.hidden = el.dataset.panel !== step;
           });
@@ -1101,30 +1294,47 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           syncPreview();
         }
 
-        function scheduleAutoIconPreview(cleanUrl) {
+        function scheduleAutoIconPreview(cleanUrl, cleanName) {
           const avImg = q('[data-preview-avatar-img]');
           if (!avImg || state.avatarData) return;
+          const fallback = defaultAvatarDataUri(cleanName);
           if (!cleanUrl || !validOptionalHttps(cleanUrl)) {
             state.autoIconUrl = '';
+            state.resolvedIconSrc = '';
             clearTimeout(autoIconTimer);
-            avImg.hidden = true;
+            avImg.src = fallback;
+            avImg.hidden = false;
             return;
           }
-          if (state.autoIconUrl === cleanUrl) return;
+          if (state.autoIconUrl === cleanUrl) {
+            avImg.src = state.resolvedIconSrc || fallback;
+            avImg.hidden = false;
+            return;
+          }
+          avImg.src = fallback;
+          avImg.hidden = false;
           clearTimeout(autoIconTimer);
           autoIconTimer = setTimeout(() => {
             if (state.avatarData || !state.name.trim()) return;
             state.autoIconUrl = cleanUrl;
+            state.resolvedIconSrc = '';
             const iconEndpoint = `${apiRoot}/icon?url=${encodeURIComponent(cleanUrl)}`;
-            avImg.onload = () => {
+            const probe = new Image();
+            probe.onload = () => {
               if (!state.avatarData && state.name.trim() && state.autoIconUrl === cleanUrl) {
+                state.resolvedIconSrc = iconEndpoint;
+                avImg.src = iconEndpoint;
                 avImg.hidden = false;
               }
             };
-            avImg.onerror = () => {
-              if (!state.avatarData) avImg.hidden = true;
+            probe.onerror = () => {
+              if (!state.avatarData && state.autoIconUrl === cleanUrl) {
+                state.resolvedIconSrc = '';
+                avImg.src = defaultAvatarDataUri(state.name.trim());
+                avImg.hidden = false;
+              }
             };
-            avImg.src = iconEndpoint;
+            probe.src = iconEndpoint;
           }, 320);
         }
 
@@ -1140,7 +1350,10 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
           if (!cleanName) {
             nameEl.textContent = w.previewAnonTitle;
-            if (avImg) avImg.hidden = true;
+            if (avImg) {
+              avImg.src = defaultAvatarDataUri('');
+              avImg.hidden = false;
+            }
             metaEl.textContent = formatAmount();
             tagEl.textContent = w.previewAnonSub;
             tagEl.hidden = false;
@@ -1152,12 +1365,10 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           const cleanUrl = normalizeOptionalUrl(state.url);
           if (avImg) {
             if (state.avatarData) {
-              avImg.onload = null;
-              avImg.onerror = null;
               avImg.src = state.avatarData;
               avImg.hidden = false;
             } else {
-              scheduleAutoIconPreview(cleanUrl);
+              scheduleAutoIconPreview(cleanUrl, cleanName);
             }
           }
           const tierText = cfg.tierLabel[tier.id] || '';
@@ -1167,7 +1378,15 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           tagEl.hidden = !tagEl.textContent;
 
           if (cleanUrl && validOptionalHttps(cleanUrl)) {
-            linksEl.textContent = `${hostOf(cleanUrl)} ↗`;
+            let previewLink = hostOf(cleanUrl);
+            try {
+              const u = new URL(cleanUrl);
+              const host = u.hostname.replace(/^www\./i, '');
+              const p = u.pathname.replace(/\/+$/, '');
+              const full = p ? `${host}${p}` : host;
+              previewLink = full.length > 34 ? `${full.slice(0, 33)}…` : full;
+            } catch {}
+            linksEl.textContent = `${previewLink} ↗`;
             linksEl.hidden = false;
           } else {
             linksEl.hidden = true;
@@ -1559,152 +1778,306 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         }
       }
 
-      // ------------------------------------------------ Page 2: /sponsors/ Live Hydration
+      // ------------------------------------------------ Page 2: /sponsors/ Live Table Hydration
       const wallRoot = document.querySelector('[data-wall-root]');
       if (wallRoot) {
+        const compactLink = (rawUrl) => {
+          try {
+            const u = new URL(rawUrl);
+            const host = u.hostname.replace(/^www\./i, '');
+            const path = u.pathname.replace(/\/+$/, '');
+            const full = path ? `${host}${path}` : host;
+            return full.length > 34 ? `${full.slice(0, 33)}…` : full;
+          } catch {
+            return String(rawUrl || '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
+          }
+        };
+        const resolvePkgHref = (pkgId) => {
+          const base = cfg.archiveHref || '/packages/';
+          if (!cfg.packageSubpages || !pkgId || pkgId === 'etaf-framework') return base;
+          return `${base.replace(/\/+$/, '')}/${encodeURIComponent(pkgId)}/`;
+        };
+        const formatWallTime = (s) => {
+          if (s.latest_sponsored_at_label) return s.latest_sponsored_at_label;
+          if (s.sponsored_at_label) return s.sponsored_at_label;
+          const sec = Number(s.latest_sponsored_at || s.sponsored_at || s.created_at) || 0;
+          if (sec > 0) {
+            const iso = new Date((sec + 8 * 3600) * 1000).toISOString();
+            return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+          }
+          return s.latest_since || s.since || '—';
+        };
+
         fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (data && typeof data.card_enabled === 'boolean') {
               applyCardAvailability(data.card_enabled);
             }
-            if (!data || !Array.isArray(data.sponsors) || data.sponsors.length === 0) return;
+            if (!data || !Array.isArray(data.sponsors)) return;
+            const anonCount = Number(data.summary?.anonymous_count) || 0;
+            if (data.sponsors.length === 0 && anonCount === 0) return;
+
             const emptyEl = wallRoot.querySelector('[data-wall-empty]');
-            if (emptyEl) emptyEl.hidden = true;
+            if (emptyEl) emptyEl.hidden = data.sponsors.length > 0;
             const stack = wallRoot.querySelector('[data-wall-stack]');
             stack.hidden = false;
-            stack.textContent = '';
 
-            const active = data.sponsors.filter((s) => s.status !== 'past');
-            const past = data.sponsors.filter((s) => s.status === 'past');
+            const hasSeat = data.sponsors.some((s) => Number(s.seat_no) > 0);
+            const normalized = hasSeat
+              ? data.sponsors.slice()
+              : data.sponsors.map((s, idx) => ({ ...s, seat_no: idx + 1 }));
+            normalized.sort(
+              (a, b) =>
+                (Number(b.latest_sponsored_at || b.sponsored_at || b.created_at) || 0) -
+                  (Number(a.latest_sponsored_at || a.sponsored_at || a.created_at) || 0) ||
+                String(formatWallTime(b)).localeCompare(String(formatWallTime(a))) ||
+                (Number(b.seat_no) || 0) - (Number(a.seat_no) || 0),
+            );
+            const active = normalized.filter((s) => s.status !== 'past');
+            const past = normalized.filter((s) => s.status === 'past');
             const wallApiRoot = cfg.apiBase.startsWith('http') ? cfg.apiBase : `${location.origin}${cfg.apiBase}`;
+            const wallApiOrigin = new URL(wallApiRoot).origin;
 
-            const buildGroup = (heading, items) => {
-              if (!items.length) return;
-              const grp = document.createElement('div');
-              grp.className = 'acks-group';
-              const eb = document.createElement('span');
-              eb.className = 'eyebrow';
-              eb.textContent = heading;
-              grp.appendChild(eb);
+            // Populate summary metrics strip (without popular packages)
+            const metricsEl = wallRoot.querySelector('[data-wall-metrics]');
+            if (metricsEl) {
+              metricsEl.textContent = '';
+              const dates = normalized
+                .map((s) => s.since || (formatWallTime(s) !== '—' ? formatWallTime(s).slice(0, 10) : ''))
+                .filter(Boolean)
+                .sort();
+              const firstSince = data.summary?.first_since || dates[0] || '';
+              const latestSince = data.summary?.latest_since || dates[dates.length - 1] || '';
 
-              const grid = document.createElement('div');
-              grid.className = 'featured-grid';
-              items.forEach((s) => {
-                const entry = document.createElement('article');
-                entry.className = 'patron-tile';
-                const head = document.createElement('div');
-                head.className = 'patron-head';
-                const avatarSrc =
-                  s.avatar || ((s.url || s.github) ? `${wallApiRoot}/icon?url=${encodeURIComponent(s.url || s.github)}` : '');
-                if (avatarSrc) {
-                  const av = document.createElement('img');
-                  av.className = 'sp-avatar-img';
-                  av.src = avatarSrc;
-                  av.alt = '';
-                  av.width = 22;
-                  av.height = 22;
-                  av.onerror = () => { av.hidden = true; };
-                  head.appendChild(av);
-                }
-                const nm = document.createElement('div');
-                nm.className = 'sp-name';
+              const addSep = () => {
+                const sep = document.createElement('span');
+                sep.className = 'bar-sep';
+                sep.setAttribute('aria-hidden', 'true');
+                metricsEl.appendChild(sep);
+              };
+              const addMetric = (label, valueText) => {
+                const wrap = document.createElement('span');
+                wrap.className = 'metric-item';
+                const lb = document.createElement('span');
+                lb.textContent = label;
+                const val = document.createElement('strong');
+                val.textContent = String(valueText);
+                wrap.append(lb, val);
+                metricsEl.appendChild(wrap);
+              };
+
+              addMetric(cfg.wall.metaSupporters, active.length);
+              if (anonCount > 0) {
+                addSep();
+                addMetric(cfg.wall.metaAnon, `${anonCount}${cfg.wall.metaAnonUnit ? ` ${cfg.wall.metaAnonUnit}` : ''}`);
+              }
+              if (firstSince) {
+                addSep();
+                addMetric(cfg.wall.metaFirst, firstSince);
+              }
+              if (latestSince) {
+                addSep();
+                addMetric(cfg.wall.metaLatest, latestSince);
+              }
+            }
+
+            // Populate table rows (reverse chronological: newest first)
+            const tableWrap = wallRoot.querySelector('[data-wall-table-wrap]');
+            const tbody = wallRoot.querySelector('[data-wall-tbody]');
+            if (tableWrap && tbody) {
+              tbody.textContent = '';
+              tableWrap.hidden = active.length === 0;
+              active.forEach((s, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'sp-row';
+
+                // 1. Seat #
+                const tdSeat = document.createElement('td');
+                tdSeat.className = 'col-seat';
+                const seatNum = Number(s.seat_no) || (active.length - idx);
+                tdSeat.textContent = `#${String(seatNum).padStart(3, '0')}`;
+                tr.appendChild(tdSeat);
+
+                // 2. Supporter (36x36 avatar with default Identicon fallback + name + frequency)
+                const tdWho = document.createElement('td');
+                tdWho.className = 'col-supporter';
+                const whoWrap = document.createElement('div');
+                whoWrap.className = 'sp-who';
+                const avBox = document.createElement('span');
+                avBox.className = 'sp-avatar-box';
+
                 const primaryLink = s.url || s.github || '';
+                const fallbackUri = defaultAvatarDataUri(s.name);
+                const rawAv = s.avatar
+                  ? (s.avatar.startsWith('/') ? `${wallApiOrigin}${s.avatar}` : s.avatar)
+                  : (primaryLink ? `${wallApiRoot}/icon?url=${encodeURIComponent(primaryLink)}` : fallbackUri);
+                const av = document.createElement('img');
+                av.className = 'sp-table-avatar';
+                av.src = rawAv;
+                av.alt = '';
+                av.width = 36;
+                av.height = 36;
+                av.loading = 'lazy';
+                av.onerror = () => {
+                  av.onerror = null;
+                  av.src = fallbackUri;
+                };
+                avBox.appendChild(av);
+                whoWrap.appendChild(avBox);
+
+                const whoText = document.createElement('div');
+                whoText.className = 'sp-who-text';
+                const nm = document.createElement('div');
+                nm.className = 'sp-table-name';
                 if (primaryLink) {
                   const a = document.createElement('a');
                   a.href = primaryLink;
                   a.rel = 'noopener noreferrer sponsored';
-                  const txt = document.createElement('span');
-                  txt.textContent = s.name;
-                  const ext = document.createElement('span');
-                  ext.className = 'ext';
-                  ext.textContent = '↗';
-                  a.append(txt, ext);
+                  a.textContent = s.name;
                   nm.appendChild(a);
                 } else {
                   nm.textContent = s.name;
                 }
-                head.appendChild(nm);
-                if (s.cadence === 'monthly') {
-                  const meta = document.createElement('span');
-                  meta.className = 'sp-meta';
-                  meta.textContent = cfg.wall.monthlyTag;
-                  head.appendChild(meta);
-                }
-                entry.appendChild(head);
+                whoText.appendChild(nm);
 
-                if (s.tagline) {
-                  const p = document.createElement('p');
-                  p.className = 'sp-tagline';
-                  p.textContent = s.tagline;
-                  entry.appendChild(p);
+                const subParts = [];
+                if (s.cadence === 'monthly') subParts.push(cfg.wall.monthlyTag);
+                if (Number(s.support_count) > 1 && cfg.wall.repeatTag) {
+                  subParts.push(cfg.wall.repeatTag.replace('{n}', String(s.support_count)));
                 }
-                if (s.quote) {
-                  const bq = document.createElement('blockquote');
-                  bq.className = 'sp-quote';
-                  bq.textContent = `“${s.quote}”`;
-                  entry.appendChild(bq);
+                if (subParts.length) {
+                  const sub = document.createElement('div');
+                  sub.className = 'sp-sub-tag';
+                  sub.textContent = subParts.join(' · ');
+                  whoText.appendChild(sub);
                 }
-                const foot = document.createElement('div');
-                foot.className = 'sp-foot';
-                if (s.url) {
-                  const dom = document.createElement('a');
-                  dom.href = s.url;
-                  dom.rel = 'noopener noreferrer sponsored';
-                  dom.textContent = `${hostOf(s.url)} ↗`;
-                  foot.appendChild(dom);
+                whoWrap.appendChild(whoText);
+                tdWho.appendChild(whoWrap);
+                tr.appendChild(tdWho);
+
+                // 3. Website / GitHub links
+                const tdLink = document.createElement('td');
+                tdLink.className = 'col-link';
+                const links = [];
+                if (s.url) links.push(s.url);
+                if (s.github && s.github !== s.url) links.push(s.github);
+                if (links.length) {
+                  const lStack = document.createElement('div');
+                  lStack.className = 'sp-link-stack';
+                  links.forEach((href) => {
+                    const a = document.createElement('a');
+                    a.href = href;
+                    a.rel = 'noopener noreferrer sponsored';
+                    const txt = document.createElement('span');
+                    txt.textContent = compactLink(href);
+                    const ext = document.createElement('span');
+                    ext.className = 'ext';
+                    ext.setAttribute('aria-hidden', 'true');
+                    ext.textContent = '↗';
+                    a.append(txt, ext);
+                    lStack.appendChild(a);
+                  });
+                  tdLink.appendChild(lStack);
+                } else {
+                  tdLink.dataset.empty = 'true';
+                  const emp = document.createElement('span');
+                  emp.className = 'cell-empty';
+                  emp.textContent = '—';
+                  tdLink.appendChild(emp);
                 }
-                if (s.github && s.github !== s.url) {
-                  const gh = document.createElement('a');
-                  gh.href = s.github;
-                  gh.rel = 'noopener noreferrer sponsored';
-                  gh.textContent = 'GitHub ↗';
-                  foot.appendChild(gh);
+                tr.appendChild(tdLink);
+
+                // 4. Notes, quote, built project & used packages (truncate >3 with '等' / ', etc.')
+                const tdNotes = document.createElement('td');
+                tdNotes.className = 'col-notes';
+                const allApps = Array.isArray(s.using_apps) ? s.using_apps.filter(Boolean) : [];
+                const shownApps = allApps.slice(0, 3);
+                const hasMoreApps = allApps.length > 3;
+                const hasNotes = Boolean(s.tagline || s.quote || s.built_project?.url || shownApps.length);
+                if (hasNotes) {
+                  const nStack = document.createElement('div');
+                  nStack.className = 'sp-note-stack';
+                  if (s.tagline) {
+                    const p = document.createElement('p');
+                    p.className = 'cell-tagline';
+                    p.textContent = s.tagline;
+                    nStack.appendChild(p);
+                  }
+                  if (s.quote && s.quote !== s.tagline) {
+                    const q = document.createElement('p');
+                    q.className = 'cell-quote';
+                    q.textContent = `“${s.quote}”`;
+                    nStack.appendChild(q);
+                  }
+                  if (s.built_project?.url || shownApps.length) {
+                    const eco = document.createElement('div');
+                    eco.className = 'cell-eco';
+                    if (s.built_project?.url) {
+                      const bw = document.createElement('span');
+                      bw.appendChild(document.createTextNode(`${cfg.wall.builtLabel}: `));
+                      const ba = document.createElement('a');
+                      ba.href = s.built_project.url;
+                      ba.rel = 'noopener noreferrer sponsored';
+                      ba.textContent = `${s.built_project.name} ↗`;
+                      bw.appendChild(ba);
+                      eco.appendChild(bw);
+                    }
+                    if (shownApps.length) {
+                      const aw = document.createElement('span');
+                      aw.appendChild(document.createTextNode(`${cfg.wall.usingLabel}: `));
+                      shownApps.forEach((pkg, i) => {
+                        if (i > 0) aw.appendChild(document.createTextNode(' / '));
+                        const pa = document.createElement('a');
+                        pa.href = resolvePkgHref(pkg);
+                        pa.textContent = pkg;
+                        aw.appendChild(pa);
+                      });
+                      if (hasMoreApps && cfg.wall.usingMoreSuffix) {
+                        aw.appendChild(document.createTextNode(cfg.wall.usingMoreSuffix));
+                      }
+                      eco.appendChild(aw);
+                    }
+                    nStack.appendChild(eco);
+                  }
+                  tdNotes.appendChild(nStack);
+                } else {
+                  tdNotes.dataset.empty = 'true';
+                  const emp = document.createElement('span');
+                  emp.className = 'cell-empty';
+                  emp.textContent = '—';
+                  tdNotes.appendChild(emp);
                 }
-                if (s.built_project?.url) {
-                  const bp = document.createElement('a');
-                  bp.href = s.built_project.url;
-                  bp.rel = 'noopener noreferrer sponsored';
-                  bp.textContent = `${cfg.wall.builtLabel}: ${s.built_project.name} ↗`;
-                  foot.appendChild(bp);
-                }
-                if (foot.childNodes.length) entry.appendChild(foot);
-                if (s.using_apps?.length) {
-                  const apps = document.createElement('div');
-                  apps.className = 'sp-apps';
-                  apps.textContent = `${cfg.wall.usingLabel} · ${s.using_apps.slice(0, 3).join(' / ')}`;
-                  entry.appendChild(apps);
-                }
-                grid.appendChild(entry);
+                tr.appendChild(tdNotes);
+
+                // 5. Exact sponsorship timestamp
+                const tdDate = document.createElement('td');
+                tdDate.className = 'col-date';
+                tdDate.textContent = formatWallTime(s);
+                tr.appendChild(tdDate);
+
+                tbody.appendChild(tr);
               });
-              grp.appendChild(grid);
-              stack.appendChild(grp);
-            };
+            }
 
-            buildGroup(cfg.wall.supportersHeading, active);
-
-            if (past.length) {
-              const grp = document.createElement('div');
-              grp.className = 'acks-group';
-              const eb = document.createElement('span');
-              eb.className = 'eyebrow';
-              eb.textContent = cfg.wall.pastHeading;
-              const p = document.createElement('p');
-              p.className = 'past-inline';
+            // Past monthly supporters if any
+            const pastGroup = wallRoot.querySelector('[data-wall-past]');
+            const pastList = wallRoot.querySelector('[data-wall-past-list]');
+            if (pastGroup && pastList) {
+              pastList.textContent = '';
+              pastGroup.hidden = past.length === 0;
               past.forEach((s, idx) => {
-                if (idx > 0) p.appendChild(document.createTextNode(' · '));
-                if (s.url) {
+                if (idx > 0) pastList.appendChild(document.createTextNode(' · '));
+                if (s.url || s.github) {
                   const a = document.createElement('a');
-                  a.href = s.url;
+                  a.href = s.url || s.github;
                   a.rel = 'noopener noreferrer sponsored';
                   a.textContent = s.name;
-                  p.appendChild(a);
+                  pastList.appendChild(a);
                 } else {
-                  p.appendChild(document.createTextNode(s.name));
+                  pastList.appendChild(document.createTextNode(s.name));
                 }
               });
-              grp.append(eb, p);
-              stack.appendChild(grp);
             }
           })
           .catch(() => {});
@@ -1814,7 +2187,45 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     flex: 1;
     flex-direction: column;
     gap: 1.35rem;
-    padding-top: clamp(1.25rem, 2.5vw, 1.85rem);
+    padding-bottom: clamp(1rem, 2.2vh, 1.75rem);
+    padding-top: clamp(1rem, 2.2vh, 1.75rem);
+  }
+  .stage.is-sponsor-view {
+    gap: clamp(1rem, 2.2vh, 1.75rem);
+  }
+
+  /* Self-contained 3-column editorial overview (Landing.astro .features grammar) */
+  .sponsor-story {
+    border-bottom: 1px solid var(--etaf-rule);
+    border-top: 1px solid var(--etaf-rule);
+    display: grid;
+    gap: 1.25rem 2.25rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-block: clamp(1rem, 2.2vh, 1.45rem);
+  }
+  .story-col { display: flex; flex-direction: column; min-width: 0; }
+  .story-idx {
+    color: var(--etaf-accent);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+  }
+  .story-title {
+    color: var(--etaf-ink);
+    font-family: var(--etaf-font-display);
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    margin: 0.35rem 0 0.42rem;
+  }
+  .story-body {
+    color: var(--etaf-ink-3);
+    font-size: 0.87rem;
+    line-height: 1.65;
+    margin: 0;
+    text-wrap: pretty;
   }
 
   .page-head {
@@ -1892,7 +2303,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
   /* Architectural 3px-radius sheets matching archive_pages.py .mod-card */
   .checkout-grid {
-    align-items: start;
+    align-items: stretch;
     display: grid;
     gap: 1.5rem;
     grid-template-columns: minmax(0, 1.48fr) minmax(0, 0.82fr);
@@ -2140,15 +2551,17 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   .sp-links { color: var(--etaf-ink-3); font-size: 0.73rem; margin-top: 0.1rem; overflow-wrap: anywhere; }
 
   .colophon {
+    border-top: 1px solid var(--etaf-rule);
     color: var(--etaf-ink-3);
-    font-size: 0.85rem;
-    line-height: 1.68;
-    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.65;
+    margin: auto 0 0;
+    padding-top: 0.85rem;
     text-wrap: pretty;
   }
 
-  /* Page 2: Sponsors Wall — sharp 3px architectural cards matching archive_pages.py .media-card */
-  .standalone-body { display: flex; flex-direction: column; gap: 1.5rem; }
+  /* Page 2: Modern Editorial Sponsors Ledger Table (zero card-box waste) */
+  .standalone-body { display: flex; flex-direction: column; gap: 1.25rem; }
   .empty-sheet {
     align-items: flex-start;
     background: var(--etaf-paper-2);
@@ -2162,62 +2575,213 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   }
   .empty-sheet p { color: var(--etaf-ink-2); font-size: 0.95rem; margin: 0; text-wrap: pretty; }
 
-  .acks-stack { display: flex; flex-direction: column; gap: 1.85rem; }
-  .acks-group { display: flex; flex-direction: column; gap: 0.75rem; }
-
-  .featured-grid {
-    display: grid;
-    gap: 0.9rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .patron-tile {
-    background: var(--etaf-paper-2);
-    border: 1px solid var(--etaf-rule);
-    border-radius: 3px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    padding: 1.05rem 1.15rem;
-  }
-  .patron-head { align-items: center; display: flex; flex-wrap: wrap; gap: 0.4rem 0.55rem; }
-  .patron-head .sp-meta { margin-left: auto; }
+  .acks-stack { display: flex; flex-direction: column; gap: 0.35rem; }
+  .acks-group { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.2rem; }
   .sp-avatar-img { border-radius: 3px; flex: none; height: 22px; object-fit: cover; width: 22px; }
-  .sp-quote { color: var(--etaf-ink-3); font-size: 0.86rem; margin: 0.1rem 0; text-wrap: pretty; }
-  .sp-foot { display: flex; flex-wrap: wrap; font-size: 0.73rem; gap: 0.35rem 0.9rem; margin-top: 0.1rem; }
-  .sp-foot a { color: var(--etaf-ink-2); transition: color 0.15s; }
-  .sp-foot a:hover { color: var(--etaf-ink); }
-  .sp-apps { color: var(--etaf-ink-3); font-size: 0.71rem; }
-  .inline-proj { color: var(--etaf-ink-2); }
-  .inline-proj:hover { color: var(--etaf-ink); }
 
-  .sponsor-list {
-    display: grid;
-    gap: 0.65rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  .ledger-bar {
+    align-items: center;
+    border-bottom: 1px solid var(--etaf-rule);
+    border-top: 1px solid var(--etaf-rule);
+    color: var(--etaf-ink-3);
+    display: flex;
+    flex-wrap: wrap;
+    font-family: var(--etaf-font-mono);
+    font-size: 0.78rem;
+    gap: 0.5rem 1.25rem;
+    justify-content: space-between;
+    padding-block: 0.68rem;
   }
-  .supporter-tile {
+  .ledger-metrics { align-items: center; display: flex; flex-wrap: wrap; gap: 0.45rem 0.95rem; }
+  .metric-item { align-items: baseline; display: inline-flex; gap: 0.42rem; }
+  .metric-item strong {
+    color: var(--etaf-ink);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .metric-apps a { color: var(--etaf-ink-2); transition: color 0.15s; }
+  .metric-apps a:hover { color: var(--etaf-accent); }
+  .bar-sep { background: var(--etaf-rule-strong); display: inline-block; height: 12px; width: 1px; }
+  .bar-gh-link {
+    align-items: baseline;
+    color: var(--etaf-ink-2);
+    display: inline-flex;
+    gap: 0.28rem;
+    transition: color 0.15s;
+    white-space: nowrap;
+  }
+  .bar-gh-link:hover { color: var(--etaf-accent); }
+
+  .table-wrap { width: 100%; }
+  .sponsors-table { border-collapse: collapse; width: 100%; }
+  .sponsors-table thead th {
+    border-bottom: 1px solid var(--etaf-rule-strong);
+    color: var(--etaf-ink-3);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.09em;
+    padding: 0.75rem 0.85rem 0.6rem;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .sponsors-table thead th:first-child { padding-left: 0.35rem; width: 4.2rem; }
+  .sponsors-table thead th.col-supporter { width: 15.5rem; }
+  .sponsors-table thead th.col-link { width: 15rem; }
+  .sponsors-table thead th.col-date { padding-right: 0.35rem; text-align: right; width: 10.5rem; }
+
+  .sponsors-table tbody td {
+    border-bottom: 1px solid var(--etaf-rule);
+    padding: 0.92rem 0.85rem;
+    vertical-align: middle;
+  }
+  .sponsors-table tbody td:first-child { padding-left: 0.35rem; }
+  .sponsors-table tbody td:last-child { padding-right: 0.35rem; }
+  .sponsors-table tbody tr.sp-row { transition: background-color 0.14s; }
+  .sponsors-table tbody tr.sp-row:hover td { background: var(--etaf-paper-2); }
+
+  .col-seat {
+    color: var(--etaf-accent);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .sp-who { align-items: center; display: flex; gap: 0.75rem; min-width: 0; }
+  .sp-avatar-box {
+    align-items: center;
     background: var(--etaf-paper-2);
     border: 1px solid var(--etaf-rule);
-    border-radius: 3px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.22rem;
-    padding: 0.75rem 0.95rem;
+    border-radius: 4px;
+    display: inline-flex;
+    flex: none;
+    height: 36px;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    width: 36px;
   }
-  .supporter-row { align-items: baseline; display: flex; gap: 0.75rem; justify-content: space-between; }
-  .supporter-row a, .supporter-name {
+  .sp-monogram {
+    color: var(--etaf-ink-2);
+    font-family: var(--etaf-font-display);
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+  }
+  .sp-table-avatar {
+    background: var(--etaf-paper-2);
+    height: 100%;
+    inset: 0;
+    object-fit: cover;
+    position: absolute;
+    width: 100%;
+  }
+  .sp-who-text { display: flex; flex-direction: column; gap: 0.12rem; min-width: 0; }
+  .sp-table-name {
     color: var(--etaf-ink);
     font-family: var(--etaf-font-display);
-    font-size: 1rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
-  .supporter-row a { align-items: baseline; display: inline-flex; gap: 0.25rem; }
-  .supporter-row .ext { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.75rem; }
-  .supporter-quote { color: var(--etaf-ink-3); font-size: 0.83rem; margin: 0; text-wrap: pretty; }
-  .tier-tag { color: var(--etaf-ink-3); flex: none; font-size: 0.71rem; }
+  .sp-table-name a { transition: color 0.15s; }
+  .sp-table-name a:hover { color: var(--etaf-accent); }
+  .sp-sub-tag {
+    color: var(--etaf-ink-3);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.71rem;
+    line-height: 1.3;
+  }
+
+  .sp-link-stack {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--etaf-font-mono);
+    font-size: 0.8rem;
+    gap: 0.2rem;
+  }
+  .sp-link-stack a {
+    align-items: baseline;
+    color: var(--etaf-ink-2);
+    display: inline-flex;
+    gap: 0.28rem;
+    overflow-wrap: anywhere;
+    transition: color 0.15s;
+  }
+  .sp-link-stack a .ext { color: var(--etaf-ink-3); font-size: 0.74rem; }
+  .sp-link-stack a:hover { color: var(--etaf-accent); }
+  .sp-link-stack a:hover .ext { color: var(--etaf-accent); }
+
+  .sp-note-stack { display: flex; flex-direction: column; gap: 0.22rem; min-width: 0; }
+  .cell-tagline {
+    color: var(--etaf-ink-2);
+    font-size: 0.92rem;
+    line-height: 1.52;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .cell-quote {
+    color: var(--etaf-ink-3);
+    font-size: 0.88rem;
+    line-height: 1.5;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .cell-eco {
+    color: var(--etaf-ink-3);
+    display: flex;
+    flex-wrap: wrap;
+    font-family: var(--etaf-font-mono);
+    font-size: 0.74rem;
+    gap: 0.25rem 0.95rem;
+  }
+  .cell-eco a { color: var(--etaf-ink-2); transition: color 0.15s; }
+  .cell-eco a:hover { color: var(--etaf-accent); }
+  .cell-empty { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.82rem; opacity: 0.5; }
+
+  .col-date {
+    color: var(--etaf-ink-2);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.79rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+
   .past-inline { color: var(--etaf-ink-3); margin: 0; }
+  .past-inline a:hover { color: var(--etaf-accent); }
+
+  .ledger-foot {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2rem;
+    justify-content: space-between;
+    padding-top: 0.35rem;
+  }
+  .fund-note {
+    color: var(--etaf-ink-3);
+    font-size: 0.86rem;
+    line-height: 1.65;
+    margin: 0;
+    max-width: 48rem;
+    text-wrap: pretty;
+  }
+  .ledger-claim-btn {
+    background: none;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    cursor: pointer;
+    font-family: var(--etaf-font-mono);
+    padding-inline: 0;
+  }
 
   /* Manage Dialog (3px radius) */
   .manage-dialog {
@@ -2263,16 +2827,54 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
   @media (max-width: 960px) {
     .hide-md { display: none; }
+    .sponsor-story { gap: 1rem; grid-template-columns: minmax(0, 1fr); }
     .checkout-grid { grid-template-columns: minmax(0, 1fr); }
-    .featured-grid, .sponsor-list, .three-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .three-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sponsors-table thead th.col-supporter { width: 13rem; }
+    .sponsors-table thead th.col-link { width: 12rem; }
+  }
+
+  @media (max-width: 760px) {
+    .sponsors-table, .sponsors-table tbody { display: block; width: 100%; }
+    .sponsors-table thead {
+      border: 0;
+      clip: rect(0 0 0 0);
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      padding: 0;
+      position: absolute;
+      width: 1px;
+    }
+    .sponsors-table tbody tr.sp-row {
+      align-items: center;
+      border-bottom: 1px solid var(--etaf-rule);
+      display: grid;
+      gap: 0.35rem 0.65rem;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding: 0.85rem 0;
+    }
+    .sponsors-table tbody td,
+    .sponsors-table tbody td:first-child,
+    .sponsors-table tbody td:last-child {
+      border: 0;
+      padding: 0;
+    }
+    .sponsors-table tbody td.col-seat { grid-column: 1; grid-row: 1; }
+    .sponsors-table tbody td.col-supporter { grid-column: 2; grid-row: 1; min-width: 0; }
+    .sponsors-table tbody td.col-date { font-size: 0.73rem; grid-column: 3; grid-row: 1; }
+    .sponsors-table tbody td.col-link { grid-column: 2 / 4; padding-left: 2.75rem; }
+    .sponsors-table tbody td.col-notes { grid-column: 2 / 4; padding-left: 2.75rem; }
+    .sponsors-table tbody td[data-empty='true'] { display: none; }
   }
 
   @media (max-width: 640px) {
-    .hide-sm { display: none; }
+    .hide-sm, .bar-sep { display: none; }
+    .ledger-metrics { gap: 0.35rem 1.15rem; }
     .sheet, .side-sheet { padding: 1.05rem 1.1rem; }
     .view-switch { flex-wrap: wrap; max-width: 100%; }
     .view-btn { height: auto; min-height: 28px; padding: 0.25rem 0.58rem; white-space: normal; }
-    .two-col, .three-col, .qr-pair, .featured-grid, .sponsor-list { grid-template-columns: minmax(0, 1fr); }
+    .two-col, .three-col, .qr-pair { grid-template-columns: minmax(0, 1fr); }
     .nav-row { flex-wrap: wrap; gap: 0.5rem; height: auto; min-height: 56px; padding-block: 0.6rem; }
     .nav-links { flex-wrap: wrap; gap: 1.15rem; justify-content: flex-end; }
   }

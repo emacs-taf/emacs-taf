@@ -973,6 +973,21 @@ test("GitHub avatar & website favicon auto-fetch, dynamic sponsors.svg board, an
   assert.match(boardSvg, /data:image\/jpeg;base64,/);
   assert.match(boardSvg, /data:image\/svg\+xml;base64,/);
 
+  // Reverse-chronological public ledger puts newest (#2 Studio) first while preserving permanent #1 seat for Alice
+  const ledgerFeed = await (
+    await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })
+  ).json();
+  assert.equal(ledgerFeed.sponsors.length, 2);
+  assert.equal(ledgerFeed.sponsors[0].name, "Studio Org");
+  assert.equal(ledgerFeed.sponsors[0].seat_no, 2);
+  assert.equal(ledgerFeed.sponsors[1].name, "Alice Dev");
+  assert.equal(ledgerFeed.sponsors[1].seat_no, 1);
+  assert.match(ledgerFeed.sponsors[1].since, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(ledgerFeed.sponsors[1].sponsored_at_label, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  assert.equal("email" in ledgerFeed.sponsors[0], false);
+  assert.equal(ledgerFeed.summary.public_count, 2);
+  assert.equal(ledgerFeed.summary.anonymous_count, 0);
+
   // 3. Admin brute-force lockout after 10 bad tokens from attacker IP
   for (let i = 0; i < 10; i++) {
     const r = await handleRequest(

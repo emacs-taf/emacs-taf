@@ -192,6 +192,35 @@ export function validateAvatarBytes(bytes, { allowSanitizedSvg = false } = {}) {
   return null;
 }
 
+export function formatSponsorTimestamp(epochSec) {
+  const sec = Number(epochSec) || 0;
+  if (sec <= 0) return { since: "", sponsored_at_label: "" };
+  const iso = new Date((sec + 8 * 3600) * 1000).toISOString();
+  const since = iso.slice(0, 10);
+  const hm = iso.slice(11, 16);
+  return { since, sponsored_at_label: `${since} ${hm}` };
+}
+
+function normalizeSponsorUrlKey(rawUrl) {
+  const clean = trimStr(rawUrl, 300);
+  if (!clean) return "";
+  try {
+    const u = new URL(clean);
+    return `${u.hostname.toLowerCase().replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "").toLowerCase()}`;
+  } catch {
+    return clean.toLowerCase().replace(/\/+$/, "");
+  }
+}
+
+function resolvePublicIdentityKey(row) {
+  const email = trimStr(row.email || "", 160).toLowerCase();
+  if (email) return `em:${email}`;
+  const linkKey = normalizeSponsorUrlKey(row.url || row.github || "");
+  const nameKey = trimStr(row.name || "", 80).toLowerCase();
+  if (linkKey) return `lk:${nameKey}|${linkKey}`;
+  return `id:${row.id}`;
+}
+
 export function extractGitHubHandle(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -591,6 +620,51 @@ function truncateVisual(str, maxUnits = 24) {
   return out;
 }
 
+const IDENTICON_PALETTE = [
+  "#7c63c4",
+  "#4e7ca6",
+  "#4f8a70",
+  "#b8734b",
+  "#9a5e85",
+  "#8c7a4b",
+];
+
+function renderIdenticonNodes(rawName, { x = 0, y = 0, size = 32, rx = 4 } = {}) {
+  const clean = String(rawName || "supporter").trim().toLowerCase() || "supporter";
+  let h = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    h ^= clean.codePointAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const color = IDENTICON_PALETTE[h % IDENTICON_PALETTE.length];
+  let bits = ((h >>> 4) ^ Math.imul(h, 2654435761)) >>> 0;
+  if ((bits & 0x7fff) === 0) bits = 0x52a5;
+  const pad = size * (5.5 / 36);
+  const step = (size - pad * 2) / 5;
+  const cell = step * 0.9;
+  const cellRx = (cell * 0.2).toFixed(2);
+  const rects = [`<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${rx}" fill="${color}" fill-opacity="0.15"/>`];
+  let count = 0;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 3; col++) {
+      const bitIdx = row * 3 + col;
+      let on = ((bits >>> bitIdx) & 1) === 1;
+      if (count === 0 && row === 4 && col === 2) on = true;
+      if (!on) continue;
+      count += 1;
+      const cy = (y + pad + row * step).toFixed(2);
+      const cx1 = (x + pad + col * step).toFixed(2);
+      const cw = cell.toFixed(2);
+      rects.push(`<rect x="${cx1}" y="${cy}" width="${cw}" height="${cw}" rx="${cellRx}" fill="${color}"/>`);
+      if (col < 2) {
+        const cx2 = (x + pad + (4 - col) * step).toFixed(2);
+        rects.push(`<rect x="${cx2}" y="${cy}" width="${cw}" height="${cw}" rx="${cellRx}" fill="${color}"/>`);
+      }
+    }
+  }
+  return rects.join("");
+}
+
 export function renderSponsorsBoardSvg({ brand = "ETAF", siteOrigin = "https://etaf.top", items = [] } = {}) {
   const cleanBrand = escapeXml(brand);
   const siteHost = escapeXml(hostnameOf(siteOrigin) || siteOrigin.replace(/^https?:\/\//, ""));
@@ -636,15 +710,12 @@ export function renderSponsorsBoardSvg({ brand = "ETAF", siteOrigin = "https://e
     const nameStr = escapeXml(truncateVisual(s.name || "Supporter", 19));
     const rawSub = s.tagline || s.quote || hostnameOf(s.url || s.github || "") || "Supporter";
     const subStr = escapeXml(truncateVisual(rawSub, 26));
-    const initial = escapeXml((String(s.name || "S").trim()[0] || "S").toUpperCase());
-
     clips.push(`<clipPath id="avc${idx}"><rect x="${avX}" y="${avY}" width="32" height="32" rx="4"/></clipPath>`);
     const avatarNode =
       s.avatar_b64 && s.avatar_mime
         ? `<rect class="avbg" x="${avX}" y="${avY}" width="32" height="32" rx="4"/>
     <image x="${avX}" y="${avY}" width="32" height="32" preserveAspectRatio="xMidYMid slice" clip-path="url(#avc${idx})" href="data:${escapeXml(s.avatar_mime)};base64,${s.avatar_b64}"/>`
-        : `<rect class="avbg" x="${avX}" y="${avY}" width="32" height="32" rx="4"/>
-    <text class="ink" x="${avX + 16}" y="${avY + 21}" text-anchor="middle" font-family="Georgia,'Noto Serif SC',serif" font-size="14" font-weight="600">${initial}</text>`;
+        : renderIdenticonNodes(s.name, { x: avX, y: avY, size: 32, rx: 4 });
 
     cards.push(`  <g>
     <rect class="box" x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="4" stroke-width="1"/>
@@ -833,28 +904,52 @@ export class SponsorStore {
   }
 
   getPublicBoardItems() {
-    return this.sql
+    const rows = this.sql
       .exec(
-        `SELECT s.id, s.name, s.url, s.github, s.tagline, s.cadence, s.amount_cny, s.created_at,
+        `SELECT s.id, s.name, s.url, s.github, s.tagline, s.email, s.cadence, s.amount_cny, s.created_at,
                 a.mime AS avatar_mime, a.data_base64 AS avatar_b64,
                 r.message, r.message_public
          FROM submissions s
          LEFT JOIN avatars a ON a.sponsor_id = s.id
          LEFT JOIN survey_responses r ON r.submission_id = s.id
          WHERE s.is_public = 1 AND s.status = 'approved'
-         ORDER BY s.created_at ASC`,
+         ORDER BY s.created_at ASC, s.rowid ASC`,
       )
-      .toArray()
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        url: row.url,
-        github: row.github,
-        tagline: row.tagline,
-        quote: row.message_public ? (row.message || "") : "",
-        avatar_mime: row.avatar_mime || "",
-        avatar_b64: row.avatar_b64 || "",
-      }));
+      .toArray();
+    const byIdentity = new Map();
+    for (const row of rows) {
+      const key = resolvePublicIdentityKey(row);
+      const quote = row.message_public ? (row.message || "") : "";
+      const existing = byIdentity.get(key);
+      if (!existing) {
+        byIdentity.set(key, {
+          id: row.id,
+          seat_no: byIdentity.size + 1,
+          latest_sponsored_at: Number(row.created_at) || 0,
+          name: row.name,
+          url: row.url,
+          github: row.github,
+          tagline: row.tagline,
+          quote,
+          avatar_mime: row.avatar_mime || "",
+          avatar_b64: row.avatar_b64 || "",
+        });
+      } else {
+        existing.latest_sponsored_at = Math.max(existing.latest_sponsored_at, Number(row.created_at) || 0);
+        if (row.name) existing.name = row.name;
+        if (row.url) existing.url = row.url;
+        if (row.github) existing.github = row.github;
+        if (row.tagline) existing.tagline = row.tagline;
+        if (quote) existing.quote = quote;
+        if (row.avatar_b64) {
+          existing.avatar_mime = row.avatar_mime || "";
+          existing.avatar_b64 = row.avatar_b64;
+        }
+      }
+    }
+    return [...byIdentity.values()].sort(
+      (a, b) => b.latest_sponsored_at - a.latest_sponsored_at || b.seat_no - a.seat_no,
+    );
   }
 
   async createSubmission(validated, { ipHash, initialStatus = "pending", inviteCode = "", nowSec = Math.floor(Date.now() / 1000) }) {
@@ -1087,43 +1182,126 @@ export class SponsorStore {
   getPublicFeed() {
     const rows = this.sql
       .exec(
-        `SELECT s.id, s.amount_cny, s.cadence, s.tier, s.kind, s.name, s.url, s.github,
-                s.avatar_url, s.tagline, s.status, s.created_at,
+        `SELECT s.id, s.amount_cny, s.cadence, s.tier, s.kind, s.is_public, s.name, s.url, s.github,
+                s.avatar_url, s.tagline, s.email, s.status, s.created_at,
                 r.using_apps_json, r.has_built, r.built_name, r.built_url,
                 r.built_summary, r.allow_showcase, r.message, r.message_public
          FROM submissions s
          LEFT JOIN survey_responses r ON r.submission_id = s.id
-         WHERE s.is_public = 1 AND s.status IN ('approved', 'past')
-         ORDER BY s.amount_cny DESC, s.created_at ASC`,
+         WHERE s.status IN ('approved', 'past')
+         ORDER BY s.created_at ASC, s.rowid ASC`,
       )
       .toArray();
-    const sponsors = [];
+    const byIdentity = new Map();
     const projects = [];
+    const seenProjects = new Set();
+    const appCounts = new Map();
+    let anonymousCount = 0;
+    let firstSince = "";
+    let latestSince = "";
+
     for (const row of rows) {
+      const ts = formatSponsorTimestamp(row.created_at);
+      if (ts.since) {
+        if (!firstSince || ts.since < firstSince) firstSince = ts.since;
+        if (!latestSince || ts.since > latestSince) latestSince = ts.since;
+      }
       const apps = row.using_apps_json ? JSON.parse(row.using_apps_json) : [];
+      for (const appId of apps) {
+        const cleanApp = trimStr(appId, 64);
+        if (cleanApp) appCounts.set(cleanApp, (appCounts.get(cleanApp) || 0) + 1);
+      }
+      if (!row.is_public) {
+        anonymousCount += 1;
+        continue;
+      }
+
       const built =
         row.has_built && row.allow_showcase && row.built_name && row.built_url
           ? { name: row.built_name, url: row.built_url, summary: row.built_summary || "", author: row.name }
           : null;
-      if (built) projects.push(built);
-      sponsors.push({
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        tier: row.tier,
-        cadence: row.cadence,
-        amount_cny: row.amount_cny,
-        url: row.url,
-        github: row.github,
-        avatar: row.avatar_url || "",
-        tagline: row.tagline,
-        using_apps: apps.slice(0, 3),
-        quote: row.message_public ? row.message : "",
-        built_project: built,
-        status: row.status === "past" ? "past" : "active",
-      });
+      if (built && !seenProjects.has(built.url)) {
+        seenProjects.add(built.url);
+        projects.push(built);
+      }
+
+      const quote = row.message_public ? row.message : "";
+      const key = resolvePublicIdentityKey(row);
+      const existing = byIdentity.get(key);
+      const rowStatus = row.status === "past" ? "past" : "active";
+
+      if (!existing) {
+        const epochSec = Number(row.created_at) || 0;
+        byIdentity.set(key, {
+          id: row.id,
+          seat_no: byIdentity.size + 1,
+          name: row.name,
+          kind: row.kind,
+          tier: row.tier,
+          cadence: row.cadence,
+          amount_cny: Number(row.amount_cny) || 0,
+          support_count: 1,
+          sponsored_at: epochSec,
+          latest_sponsored_at: epochSec,
+          since: ts.since,
+          sponsored_at_label: ts.sponsored_at_label,
+          latest_since: ts.since,
+          latest_sponsored_at_label: ts.sponsored_at_label,
+          url: row.url,
+          github: row.github,
+          avatar: row.avatar_url || "",
+          tagline: row.tagline,
+          using_apps: apps.slice(0, 32),
+          quote,
+          built_project: built,
+          status: rowStatus,
+        });
+      } else {
+        const epochSec = Number(row.created_at) || 0;
+        existing.support_count += 1;
+        existing.amount_cny += Number(row.amount_cny) || 0;
+        existing.tier = resolveTier(existing.amount_cny);
+        if (epochSec >= existing.latest_sponsored_at) {
+          existing.latest_sponsored_at = epochSec;
+          if (ts.since) existing.latest_since = ts.since;
+          if (ts.sponsored_at_label) existing.latest_sponsored_at_label = ts.sponsored_at_label;
+        }
+        if (row.name) existing.name = row.name;
+        if (row.url) existing.url = row.url;
+        if (row.github) existing.github = row.github;
+        if (row.avatar_url) existing.avatar = row.avatar_url;
+        if (row.tagline) existing.tagline = row.tagline;
+        if (quote) existing.quote = quote;
+        if (built) existing.built_project = built;
+        if (rowStatus === "active") existing.status = "active";
+        if (row.cadence === "monthly" && rowStatus === "active") existing.cadence = "monthly";
+        const mergedApps = [...new Set([...existing.using_apps, ...apps])];
+        existing.using_apps = mergedApps.slice(0, 32);
+      }
     }
-    return { sponsors, projects };
+
+    // Reverse chronological order: newest supporter at the top, preserving permanent #seat_no
+    const sponsors = [...byIdentity.values()].sort(
+      (a, b) => b.latest_sponsored_at - a.latest_sponsored_at || b.seat_no - a.seat_no,
+    );
+    const activePublicCount = sponsors.filter((s) => s.status !== "past").length;
+    const topApps = [...appCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 4)
+      .map(([appId]) => appId);
+
+    return {
+      sponsors,
+      projects,
+      summary: {
+        public_count: activePublicCount,
+        total_public_count: sponsors.length,
+        anonymous_count: anonymousCount,
+        first_since: firstSince,
+        latest_since: latestSince,
+        top_apps: topApps,
+      },
+    };
   }
 
   lookupByEmail(email) {

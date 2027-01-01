@@ -311,6 +311,36 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
             if (!data || !Array.isArray(data.sponsors)) return;
             const active = data.sponsors.filter((s) => s && s.name && s.status !== 'past');
             if (!active.length) return;
+            const IDENTICON_PALETTE = ['#7c63c4', '#4e7ca6', '#4f8a70', '#b8734b', '#9a5e85', '#8c7a4b'];
+            const fallbackAvatar = (rawName) => {
+              const clean = String(rawName || 'supporter').trim().toLowerCase() || 'supporter';
+              let h = 2166136261;
+              for (let i = 0; i < clean.length; i++) {
+                h ^= clean.codePointAt(i);
+                h = Math.imul(h, 16777619) >>> 0;
+              }
+              const color = IDENTICON_PALETTE[h % IDENTICON_PALETTE.length];
+              let bits = ((h >>> 4) ^ Math.imul(h, 2654435761)) >>> 0;
+              if ((bits & 0x7fff) === 0) bits = 0x52a5;
+              const rects = [];
+              for (let row = 0; row < 5; row++) {
+                for (let col = 0; col < 3; col++) {
+                  let on = ((bits >>> (row * 3 + col)) & 1) === 1;
+                  if (rects.length === 0 && row === 4 && col === 2) on = true;
+                  if (!on) continue;
+                  const y = (6 + row * 4.8).toFixed(1);
+                  const x1 = (6 + col * 4.8).toFixed(1);
+                  rects.push(`<rect x="${x1}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+                  if (col < 2) {
+                    const x2 = (6 + (4 - col) * 4.8).toFixed(1);
+                    rects.push(`<rect x="${x2}" y="${y}" width="4.4" height="4.4" rx="0.9" fill="${color}"/>`);
+                  }
+                }
+              }
+              const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="4" fill="${color}" fill-opacity="0.15"/>${rects.join('')}</svg>`;
+              return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+            };
+
             spList.textContent = '';
             active.forEach((item) => {
               const li = document.createElement('li');
@@ -322,16 +352,18 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
               } else {
                 wrap.className = 'sponsor-strip-plain';
               }
-              const avSrc = item.avatar || (href ? `/api/sponsor/icon?url=${encodeURIComponent(href)}` : '');
-              if (avSrc) {
-                const img = document.createElement('img');
-                img.src = avSrc;
-                img.alt = '';
-                img.width = 20;
-                img.height = 20;
-                img.onerror = () => img.remove();
-                wrap.appendChild(img);
-              }
+              const fb = fallbackAvatar(item.name);
+              const avSrc = item.avatar || (href ? `/api/sponsor/icon?url=${encodeURIComponent(href)}` : fb);
+              const img = document.createElement('img');
+              img.src = avSrc;
+              img.alt = '';
+              img.width = 20;
+              img.height = 20;
+              img.onerror = () => {
+                img.onerror = null;
+                img.src = fb;
+              };
+              wrap.appendChild(img);
               const txt = document.createElement('span');
               txt.textContent = item.name;
               wrap.appendChild(txt);
