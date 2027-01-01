@@ -686,7 +686,7 @@ export function renderSponsorsBoardSvg({ brand = "ETAF", siteOrigin = "https://e
   </style>
   <rect class="box" x="1" y="1" width="${width - 2}" height="50" rx="4" stroke-width="1"/>
   <text class="ink" x="20" y="31" font-family="Georgia,'Noto Serif SC','PingFang SC',serif" font-size="14" font-weight="600">${cleanBrand} Sponsors</text>
-  <text class="muted" x="148" y="31" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="13">Every public supporter appears here with their avatar &amp; link, regardless of amount.</text>
+  <text class="muted" x="148" y="31" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="13">Public supporters appear here with their avatar &amp; link once confirmed.</text>
   <text class="ink" x="${width - 20}" y="31" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">${siteHost}/sponsor →</text>
 </svg>\n`;
   }

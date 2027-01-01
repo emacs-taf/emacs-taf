@@ -883,7 +883,7 @@ def render_root_sponsors(facts: dict, lang: str) -> str:
     if lang == "zh":
         intro = (
             "ETAF 与本仓库内的全部包均按 GPL-3.0-or-later 免费开源。"
-            "如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持（无论金额大小均展示在官网与 GitHub）；"
+            "如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持（确认后展示在官网首页底部与 GitHub）；"
             "完整致谢名单见 [etaf.top/zh-cn/sponsors](https://etaf.top/zh-cn/sponsors/)。"
         )
         board = (
@@ -896,8 +896,8 @@ def render_root_sponsors(facts: dict, lang: str) -> str:
     else:
         intro = (
             "ETAF and every package in this monorepo are free software under GPL-3.0-or-later. "
-            "If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) "
-            "— every public supporter is featured on [etaf.top/sponsors](https://etaf.top/sponsors/) and GitHub regardless of amount."
+            "If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/). "
+            "Public supporters are featured on [etaf.top/sponsors](https://etaf.top/sponsors/) and in this README."
         )
         board = (
             '<p align="center">\n'

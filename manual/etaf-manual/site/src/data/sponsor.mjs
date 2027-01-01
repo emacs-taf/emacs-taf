@@ -146,7 +146,7 @@ const copy = {
       {
         index: '03',
         title: 'How supporters are credited',
-        body: 'Every supporter is credited equally regardless of amount—receiving a permanent listing number, avatar, and link on the homepage, Sponsors table, and GitHub, plus a personal badge.',
+        body: 'Once confirmed, each supporter receives a permanent listing number, with their avatar and link shown in the homepage footer, the Sponsors table, and on GitHub, plus a personal badge.',
       },
     ],
     tierCopy: {
@@ -174,7 +174,7 @@ const copy = {
       modeMonthly: 'Monthly · Card',
       amountLabel: 'Amount (CNY)',
       customAmountPlaceholder: 'Any amount',
-      equalCaption: 'Every public supporter appears on the homepage, Sponsors page, and GitHub, regardless of amount.',
+      equalCaption: 'Confirmed supporters appear in the homepage footer, the Sponsors page, and on GitHub.',
       optionalHint: 'Public credit (optional)',
       nameLabel: 'Name, brand, or project',
       namePlaceholder: 'Leave blank for anonymous',
@@ -351,7 +351,7 @@ const copy = {
       {
         index: '03',
         title: '给赞助者的致谢',
-        body: '无论金额大小，一视同仁。确认后按时间授予永久席位编号，带头像与链接同步展示在官网首页、赞助者名录表与 GitHub 主页，并附专属徽章。',
+        body: '每位赞助者确认到账后，按时间顺序获得永久席位编号，头像与链接会同步展示在官网首页底部、赞助者名录表与 GitHub 主页，并附专属徽章。',
       },
     ],
     tierCopy: {
@@ -379,7 +379,7 @@ const copy = {
       modeMonthly: '按月 · 银行卡',
       amountLabel: '金额（元）',
       customAmountPlaceholder: '任意金额',
-      equalCaption: '无论金额大小，确认后均展示在官网首页、赞助者名单与 GitHub 主页（留空称呼则匿名）。',
+      equalCaption: '确认到账后会展示在官网首页底部、赞助者名单与 GitHub 主页（留空称呼即匿名）。',
       optionalHint: '公开署名（选填）',
       nameLabel: '称呼 / 品牌或项目名',
       namePlaceholder: '留空则匿名（填写后转账时请备注该名称）',
