@@ -240,6 +240,25 @@ class TestAuditToolTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("leaks=0", res.stdout)
 
+    def test_leaks_reports_failure_condition_on_test_fail(self):
+        with tempfile.TemporaryDirectory(prefix="etaf-ta-fail-") as tmp:
+            pkg = Path(tmp)
+            self._make_pkg(
+                pkg,
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(require 'ert)\n"
+                "(require 'demo-pkg)\n"
+                "(ert-deftest demo-broken () (should (equal 1 2)))\n",
+                [{"name": "demo-broken", "file": "tests/demo-pkg-tests.el", "purpose": "Fails with condition."}],
+            )
+            res = subprocess.run(
+                ["python3", str(TEST_AUDIT), "leaks", "--root", str(pkg)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("TEST-FAIL: demo-broken", res.stdout)
+            self.assertIn("ert-test-failed", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

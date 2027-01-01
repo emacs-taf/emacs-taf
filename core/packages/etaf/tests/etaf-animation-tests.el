@@ -494,24 +494,29 @@
                          (etaf-input-text (etaf-input-active-p runtime))))
           ;; Complete pointer gestures run post-command handling too.  Calling
           ;; the press callback alone cannot catch a session ending on release.
+          ;; Pause the background clock while feeding precomputed buffer-offset
+          ;; posn events: batch Emacs has no live pixel hit tester, so an async
+          ;; animation tick shifting character counts above the pad would move
+          ;; the baked integer position off the pad before mouse-1 runs.
           (etaf-dispatch-event runtime 'clear-button 'press)
-          (dolist (width '(400 700 320))
-            (etaf-runtime-refit runtime width 24)
-            (let* ((bounds (etaf-host-ref-bounds runtime 'pad))
-                   (position (save-excursion
-                               (goto-char (car bounds)) (forward-line 2) (point)))
-                   (posn (list (selected-window) position '(2 . 2) 0))
-                   ;; Batch Emacs has no pixel hit tester; route through the
-                   ;; actual keymap painted on the chosen cell.
-                   (overriding-local-map (get-text-property position 'keymap)))
-              (execute-kbd-macro (vector (list 'down-mouse-1 posn)
-                                         (list 'mouse-1 posn))))
-            (let ((active (and (etaf-input-active-p runtime) t)))
-              (should active))
-            (execute-kbd-macro "x")
-            (execute-kbd-macro (kbd "DEL"))
-            (let ((text (etaf-input-text (etaf-input-active-p runtime))))
-              (should (equal text "")))))
+          (let ((etaf-animation-paused t))
+            (dolist (width '(400 700 320))
+              (etaf-runtime-refit runtime width 24)
+              (let* ((bounds (etaf-host-ref-bounds runtime 'pad))
+                     (position (save-excursion
+                                 (goto-char (car bounds)) (forward-line 2) (point)))
+                     (posn (list (selected-window) position '(2 . 2) 0))
+                     ;; Batch Emacs has no pixel hit tester; route through the
+                     ;; actual keymap painted on the chosen cell.
+                     (overriding-local-map (get-text-property position 'keymap)))
+                (execute-kbd-macro (vector (list 'down-mouse-1 posn)
+                                           (list 'mouse-1 posn))))
+              (let ((active (and (etaf-input-active-p runtime) t)))
+                (should active))
+              (execute-kbd-macro "x")
+              (execute-kbd-macro (kbd "DEL"))
+              (let ((text (etaf-input-text (etaf-input-active-p runtime))))
+                (should (equal text ""))))))
       (when-let* ((session (etaf-input-active-p runtime)))
         (etaf-input-end session))
       (etaf-unmount runtime)

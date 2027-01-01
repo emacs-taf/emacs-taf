@@ -98,7 +98,14 @@ LEAKS_HARNESS = r"""
          ((ert-test-skipped-p res) (cl-incf skip-count))
          (t
           (cl-incf fail-count)
-          (princ (format "\nTEST-FAIL: %s\n" name))))
+          (let ((print-escape-newlines t)
+                (print-circle t)
+                (print-level 4)
+                (print-length 12))
+            (princ (format "\nTEST-FAIL: %s (%S)\n" name
+                           (if (ert-test-failed-p res)
+                               (ert-test-failed-condition res)
+                             res))))))
         (when after-bufs
           (cl-incf leak-count (length after-bufs))
           (let ((print-escape-newlines t) (print-circle t))
