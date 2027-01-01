@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url';
 import registry from './sponsors.json' with { type: 'json' };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.resolve(__dirname, '../../public');
+const PUBLIC_CANDIDATES = [
+  path.resolve(process.cwd(), 'public'),
+  path.resolve(process.cwd(), 'manual/etaf-manual/site/public'),
+  path.resolve(__dirname, '../../public'),
+  path.resolve(__dirname, '../public'),
+];
 
 export const AFDIAN_URL = registry.payment.afdian_url;
 export const sponsorsRegistry = registry;
@@ -22,7 +27,7 @@ function paymentQrReady(urlPath) {
   if (urlPath.startsWith('https://')) return true;
   if (!urlPath.startsWith('/')) return false;
   const rel = urlPath.replace(/^\/+/, '');
-  return fs.existsSync(path.join(PUBLIC_DIR, rel));
+  return PUBLIC_CANDIDATES.some((dir) => fs.existsSync(path.join(dir, rel)));
 }
 
 export function resolveTierForAmount(amountCny) {
