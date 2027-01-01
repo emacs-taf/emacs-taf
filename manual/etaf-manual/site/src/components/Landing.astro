@@ -305,7 +305,7 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
       const spSec = document.querySelector('[data-landing-sponsors]');
       const spList = document.querySelector('[data-landing-sponsors-list]');
       if (spSec && spList) {
-        fetch('/api/sponsor/public.json')
+        fetch('/api/sponsor/public.json', { method: 'POST' })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (!data || !Array.isArray(data.sponsors)) return;

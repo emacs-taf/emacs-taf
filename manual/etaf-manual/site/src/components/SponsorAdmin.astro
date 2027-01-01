@@ -164,7 +164,7 @@ const sponsorsHref = isZh ? '/zh-cn/sponsors/' : '/sponsors/';
 
       async function loadOverview() {
         authErr.hidden = true;
-        const res = await api('/admin/overview');
+        const res = await api('/admin/overview', 'POST', {});
         if (!res.ok) {
           bodyEl.hidden = true;
           authForm.hidden = false;

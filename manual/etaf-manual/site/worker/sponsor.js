@@ -1603,7 +1603,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     else promise.catch(() => {});
   };
 
-  if (path === "/api/sponsor/public.json" && method === "GET") {
+  if (path === "/api/sponsor/public.json" && (method === "GET" || method === "POST")) {
     const feed = await stub.getPublicFeed();
     return jsonResponse({ ok: true, card_enabled: isCardGatewayEnabled(env), ...feed });
   }
@@ -1654,8 +1654,12 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     });
   }
 
-  if (path === "/api/sponsor/invite" && method === "GET") {
-    const code = trimStr(url.searchParams.get("code") || "", 64);
+  if (path === "/api/sponsor/invite" && (method === "GET" || method === "POST")) {
+    let code = trimStr(url.searchParams.get("code") || "", 64);
+    if (!code && method === "POST") {
+      const parsed = await readJsonBody(request);
+      if (parsed.ok) code = trimStr(parsed.value.code || "", 64);
+    }
     const inv = await stub.getInvite(code);
     if (!inv) return jsonResponse({ ok: false, error: "Invite not found" }, 404);
     return jsonResponse({ ok: true, invite: inv });
@@ -1966,7 +1970,11 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse(res);
   }
 
-  if (path === "/api/sponsor/admin/overview" && method === "GET") {
+  if (path.startsWith("/api/sponsor/admin/") && method !== "POST") {
+    return jsonResponse({ ok: false, error: "Admin endpoints require POST to prevent CDN caching" }, 405);
+  }
+
+  if (path === "/api/sponsor/admin/overview" && method === "POST") {
     const auth = checkAdminAuth(request, env);
     if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const overview = await stub.getAdminOverview();
@@ -2010,10 +2018,12 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse(res);
   }
 
-  if (path === "/api/sponsor/admin/pending" && method === "GET") {
+  if (path === "/api/sponsor/admin/pending" && method === "POST") {
     const auth = checkAdminAuth(request, env);
     if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-    const limit = Number(url.searchParams.get("limit") || "50");
+    const parsed = await readJsonBody(request);
+    const bodyLimit = parsed.ok && parsed.value?.limit ? Number(parsed.value.limit) : 0;
+    const limit = bodyLimit || Number(url.searchParams.get("limit") || "50");
     const items = await stub.listPending(limit);
     return jsonResponse({ ok: true, count: items.length, items });
   }
@@ -2028,7 +2038,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse(result);
   }
 
-  if (path === "/api/sponsor/admin/stats" && method === "GET") {
+  if (path === "/api/sponsor/admin/stats" && method === "POST") {
     const auth = checkAdminAuth(request, env);
     if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const stats = await stub.getSurveyStats();

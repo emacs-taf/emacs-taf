@@ -452,9 +452,17 @@ test("SponsorStore full lifecycle: submit, rate limit, confirm + Telegram, post-
   assert.equal(telegramCalls.length, 2);
   assert.match(telegramCalls[1].text, /etaf-kanban/);
 
-  // 4. Admin API requires bearer token
-  const unauth = await handleRequest(
+  // 4. Admin API requires POST (never cacheable GET) and bearer token
+  const getBlocked = await handleRequest(
     new Request("https://etaf.top/api/sponsor/admin/pending"),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(getBlocked.status, 405);
+
+  const unauth = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/pending", { method: "POST" }),
     env,
     ctx,
     { sponsorStub },
@@ -463,6 +471,7 @@ test("SponsorStore full lifecycle: submit, rate limit, confirm + Telegram, post-
 
   const pendingResp = await handleRequest(
     new Request("https://etaf.top/api/sponsor/admin/pending", {
+      method: "POST",
       headers: { authorization: "Bearer secret-admin-token" },
     }),
     env,
@@ -479,6 +488,7 @@ test("SponsorStore full lifecycle: submit, rate limit, confirm + Telegram, post-
   // 5. Survey stats aggregate app popularity
   const statsResp = await handleRequest(
     new Request("https://etaf.top/api/sponsor/admin/stats", {
+      method: "POST",
       headers: { authorization: "Bearer secret-admin-token" },
     }),
     env,
@@ -508,6 +518,7 @@ test("SponsorStore full lifecycle: submit, rate limit, confirm + Telegram, post-
 
   const afterReview = await handleRequest(
     new Request("https://etaf.top/api/sponsor/admin/pending", {
+      method: "POST",
       headers: { authorization: "Bearer secret-admin-token" },
     }),
     env,

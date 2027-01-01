@@ -454,7 +454,7 @@ def cmd_add(args: argparse.Namespace) -> int:
 
 
 def cmd_pull(args: argparse.Namespace) -> int:
-    res = api_request("GET", f"/admin/pending?limit={args.limit}", api_base=args.api_base, token=args.token)
+    res = api_request("POST", "/admin/pending", api_base=args.api_base, token=args.token, payload={"limit": args.limit})
     items = res.get("items") or []
     if args.json:
         print(json.dumps(items, ensure_ascii=False, indent=2))
@@ -486,7 +486,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    res = api_request("GET", "/admin/pending?limit=200", api_base=args.api_base, token=args.token)
+    res = api_request("POST", "/admin/pending", api_base=args.api_base, token=args.token, payload={"limit": 200})
     target = args.code.strip()
     match = next(
         (x for x in (res.get("items") or []) if x["id"] == target or x["code"].upper() == target.upper()),
@@ -598,7 +598,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    res = api_request("GET", "/admin/overview", api_base=args.api_base, token=args.token)
+    res = api_request("POST", "/admin/overview", api_base=args.api_base, token=args.token, payload={})
     approved = res.get("approved") or []
     data = load_registry(args.data)
     changed = 0

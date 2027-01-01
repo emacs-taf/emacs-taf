@@ -1055,7 +1055,11 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
         const inviteParam = initParams.get('invite');
         if (inviteParam) {
-          fetch(`${cfg.apiBase}/invite?code=${encodeURIComponent(inviteParam)}`)
+          fetch(`${cfg.apiBase}/invite`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ code: inviteParam }),
+          })
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
               if (!data?.ok || !data.invite || data.invite.redeemed) return;
@@ -1536,7 +1540,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         syncPreview();
 
         if (location.hostname !== '127.0.0.1') {
-          fetch(`${cfg.apiBase}/public.json`)
+          fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
               if (data && typeof data.card_enabled === 'boolean') {
@@ -1550,7 +1554,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
       // ------------------------------------------------ Page 2: /sponsors/ Live Hydration
       const wallRoot = document.querySelector('[data-wall-root]');
       if (wallRoot) {
-        fetch(`${cfg.apiBase}/public.json`)
+        fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (data && typeof data.card_enabled === 'boolean') {
