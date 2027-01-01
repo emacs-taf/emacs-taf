@@ -131,8 +131,8 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
               </div>
 
               <div class="amount-controls" role="group" aria-label={w.amountLabel} data-amount-section>
-                <button type="button" class="amt-btn" data-amount="15">¥15</button>
                 <button type="button" class="amt-btn is-active" data-amount="30">¥30</button>
+                <button type="button" class="amt-btn" data-amount="50">¥50</button>
                 <button type="button" class="amt-btn" data-amount="100">¥100</button>
                 <button type="button" class="amt-btn" data-amount="200">¥200</button>
                 <label class="custom-amt-wrap" for="sp-amount">
@@ -144,7 +144,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                     min="1"
                     max="100000"
                     step="1"
-                    value="30"
+                    value=""
                     aria-label={w.amountLabel}
                     placeholder={w.customAmountPlaceholder}
                     data-field="amount"
@@ -152,11 +152,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 </label>
               </div>
 
-              <p class="tier-caption" data-tier-caption>
-                <strong data-tier-name>{defaultSupporterTier.name}</strong>
-                <span class="sep" aria-hidden="true">·</span>
-                <span data-tier-perk>{defaultSupporterTier.perk}</span>
-              </p>
+              <p class="tier-caption" data-tier-caption>{w.equalCaption}</p>
             </div>
 
             <div class="profile-fields">
@@ -164,7 +160,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 <div class="field-item">
                   <div class="label-row">
                     <label class="field-label" for="sp-name">{w.nameLabel}</label>
-                    <span class="logo-slot" data-logo-wrap hidden>
+                    <span class="logo-slot" data-logo-wrap>
                       <button type="button" class="text-btn logo-btn" data-logo-btn>{w.logoPickBtn}</button>
                       <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-logo-input />
                     </span>
@@ -204,7 +200,10 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 <h2 class="pay-heading" data-pay-heading></h2>
                 <button type="button" class="text-btn" data-back-to-form>{w.backBtn}</button>
               </div>
-              <p class="pay-note" data-pay-note></p>
+              <div class="pay-note-row">
+                <p class="pay-note" data-pay-note></p>
+                <button type="button" class="copy-note-btn" data-copy-pay-name hidden>{w.payCopyNameBtn}</button>
+              </div>
             </div>
 
             <div class="qr-pair">
@@ -379,15 +378,23 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         ) : null}
 
         <div class="acks-stack" data-wall-stack hidden={t.publicCount === 0}>
-          {t.featured.length > 0 && (
+          {t.activeSponsors.length > 0 && (
             <div class="acks-group" data-wall-featured>
-              <span class="eyebrow">{t.wall.featuredHeading}</span>
+              <span class="eyebrow">{t.wall.supportersHeading}</span>
               <div class="featured-grid">
-                {t.featured.map((s) => (
+                {t.activeSponsors.map((s) => (
                   <article class="patron-tile">
                     <div class="patron-head">
-                      {s.avatar && (
-                        <img class="sp-avatar-img" src={s.avatar} alt="" width="22" height="22" loading="lazy" />
+                      {(s.avatar || s.url || s.github) && (
+                        <img
+                          class="sp-avatar-img"
+                          src={s.avatar || `/api/sponsor/icon?url=${encodeURIComponent(s.url || s.github)}`}
+                          alt=""
+                          width="22"
+                          height="22"
+                          loading="lazy"
+                          onerror="this.hidden=true"
+                        />
                       )}
                       <div class="sp-name">
                         {s.url || s.github ? (
@@ -417,42 +424,6 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                   </article>
                 ))}
               </div>
-            </div>
-          )}
-
-          {t.supporters.length > 0 && (
-            <div class="acks-group" data-wall-supporters>
-              <span class="eyebrow">{t.wall.supportersHeading}</span>
-              <ul class="sponsor-list">
-                {t.supporters.map((s) => (
-                  <li class="supporter-tile">
-                    <div class="supporter-row">
-                      {s.url || s.github ? (
-                        <a href={s.url || s.github} rel="noopener noreferrer sponsored">
-                          <span>{s.name}</span><span class="ext" aria-hidden="true">↗</span>
-                        </a>
-                      ) : (
-                        <span class="supporter-name">{s.name}</span>
-                      )}
-                      {s.cadence === 'monthly' && <span class="tier-tag">{t.wall.monthlyTag}</span>}
-                    </div>
-                    {s.quote && <p class="supporter-quote">“{s.quote}”</p>}
-                    {(s.built_project?.url || (Array.isArray(s.using_apps) && s.using_apps.length > 0)) && (
-                      <div class="sp-apps">
-                        {s.built_project?.url && (
-                          <a class="inline-proj" href={s.built_project.url} rel="noopener noreferrer sponsored">
-                            {s.built_project.name} ↗
-                          </a>
-                        )}
-                        {s.built_project?.url && Array.isArray(s.using_apps) && s.using_apps.length > 0 && <span> · </span>}
-                        {Array.isArray(s.using_apps) && s.using_apps.length > 0 && (
-                          <span>{t.wall.usingLabel} {s.using_apps.slice(0, 3).join(' / ')}</span>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
 
@@ -950,32 +921,38 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         const state = {
           step: 'form',
           cadence: 'once',
+          presetAmount: 30,
           amount: 30,
           name: '',
           url: '',
           tagline: '',
           email: '',
           avatarData: '',
+          autoIconUrl: '',
           inviteCode: '',
           submissionId: '',
           editToken: '',
           offlineMode: false,
           selectedApps: new Set(),
         };
+        let autoIconTimer = null;
 
         const q = (sel) => wizard.querySelector(sel);
         const qAll = (sel) => [...wizard.querySelectorAll(sel)];
+        const apiRoot = cfg.apiBase.startsWith('http') ? cfg.apiBase : `${location.origin}${cfg.apiBase}`;
 
-        // Always pull live values directly from DOM inputs so browser autofill,
-        // password managers, and back/forward cache restoration are never missed.
         function readLiveFormDom() {
           state.name = (q('[data-field="name"]')?.value || '');
           state.url = (q('[data-field="url"]')?.value || '');
           state.tagline = (q('[data-field="tagline"]')?.value || '');
           state.email = (q('[data-field="email"]')?.value || '');
           if (!state.inviteCode) {
-            const rawAmt = Math.round(Number(q('[data-field="amount"]')?.value) || 0);
-            if (rawAmt > 0) state.amount = rawAmt;
+            const rawStr = (q('[data-field="amount"]')?.value || '').trim();
+            if (rawStr === '') {
+              state.amount = state.presetAmount;
+            } else {
+              state.amount = Math.round(Number(rawStr));
+            }
           }
         }
 
@@ -1012,9 +989,17 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
             const cleanName = state.name.trim();
             q('[data-pay-heading]').textContent = (cleanName ? w.payHeadingNamed : w.payHeadingAnon)
               .replace('{amount}', formatAmount());
-            q('[data-pay-note]').textContent = cleanName
+            const noteEl = q('[data-pay-note]');
+            noteEl.textContent = cleanName
               ? w.payNoteNamed.replace('{name}', cleanName)
               : w.payNoteAnon;
+            noteEl.classList.toggle('is-named', Boolean(cleanName));
+            const copyNameBtn = q('[data-copy-pay-name]');
+            if (copyNameBtn) {
+              copyNameBtn.hidden = !cleanName;
+              copyNameBtn.onclick = (e) =>
+                copyTextWithFeedback(e.currentTarget, cleanName, w.payCopiedNameBtn || '✓');
+            }
           }
           if (step === 'card') {
             readLiveFormDom();
@@ -1109,17 +1094,38 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         }
 
         function syncAmount() {
+          const customRaw = (q('[data-field="amount"]')?.value || '').trim();
           qAll('.amt-btn').forEach((btn) => {
-            btn.classList.toggle('is-active', Number(btn.dataset.amount) === state.amount);
+            btn.classList.toggle('is-active', customRaw === '' && Number(btn.dataset.amount) === state.amount);
           });
-          const tier = tierObjForAmount(state.amount);
-          const nameEl = q('[data-tier-name]');
-          const perkEl = q('[data-tier-perk]');
-          if (nameEl && tier) nameEl.textContent = tier.name;
-          if (perkEl && tier) perkEl.textContent = tier.perk;
-          const logoWrap = q('[data-logo-wrap]');
-          if (logoWrap) logoWrap.hidden = state.amount < 100 && !state.inviteCode;
           syncPreview();
+        }
+
+        function scheduleAutoIconPreview(cleanUrl) {
+          const avImg = q('[data-preview-avatar-img]');
+          if (!avImg || state.avatarData) return;
+          if (!cleanUrl || !validOptionalHttps(cleanUrl)) {
+            state.autoIconUrl = '';
+            clearTimeout(autoIconTimer);
+            avImg.hidden = true;
+            return;
+          }
+          if (state.autoIconUrl === cleanUrl) return;
+          clearTimeout(autoIconTimer);
+          autoIconTimer = setTimeout(() => {
+            if (state.avatarData || !state.name.trim()) return;
+            state.autoIconUrl = cleanUrl;
+            const iconEndpoint = `${apiRoot}/icon?url=${encodeURIComponent(cleanUrl)}`;
+            avImg.onload = () => {
+              if (!state.avatarData && state.name.trim() && state.autoIconUrl === cleanUrl) {
+                avImg.hidden = false;
+              }
+            };
+            avImg.onerror = () => {
+              if (!state.avatarData) avImg.hidden = true;
+            };
+            avImg.src = iconEndpoint;
+          }, 320);
         }
 
         function syncPreview() {
@@ -1143,21 +1149,23 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           }
 
           nameEl.textContent = cleanName;
+          const cleanUrl = normalizeOptionalUrl(state.url);
           if (avImg) {
             if (state.avatarData) {
+              avImg.onload = null;
+              avImg.onerror = null;
               avImg.src = state.avatarData;
               avImg.hidden = false;
             } else {
-              avImg.hidden = true;
+              scheduleAutoIconPreview(cleanUrl);
             }
           }
           const tierText = cfg.tierLabel[tier.id] || '';
           metaEl.textContent = `${tierText} · ${formatAmount()}`;
           const cleanTag = state.tagline.trim();
-          tagEl.textContent = cleanTag || (state.amount >= 100 ? w.previewDefaultTagline : '');
+          tagEl.textContent = cleanTag || w.previewDefaultTagline;
           tagEl.hidden = !tagEl.textContent;
 
-          const cleanUrl = normalizeOptionalUrl(state.url);
           if (cleanUrl && validOptionalHttps(cleanUrl)) {
             linksEl.textContent = `${hostOf(cleanUrl)} ↗`;
             linksEl.hidden = false;
@@ -1197,19 +1205,20 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
         qAll('.amt-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
-            state.amount = Number(btn.dataset.amount);
-            q('[data-field="amount"]').value = String(state.amount);
+            state.presetAmount = Number(btn.dataset.amount);
+            state.amount = state.presetAmount;
+            q('[data-field="amount"]').value = '';
+            q('[data-form-error]').hidden = true;
             syncAmount();
           });
         });
 
         ['input', 'change'].forEach((evtName) => {
           q('[data-field="amount"]')?.addEventListener(evtName, (e) => {
-            const val = Math.round(Number(e.currentTarget.value) || 0);
-            if (val > 0) {
-              state.amount = val;
-              syncAmount();
-            }
+            q('[data-form-error]').hidden = true;
+            const rawStr = e.currentTarget.value.trim();
+            state.amount = rawStr === '' ? state.presetAmount : Math.round(Number(rawStr));
+            syncAmount();
           });
           ['name', 'url', 'tagline', 'email'].forEach((key) => {
             q(`[data-field="${key}"]`)?.addEventListener(evtName, () => {
@@ -1235,8 +1244,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           const errEl = q('[data-form-error]');
           errEl.hidden = true;
 
-          const amount = state.inviteCode ? state.amount : Math.round(Number(q('[data-field="amount"]').value) || 0);
-          state.amount = amount;
+          const amount = state.inviteCode ? state.amount : state.amount;
           const normalizedUrl = normalizeOptionalUrl(state.url);
           const cleanEmail = state.email.trim();
           if (!Number.isFinite(amount) || amount < 1 || amount > 100000) {
@@ -1569,11 +1577,9 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
             const active = data.sponsors.filter((s) => s.status !== 'past');
             const past = data.sponsors.filter((s) => s.status === 'past');
-            const featured = active.filter((s) => s.tier === 'patron' || s.amount_cny >= 100);
-            const featIds = new Set(featured.map((s) => s.id));
-            const supporters = active.filter((s) => !featIds.has(s.id));
+            const wallApiRoot = cfg.apiBase.startsWith('http') ? cfg.apiBase : `${location.origin}${cfg.apiBase}`;
 
-            const buildGroup = (heading, items, isPatron) => {
+            const buildGroup = (heading, items) => {
               if (!items.length) return;
               const grp = document.createElement('div');
               grp.className = 'acks-group';
@@ -1582,152 +1588,100 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
               eb.textContent = heading;
               grp.appendChild(eb);
 
-              if (isPatron) {
-                const grid = document.createElement('div');
-                grid.className = 'featured-grid';
-                items.forEach((s) => {
-                  const entry = document.createElement('article');
-                  entry.className = 'patron-tile';
-                  const head = document.createElement('div');
-                  head.className = 'patron-head';
-                  if (s.avatar) {
-                    const av = document.createElement('img');
-                    av.className = 'sp-avatar-img';
-                    av.src = s.avatar;
-                    av.alt = '';
-                    av.width = 22;
-                    av.height = 22;
-                    head.appendChild(av);
-                  }
-                  const nm = document.createElement('div');
-                  nm.className = 'sp-name';
-                  if (s.url) {
-                    const a = document.createElement('a');
-                    a.href = s.url;
-                    a.rel = 'noopener noreferrer sponsored';
-                    const txt = document.createElement('span');
-                    txt.textContent = s.name;
-                    const ext = document.createElement('span');
-                    ext.className = 'ext';
-                    ext.textContent = '↗';
-                    a.append(txt, ext);
-                    nm.appendChild(a);
-                  } else {
-                    nm.textContent = s.name;
-                  }
-                  head.appendChild(nm);
-                  if (s.cadence === 'monthly') {
-                    const meta = document.createElement('span');
-                    meta.className = 'sp-meta';
-                    meta.textContent = cfg.wall.monthlyTag;
-                    head.appendChild(meta);
-                  }
-                  entry.appendChild(head);
+              const grid = document.createElement('div');
+              grid.className = 'featured-grid';
+              items.forEach((s) => {
+                const entry = document.createElement('article');
+                entry.className = 'patron-tile';
+                const head = document.createElement('div');
+                head.className = 'patron-head';
+                const avatarSrc =
+                  s.avatar || ((s.url || s.github) ? `${wallApiRoot}/icon?url=${encodeURIComponent(s.url || s.github)}` : '');
+                if (avatarSrc) {
+                  const av = document.createElement('img');
+                  av.className = 'sp-avatar-img';
+                  av.src = avatarSrc;
+                  av.alt = '';
+                  av.width = 22;
+                  av.height = 22;
+                  av.onerror = () => { av.hidden = true; };
+                  head.appendChild(av);
+                }
+                const nm = document.createElement('div');
+                nm.className = 'sp-name';
+                const primaryLink = s.url || s.github || '';
+                if (primaryLink) {
+                  const a = document.createElement('a');
+                  a.href = primaryLink;
+                  a.rel = 'noopener noreferrer sponsored';
+                  const txt = document.createElement('span');
+                  txt.textContent = s.name;
+                  const ext = document.createElement('span');
+                  ext.className = 'ext';
+                  ext.textContent = '↗';
+                  a.append(txt, ext);
+                  nm.appendChild(a);
+                } else {
+                  nm.textContent = s.name;
+                }
+                head.appendChild(nm);
+                if (s.cadence === 'monthly') {
+                  const meta = document.createElement('span');
+                  meta.className = 'sp-meta';
+                  meta.textContent = cfg.wall.monthlyTag;
+                  head.appendChild(meta);
+                }
+                entry.appendChild(head);
 
-                  if (s.tagline) {
-                    const p = document.createElement('p');
-                    p.className = 'sp-tagline';
-                    p.textContent = s.tagline;
-                    entry.appendChild(p);
-                  }
-                  if (s.quote) {
-                    const bq = document.createElement('blockquote');
-                    bq.className = 'sp-quote';
-                    bq.textContent = `“${s.quote}”`;
-                    entry.appendChild(bq);
-                  }
-                  const foot = document.createElement('div');
-                  foot.className = 'sp-foot';
-                  if (s.url) {
-                    const dom = document.createElement('a');
-                    dom.href = s.url;
-                    dom.rel = 'noopener noreferrer sponsored';
-                    dom.textContent = `${hostOf(s.url)} ↗`;
-                    foot.appendChild(dom);
-                  }
-                  if (s.built_project?.url) {
-                    const bp = document.createElement('a');
-                    bp.href = s.built_project.url;
-                    bp.rel = 'noopener noreferrer sponsored';
-                    bp.textContent = `${cfg.wall.builtLabel}: ${s.built_project.name} ↗`;
-                    foot.appendChild(bp);
-                  }
-                  if (foot.childNodes.length) entry.appendChild(foot);
-                  if (s.using_apps?.length) {
-                    const apps = document.createElement('div');
-                    apps.className = 'sp-apps';
-                    apps.textContent = `${cfg.wall.usingLabel} · ${s.using_apps.slice(0, 3).join(' / ')}`;
-                    entry.appendChild(apps);
-                  }
-                  grid.appendChild(entry);
-                });
-                grp.appendChild(grid);
-              } else {
-                const ul = document.createElement('ul');
-                ul.className = 'sponsor-list';
-                items.forEach((s) => {
-                  const li = document.createElement('li');
-                  li.className = 'supporter-tile';
-                  const row = document.createElement('div');
-                  row.className = 'supporter-row';
-                  if (s.url) {
-                    const a = document.createElement('a');
-                    a.href = s.url;
-                    a.rel = 'noopener noreferrer sponsored';
-                    const txt = document.createElement('span');
-                    txt.textContent = s.name;
-                    const ext = document.createElement('span');
-                    ext.className = 'ext';
-                    ext.textContent = '↗';
-                    a.append(txt, ext);
-                    row.appendChild(a);
-                  } else {
-                    const sp = document.createElement('span');
-                    sp.className = 'supporter-name';
-                    sp.textContent = s.name;
-                    row.appendChild(sp);
-                  }
-                  if (s.cadence === 'monthly') {
-                    const tag = document.createElement('span');
-                    tag.className = 'tier-tag';
-                    tag.textContent = cfg.wall.monthlyTag;
-                    row.appendChild(tag);
-                  }
-                  li.appendChild(row);
-                  if (s.quote) {
-                    const q = document.createElement('p');
-                    q.className = 'supporter-quote';
-                    q.textContent = `“${s.quote}”`;
-                    li.appendChild(q);
-                  }
-                  if (s.built_project?.url || s.using_apps?.length) {
-                    const apps = document.createElement('div');
-                    apps.className = 'sp-apps';
-                    if (s.built_project?.url) {
-                      const bp = document.createElement('a');
-                      bp.className = 'inline-proj';
-                      bp.href = s.built_project.url;
-                      bp.rel = 'noopener noreferrer sponsored';
-                      bp.textContent = `${s.built_project.name} ↗`;
-                      apps.appendChild(bp);
-                    }
-                    if (s.built_project?.url && s.using_apps?.length) {
-                      apps.appendChild(document.createTextNode(' · '));
-                    }
-                    if (s.using_apps?.length) {
-                      apps.appendChild(document.createTextNode(`${cfg.wall.usingLabel} ${s.using_apps.slice(0, 3).join(' / ')}`));
-                    }
-                    li.appendChild(apps);
-                  }
-                  ul.appendChild(li);
-                });
-                grp.appendChild(ul);
-              }
+                if (s.tagline) {
+                  const p = document.createElement('p');
+                  p.className = 'sp-tagline';
+                  p.textContent = s.tagline;
+                  entry.appendChild(p);
+                }
+                if (s.quote) {
+                  const bq = document.createElement('blockquote');
+                  bq.className = 'sp-quote';
+                  bq.textContent = `“${s.quote}”`;
+                  entry.appendChild(bq);
+                }
+                const foot = document.createElement('div');
+                foot.className = 'sp-foot';
+                if (s.url) {
+                  const dom = document.createElement('a');
+                  dom.href = s.url;
+                  dom.rel = 'noopener noreferrer sponsored';
+                  dom.textContent = `${hostOf(s.url)} ↗`;
+                  foot.appendChild(dom);
+                }
+                if (s.github && s.github !== s.url) {
+                  const gh = document.createElement('a');
+                  gh.href = s.github;
+                  gh.rel = 'noopener noreferrer sponsored';
+                  gh.textContent = 'GitHub ↗';
+                  foot.appendChild(gh);
+                }
+                if (s.built_project?.url) {
+                  const bp = document.createElement('a');
+                  bp.href = s.built_project.url;
+                  bp.rel = 'noopener noreferrer sponsored';
+                  bp.textContent = `${cfg.wall.builtLabel}: ${s.built_project.name} ↗`;
+                  foot.appendChild(bp);
+                }
+                if (foot.childNodes.length) entry.appendChild(foot);
+                if (s.using_apps?.length) {
+                  const apps = document.createElement('div');
+                  apps.className = 'sp-apps';
+                  apps.textContent = `${cfg.wall.usingLabel} · ${s.using_apps.slice(0, 3).join(' / ')}`;
+                  entry.appendChild(apps);
+                }
+                grid.appendChild(entry);
+              });
+              grp.appendChild(grid);
               stack.appendChild(grp);
             };
 
-            buildGroup(cfg.wall.featuredHeading, featured, true);
-            buildGroup(cfg.wall.supportersHeading, supporters, false);
+            buildGroup(cfg.wall.supportersHeading, active);
 
             if (past.length) {
               const grp = document.createElement('div');
@@ -2019,10 +1973,10 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     border: 1px solid var(--etaf-rule);
     border-radius: 3px;
     display: inline-flex;
-    flex: 1 1 110px;
+    flex: 1 1 124px;
     gap: 0.3rem;
     height: 34px;
-    max-width: 150px;
+    max-width: 168px;
     padding-inline: 0.65rem;
     transition: border-color 0.15s;
   }
@@ -2087,7 +2041,22 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     color: var(--etaf-ink); font-family: var(--etaf-font-display);
     font-size: 1.25rem; font-weight: 600; margin: 0;
   }
-  .pay-note { color: var(--etaf-ink-3); font-size: 0.88rem; margin: 0; }
+  .pay-note-row { align-items: center; display: flex; flex-wrap: wrap; gap: 0.45rem 0.75rem; }
+  .pay-note { color: var(--etaf-ink-2); font-size: 0.9rem; margin: 0; }
+  .pay-note.is-named { color: var(--etaf-ink); font-weight: 500; }
+  .copy-note-btn {
+    background: var(--etaf-paper);
+    border: 1px solid var(--etaf-rule-strong);
+    border-radius: 2px;
+    color: var(--etaf-ink-2);
+    cursor: pointer;
+    font-family: var(--etaf-font-mono);
+    font-size: 0.72rem;
+    height: 24px;
+    padding-inline: 0.55rem;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .copy-note-btn:hover { border-color: var(--etaf-ink-3); color: var(--etaf-ink); }
   .qr-pair { display: grid; gap: 0.85rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qr-card {
     align-items: center;

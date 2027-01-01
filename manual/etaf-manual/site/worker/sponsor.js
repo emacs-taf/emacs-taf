@@ -18,11 +18,26 @@ import { hashClientIp } from "./router.js";
 
 export const RATE_LIMIT_WINDOW_SEC = 600;
 export const RATE_LIMIT_MAX_SUBMITS = 6;
+export const ADMIN_AUTH_MAX_FAILURES = 10;
 export const MIN_AMOUNT_CNY = 1;
 export const MAX_AMOUNT_CNY = 100000;
-export const MAX_AVATAR_BYTES = 32768;
+export const MAX_AVATAR_BYTES = 262144;
 export const MAGIC_CODE_TTL_SEC = 900;
 export const MANAGE_SESSION_TTL_SEC = 86400;
+
+const GITHUB_RESERVED_PATHS = new Set([
+  "about", "account", "apps", "blog", "cli", "codespaces", "collections",
+  "contact", "copilot", "customer-stories", "dashboard", "enterprise",
+  "events", "explore", "features", "gist", "gitignore", "issues", "join",
+  "login", " logos", "marketplace", "mobile", "new", "notifications", "orgs",
+  "organizations", " packages", "pricing", "pulls", "readme", "search",
+  "security", "session", "settings", "signup", "site", "sponsors", " team",
+  " terms", "topics", "trending", "users", "watching",
+]);
+
+const ICON_CACHE = new Map();
+const ICON_CACHE_MAX = 256;
+const ICON_CACHE_TTL_MS = 3600 * 1000;
 
 const ALLOWED_CHANNELS = new Set(["direct", "wechat", "alipay", "card", "invite"]);
 const ALLOWED_CADENCES = new Set(["once", "monthly"]);
@@ -72,7 +87,16 @@ export function validateHttpsUrl(raw, fieldName) {
     return { ok: false, error: `${fieldName} must use https://` };
   }
   const host = parsed.hostname.toLowerCase();
-  if (!host || !host.includes(".") || host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+  if (
+    !host ||
+    !host.includes(".") ||
+    host.includes(":") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(host)
+  ) {
     return { ok: false, error: `${fieldName} must use a public domain name` };
   }
   if (DISALLOWED_SHORTENERS.has(host)) {
@@ -98,18 +122,260 @@ export function validateEmail(raw) {
   return { ok: true, value };
 }
 
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 /**
- * Decode and verify a `data:image/(webp|png);base64,...` payload by magic bytes.
+ * Inspect raw bytes for safe PNG, WebP, JPEG, ICO, or pure-vector SVG icons.
+ * `allowSanitizedSvg` is enabled only for server-fetched website favicons, never
+ * for untrusted client `data:` uploads.
+ */
+export function validateAvatarBytes(bytes, { allowSanitizedSvg = false } = {}) {
+  if (!(bytes instanceof Uint8Array)) return null;
+  if (bytes.byteLength < 16 || bytes.byteLength > MAX_AVATAR_BYTES) return null;
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { mime: "image/webp", ext: "webp", base64: bytesToBase64(bytes), byteLength: bytes.byteLength };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return { mime: "image/png", ext: "png", base64: bytesToBase64(bytes), byteLength: bytes.byteLength };
+  }
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mime: "image/jpeg", ext: "jpg", base64: bytesToBase64(bytes), byteLength: bytes.byteLength };
+  }
+  // ICO: 00 00 01 00 (1..32 images)
+  if (
+    bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01 && bytes[3] === 0x00 &&
+    bytes[4] >= 1 && bytes[4] <= 32 && bytes[5] === 0x00
+  ) {
+    return { mime: "image/x-icon", ext: "ico", base64: bytesToBase64(bytes), byteLength: bytes.byteLength };
+  }
+  if (allowSanitizedSvg && bytes.byteLength <= 65536) {
+    let text = "";
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return null;
+    }
+    const trimmed = text.trim();
+    if (!/<svg[\s>]/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) return null;
+    if (
+      /<script\b|<foreignObject\b|<iframe\b|<object\b|<embed\b|javascript:|data:text\/html|\bon[a-z]+\s*=|(?:xlink:)?href\s*=\s*["']\s*(?:https?:|\/\/)/i.test(
+        trimmed,
+      )
+    ) {
+      return null;
+    }
+    const cleanBytes = new TextEncoder().encode(trimmed);
+    return {
+      mime: "image/svg+xml",
+      ext: "svg",
+      base64: bytesToBase64(cleanBytes),
+      byteLength: cleanBytes.byteLength,
+    };
+  }
+  return null;
+}
+
+export function extractGitHubHandle(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "github.com") return "";
+    const segs = u.pathname.split("/").filter(Boolean);
+    if (segs.length === 0) return "";
+    const candidate = segs[0].toLowerCase() === "orgs" && segs[1] ? segs[1] : segs[0];
+    if (!candidate || GITHUB_RESERVED_PATHS.has(candidate.toLowerCase())) return "";
+    if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(candidate)) return "";
+    return candidate;
+  } catch {
+    return "";
+  }
+}
+
+function extractHtmlIconCandidates(html, baseUrl) {
+  const headMatch = /<head[\s>][\s\S]*?<\/head>/i.exec(html);
+  const head = headMatch ? headMatch[0] : html.slice(0, 32768);
+  const tagRe = /<link\b[^>]*>/gi;
+  const scored = [];
+  let m;
+  while ((m = tagRe.exec(head)) !== null) {
+    const tag = m[0];
+    const relM = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    const hrefM = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    if (!relM || !hrefM) continue;
+    const rel = (relM[1] || relM[2] || relM[3] || "").toLowerCase();
+    const rawHref = (hrefM[1] || hrefM[2] || hrefM[3] || "").trim();
+    if (!rawHref || rawHref.startsWith("data:")) continue;
+    if (rel.includes("mask-icon")) continue;
+    const tokens = rel.split(/\s+/);
+    const isTouch = tokens.includes("apple-touch-icon") || tokens.includes("apple-touch-icon-precomposed");
+    const isIcon = isTouch || tokens.includes("icon");
+    if (!isIcon) continue;
+    let resolved = "";
+    try {
+      resolved = new URL(rawHref, baseUrl).toString();
+    } catch {
+      continue;
+    }
+    if (!validateHttpsUrl(resolved, "icon").ok) continue;
+    let score = isTouch ? 30 : 20;
+    if (/\.(png|webp)(\?|$)/i.test(resolved)) score += 6;
+    else if (/\.jpe?g(\?|$)/i.test(resolved)) score += 5;
+    else if (/\.svg(\?|$)/i.test(resolved)) score += 4;
+    scored.push({ url: resolved, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const seen = new Set();
+  const out = [];
+  for (const item of scored) {
+    if (!seen.has(item.url)) {
+      seen.add(item.url);
+      out.push(item.url);
+      if (out.length >= 3) break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Auto-resolve a GitHub user/org avatar or a website's favicon/apple-touch-icon
+ * over strictly validated public HTTPS URLs (zero SSRF).
+ */
+export async function resolveExternalIcon(rawUrl, fetchFn = fetch, { useCache = true } = {}) {
+  const check = validateHttpsUrl(rawUrl, "url");
+  if (!check.ok || !check.value) return null;
+  const targetUrl = check.value;
+
+  if (useCache) {
+    const cached = ICON_CACHE.get(targetUrl);
+    if (cached && Date.now() - cached.ts < ICON_CACHE_TTL_MS) {
+      return cached.icon;
+    }
+  }
+
+  const remember = (icon) => {
+    if (useCache) {
+      if (ICON_CACHE.size >= ICON_CACHE_MAX) {
+        const oldest = ICON_CACHE.keys().next().value;
+        if (oldest !== undefined) ICON_CACHE.delete(oldest);
+      }
+      ICON_CACHE.set(targetUrl, { icon, ts: Date.now() });
+    }
+    return icon;
+  };
+
+  const fetchIconUrl = async (iconUrl, timeoutMs = 4200) => {
+    if (!validateHttpsUrl(iconUrl, "icon").ok) return null;
+    try {
+      const resp = await fetchFn(iconUrl, {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          "user-agent": "etaf-sponsor-icon/1.0",
+          accept: "image/webp,image/png,image/jpeg,image/svg+xml,image/x-icon,image/*;q=0.8",
+        },
+      });
+      if (!resp || !resp.ok) return null;
+      if (resp.url && !validateHttpsUrl(resp.url, "icon_redirect").ok) return null;
+      const len = Number(resp.headers?.get?.("content-length") || "0");
+      if (len > MAX_AVATAR_BYTES) return null;
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      return validateAvatarBytes(buf, { allowSanitizedSvg: true });
+    } catch {
+      return null;
+    }
+  };
+
+  const ghHandle = extractGitHubHandle(targetUrl);
+  if (ghHandle) {
+    const ghIcon = await fetchIconUrl(`https://github.com/${encodeURIComponent(ghHandle)}.png?size=160`);
+    return remember(ghIcon);
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    return null;
+  }
+
+  // 1. Parse <link rel="icon"|"apple-touch-icon"> from target page HTML <head>
+  try {
+    const htmlResp = await fetchFn(targetUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(3800),
+      headers: {
+        "user-agent": "etaf-sponsor-icon/1.0",
+        accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+      },
+    });
+    if (htmlResp && htmlResp.ok && (!htmlResp.url || validateHttpsUrl(htmlResp.url, "page").ok)) {
+      const ctype = (htmlResp.headers?.get?.("content-type") || "").toLowerCase();
+      if (ctype.includes("html") || !ctype) {
+        const htmlText = (await htmlResp.text()).slice(0, 65536);
+        const candidates = extractHtmlIconCandidates(htmlText, htmlResp.url || targetUrl);
+        for (const cand of candidates) {
+          const hit = await fetchIconUrl(cand, 3500);
+          if (hit) return remember(hit);
+        }
+      }
+    }
+  } catch {}
+
+  // 2. Standard root icon paths
+  for (const relPath of ["/apple-touch-icon.png", "/favicon.svg", "/favicon.png", "/favicon.ico"]) {
+    const hit = await fetchIconUrl(`${parsed.origin}${relPath}`, 3000);
+    if (hit) return remember(hit);
+  }
+
+  // 3. GitHub Pages <owner>.github.io fallback to GitHub org/user avatar
+  const lowerHost = parsed.hostname.toLowerCase();
+  if (lowerHost.endsWith(".github.io")) {
+    const owner = lowerHost.slice(0, -".github.io".length);
+    if (/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(owner)) {
+      const ghPagesIcon = await fetchIconUrl(`https://github.com/${encodeURIComponent(owner)}.png?size=160`, 3500);
+      if (ghPagesIcon) return remember(ghPagesIcon);
+    }
+  }
+
+  // 4. Google s2 favicon service (only when HTTP 200, skipping 404 default globes)
+  const gHit = await fetchIconUrl(
+    `https://www.google.com/s2/favicons?domain=${encodeURIComponent(lowerHost)}&sz=128`,
+    3000,
+  );
+  return remember(gHit);
+}
+
+/**
+ * Decode and verify a `data:image/(webp|png|jpeg);base64,...` payload by magic bytes.
  * Rejects SVG, HTML, oversized blobs, and malformed base64.
  */
 export function parseAndValidateAvatarData(rawDataUrl) {
   const clean = typeof rawDataUrl === "string" ? rawDataUrl.trim() : "";
   if (!clean) return { ok: true, value: null };
-  const m = /^data:(image\/(?:webp|png));base64,([A-Za-z0-9+/=]+)$/.exec(clean);
+  const m = /^data:(image\/(?:webp|png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(clean);
   if (!m) {
-    return { ok: false, error: "Avatar must be a PNG or WebP data URL (SVG is not allowed)" };
+    return { ok: false, error: "Avatar must be a PNG, WebP, or JPEG data URL (SVG is not allowed)" };
   }
-  const mime = m[1];
+  const expectedMime = m[1];
   const b64 = m[2];
   let bytes;
   try {
@@ -122,26 +388,11 @@ export function parseAndValidateAvatarData(rawDataUrl) {
   if (bytes.byteLength < 16 || bytes.byteLength > MAX_AVATAR_BYTES) {
     return { ok: false, error: `Avatar size must be between 16 B and ${MAX_AVATAR_BYTES} B` };
   }
-  if (mime === "image/webp") {
-    const isRiff =
-      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
-    if (!isRiff) return { ok: false, error: "Avatar magic bytes do not match WebP" };
-  } else if (mime === "image/png") {
-    const isPng =
-      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
-      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
-    if (!isPng) return { ok: false, error: "Avatar magic bytes do not match PNG" };
+  const checked = validateAvatarBytes(bytes, { allowSanitizedSvg: false });
+  if (!checked || checked.mime !== expectedMime) {
+    return { ok: false, error: `Avatar magic bytes do not match ${expectedMime}` };
   }
-  return {
-    ok: true,
-    value: {
-      mime,
-      ext: mime === "image/webp" ? "webp" : "png",
-      base64: b64,
-      byteLength: bytes.byteLength,
-    },
-  };
+  return { ok: true, value: checked };
 }
 
 export function generateShortCode(prefix = "ETAF") {
@@ -326,6 +577,102 @@ export function renderSupporterBadgeSvg({ label = "ETAF", status = "Sponsor", ac
 </svg>\n`;
 }
 
+function truncateVisual(str, maxUnits = 24) {
+  const clean = String(str || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  let units = 0;
+  let out = "";
+  for (const ch of clean) {
+    const w = ch.codePointAt(0) > 0x2e7f ? 1.85 : 1;
+    if (units + w > maxUnits) return out.trimEnd() + "…";
+    out += ch;
+    units += w;
+  }
+  return out;
+}
+
+export function renderSponsorsBoardSvg({ brand = "ETAF", siteOrigin = "https://etaf.top", items = [] } = {}) {
+  const cleanBrand = escapeXml(brand);
+  const siteHost = escapeXml(hostnameOf(siteOrigin) || siteOrigin.replace(/^https?:\/\//, ""));
+  const width = 840;
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="52" viewBox="0 0 ${width} 52" role="img" aria-label="${cleanBrand} Sponsors">
+  <title>${cleanBrand} Sponsors</title>
+  <style>
+    .box { fill: #f6f4ee; stroke: #dcd7ca; }
+    .ink { fill: #1c1a16; }
+    .muted { fill: #6e685d; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #1d1e21; stroke: #34373c; }
+      .ink { fill: #e3e1db; }
+      .muted { fill: #9b988f; }
+    }
+  </style>
+  <rect class="box" x="1" y="1" width="${width - 2}" height="50" rx="4" stroke-width="1"/>
+  <text class="ink" x="20" y="31" font-family="Georgia,'Noto Serif SC','PingFang SC',serif" font-size="14" font-weight="600">${cleanBrand} Sponsors</text>
+  <text class="muted" x="148" y="31" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="13">Every public supporter appears here with their avatar &amp; link, regardless of amount.</text>
+  <text class="ink" x="${width - 20}" y="31" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">${siteHost}/sponsor →</text>
+</svg>\n`;
+  }
+
+  const cols = 3;
+  const gap = 12;
+  const pad = 4;
+  const cardW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols);
+  const cardH = 64;
+  const rows = Math.ceil(items.length / cols);
+  const height = pad * 2 + rows * cardH + (rows - 1) * gap;
+
+  const clips = [];
+  const cards = [];
+  items.forEach((s, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = pad + col * (cardW + gap);
+    const y = pad + row * (cardH + gap);
+    const avX = x + 13;
+    const avY = y + 16;
+    const nameStr = escapeXml(truncateVisual(s.name || "Supporter", 19));
+    const rawSub = s.tagline || s.quote || hostnameOf(s.url || s.github || "") || "Supporter";
+    const subStr = escapeXml(truncateVisual(rawSub, 26));
+    const initial = escapeXml((String(s.name || "S").trim()[0] || "S").toUpperCase());
+
+    clips.push(`<clipPath id="avc${idx}"><rect x="${avX}" y="${avY}" width="32" height="32" rx="4"/></clipPath>`);
+    const avatarNode =
+      s.avatar_b64 && s.avatar_mime
+        ? `<rect class="avbg" x="${avX}" y="${avY}" width="32" height="32" rx="4"/>
+    <image x="${avX}" y="${avY}" width="32" height="32" preserveAspectRatio="xMidYMid slice" clip-path="url(#avc${idx})" href="data:${escapeXml(s.avatar_mime)};base64,${s.avatar_b64}"/>`
+        : `<rect class="avbg" x="${avX}" y="${avY}" width="32" height="32" rx="4"/>
+    <text class="ink" x="${avX + 16}" y="${avY + 21}" text-anchor="middle" font-family="Georgia,'Noto Serif SC',serif" font-size="14" font-weight="600">${initial}</text>`;
+
+    cards.push(`  <g>
+    <rect class="box" x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="4" stroke-width="1"/>
+    ${avatarNode}
+    <text class="ink" x="${x + 56}" y="${y + 28}" font-family="Georgia,'Noto Serif SC','PingFang SC',serif" font-size="13.5" font-weight="600">${nameStr}</text>
+    <text class="muted" x="${x + 56}" y="${y + 46}" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="11.5">${subStr}</text>
+  </g>`);
+  });
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${cleanBrand} Sponsors">
+  <title>${cleanBrand} Sponsors</title>
+  <defs>${clips.join("")}</defs>
+  <style>
+    .box { fill: #f6f4ee; stroke: #dcd7ca; }
+    .avbg { fill: #eae5d9; }
+    .ink { fill: #1c1a16; }
+    .muted { fill: #6e685d; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #1d1e21; stroke: #34373c; }
+      .avbg { fill: #282a2e; }
+      .ink { fill: #e3e1db; }
+      .muted { fill: #9b988f; }
+    }
+  </style>
+${cards.join("\n")}
+</svg>\n`;
+}
+
 export class SponsorStore {
   constructor(sql, opts = {}) {
     this.sql = sql;
@@ -444,6 +791,21 @@ export class SponsorStore {
     return { allowed: true, count: count + 1 };
   }
 
+  checkAdminAuthAllowed(ipHash, nowSec = Math.floor(Date.now() / 1000)) {
+    const cutoff = nowSec - RATE_LIMIT_WINDOW_SEC;
+    const key = `adm:${ipHash}`;
+    this.sql.exec("DELETE FROM rate_limits WHERE ts < ?", cutoff);
+    const rows = this.sql
+      .exec("SELECT COUNT(*) AS n FROM rate_limits WHERE ip_hash = ? AND ts >= ?", key, cutoff)
+      .toArray();
+    const count = Number(rows[0]?.n || 0);
+    return { allowed: count < ADMIN_AUTH_MAX_FAILURES, count };
+  }
+
+  recordAdminAuthFailure(ipHash, nowSec = Math.floor(Date.now() / 1000)) {
+    this.sql.exec("INSERT INTO rate_limits (ip_hash, ts) VALUES (?, ?)", `adm:${ipHash}`, nowSec);
+  }
+
   saveAvatar(key, avatarObj, nowSec = Math.floor(Date.now() / 1000)) {
     if (!avatarObj) return "";
     this.sql.exec(
@@ -464,10 +826,35 @@ export class SponsorStore {
   }
 
   getAvatar(key) {
-    const clean = trimStr(key, 96).replace(/\.(webp|png)$/i, "");
+    const clean = trimStr(key, 96).replace(/\.(webp|png|jpe?g|ico|svg)$/i, "");
     if (!clean) return null;
     const rows = this.sql.exec("SELECT mime, data_base64, updated_at FROM avatars WHERE sponsor_id = ?", clean).toArray();
     return rows.length > 0 ? rows[0] : null;
+  }
+
+  getPublicBoardItems() {
+    return this.sql
+      .exec(
+        `SELECT s.id, s.name, s.url, s.github, s.tagline, s.cadence, s.amount_cny, s.created_at,
+                a.mime AS avatar_mime, a.data_base64 AS avatar_b64,
+                r.message, r.message_public
+         FROM submissions s
+         LEFT JOIN avatars a ON a.sponsor_id = s.id
+         LEFT JOIN survey_responses r ON r.submission_id = s.id
+         WHERE s.is_public = 1 AND s.status = 'approved'
+         ORDER BY s.created_at ASC`,
+      )
+      .toArray()
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        url: row.url,
+        github: row.github,
+        tagline: row.tagline,
+        quote: row.message_public ? (row.message || "") : "",
+        avatar_mime: row.avatar_mime || "",
+        avatar_b64: row.avatar_b64 || "",
+      }));
   }
 
   async createSubmission(validated, { ipHash, initialStatus = "pending", inviteCode = "", nowSec = Math.floor(Date.now() / 1000) }) {
@@ -871,6 +1258,7 @@ export class SponsorStore {
     if (!urlCheck.ok) return { ok: false, error: urlCheck.error, statusCode: 400 };
     const avatarCheck = parseAndValidateAvatarData(patch.avatar_data);
     if (!avatarCheck.ok) return { ok: false, error: avatarCheck.error, statusCode: 400 };
+    const resolvedAvatar = avatarCheck.value || patch._resolved_avatar || null;
 
     const nextIsPublic = patch.is_public === undefined ? Boolean(row.is_public) : Boolean(patch.is_public);
     const nextName = nextIsPublic ? (trimStr(patch.name, 80) || row.name) : row.name;
@@ -883,15 +1271,15 @@ export class SponsorStore {
     const oldHost = hostnameOf(row.url);
     const newHost = hostnameOf(nextUrl);
     const externalLinkChanged = Boolean(newHost && newHost !== oldHost);
-    const newAvatarProvided = Boolean(nextIsPublic && avatarCheck.value);
+    const explicitUploadProvided = Boolean(nextIsPublic && avatarCheck.value);
 
     // Anti-defacement: if already approved on the public wall and user introduces a new
     // external domain or new uploaded image, keep current approved profile live while
     // queuing the revision for maintainer confirmation.
-    if (row.status === "approved" && (externalLinkChanged || newAvatarProvided)) {
+    if (row.status === "approved" && (externalLinkChanged || explicitUploadProvided)) {
       let stagedAvatarUrl = row.avatar_url;
-      if (newAvatarProvided) {
-        stagedAvatarUrl = this.saveAvatar(`rev_${id}`, avatarCheck.value, nowSec);
+      if (nextIsPublic && resolvedAvatar) {
+        stagedAvatarUrl = this.saveAvatar(`rev_${id}`, resolvedAvatar, nowSec);
       }
       const pendingRevision = {
         name: nextName,
@@ -918,8 +1306,8 @@ export class SponsorStore {
     }
 
     let finalAvatarUrl = nextIsPublic ? row.avatar_url : "";
-    if (newAvatarProvided) {
-      finalAvatarUrl = this.saveAvatar(id, avatarCheck.value, nowSec);
+    if (nextIsPublic && resolvedAvatar && (explicitUploadProvided || !finalAvatarUrl)) {
+      finalAvatarUrl = this.saveAvatar(id, resolvedAvatar, nowSec);
     }
     this.sql.exec(
       `UPDATE submissions
@@ -958,7 +1346,14 @@ export class SponsorStore {
     let finalAvatarUrl = rev.avatar_url || row.avatar_url;
     const revAvatar = this.getAvatar(`rev_${row.id}`);
     if (revAvatar) {
-      const ext = revAvatar.mime === "image/webp" ? "webp" : "png";
+      const extMap = {
+        "image/webp": "webp",
+        "image/png": "png",
+        "image/jpeg": "jpg",
+        "image/x-icon": "ico",
+        "image/svg+xml": "svg",
+      };
+      const ext = extMap[revAvatar.mime] || "png";
       this.sql.exec(
         `INSERT INTO avatars (sponsor_id, mime, data_base64, byte_length, updated_at)
          VALUES (?, ?, ?, ?, ?)
@@ -972,7 +1367,7 @@ export class SponsorStore {
         nowSec,
       );
       this.sql.exec("DELETE FROM avatars WHERE sponsor_id = ?", `rev_${row.id}`);
-      finalAvatarUrl = `/api/sponsor/avatar/${row.id}.${ext}?v=${nowSec}`;
+      finalAvatarUrl = `${this.apiPublicBase}/avatar/${row.id}.${ext}?v=${nowSec}`;
     }
     this.sql.exec(
       `UPDATE submissions
@@ -1055,6 +1450,9 @@ export class SponsorStore {
       kind: body?.kind || inv.kind,
     });
     if (!validated.ok) return { ok: false, error: validated.error, statusCode: 400 };
+    if (!validated.value.avatar && body?._resolved_avatar) {
+      validated.value.avatar = body._resolved_avatar;
+    }
 
     const created = await this.createSubmission(validated.value, {
       ipHash,
@@ -1078,6 +1476,9 @@ export class SponsorStore {
       cadence: body?.cadence || "once",
     });
     if (!validated.ok) return { ok: false, error: validated.error, statusCode: 400 };
+    if (!validated.value.avatar && body?._resolved_avatar) {
+      validated.value.avatar = body._resolved_avatar;
+    }
     const created = await this.createSubmission(validated.value, {
       ipHash: "admin",
       initialStatus: body?.status === "past" ? "past" : "approved",
@@ -1358,6 +1759,15 @@ export function createSponsorStub(store) {
     async getPublicFeed() {
       return store.getPublicFeed();
     },
+    async getPublicBoardItems() {
+      return store.getPublicBoardItems();
+    },
+    async checkAdminAuthAllowed(ipHash) {
+      return store.checkAdminAuthAllowed(ipHash);
+    },
+    async recordAdminAuthFailure(ipHash) {
+      return store.recordAdminAuthFailure(ipHash);
+    },
     async getAvatar(key) {
       return store.getAvatar(key);
     },
@@ -1581,6 +1991,7 @@ function bodyLangIsEn(body) {
 
 export async function handleSponsorApi(request, env, ctx, deps = {}) {
   const fetchFn = deps.fetch || fetch;
+  const iconFetchFn = deps.iconFetch || (!deps.fetch ? fetch : null);
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const path = url.pathname;
@@ -1613,6 +2024,47 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse({ ok: true, card_enabled: isCardGatewayEnabled(env), ...feed });
   }
 
+  if (path === "/api/sponsor/sponsors.svg" && method === "GET") {
+    const items = typeof stub.getPublicBoardItems === "function" ? await stub.getPublicBoardItems() : [];
+    const svg = renderSponsorsBoardSvg({ brand, siteOrigin, items });
+    return new Response(svg, {
+      status: 200,
+      headers: {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "public, max-age=120, s-maxage=120, must-revalidate",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+        "x-content-type-options": "nosniff",
+        "x-etaf-edge": "sponsor-board-svg",
+      },
+    });
+  }
+
+  if (path === "/api/sponsor/icon" && method === "GET") {
+    const targetUrl = trimStr(url.searchParams.get("url") || "", 300);
+    const icon = iconFetchFn
+      ? await resolveExternalIcon(targetUrl, iconFetchFn, { useCache: !deps.iconFetch })
+      : null;
+    if (!icon) {
+      return new Response("Not Found\n", {
+        status: 404,
+        headers: { "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
+      });
+    }
+    const bin = atob(icon.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": icon.mime,
+        "cache-control": "public, max-age=86400",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        "x-content-type-options": "nosniff",
+        "x-etaf-edge": "sponsor-icon",
+      },
+    });
+  }
+
   if (path.startsWith("/api/sponsor/avatar/") && method === "GET") {
     const key = path.slice("/api/sponsor/avatar/".length);
     const av = await stub.getAvatar(key);
@@ -1625,7 +2077,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
       headers: {
         "content-type": av.mime,
         "cache-control": "public, max-age=86400",
-        "content-security-policy": "default-src 'none'",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         "x-content-type-options": "nosniff",
         "x-etaf-edge": "sponsor-avatar",
       },
@@ -1670,16 +2122,27 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse({ ok: true, invite: inv });
   }
 
+  const maybeAutoResolveAvatar = async (bodyObj) => {
+    if (!iconFetchFn || !bodyObj || bodyObj.is_public === false || bodyObj.avatar_data || bodyObj.avatar_url) {
+      return null;
+    }
+    const target = trimStr(bodyObj.url || bodyObj.github || "", 300);
+    if (!target) return null;
+    return resolveExternalIcon(target, iconFetchFn, { useCache: !deps.iconFetch });
+  };
+
   if (path === "/api/sponsor/invite/redeem" && method === "POST") {
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     const ipHash = await hashClientIp(ip);
-    const res = await stub.redeemInvite(parsed.value.invite_code, parsed.value, ipHash);
+    const autoAvatar = await maybeAutoResolveAvatar(parsed.value);
+    const redeemBody = autoAvatar ? { ...parsed.value, _resolved_avatar: autoAvatar } : parsed.value;
+    const res = await stub.redeemInvite(parsed.value.invite_code, redeemBody, ipHash);
     if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
     schedule(
       sendTelegramNotification(
-        `[ETAF 邀请链接已认领] ${res.data.code}\n赞助人: ${parsed.value.name || "匿名"} (¥${res.data.amount_cny})`,
+        `[${brand} 邀请链接已认领] ${res.data.code}\n赞助人: ${parsed.value.name || "匿名"} (¥${res.data.amount_cny})`,
         env,
         fetchFn,
       ),
@@ -1697,6 +2160,10 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
 
     const validated = validateSubmissionInput(parsed.value);
     if (!validated.ok) return jsonResponse({ ok: false, error: validated.error }, 400);
+    if (validated.value.is_public && !validated.value.avatar && !validated.value.avatar_url) {
+      const autoAvatar = await maybeAutoResolveAvatar(parsed.value);
+      if (autoAvatar) validated.value.avatar = autoAvatar;
+    }
 
     const ipHash = await hashClientIp(ip);
     const result = await stub.submit(validated.value, ipHash);
@@ -1712,6 +2179,10 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
 
     const validated = validateSubmissionInput({ ...parsed.value, cadence: "monthly", channel: "card" });
     if (!validated.ok) return jsonResponse({ ok: false, error: validated.error }, 400);
+    if (validated.value.is_public && !validated.value.avatar && !validated.value.avatar_url) {
+      const autoAvatar = await maybeAutoResolveAvatar(parsed.value);
+      if (autoAvatar) validated.value.avatar = autoAvatar;
+    }
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     const ipHash = await hashClientIp(ip);
@@ -1956,13 +2427,20 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   if (path === "/api/sponsor/manage/update" && method === "POST") {
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+    let patchBody = parsed.value;
+    if (!patchBody.avatar_data && patchBody.url) {
+      const autoAvatar = await maybeAutoResolveAvatar(patchBody);
+      if (autoAvatar) {
+        patchBody = { ...patchBody, _resolved_avatar: autoAvatar };
+      }
+    }
     const res = await stub.updateProfile(
-      trimStr(parsed.value.id, 64),
+      trimStr(patchBody.id, 64),
       {
-        editToken: trimStr(parsed.value.edit_token || "", 128),
-        manageSession: trimStr(parsed.value.manage_session || "", 128),
+        editToken: trimStr(patchBody.edit_token || "", 128),
+        manageSession: trimStr(patchBody.manage_session || "", 128),
       },
-      parsed.value,
+      patchBody,
     );
     if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
     if (res.queued_revision) {
@@ -1975,20 +2453,44 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     return jsonResponse(res);
   }
 
-  if (path.startsWith("/api/sponsor/admin/") && method !== "POST") {
-    return jsonResponse({ ok: false, error: "Admin endpoints require POST to prevent CDN caching" }, 405);
+  if (path.startsWith("/api/sponsor/admin/")) {
+    if (method !== "POST") {
+      return jsonResponse({ ok: false, error: "Admin endpoints require POST to prevent CDN caching" }, 405);
+    }
+    const adminIp = request.headers.get("cf-connecting-ip") || "unknown";
+    const adminIpHash = await hashClientIp(adminIp);
+    if (typeof stub.checkAdminAuthAllowed === "function") {
+      const gate = await stub.checkAdminAuthAllowed(adminIpHash);
+      if (!gate.allowed) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "Too many failed authentication attempts; try again in 10 minutes." }) + "\n",
+          {
+            status: 429,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "private, no-store, max-age=0",
+              "retry-after": String(RATE_LIMIT_WINDOW_SEC),
+              "x-content-type-options": "nosniff",
+            },
+          },
+        );
+      }
+    }
+    const auth = checkAdminAuth(request, env);
+    if (!auth.ok) {
+      if (auth.status === 401 && typeof stub.recordAdminAuthFailure === "function") {
+        await stub.recordAdminAuthFailure(adminIpHash);
+      }
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
   }
 
   if (path === "/api/sponsor/admin/overview" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const overview = await stub.getAdminOverview();
     return jsonResponse({ ok: true, ...overview });
   }
 
   if (path === "/api/sponsor/admin/invite" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
     const res = await stub.createInvite(parsed.value);
@@ -2004,18 +2506,16 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   }
 
   if (path === "/api/sponsor/admin/manual-add" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
-    const res = await stub.manualAddSponsor(parsed.value);
+    const autoAvatar = await maybeAutoResolveAvatar(parsed.value);
+    const manualBody = autoAvatar ? { ...parsed.value, _resolved_avatar: autoAvatar } : parsed.value;
+    const res = await stub.manualAddSponsor(manualBody);
     if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
     return jsonResponse({ ok: true, ...res.data }, 201);
   }
 
   if (path === "/api/sponsor/admin/review-revision" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
     const res = await stub.reviewRevision(parsed.value.id || parsed.value.code, parsed.value.action);
@@ -2024,8 +2524,6 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   }
 
   if (path === "/api/sponsor/admin/pending" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const parsed = await readJsonBody(request);
     const bodyLimit = parsed.ok && parsed.value?.limit ? Number(parsed.value.limit) : 0;
     const limit = bodyLimit || Number(url.searchParams.get("limit") || "50");
@@ -2034,8 +2532,6 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   }
 
   if (path === "/api/sponsor/admin/review" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
     const result = await stub.review(parsed.value.id || parsed.value.code, parsed.value.status, parsed.value.note || "");
@@ -2044,8 +2540,6 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
   }
 
   if (path === "/api/sponsor/admin/stats" && method === "POST") {
-    const auth = checkAdminAuth(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
     const stats = await stub.getSurveyStats();
     return jsonResponse({ ok: true, ...stats });
   }

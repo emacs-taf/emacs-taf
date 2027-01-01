@@ -196,7 +196,11 @@ Contribution conventions:
 ## Sponsor
 
 <!-- BEGIN:GENERATED:root-sponsors-en -->
-ETAF and every package in this monorepo are free software under GPL-3.0-or-later. If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) — and see everyone backing the project on [etaf.top/sponsors](https://etaf.top/sponsors/).
+ETAF and every package in this monorepo are free software under GPL-3.0-or-later. If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) — every public supporter is featured on [etaf.top/sponsors](https://etaf.top/sponsors/) and GitHub regardless of amount.
+
+<p align="center">
+  <a href="https://etaf.top/sponsors/"><img src="https://cn.etaf.top/api/sponsor/sponsors.svg" alt="ETAF Sponsors" width="840"></a>
+</p>
 <!-- END:GENERATED:root-sponsors-en -->
 
 ## License

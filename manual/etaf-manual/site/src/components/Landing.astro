@@ -311,10 +311,8 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
             if (!data || !Array.isArray(data.sponsors)) return;
             const active = data.sponsors.filter((s) => s && s.name && s.status !== 'past');
             if (!active.length) return;
-            const featured = active.filter((s) => s.tier === 'patron' || Number(s.amount_cny) >= 100);
-            const items = featured.length ? featured : active.slice(0, 8);
             spList.textContent = '';
-            items.forEach((item) => {
+            active.forEach((item) => {
               const li = document.createElement('li');
               const href = item.url || item.github || '';
               const wrap = document.createElement(href ? 'a' : 'span');
@@ -324,12 +322,14 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
               } else {
                 wrap.className = 'sponsor-strip-plain';
               }
-              if (item.avatar) {
+              const avSrc = item.avatar || (href ? `/api/sponsor/icon?url=${encodeURIComponent(href)}` : '');
+              if (avSrc) {
                 const img = document.createElement('img');
-                img.src = item.avatar;
+                img.src = avSrc;
                 img.alt = '';
                 img.width = 20;
                 img.height = 20;
+                img.onerror = () => img.remove();
                 wrap.appendChild(img);
               }
               const txt = document.createElement('span');

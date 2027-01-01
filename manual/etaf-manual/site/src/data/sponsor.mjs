@@ -41,13 +41,16 @@ export function resolveTierForAmount(amountCny) {
 
 export function partitionSponsors(entries = registry.sponsors) {
   const publicEntries = (entries || []).filter((item) => item && item.public !== false);
-  const active = publicEntries.filter((item) => (item.status || 'active') === 'active');
   const past = publicEntries.filter((item) => item.status === 'past');
 
   const sortByContribution = (a, b) =>
     (Number(b.amount_cny) || 0) - (Number(a.amount_cny) || 0) ||
     String(a.since || '').localeCompare(String(b.since || '')) ||
     String(a.name || '').localeCompare(String(b.name || ''));
+
+  const active = publicEntries
+    .filter((item) => (item.status || 'active') === 'active')
+    .sort(sortByContribution);
 
   const featured = active
     .filter((item) => item.featured === true || item.tier === 'patron' || item.kind === 'brand' || item.kind === 'project')
@@ -66,6 +69,7 @@ export function partitionSponsors(entries = registry.sponsors) {
 
   return {
     publicCount: publicEntries.length,
+    activeSponsors: active,
     featured,
     supporters,
     past,
@@ -78,13 +82,12 @@ export function partitionSponsors(entries = registry.sponsors) {
 }
 
 export function landingSponsors(language) {
-  const { featured, supporters } = partitionSponsors();
-  const visible = featured.length > 0 ? featured : supporters.slice(0, 8);
+  const { activeSponsors } = partitionSponsors();
   return {
     eyebrow: language === 'zh' ? '感谢赞助者' : 'Supported by',
     cta: language === 'zh' ? '查看全部赞助者' : 'All sponsors',
     href: language === 'zh' ? '/zh-cn/sponsors/' : '/sponsors/',
-    items: visible.map((s) => ({
+    items: activeSponsors.map((s) => ({
       id: s.id,
       name: s.name,
       href: s.url || s.github || '',
@@ -142,18 +145,19 @@ const copy = {
       modeOnce: 'One-time · WeChat / Alipay',
       modeMonthly: 'Monthly · Card',
       amountLabel: 'Amount (CNY)',
-      customAmountPlaceholder: 'Custom',
+      customAmountPlaceholder: 'Any amount',
+      equalCaption: 'Every public supporter appears on the homepage, Sponsors page, and GitHub, regardless of amount.',
       optionalHint: 'Public credit (optional)',
       nameLabel: 'Name, brand, or project',
-      namePlaceholder: 'Leave blank to stay anonymous',
+      namePlaceholder: 'Leave blank for anonymous (add to transfer note if filled)',
       logoPickBtn: 'Add logo',
       logoPickedBtn: 'Logo added ×',
       inviteBanner: 'Confirmed ¥{amount} contribution — add your public listing details below, or leave blank to stay anonymous.',
       inviteSubmitBtn: 'Save listing',
       urlLabel: 'Website or GitHub',
-      urlPlaceholder: 'https://...',
-      taglineLabel: 'Short bio or tagline',
-      taglinePlaceholder: 'Displayed on featured ¥100+ listings',
+      urlPlaceholder: 'https://github.com/yourname or https://...',
+      taglineLabel: 'One-line bio or note',
+      taglinePlaceholder: 'Shown publicly with your name (optional)',
       emailLabelOnce: 'Email (optional)',
       emailLabelMonthly: 'Email (for receipts & cancellation)',
       emailPlaceholderMonthly: 'you@example.com',
@@ -179,9 +183,11 @@ const copy = {
       errorInvalidEmail: 'Enter a valid email address (e.g. you@example.com).',
       cardLocalFoot: 'Local preview does not charge real money. Live deployments use encrypted Creem checkout once CREEM_API_KEY is configured.',
       payHeadingNamed: 'WeChat Pay or Alipay · {amount}',
-      payNoteNamed: 'Add "{name}" as a payment note so we can match your listing.',
+      payNoteNamed: 'When transferring, please include your name in the payment note: "{name}"',
+      payCopyNameBtn: 'Copy name',
+      payCopiedNameBtn: 'Copied',
       payHeadingAnon: 'WeChat Pay or Alipay · {amount}',
-      payNoteAnon: 'Scan either QR code below — no payment note needed for anonymous support.',
+      payNoteAnon: 'No name entered (anonymous). To appear publicly, click Back to enter a name and include it in your payment note.',
       wechatTitle: 'WeChat Pay',
       alipayTitle: 'Alipay',
       qrMissingWechat: 'WeChat Pay QR code unavailable.',
@@ -195,7 +201,7 @@ const copy = {
       previewEyebrow: 'Listing preview',
       previewAnonTitle: 'Anonymous',
       previewAnonSub: 'Your name and link will not appear publicly.',
-      previewDefaultTagline: 'Your one-line description appears here.',
+      previewDefaultTagline: 'Your one-line bio or note appears here.',
       colophon: 'Every package, application, and game in ETAF is free software under GPL-3.0. Sponsorships help cover etaf.top hosting and ongoing cross-platform development across macOS, Linux, and Windows.',
       thanksTitle: 'Thank you for supporting ETAF!',
       thanksSub: 'A few optional questions below — fill in what you like, or skip straight to the Sponsors page.',
@@ -216,8 +222,8 @@ const copy = {
       copiedBadgeBtn: 'Copied!',
     },
     wall: {
-      featuredHeading: 'Featured Sponsors',
-      supportersHeading: 'Supporters',
+      featuredHeading: 'Sponsors',
+      supportersHeading: 'Sponsors',
       pastHeading: 'Past Supporters',
       usingLabel: 'Uses',
       builtLabel: 'Built',
@@ -247,7 +253,7 @@ const copy = {
       savedImmediateMsg: 'Changes saved.',
       savedQueuedMsg: 'Submitted — your current listing stays live while the new link or logo is reviewed.',
     },
-    tierLabel: { patron: 'Featured Sponsor', supporter: 'Supporter', coffee: 'Supporter' },
+    tierLabel: { patron: 'Supporter', supporter: 'Supporter', coffee: 'Supporter' },
     nav: {
       home: 'Home',
       manual: 'Manual',
@@ -312,18 +318,19 @@ const copy = {
       modeOnce: '单次 · 微信 / 支付宝',
       modeMonthly: '按月 · 银行卡',
       amountLabel: '金额（元）',
-      customAmountPlaceholder: '自定义',
+      customAmountPlaceholder: '任意金额',
+      equalCaption: '无论金额大小，确认后均展示在官网首页、赞助者名单与 GitHub 主页（留空称呼则匿名）。',
       optionalHint: '公开署名（选填）',
       nameLabel: '称呼 / 品牌或项目名',
-      namePlaceholder: '留空则匿名',
+      namePlaceholder: '留空则匿名（填写后转账时请备注该名称）',
       logoPickBtn: '上传图标',
       logoPickedBtn: '已选图标 ×',
       inviteBanner: '已确认 ¥{amount} 支持，请填写公开展示信息（留空则匿名）。',
       inviteSubmitBtn: '保存展示信息',
       urlLabel: '网站或 GitHub',
-      urlPlaceholder: 'https://...',
-      taglineLabel: '一句话简介',
-      taglinePlaceholder: '¥100 及以上随品牌或项目展示',
+      urlPlaceholder: 'https://github.com/你的账号 或网站地址',
+      taglineLabel: '一句话简介或留言',
+      taglinePlaceholder: '随署名公开展示（选填）',
       emailLabelOnce: '邮箱（选填）',
       emailLabelMonthly: '邮箱（接收账单与退订）',
       emailPlaceholderMonthly: 'you@example.com',
@@ -349,9 +356,11 @@ const copy = {
       errorInvalidEmail: '邮箱格式不正确（如 you@example.com）。',
       cardLocalFoot: '本机预览环境不产生真实扣款；线上配置 CREEM_API_KEY 后自动接入加密刷卡通道。',
       payHeadingNamed: '微信或支付宝扫码 · {amount}',
-      payNoteNamed: '转账备注填「{name}」，核对后即加入赞助者名单。',
+      payNoteNamed: '付款时请在微信 / 支付宝「添加备注」中填写名称：「{name}」',
+      payCopyNameBtn: '复制名称',
+      payCopiedNameBtn: '已复制',
       payHeadingAnon: '微信或支付宝扫码 · {amount}',
-      payNoteAnon: '匿名支持无需填备注，直接扫下方任一收款码即可。',
+      payNoteAnon: '当前未填名称（默认匿名）；如需公开署名展示，请点右上角「返回修改」填写名称并在转账时备注。',
       wechatTitle: '微信支付',
       alipayTitle: '支付宝',
       qrMissingWechat: '微信收款码暂未上传。',
@@ -365,7 +374,7 @@ const copy = {
       previewEyebrow: '名单展示预览',
       previewAnonTitle: '匿名',
       previewAnonSub: '不公开显示名字与链接。',
-      previewDefaultTagline: '品牌或项目的一句话简介显示在这里。',
+      previewDefaultTagline: '你填写的一句话简介或留言会显示在这里。',
       colophon: 'ETAF 全系框架、应用与游戏均按 GPL-3.0 免费开源。赞助用于分担 etaf.top 域名、服务器与三端日常维护开销，确认后同步至赞助者名单与 GitHub。',
       thanksTitle: '感谢你的支持！',
       thanksSub: '顺便聊聊（完全选填，不想填可直接跳去赞助者页）：',
@@ -386,8 +395,8 @@ const copy = {
       copiedBadgeBtn: '已复制 Markdown',
     },
     wall: {
-      featuredHeading: '品牌与项目赞助',
-      supportersHeading: '个人支持者',
+      featuredHeading: '赞助者名单',
+      supportersHeading: '赞助者名单',
       pastHeading: '历史支持者',
       usingLabel: '在用',
       builtLabel: '项目',
@@ -417,7 +426,7 @@ const copy = {
       savedImmediateMsg: '展示信息已更新。',
       savedQueuedMsg: '已提交修改；当前线上展示保持不变，新外链或新图标确认安全后自动替换。',
     },
-    tierLabel: { patron: '品牌与项目赞助', supporter: '支持者', coffee: '支持者' },
+    tierLabel: { patron: '支持者', supporter: '支持者', coffee: '支持者' },
     nav: {
       home: '首页',
       manual: '手册',

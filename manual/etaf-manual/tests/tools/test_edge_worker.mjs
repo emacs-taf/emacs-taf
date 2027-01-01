@@ -832,3 +832,168 @@ test("Avatar upload + magic-byte guard, dynamic SVG badge, pre-paid invite link,
   assert.equal(feedAfterRev.sponsors[0].name, "FriendLab v2");
   assert.equal(feedAfterRev.sponsors[0].url, "https://newdomain.example.org/");
 });
+
+test("GitHub avatar & website favicon auto-fetch, dynamic sponsors.svg board, and admin brute-force lockout", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    SPONSOR_ADMIN_TOKEN: "adm-strong-tok",
+  };
+  const ctx = { waitUntil: () => {} };
+
+  // Minimal 18-byte JPEG magic payload + clean vector SVG + malicious script SVG
+  const fakeJpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    0x01, 0x00, 0x00, 0x01, 0xff, 0xd9,
+  ]);
+  const cleanSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#7c58d6"/></svg>';
+  const evilSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+
+  const iconFetch = async (rawUrl) => {
+    const u = String(rawUrl);
+    if (u === "https://github.com/alice-dev.png?size=160") {
+      return new Response(fakeJpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
+    }
+    if (u === "https://studio.example.org/") {
+      return new Response(
+        '<!doctype html><html><head><link rel="icon" href="/brand/mark.svg" type="image/svg+xml"></head></html>',
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    if (u === "https://studio.example.org/brand/mark.svg") {
+      return new Response(cleanSvg, { status: 200, headers: { "content-type": "image/svg+xml" } });
+    }
+    if (u === "https://evil.example.org/") {
+      return new Response('<html><head><link rel="icon" href="/evil.svg"></head></html>', {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (u === "https://evil.example.org/evil.svg") {
+      return new Response(evilSvg, { status: 200, headers: { "content-type": "image/svg+xml" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  // 1. Live preview icon endpoint works for GitHub handle & clean website SVG, rejects evil script SVG & localhost SSRF
+  const ghIconResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/icon?url=https://github.com/alice-dev/my-repo"),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(ghIconResp.status, 200);
+  assert.equal(ghIconResp.headers.get("content-type"), "image/jpeg");
+
+  const evilIconResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/icon?url=https://evil.example.org/"),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(evilIconResp.status, 404);
+
+  const ssrfResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/icon?url=https://127.0.0.1/favicon.ico"),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(ssrfResp.status, 404);
+
+  // 2. Small-amount (¥10) GitHub supporter and ¥200 website supporter BOTH auto-persist avatars and appear equally in sponsors.svg
+  const sub1 = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.50" },
+      body: JSON.stringify({
+        amount_cny: 10,
+        is_public: true,
+        name: "Alice Dev",
+        url: "https://github.com/alice-dev",
+        tagline: "Love ETAF!",
+      }),
+    }),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(sub1.status, 201);
+  const d1 = await sub1.json();
+  assert.match(d1.avatar_url, /\.jpg\?v=/);
+
+  const sub2 = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/manual-add", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer adm-strong-tok",
+        "content-type": "application/json",
+        "cf-connecting-ip": "198.51.100.51",
+      },
+      body: JSON.stringify({
+        amount_cny: 200,
+        is_public: true,
+        name: "Studio Org",
+        url: "https://studio.example.org/",
+        tagline: "Vector tools",
+      }),
+    }),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(sub2.status, 201);
+  const d2 = await sub2.json();
+  assert.match(d2.avatar_url, /\.svg\?v=/);
+
+  await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/review", {
+      method: "POST",
+      headers: { authorization: "Bearer adm-strong-tok", "content-type": "application/json" },
+      body: JSON.stringify({ id: d1.id, status: "approved" }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+
+  const boardResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/sponsors.svg"),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(boardResp.status, 200);
+  const boardSvg = await boardResp.text();
+  assert.match(boardSvg, /Alice Dev/);
+  assert.match(boardSvg, /Love ETAF!/);
+  assert.match(boardSvg, /Studio Org/);
+  assert.match(boardSvg, /data:image\/jpeg;base64,/);
+  assert.match(boardSvg, /data:image\/svg\+xml;base64,/);
+
+  // 3. Admin brute-force lockout after 10 bad tokens from attacker IP
+  for (let i = 0; i < 10; i++) {
+    const r = await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/overview", {
+        method: "POST",
+        headers: { authorization: `Bearer wrong-${i}`, "cf-connecting-ip": "203.0.113.99" },
+      }),
+      env,
+      ctx,
+      { sponsorStub },
+    );
+    assert.equal(r.status, 401);
+  }
+  const lockedOut = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/overview", {
+      method: "POST",
+      headers: { authorization: "Bearer adm-strong-tok", "cf-connecting-ip": "203.0.113.99" },
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(lockedOut.status, 429);
+});

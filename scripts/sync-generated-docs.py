@@ -880,35 +880,43 @@ def render_root_sponsors(facts: dict, lang: str) -> str:
     entries.sort(
         key=lambda x: (-int(x.get("amount_cny") or 0), str(x.get("since") or ""), str(x.get("name") or ""))
     )
-    featured = [
-        x for x in entries
-        if x.get("featured") or x.get("tier") == "patron" or x.get("kind") in ("brand", "project")
-    ]
-    featured_ids = {x.get("id") for x in featured}
-    supporters = [x for x in entries if x.get("id") not in featured_ids]
     if lang == "zh":
         intro = (
             "ETAF 与本仓库内的全部包均按 GPL-3.0-or-later 免费开源。"
-            "如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持；"
+            "如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持（无论金额大小均展示在官网与 GitHub）；"
             "完整致谢名单见 [etaf.top/zh-cn/sponsors](https://etaf.top/zh-cn/sponsors/)。"
+        )
+        board = (
+            '<p align="center">\n'
+            '  <a href="https://etaf.top/zh-cn/sponsors/">'
+            '<img src="https://cn.etaf.top/api/sponsor/sponsors.svg" alt="ETAF Sponsors" width="840">'
+            "</a>\n"
+            "</p>"
         )
     else:
         intro = (
             "ETAF and every package in this monorepo are free software under GPL-3.0-or-later. "
             "If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) "
-            "— and see everyone backing the project on [etaf.top/sponsors](https://etaf.top/sponsors/)."
+            "— every public supporter is featured on [etaf.top/sponsors](https://etaf.top/sponsors/) and GitHub regardless of amount."
+        )
+        board = (
+            '<p align="center">\n'
+            '  <a href="https://etaf.top/sponsors/">'
+            '<img src="https://cn.etaf.top/api/sponsor/sponsors.svg" alt="ETAF Sponsors" width="840">'
+            "</a>\n"
+            "</p>"
         )
 
-    lines: list[str] = [intro]
-    if not featured and not supporters and not past:
+    lines: list[str] = [intro, "", board]
+    if not entries and not past:
         return "\n".join(lines)
 
     def fmt_link(name: str, url: str) -> str:
         return f"[{name}]({url})" if url else name
 
-    if featured:
-        lines += ["", "### 生态与品牌赞助人" if lang == "zh" else "### Patrons, Brands & Projects", ""]
-        for s in featured:
+    if entries:
+        lines += ["", "### 赞助者名单" if lang == "zh" else "### Sponsors", ""]
+        for s in entries:
             primary_url = s.get("url") or s.get("github") or ""
             label = f"**{fmt_link(s['name'], primary_url)}**"
             extras: list[str] = []
@@ -922,10 +930,6 @@ def render_root_sponsors(facts: dict, lang: str) -> str:
                 extras.append(f"{built_prefix}: [{built['name']}]({built['url']})")
             sep = "：" if lang == "zh" else " — "
             lines.append(f"- {label}{sep + ' · '.join(extras) if extras else ''}")
-
-    if supporters:
-        lines += ["", "### 支持者" if lang == "zh" else "### Supporters", ""]
-        lines.append(" · ".join(fmt_link(s["name"], s.get("url") or s.get("github") or "") for s in supporters))
 
     if past:
         lines.append("")
