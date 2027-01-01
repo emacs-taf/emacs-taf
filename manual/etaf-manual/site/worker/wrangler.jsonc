@@ -19,6 +19,10 @@
       {
         "name": "DOWNLOAD_STATS",
         "class_name": "DownloadStatsDO"
+      },
+      {
+        "name": "SPONSOR_STORE",
+        "class_name": "SponsorStoreDO"
       }
     ]
   },
@@ -26,6 +30,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["DownloadStatsDO"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["SponsorStoreDO"]
     }
   ],
   "routes": [

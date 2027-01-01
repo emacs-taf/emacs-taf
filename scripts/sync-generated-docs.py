@@ -83,6 +83,7 @@ def collect_workspace_facts(root: Path) -> dict:
     rel_sel = load_json(root / "release-dependencies.json")
     catalog = load_json(root / "scripts" / "doc-catalog.json")
     book = load_json(root / "manual" / "etaf-manual" / "book" / "book.json")
+    sponsors = load_json(root / "manual" / "etaf-manual" / "site" / "src" / "data" / "sponsors.json")
     packages_ws = ws.get("packages") or {}
     pkg_meta: dict[str, dict] = {}
     for name, meta in sorted(packages_ws.items()):
@@ -117,6 +118,7 @@ def collect_workspace_facts(root: Path) -> dict:
         "release_packages": release_pkgs,
         "catalog": catalog,
         "book": book,
+        "sponsors": sponsors,
         "workflows": workflows,
     }
 
@@ -865,9 +867,81 @@ def render_pkg_install(facts: dict, pkg_name: str, lang: str) -> str:
     return "\n".join(lines)
 
 
+def render_root_sponsors(facts: dict, lang: str) -> str:
+    data = facts.get("sponsors") or {}
+    entries = [
+        item for item in (data.get("sponsors") or ())
+        if item.get("public", True) and item.get("status", "active") == "active"
+    ]
+    past = [
+        item for item in (data.get("sponsors") or ())
+        if item.get("public", True) and item.get("status") == "past"
+    ]
+    entries.sort(
+        key=lambda x: (-int(x.get("amount_cny") or 0), str(x.get("since") or ""), str(x.get("name") or ""))
+    )
+    featured = [
+        x for x in entries
+        if x.get("featured") or x.get("tier") == "patron" or x.get("kind") in ("brand", "project")
+    ]
+    featured_ids = {x.get("id") for x in featured}
+    supporters = [x for x in entries if x.get("id") not in featured_ids]
+    if lang == "zh":
+        intro = (
+            "ETAF 与本仓库内的全部包均按 GPL-3.0-or-later 免费开源。"
+            "如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持；"
+            "完整致谢名单见 [etaf.top/zh-cn/sponsors](https://etaf.top/zh-cn/sponsors/)。"
+        )
+    else:
+        intro = (
+            "ETAF and every package in this monorepo are free software under GPL-3.0-or-later. "
+            "If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) "
+            "— and see everyone backing the project on [etaf.top/sponsors](https://etaf.top/sponsors/)."
+        )
+
+    lines: list[str] = [intro]
+    if not featured and not supporters and not past:
+        return "\n".join(lines)
+
+    def fmt_link(name: str, url: str) -> str:
+        return f"[{name}]({url})" if url else name
+
+    if featured:
+        lines += ["", "### 生态与品牌赞助人" if lang == "zh" else "### Patrons, Brands & Projects", ""]
+        for s in featured:
+            primary_url = s.get("url") or s.get("github") or ""
+            label = f"**{fmt_link(s['name'], primary_url)}**"
+            extras: list[str] = []
+            if s.get("tagline"):
+                extras.append(s["tagline"])
+            if s.get("github") and s["github"] != primary_url:
+                extras.append(f"[GitHub]({s['github']})")
+            built = s.get("built_project") or {}
+            if built.get("name") and built.get("url"):
+                built_prefix = "自研作品" if lang == "zh" else "Built"
+                extras.append(f"{built_prefix}: [{built['name']}]({built['url']})")
+            sep = "：" if lang == "zh" else " — "
+            lines.append(f"- {label}{sep + ' · '.join(extras) if extras else ''}")
+
+    if supporters:
+        lines += ["", "### 支持者" if lang == "zh" else "### Supporters", ""]
+        lines.append(" · ".join(fmt_link(s["name"], s.get("url") or s.get("github") or "") for s in supporters))
+
+    if past:
+        lines.append("")
+        prefix = "**历史荣誉鸣谢**：" if lang == "zh" else "**Past sponsors**: "
+        lines.append(prefix + " · ".join(fmt_link(s["name"], s.get("url") or s.get("github") or "") for s in past))
+
+    return "\n".join(lines)
+
+
 def render_block(facts: dict, block_id: str) -> str:
     if block_id in ("root-badges-en", "root-badges-zh"):
         return render_badges(facts)
+    if block_id == "root-sponsors-en":
+        return render_root_sponsors(facts, "en")
+    if block_id == "root-sponsors-zh":
+        return render_root_sponsors(facts, "zh")
     if block_id == "root-overview-en":
         return render_root_overview(facts, "en")
     if block_id == "root-overview-zh":
@@ -927,8 +1001,8 @@ def target_files(root: Path, facts: dict) -> list[Path]:
 
 def required_blocks(root: Path, facts: dict) -> dict[Path, list[str]]:
     req: dict[Path, list[str]] = {
-        root / "README.md": ["root-badges-en", "root-overview-en", "root-packages-en", "root-layout-en"],
-        root / "README.zh-CN.md": ["root-badges-zh", "root-overview-zh", "root-packages-zh", "root-layout-zh"],
+        root / "README.md": ["root-badges-en", "root-overview-en", "root-packages-en", "root-layout-en", "root-sponsors-en"],
+        root / "README.zh-CN.md": ["root-badges-zh", "root-overview-zh", "root-packages-zh", "root-layout-zh", "root-sponsors-zh"],
         root / "core" / "README.md": ["core-overview-en", "core-packages-en"],
         root / "core" / "README.zh-CN.md": ["core-overview-zh", "core-packages-zh"],
         root / "manual" / "etaf-manual" / "book" / "en" / "introduction.md": ["manual-versions-en"],

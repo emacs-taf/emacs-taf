@@ -5,6 +5,8 @@
  * every route, header, redirect and counting rule directly without mocks.
  */
 
+import { handleSponsorApi } from "./sponsor.js";
+
 export const ARCHIVE_RE = /^\/packages\/([a-z][a-z0-9-]*)-[0-9]+(?:\.[0-9]+)*\.tar$/;
 export const SIGNATURE_RE = /^\/packages\/([a-z][a-z0-9-]*)-[0-9]+(?:\.[0-9]+)*\.tar\.sig$/;
 export const NATIVE_ASSET_RE = /^\/native\/[a-z][a-z0-9-]*\/[0-9]+(?:\.[0-9]+)*\/[a-z0-9][a-z0-9._-]*\.(?:dylib|so|dll)$/;
@@ -26,6 +28,16 @@ export function classifyPath(pathname) {
   if (pathname === "/_edge/health") {
     return {
       kind: "health",
+      cnRedirect: false,
+      edgeTtl: 0,
+      browserCacheControl: "no-store",
+      packageEvent: null,
+    };
+  }
+
+  if (pathname === "/api/sponsor" || pathname.startsWith("/api/sponsor/")) {
+    return {
+      kind: "sponsor-api",
       cnRedirect: false,
       edgeTtl: 0,
       browserCacheControl: "no-store",
@@ -369,6 +381,11 @@ export async function handleRequest(request, env, ctx, deps = {}) {
   const fetchFn = deps.fetch || fetch;
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
+  const route = classifyPath(url.pathname);
+
+  if (route.kind === "sponsor-api") {
+    return handleSponsorApi(request, env, ctx, deps);
+  }
 
   if (method !== "GET" && method !== "HEAD") {
     return new Response("Method Not Allowed\n", {
@@ -382,7 +399,6 @@ export async function handleRequest(request, env, ctx, deps = {}) {
   const cnRedirectEnabled = String(env.CN_REDIRECT_ENABLED ?? "true").toLowerCase() === "true";
   const country = (request.cf && request.cf.country) || request.headers.get("cf-ipcountry") || "XX";
   const colo = (request.cf && request.cf.colo) || "LOCAL";
-  const route = classifyPath(url.pathname);
 
   if (route.kind === "health") {
     return new Response(

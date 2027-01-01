@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "monthly_goal_cny": 300,
+  "payment": {
+    "wechat_qr": "https://etaf.top/media/sponsor/wechat-pay.webp",
+    "alipay_qr": "https://etaf.top/media/sponsor/alipay.webp",
+    "alipay_url": "",
+    "afdian_url": "https://afdian.com/a/emacs-taf",
+    "contact_email": ""
+  },
+  "tiers": [
+    {
+      "id": "coffee",
+      "amount_cny": 15,
+      "min_cny": 1,
+      "featured": false
+    },
+    {
+      "id": "supporter",
+      "amount_cny": 30,
+      "min_cny": 30,
+      "featured": false
+    },
+    {
+      "id": "patron",
+      "amount_cny": 100,
+      "min_cny": 100,
+      "featured": true
+    }
+  ],
+  "survey_apps": [
+    { "id": "etaf-desktop", "label": "etaf-desktop" },
+    { "id": "etaf-md", "label": "etaf-md" },
+    { "id": "etaf-org", "label": "etaf-org" },
+    { "id": "etaf-video-player", "label": "etaf-video-player" },
+    { "id": "etaf-ncm", "label": "etaf-ncm" },
+    { "id": "etaf-bili", "label": "etaf-bili" },
+    { "id": "etaf-youtube", "label": "etaf-youtube" },
+    { "id": "etaf-weread", "label": "etaf-weread" },
+    { "id": "etaf-telega", "label": "etaf-telega" },
+    { "id": "maillist", "label": "maillist" },
+    { "id": "zettel", "label": "zettel" },
+    { "id": "etaf-agenda", "label": "etaf-agenda" },
+    { "id": "etaf-pomodoro", "label": "etaf-pomodoro" },
+    { "id": "etaf-translate", "label": "etaf-translate" },
+    { "id": "etaf-reader", "label": "etaf-reader" },
+    { "id": "etaf-rss", "label": "etaf-rss" },
+    { "id": "etaf-screensaver", "label": "etaf-screensaver" },
+    { "id": "etaf-xiangqi", "label": "etaf-xiangqi" },
+    { "id": "etaf-tanks", "label": "etaf-tanks" },
+    { "id": "etaf-manual", "label": "etaf-manual" },
+    { "id": "etaf-framework", "label_en": "Core framework", "label_zh": "核心框架（自研开发）" }
+  ],
+  "sponsors": [],
+  "community_projects": []
+}

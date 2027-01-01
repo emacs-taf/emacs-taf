@@ -6,12 +6,14 @@
 // (`starlight-theme`), so switching on either side carries over.
 import '../styles/brand.css';
 import { landing } from '../data/landing.mjs';
+import { landingSponsors } from '../data/sponsor.mjs';
 import ogHashes from '../og-hashes.json';
 import mark from '../assets/etaf-icon.svg';
 
 interface Props { language: 'en' | 'zh' }
 const { language } = Astro.props;
 const t = landing(language);
+const sponsorStrip = landingSponsors(language);
 const hero = t.apps.find((app) => app.name === 'etaf-ncm')!;
 const leadApp = t.apps[0];
 const pairRows = <T,>(items: T[]) => {
@@ -226,6 +228,30 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
         ))}
       </ol>
     </div></section>
+
+    <section class="wrap" data-landing-sponsors hidden={sponsorStrip.items.length === 0}><div class="sponsor-strip">
+      <div class="sponsor-strip-head">
+        <span class="eyebrow">{sponsorStrip.eyebrow}</span>
+        <a class="text-link" href={sponsorStrip.href}>{sponsorStrip.cta}<span aria-hidden="true">→</span></a>
+      </div>
+      <ul class="sponsor-strip-list" data-landing-sponsors-list>
+        {sponsorStrip.items.map((item) => (
+          <li>
+            {item.href ? (
+              <a href={item.href} rel="noopener noreferrer sponsored">
+                {item.avatar && <img src={item.avatar} alt="" width="20" height="20" loading="lazy" />}
+                <span>{item.name}</span>
+              </a>
+            ) : (
+              <span class="sponsor-strip-plain">
+                {item.avatar && <img src={item.avatar} alt="" width="20" height="20" loading="lazy" />}
+                <span>{item.name}</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div></section>
   </main>
 
   <footer class="wrap"><div class="footer">
@@ -274,6 +300,48 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
       });
       view.addEventListener('click', close);
       document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+
+      // Hydrate live sponsors from edge feed when static build list is empty or updated.
+      const spSec = document.querySelector('[data-landing-sponsors]');
+      const spList = document.querySelector('[data-landing-sponsors-list]');
+      if (spSec && spList) {
+        fetch('/api/sponsor/public.json')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data || !Array.isArray(data.sponsors)) return;
+            const active = data.sponsors.filter((s) => s && s.name && s.status !== 'past');
+            if (!active.length) return;
+            const featured = active.filter((s) => s.tier === 'patron' || Number(s.amount_cny) >= 100);
+            const items = featured.length ? featured : active.slice(0, 8);
+            spList.textContent = '';
+            items.forEach((item) => {
+              const li = document.createElement('li');
+              const href = item.url || item.github || '';
+              const wrap = document.createElement(href ? 'a' : 'span');
+              if (href) {
+                wrap.href = href;
+                wrap.rel = 'noopener noreferrer sponsored';
+              } else {
+                wrap.className = 'sponsor-strip-plain';
+              }
+              if (item.avatar) {
+                const img = document.createElement('img');
+                img.src = item.avatar;
+                img.alt = '';
+                img.width = 20;
+                img.height = 20;
+                wrap.appendChild(img);
+              }
+              const txt = document.createElement('span');
+              txt.textContent = item.name;
+              wrap.appendChild(txt);
+              li.appendChild(wrap);
+              spList.appendChild(li);
+            });
+            spSec.hidden = false;
+          })
+          .catch(() => {});
+      }
     })();
   </script>
 </body>
@@ -320,6 +388,7 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
   svg { fill: none; flex: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
   svg.fill { fill: currentColor; stroke: none; }
   ::selection { background: var(--etaf-accent-soft); color: var(--etaf-ink); }
+  [hidden] { display: none !important; }
 
   .wrap { margin-inline: auto; max-width: 1160px; padding-inline: clamp(1.25rem, 4vw, 2.5rem); }
 
@@ -511,6 +580,20 @@ const number = (index: number) => String(index + 1).padStart(2, '0');
   .guide a:hover .arrow { color: var(--etaf-accent); transform: translateX(4px); }
 
   /* Footer */
+  .sponsor-strip {
+    border-top: 1px solid var(--etaf-rule);
+    margin-top: clamp(3.5rem, 6.5vw, 5.25rem);
+    padding-top: 1.5rem;
+  }
+  .sponsor-strip-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; justify-content: space-between; margin-bottom: 1rem; }
+  .sponsor-strip-list { display: flex; flex-wrap: wrap; gap: 0.75rem 1.75rem; list-style: none; margin: 0; padding: 0; }
+  .sponsor-strip-list a, .sponsor-strip-plain {
+    align-items: center; color: var(--etaf-ink-2); display: inline-flex; font-family: var(--etaf-font-mono);
+    font-size: 0.875rem; gap: 0.5rem;
+  }
+  .sponsor-strip-list a:hover { color: var(--etaf-accent); }
+  .sponsor-strip-list img { border-radius: 3px; height: 20px; object-fit: cover; width: 20px; }
+
   .footer {
     align-items: center; border-top: 1px solid var(--etaf-rule); display: flex; flex-wrap: wrap;
     gap: 1rem; justify-content: space-between; margin-top: clamp(5rem, 10vw, 8rem); padding-block: 2rem 2.75rem;

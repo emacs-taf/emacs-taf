@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { classifyPath, handleRequest, StatsStore } from "../../site/worker/router.js";
+import {
+  SponsorStore,
+  createSponsorStub,
+  hmacSha256Hex,
+  parseAndValidateAvatarData,
+  validateSubmissionInput,
+  validateSurveyInput,
+} from "../../site/worker/sponsor.js";
 
 function makeSqlAdapter() {
   const db = new DatabaseSync(":memory:");
@@ -12,7 +20,7 @@ function makeSqlAdapter() {
         return { toArray: () => [] };
       }
       const stmt = db.prepare(query);
-      if (/^\s*(SELECT|WITH)|RETURNING\b/i.test(query)) {
+      if (/^\s*(SELECT|WITH|PRAGMA)|RETURNING\b/i.test(query)) {
         const rows = stmt.all(...params);
         return { toArray: () => rows };
       }
@@ -303,4 +311,513 @@ test("downloads.json uses edge cache across GET and HEAD to avoid repeated DO ro
   assert.equal(second.headers.get("x-etaf-edge"), "stats-cache");
   assert.equal((await second.json()).total, 42);
   assert.equal(doCalls, 1);
+});
+
+function makeSponsorStub(store) {
+  return createSponsorStub(store);
+}
+
+test("classifyPath isolates /api/sponsor/* as uncached API while non-API POST stays 405", async () => {
+  const api = classifyPath("/api/sponsor/submit");
+  assert.equal(api.kind, "sponsor-api");
+  assert.equal(api.cnRedirect, false);
+  assert.equal(api.edgeTtl, 0);
+  assert.equal(api.browserCacheControl, "no-store");
+
+  const denied = await handleRequest(
+    new Request("https://etaf.top/sponsor/", { method: "POST" }),
+    { ORIGIN_HOST: "cn.etaf.top" },
+    { waitUntil: () => {} },
+  );
+  assert.equal(denied.status, 405);
+});
+
+test("sponsor validation rejects non-https URLs, shorteners, and missing public name", () => {
+  assert.equal(validateSubmissionInput({ amount_cny: 0, channel: "wechat", name: "A" }).ok, false);
+  assert.equal(validateSubmissionInput({ amount_cny: 50, channel: "wechat", is_public: true, name: "" }).ok, false);
+  assert.equal(validateSubmissionInput({ amount_cny: 50, channel: "wechat", name: "Alice", url: "javascript:alert(1)" }).ok, false);
+  assert.equal(validateSubmissionInput({ amount_cny: 50, channel: "wechat", name: "Alice", url: "http://example.com" }).ok, false);
+  assert.equal(validateSubmissionInput({ amount_cny: 50, channel: "wechat", name: "Alice", url: "https://bit.ly/abc" }).ok, false);
+
+  const okAnon = validateSubmissionInput({ amount_cny: 20, channel: "alipay", is_public: false });
+  assert.equal(okAnon.ok, true);
+  assert.equal(okAnon.value.tier, "coffee");
+
+  const badSurvey = validateSurveyInput({ has_built: true, built_url: "http://bad.example" });
+  assert.equal(badSurvey.ok, false);
+});
+
+test("SponsorStore full lifecycle: submit, rate limit, confirm + Telegram, post-payment survey, admin review", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const telegramCalls = [];
+  const pendingWork = [];
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    SPONSOR_ADMIN_TOKEN: "secret-admin-token",
+    TELEGRAM_BOT_TOKEN: "tg-bot-token",
+    TELEGRAM_CHAT_ID: "123456",
+  };
+  const fakeFetch = async (url, init) => {
+    if (String(url).includes("api.telegram.org")) {
+      telegramCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const ctx = { waitUntil: (p) => pendingWork.push(p) };
+
+  // 1. Submit sponsor profile
+  const submitResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
+      body: JSON.stringify({
+        amount_cny: 120,
+        channel: "wechat",
+        is_public: true,
+        kind: "project",
+        name: "Acme Emacs Lab",
+        url: "https://acme.example.org",
+        github: "https://github.com/acme/etaf-plugin",
+        tagline: "Building native Emacs workflows",
+        email: "ops@acme.example.org",
+      }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(submitResp.status, 201);
+  assert.equal(submitResp.headers.get("cache-control"), "private, no-store, max-age=0");
+  const created = await submitResp.json();
+  assert.equal(created.ok, true);
+  assert.match(created.code, /^ETAF-[23456789A-HJ-NP-Z]{4}$/);
+  assert.equal(created.tier, "patron");
+  assert.ok(created.edit_token.length >= 32);
+
+  // Wrong edit_token must be rejected
+  const badConfirm = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: created.id, edit_token: "wrong-token" }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(badConfirm.status, 403);
+
+  // 2. Confirm payment (triggers Telegram once; repeat confirm is idempotent)
+  const confirmReq = () =>
+    new Request("https://etaf.top/api/sponsor/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: created.id, edit_token: created.edit_token }),
+    });
+  const confirmResp = await handleRequest(confirmReq(), env, ctx, { fetch: fakeFetch, sponsorStub });
+  assert.equal(confirmResp.status, 200);
+  assert.equal((await confirmResp.json()).status, "paid_claimed");
+  await handleRequest(confirmReq(), env, ctx, { fetch: fakeFetch, sponsorStub });
+  await Promise.all(pendingWork);
+  assert.equal(telegramCalls.length, 1);
+  assert.match(telegramCalls[0].text, new RegExp(created.code));
+
+  // 3. Submit optional post-payment survey
+  const surveyResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/survey", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: created.id,
+        edit_token: created.edit_token,
+        using_apps: ["etaf-md", "etaf-desktop"],
+        has_built: true,
+        built_name: "etaf-kanban",
+        built_url: "https://github.com/acme/etaf-kanban",
+        built_summary: "Kanban board built on ETAF",
+        allow_showcase: true,
+        message: "Love the fast incremental rendering!",
+        message_public: true,
+      }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(surveyResp.status, 200);
+  await Promise.all(pendingWork);
+  assert.equal(telegramCalls.length, 2);
+  assert.match(telegramCalls[1].text, /etaf-kanban/);
+
+  // 4. Admin API requires bearer token
+  const unauth = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/pending"),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(unauth.status, 401);
+
+  const pendingResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/pending", {
+      headers: { authorization: "Bearer secret-admin-token" },
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(pendingResp.status, 200);
+  const pendingData = await pendingResp.json();
+  assert.equal(pendingData.count, 1);
+  assert.equal(pendingData.items[0].code, created.code);
+  assert.deepEqual(pendingData.items[0].survey.using_apps, ["etaf-md", "etaf-desktop"]);
+  assert.equal(pendingData.items[0].survey.built_name, "etaf-kanban");
+
+  // 5. Survey stats aggregate app popularity
+  const statsResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/stats", {
+      headers: { authorization: "Bearer secret-admin-token" },
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  const statsData = await statsResp.json();
+  assert.equal(statsData.responses_total, 1);
+  assert.equal(statsData.built_projects_reported, 1);
+  assert.equal(statsData.public_messages, 1);
+
+  // 6. Approve removes from pending list
+  const reviewResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/review", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer secret-admin-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ code: created.code, status: "approved", note: "verified ¥120" }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(reviewResp.status, 200);
+
+  const afterReview = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/pending", {
+      headers: { authorization: "Bearer secret-admin-token" },
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal((await afterReview.json()).count, 0);
+
+  // 7. Rate limit blocks after 6 submissions in window from same IP
+  for (let i = 0; i < 5; i++) {
+    const r = await handleRequest(
+      new Request("https://etaf.top/api/sponsor/submit", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
+        body: JSON.stringify({ amount_cny: 15, channel: "alipay", is_public: false }),
+      }),
+      env,
+      ctx,
+      { sponsorStub },
+    );
+    assert.equal(r.status, 201);
+  }
+  const blocked = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
+      body: JSON.stringify({ amount_cny: 15, channel: "alipay", is_public: false }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(blocked.status, 429);
+});
+
+test("Monthly bank-card subscription checkout, HMAC webhook activation, public feed and cancellation", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    CREEM_API_KEY: "creem_test_key",
+    CREEM_PRODUCT_PATRON: "prod_patron_100",
+    CREEM_WEBHOOK_SECRET: "whsec_unit_test",
+  };
+  const ctx = { waitUntil: () => {} };
+
+  const checkoutResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.8" },
+      body: JSON.stringify({
+        amount_cny: 100,
+        is_public: true,
+        kind: "brand",
+        name: "CardBrand",
+        url: "https://cardbrand.example.com",
+        tagline: "Monthly card supporter",
+        email: "card@example.com",
+      }),
+    }),
+    env,
+    ctx,
+    {
+      sponsorStub,
+      fetch: async (url) => {
+        assert.equal(url, "https://api.creem.io/v1/checkouts");
+        return new Response(JSON.stringify({ checkout_url: "https://checkout.creem.io/s_123" }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(checkoutResp.status, 201);
+  const session = await checkoutResp.json();
+  assert.equal(session.checkout_url, "https://checkout.creem.io/s_123");
+
+  // Webhook activates subscription automatically
+  const webhookPayload = JSON.stringify({
+    eventType: "subscription.active",
+    object: {
+      id: "sub_live_999",
+      customer_portal_url: "https://billing.creem.io/p_999",
+      metadata: { submission_id: session.id },
+    },
+  });
+  const sig = await hmacSha256Hex("whsec_unit_test", webhookPayload);
+  const whResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/webhook/creem", {
+      method: "POST",
+      headers: { "content-type": "application/json", "creem-signature": sig },
+      body: webhookPayload,
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(whResp.status, 200);
+
+  // Public feed immediately reflects the active monthly sponsor (without exposing email)
+  const feedResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/public.json"),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  const feed = await feedResp.json();
+  assert.equal(feed.sponsors.length, 1);
+  assert.equal(feed.sponsors[0].name, "CardBrand");
+  assert.equal(feed.sponsors[0].cadence, "monthly");
+  assert.equal("email" in feed.sponsors[0], false);
+
+  // Cancellation webhook moves sponsor to past status
+  const cancelPayload = JSON.stringify({
+    eventType: "subscription.canceled",
+    object: { id: "sub_live_999" },
+  });
+  const cancelSig = await hmacSha256Hex("whsec_unit_test", cancelPayload);
+  const cancelResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/webhook/creem", {
+      method: "POST",
+      headers: { "content-type": "application/json", "creem-signature": cancelSig },
+      body: cancelPayload,
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(cancelResp.status, 200);
+  const feedAfter = await (
+    await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })
+  ).json();
+  assert.equal(feedAfter.sponsors[0].status, "past");
+});
+
+test("Avatar upload + magic-byte guard, dynamic SVG badge, pre-paid invite link, OTP self-service, non-disruptive revision & Telegram webhook", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const sentEmails = [];
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    SPONSOR_ADMIN_TOKEN: "adm-tok",
+    TELEGRAM_BOT_TOKEN: "tg-tok",
+    TELEGRAM_CHAT_ID: "999",
+    TELEGRAM_WEBHOOK_SECRET: "tg-wh-sec",
+    RESEND_API_KEY: "re_test_key",
+  };
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(p) };
+  const fakeFetch = async (url, init) => {
+    if (String(url).includes("api.resend.com")) {
+      sentEmails.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ id: "em_1" }), { status: 200 });
+    }
+    if (String(url).includes("api.telegram.org")) {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+
+  assert.equal(parseAndValidateAvatarData("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=").ok, false);
+  const validPngDataUrl =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  assert.equal(parseAndValidateAvatarData(validPngDataUrl).ok, true);
+
+  // 1. Maintainer creates pre-paid invite link for a private offline friend
+  const invCreate = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/invite", {
+      method: "POST",
+      headers: { authorization: "Bearer adm-tok", "content-type": "application/json" },
+      body: JSON.stringify({ amount_cny: 200, preset_name: "FriendLab", note: "WeChat transfer" }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(invCreate.status, 201);
+  const invData = await invCreate.json();
+  assert.match(invData.code, /^inv_/);
+  assert.match(invData.invite_url_zh, /invite=inv_/);
+
+  // 2. Friend redeems invite link with uploaded PNG icon (goes straight to approved)
+  const redeemResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/invite/redeem", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.22" },
+      body: JSON.stringify({
+        invite_code: invData.code,
+        is_public: true,
+        name: "FriendLab",
+        url: "https://friendlab.example.com",
+        tagline: "Native Emacs extensions",
+        email: "friend@example.com",
+        avatar_data: validPngDataUrl,
+      }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(redeemResp.status, 201);
+  const redeemed = await redeemResp.json();
+  assert.equal(redeemed.status, "approved");
+
+  // Second redemption of same invite code returns 409 Conflict
+  const redeemAgain = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/invite/redeem", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ invite_code: invData.code, is_public: true, name: "Dup" }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(redeemAgain.status, 409);
+
+  // 3. Avatar binary endpoint & dynamic SVG badge endpoint
+  const avResp = await handleRequest(new Request(`https://etaf.top${redeemed.avatar_url}`), env, ctx, { sponsorStub });
+  assert.equal(avResp.status, 200);
+  assert.equal(avResp.headers.get("content-type"), "image/png");
+  assert.ok((await avResp.arrayBuffer()).byteLength > 20);
+
+  const badgeResp = await handleRequest(
+    new Request(`https://etaf.top/api/sponsor/badge/${redeemed.id}.svg`),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(badgeResp.status, 200);
+  assert.match(await badgeResp.text(), /Patron/);
+
+  // 4. Passwordless 6-digit OTP email lookup & verification
+  const lookupResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/manage/lookup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "friend@example.com", lang: "zh" }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  await Promise.all(pending);
+  assert.equal(lookupResp.status, 200);
+  assert.equal(sentEmails.length, 1);
+  const otpMatch = /(\d{6})/.exec(sentEmails[0].subject);
+  assert.ok(otpMatch, "OTP code sent in email subject");
+
+  const verifyResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/manage/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "friend@example.com", code: otpMatch[1] }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(verifyResp.status, 200);
+  const verified = await verifyResp.json();
+  assert.equal(verified.summary.total_amount_cny, 200);
+  assert.ok(verified.manage_session);
+
+  // 5. Non-disruptive revision: changing external domain queues revision while keeping old URL live
+  const updResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/manage/update", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: redeemed.id,
+        manage_session: verified.manage_session,
+        is_public: true,
+        name: "FriendLab v2",
+        url: "https://newdomain.example.org",
+        tagline: "Updated tagline",
+      }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(updResp.status, 200);
+  assert.equal((await updResp.json()).queued_revision, true);
+
+  const feedDuring = await (
+    await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })
+  ).json();
+  assert.equal(feedDuring.sponsors[0].url, "https://friendlab.example.com/");
+
+  // 6. Maintainer approves revision via Telegram 1-click inline button webhook
+  const tgWh = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/webhook/telegram", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-telegram-bot-api-secret-token": "tg-wh-sec",
+      },
+      body: JSON.stringify({
+        callback_query: { id: "cq_1", data: `rev_ok:${redeemed.id}` },
+      }),
+    }),
+    env,
+    ctx,
+    { fetch: fakeFetch, sponsorStub },
+  );
+  assert.equal(tgWh.status, 200);
+
+  const feedAfterRev = await (
+    await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })
+  ).json();
+  assert.equal(feedAfterRev.sponsors[0].name, "FriendLab v2");
+  assert.equal(feedAfterRev.sponsors[0].url, "https://newdomain.example.org/");
 });

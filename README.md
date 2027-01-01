@@ -195,7 +195,9 @@ Contribution conventions:
 
 ## Sponsor
 
-ETAF and all packages in this monorepo are free software under GPL-3.0-or-later. If ETAF helps your workflow, you can support hosting and ongoing maintenance on [etaf.top/sponsor](https://etaf.top/sponsor/) or directly via [Afdian](https://afdian.com/a/emacs-taf).
+<!-- BEGIN:GENERATED:root-sponsors-en -->
+ETAF and every package in this monorepo are free software under GPL-3.0-or-later. If you find ETAF useful, consider [supporting its development](https://etaf.top/sponsor/) — and see everyone backing the project on [etaf.top/sponsors](https://etaf.top/sponsors/).
+<!-- END:GENERATED:root-sponsors-en -->
 
 ## License
 

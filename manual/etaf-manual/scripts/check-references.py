@@ -39,8 +39,8 @@ FENCE = re.compile(r'^[ ]{0,3}(`{3,}|~{3,})[ \t]*(.*)$')
 LINK = re.compile(r'\[([^]]*)\]\([^)]*\)')
 
 # Site areas that are not book chapters, so their URLs are not resolved against
-# the manuscript: /packages/, /native/, /media/, /sponsor/ and the /zh-cn/ landing root.
-SITE_AREAS = {'packages', 'native', 'media', 'sponsor', 'zh-cn'}
+# the manuscript: /packages/, /native/, /media/, /sponsor/, /sponsors/ and the /zh-cn/ landing root.
+SITE_AREAS = {'packages', 'native', 'media', 'sponsor', 'sponsors', 'zh-cn'}
 
 
 def markdown_files(directory):

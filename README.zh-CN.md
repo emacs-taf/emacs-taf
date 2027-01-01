@@ -195,7 +195,9 @@ make setup-hooks              # 配置本地 Git pre-commit / commit-msg 钩子
 
 ## 赞助支持
 
-ETAF 与本 Monorepo 内的全部包均按 GPL-3.0-or-later 完全开源。如果 ETAF 帮到了你，欢迎在 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 或 [爱发电](https://afdian.com/a/emacs-taf) 支持域名服务器与持续维护。
+<!-- BEGIN:GENERATED:root-sponsors-zh -->
+ETAF 与本仓库内的全部包均按 GPL-3.0-or-later 免费开源。如果 ETAF 对你有帮助，欢迎前往 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 赞助支持；完整致谢名单见 [etaf.top/zh-cn/sponsors](https://etaf.top/zh-cn/sponsors/)。
+<!-- END:GENERATED:root-sponsors-zh -->
 
 ## 许可证
 

@@ -1,0 +1,440 @@
+---
+// Unlisted maintainer console (/sponsor/admin/ & /zh-cn/sponsor/admin/)
+// Gated by SPONSOR_ADMIN_TOKEN Bearer auth, with identical warm paper-and-ink
+// editorial styling (zero neon borders, zero card clutter).
+import '../styles/brand.css';
+import mark from '../assets/etaf-icon.svg';
+
+interface Props { language: 'en' | 'zh' }
+const { language } = Astro.props;
+const isZh = language === 'zh';
+const base = isZh ? '/zh-cn/' : '/';
+const sponsorHref = isZh ? '/zh-cn/sponsor/' : '/sponsor/';
+const sponsorsHref = isZh ? '/zh-cn/sponsors/' : '/sponsors/';
+---
+<!doctype html>
+<html lang={isZh ? 'zh-CN' : 'en'} data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>{isZh ? '赞助管理台 — ETAF' : 'Sponsor Admin — ETAF'}</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script is:inline>
+    (() => {
+      let stored = null;
+      try { stored = localStorage.getItem('starlight-theme'); } catch {}
+      document.documentElement.dataset.theme =
+        stored === 'light' || stored === 'dark' ? stored
+          : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    })();
+  </script>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href={base}><img src={mark.src} alt="" width="26" height="26" /><span>ETAF</span></a>
+      <nav class="nav-links">
+        <a href={sponsorHref}>{isZh ? '赞助页' : 'Sponsor'}</a>
+        <a href={sponsorsHref}>{isZh ? '赞助者名单' : 'Sponsors'}</a>
+        <button class="text-btn" type="button" data-theme-toggle>{isZh ? '切换配色' : 'Theme'}</button>
+        <button class="text-btn" type="button" data-admin-logout hidden>{isZh ? '退出令牌' : 'Sign out'}</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap stage">
+    <header class="page-head">
+      <div class="title-block">
+        <h1>{isZh ? '赞助维护管理台' : 'Sponsor Admin'}</h1>
+        <p class="page-lead">{isZh ? '审批扫码到账与外链变更、生成私下赞助专属补填链接、手工补录与查看应用热度。' : 'Review QR payments and profile updates, generate invite links, and view supporter feedback.'}</p>
+      </div>
+      <a class="text-link" href={sponsorsHref}><span>{isZh ? '查看公开名单' : 'View sponsors'}</span><span aria-hidden="true">→</span></a>
+    </header>
+
+    <form class="auth-gate" data-admin-auth novalidate>
+      <label class="field-label" for="adm-token">SPONSOR_ADMIN_TOKEN</label>
+      <div class="auth-row">
+        <input id="adm-token" class="input" type="password" placeholder={isZh ? '输入管理员令牌' : 'Enter admin bearer token'} data-token-input />
+        <button type="submit" class="btn"><span>{isZh ? '进入管理台' : 'Unlock'}</span><span aria-hidden="true">→</span></button>
+      </div>
+      <p class="form-error" data-auth-error hidden></p>
+    </form>
+
+    <div class="console-body" data-console-body hidden>
+      <section class="metrics-strip">
+        <div class="metric-item">
+          <span class="eyebrow">{isZh ? '按月经常性支持 (MRR)' : 'Active MRR'}</span>
+          <strong data-m-mrr>¥0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="eyebrow">{isZh ? '累计单次支持' : 'One-time Total'}</span>
+          <strong data-m-once>¥0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="eyebrow">{isZh ? '在列赞助者' : 'Active Sponsors'}</span>
+          <strong data-m-active>0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="eyebrow">{isZh ? '待确认事项' : 'Pending Review'}</span>
+          <strong data-m-pending>0</strong>
+        </div>
+      </section>
+
+      <div class="console-grid">
+        <div class="console-left">
+          <section class="console-sec">
+            <span class="eyebrow">{isZh ? '待确认收款与外链变更' : 'Pending Approvals & Link Revisions'}</span>
+            <div class="queue-list" data-queue-list></div>
+          </section>
+
+          <section class="console-sec">
+            <span class="eyebrow">{isZh ? '支持者常用应用与私密留言' : 'App Usage & Supporter Messages'}</span>
+            <div class="apps-rank" data-apps-rank></div>
+            <div class="msg-list" data-msg-list></div>
+          </section>
+        </div>
+
+        <aside class="console-right">
+          <section class="console-sec">
+            <span class="eyebrow">{isZh ? '生成私下赞助专属补填链接' : 'Generate Pre-paid Invite Link'}</span>
+            <form class="compact-form" data-invite-form novalidate>
+              <div class="two-col">
+                <input class="input" type="number" min="1" value="200" placeholder={isZh ? '已收金额 (元)' : 'Amount CNY'} data-inv="amount" />
+                <input class="input" type="text" maxlength="80" placeholder={isZh ? '对方称呼（选填）' : 'Preset name (optional)'} data-inv="name" />
+              </div>
+              <button type="submit" class="btn"><span>{isZh ? '生成并复制邀请链接' : 'Create & Copy Invite URL'}</span><span aria-hidden="true">→</span></button>
+              <p class="mono-note" data-invite-out hidden></p>
+            </form>
+          </section>
+
+          <section class="console-sec">
+            <span class="eyebrow">{isZh ? '直接手工录入赞助者' : 'Quick Manual Entry'}</span>
+            <form class="compact-form" data-manual-form novalidate>
+              <div class="two-col">
+                <input class="input" type="text" required maxlength="80" placeholder={isZh ? '称呼 / 品牌或项目名' : 'Name / Brand'} data-man="name" />
+                <input class="input" type="number" min="1" value="200" placeholder={isZh ? '金额 (元)' : 'Amount CNY'} data-man="amount" />
+              </div>
+              <input class="input" type="url" maxlength="300" placeholder="https://..." data-man="url" />
+              <input class="input" type="text" maxlength="140" placeholder={isZh ? '一句话简介（选填）' : 'One-line intro'} data-man="tagline" />
+              <button type="submit" class="btn"><span>{isZh ? '直接录入并上墙' : 'Add to Sponsors Wall'}</span><span aria-hidden="true">→</span></button>
+              <p class="mono-note" data-manual-out hidden></p>
+            </form>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <script is:inline>
+    (() => {
+      const root = document.documentElement;
+      const isZh = root.lang === 'zh-CN';
+      document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try { localStorage.setItem('starlight-theme', next); } catch {}
+      });
+
+      const authForm = document.querySelector('[data-admin-auth]');
+      const authErr = document.querySelector('[data-auth-error]');
+      const bodyEl = document.querySelector('[data-console-body]');
+      const logoutBtn = document.querySelector('[data-admin-logout]');
+      const tokenInput = document.querySelector('[data-token-input]');
+
+      let token = '';
+      try { token = sessionStorage.getItem('etaf_sponsor_admin_token') || ''; } catch {}
+      if (!token && location.hostname === '127.0.0.1') {
+        token = 'local-sandbox-admin';
+        tokenInput.value = token;
+      }
+
+      async function api(path, method = 'GET', payload) {
+        const resp = await fetch(`/api/sponsor${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${token}`,
+            ...(payload ? { 'content-type': 'application/json' } : {}),
+          },
+          body: payload ? JSON.stringify(payload) : undefined,
+        });
+        const data = await resp.json().catch(() => ({}));
+        return { ok: resp.ok && data.ok !== false, status: resp.status, data };
+      }
+
+      async function loadOverview() {
+        authErr.hidden = true;
+        const res = await api('/admin/overview');
+        if (!res.ok) {
+          bodyEl.hidden = true;
+          authForm.hidden = false;
+          logoutBtn.hidden = true;
+          authErr.textContent = res.data.error || 'Unauthorized';
+          authErr.hidden = false;
+          return;
+        }
+        try { sessionStorage.setItem('etaf_sponsor_admin_token', token); } catch {}
+        authForm.hidden = true;
+        bodyEl.hidden = false;
+        logoutBtn.hidden = false;
+
+        const m = res.data.metrics || {};
+        document.querySelector('[data-m-mrr]').textContent = `¥${m.active_mrr_cny || 0}`;
+        document.querySelector('[data-m-once]').textContent = `¥${m.onetime_approved_cny || 0}`;
+        document.querySelector('[data-m-active]').textContent = String(m.active_sponsors_count || 0);
+        document.querySelector('[data-m-pending]').textContent = String((m.pending_count || 0) + (m.revision_count || 0));
+
+        const qEl = document.querySelector('[data-queue-list]');
+        qEl.textContent = '';
+        const pendings = res.data.pending || [];
+        const revisions = res.data.pending_revisions || [];
+        if (!pendings.length && !revisions.length) {
+          const p = document.createElement('p');
+          p.className = 'muted-note';
+          p.textContent = isZh ? '当前没有待处理的收款或修改申请。' : 'No pending items.';
+          qEl.appendChild(p);
+        }
+
+        pendings.forEach((item) => {
+          const row = document.createElement('div');
+          row.className = 'queue-row';
+          const info = document.createElement('div');
+          info.className = 'queue-info';
+          const title = document.createElement('div');
+          title.className = 'queue-title';
+          title.textContent = `${item.code} · ¥${item.amount_cny} · ${item.is_public ? item.name : (isZh ? '匿名' : 'Anonymous')}`;
+          const sub = document.createElement('div');
+          sub.className = 'mono-note';
+          sub.textContent = [item.status, item.url, item.tagline].filter(Boolean).join(' · ');
+          info.append(title, sub);
+
+          const acts = document.createElement('div');
+          acts.className = 'queue-acts';
+          const okBtn = document.createElement('button');
+          okBtn.type = 'button';
+          okBtn.className = 'small-btn';
+          okBtn.textContent = isZh ? '确认上墙' : 'Approve';
+          okBtn.onclick = async () => {
+            await api('/admin/review', 'POST', { id: item.id, status: 'approved' });
+            loadOverview();
+          };
+          const noBtn = document.createElement('button');
+          noBtn.type = 'button';
+          noBtn.className = 'text-btn';
+          noBtn.textContent = isZh ? '驳回' : 'Reject';
+          noBtn.onclick = async () => {
+            await api('/admin/review', 'POST', { id: item.id, status: 'rejected' });
+            loadOverview();
+          };
+          acts.append(okBtn, noBtn);
+          row.append(info, acts);
+          qEl.appendChild(row);
+        });
+
+        revisions.forEach((rev) => {
+          const row = document.createElement('div');
+          row.className = 'queue-row';
+          const info = document.createElement('div');
+          info.className = 'queue-info';
+          const title = document.createElement('div');
+          title.className = 'queue-title';
+          title.textContent = `${rev.code} · ${isZh ? '外链/资料变更' : 'Profile Revision'}: ${rev.proposed.name}`;
+          const sub = document.createElement('div');
+          sub.className = 'mono-note';
+          sub.textContent = `${rev.current.url || '(none)'} → ${rev.proposed.url || '(none)'}`;
+          info.append(title, sub);
+
+          const acts = document.createElement('div');
+          acts.className = 'queue-acts';
+          const okBtn = document.createElement('button');
+          okBtn.type = 'button';
+          okBtn.className = 'small-btn';
+          okBtn.textContent = isZh ? '通过替换' : 'Approve';
+          okBtn.onclick = async () => {
+            await api('/admin/review-revision', 'POST', { id: rev.id, action: 'approve' });
+            loadOverview();
+          };
+          const noBtn = document.createElement('button');
+          noBtn.type = 'button';
+          noBtn.className = 'text-btn';
+          noBtn.textContent = isZh ? '驳回' : 'Reject';
+          noBtn.onclick = async () => {
+            await api('/admin/review-revision', 'POST', { id: rev.id, action: 'reject' });
+            loadOverview();
+          };
+          acts.append(okBtn, noBtn);
+          row.append(info, acts);
+          qEl.appendChild(row);
+        });
+
+        const rankEl = document.querySelector('[data-apps-rank]');
+        rankEl.textContent = '';
+        const ranked = res.data.survey?.ranked_apps || [];
+        if (ranked.length) {
+          const p = document.createElement('p');
+          p.className = 'mono-note';
+          p.textContent = ranked.map((r) => `${r.app} (${r.count})`).join(' · ');
+          rankEl.appendChild(p);
+        }
+
+        const msgEl = document.querySelector('[data-msg-list]');
+        msgEl.textContent = '';
+        const msgs = res.data.survey?.messages || [];
+        if (!msgs.length && !ranked.length) {
+          const p = document.createElement('p');
+          p.className = 'muted-note';
+          p.textContent = isZh ? '暂无问卷与留言记录。' : 'No survey responses yet.';
+          msgEl.appendChild(p);
+        }
+        msgs.slice(0, 8).forEach((mItem) => {
+          const d = document.createElement('div');
+          d.className = 'msg-row';
+          const meta = document.createElement('span');
+          meta.className = 'mono-note';
+          meta.textContent = `${mItem.name} (${mItem.is_public ? (isZh ? '公开寄语' : 'public') : (isZh ? '仅私下可见' : 'private')})`;
+          const body = document.createElement('p');
+          body.textContent = mItem.message;
+          d.append(meta, body);
+          msgEl.appendChild(d);
+        });
+      }
+
+      authForm?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        token = tokenInput.value.trim();
+        if (token) loadOverview();
+      });
+
+      logoutBtn?.addEventListener('click', () => {
+        token = '';
+        try { sessionStorage.removeItem('etaf_sponsor_admin_token'); } catch {}
+        bodyEl.hidden = true;
+        authForm.hidden = false;
+        logoutBtn.hidden = true;
+      });
+
+      document.querySelector('[data-invite-form]')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const amount = Number(document.querySelector('[data-inv="amount"]').value) || 200;
+        const preset_name = document.querySelector('[data-inv="name"]').value.trim();
+        const res = await api('/admin/invite', 'POST', { amount_cny: amount, preset_name });
+        const out = document.querySelector('[data-invite-out]');
+        if (res.ok) {
+          const link = isZh ? res.data.invite_url_zh : res.data.invite_url_en;
+          out.textContent = link;
+          out.hidden = false;
+          try { await navigator.clipboard.writeText(link); } catch {}
+        }
+      });
+
+      document.querySelector('[data-manual-form]')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.querySelector('[data-man="name"]').value.trim();
+        if (!name) return;
+        const amount_cny = Number(document.querySelector('[data-man="amount"]').value) || 100;
+        const url = document.querySelector('[data-man="url"]').value.trim();
+        const tagline = document.querySelector('[data-man="tagline"]').value.trim();
+        const res = await api('/admin/manual-add', 'POST', {
+          name,
+          amount_cny,
+          kind: amount_cny >= 100 ? 'brand' : 'individual',
+          is_public: true,
+          url,
+          tagline,
+        });
+        const out = document.querySelector('[data-manual-out]');
+        if (res.ok) {
+          out.textContent = isZh ? `已录入并上墙：${name}` : `Added ${name}`;
+          out.hidden = false;
+          e.currentTarget.reset();
+          loadOverview();
+        } else {
+          out.textContent = res.data.error || 'Failed';
+          out.hidden = false;
+        }
+      });
+
+      if (token) loadOverview();
+    })();
+  </script>
+</body>
+</html>
+
+<style is:global>
+  :root { color-scheme: dark; }
+  :root[data-theme='light'] { color-scheme: light; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    background-color: var(--etaf-paper);
+    background-image: var(--etaf-grain);
+    background-size: 160px 160px;
+    color: var(--etaf-ink-2);
+    font-family: var(--etaf-font-text);
+    margin: 0;
+    min-height: 100vh;
+  }
+  a { color: inherit; text-decoration: none; }
+  button, input { color: inherit; font: inherit; }
+  [hidden] { display: none !important; }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px var(--etaf-paper) inset !important;
+    -webkit-text-fill-color: var(--etaf-ink) !important;
+    caret-color: var(--etaf-ink);
+    transition: background-color 9999s ease-out 0s;
+  }
+  .wrap { margin-inline: auto; max-width: 1160px; padding-inline: clamp(1.25rem, 4vw, 2.5rem); width: 100%; }
+  .nav-links, .btn, .small-btn, .text-link, .text-btn, .eyebrow, .field-label, .mono-note {
+    font-family: var(--etaf-font-mono);
+  }
+  .nav { border-bottom: 1px solid var(--etaf-rule); }
+  .nav-row { align-items: center; display: flex; height: 64px; justify-content: space-between; }
+  .brand { align-items: center; color: var(--etaf-ink); display: inline-flex; font-family: var(--etaf-font-display); font-size: 1.3rem; font-weight: 600; gap: 0.6rem; }
+  .brand img { border-radius: 6px; }
+  .nav-links { align-items: center; display: flex; font-size: 0.8125rem; gap: 1.5rem; }
+  .nav-links a { color: var(--etaf-ink-3); }
+  .nav-links a:hover { color: var(--etaf-ink); }
+  .stage { display: flex; flex-direction: column; gap: 1.35rem; padding-block: 1.35rem 2rem; }
+  .page-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; justify-content: space-between; }
+  .title-block h1 { color: var(--etaf-ink); font-family: var(--etaf-font-display); font-size: 1.9rem; font-weight: 600; margin: 0; }
+  .page-lead { color: var(--etaf-ink-3); font-size: 0.94rem; margin: 0.25rem 0 0; }
+  .text-link { align-items: center; border-bottom: 1px solid var(--etaf-rule-strong); color: var(--etaf-ink); display: inline-flex; font-size: 0.8125rem; gap: 0.4rem; padding-bottom: 2px; }
+  .text-link:hover { border-color: var(--etaf-ink); }
+  .text-btn { background: none; border: 0; color: var(--etaf-ink-3); cursor: pointer; font-size: 0.76rem; padding: 0; }
+  .text-btn:hover { color: var(--etaf-ink); }
+  .btn { align-items: center; background: var(--etaf-ink); border: 1px solid var(--etaf-ink); border-radius: 3px; color: var(--etaf-paper); cursor: pointer; display: inline-flex; font-size: 0.8125rem; font-weight: 500; gap: 0.55rem; height: 38px; padding-inline: 1.1rem; }
+  .btn:hover { opacity: 0.88; }
+  .small-btn { background: var(--etaf-paper-3); border: 1px solid var(--etaf-rule-strong); border-radius: 2px; color: var(--etaf-ink); cursor: pointer; font-size: 0.75rem; height: 28px; padding-inline: 0.7rem; }
+  .small-btn:hover { border-color: var(--etaf-ink-3); }
+  .input { background: var(--etaf-paper); border: 1px solid var(--etaf-rule); border-radius: 2px; color: var(--etaf-ink); font-size: 0.88rem; height: 36px; padding: 0 0.7rem; width: 100%; }
+  .input:hover { border-color: var(--etaf-rule-strong); }
+  .input:focus { border-color: var(--etaf-ink-3); outline: none; }
+  .auth-gate { background: var(--etaf-paper-2); border: 1px solid var(--etaf-rule); border-radius: 3px; display: flex; flex-direction: column; gap: 0.5rem; max-width: 440px; padding: 1.2rem 1.35rem; }
+  .auth-row { display: flex; gap: 0.6rem; }
+  .field-label, .eyebrow { color: var(--etaf-ink-3); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+  .console-body { display: flex; flex-direction: column; gap: 1.25rem; }
+  .metrics-strip { display: grid; gap: 0.85rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .metric-item { background: var(--etaf-paper-2); border: 1px solid var(--etaf-rule); border-radius: 3px; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.85rem 1.05rem; }
+  .metric-item strong { color: var(--etaf-ink); font-family: var(--etaf-font-mono); font-size: 1.35rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .console-grid { align-items: start; gap: 1.25rem; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr); }
+  .console-left, .console-right { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+  .console-sec { background: var(--etaf-paper-2); border: 1px solid var(--etaf-rule); border-radius: 3px; display: flex; flex-direction: column; gap: 0.85rem; padding: 1.15rem 1.3rem; }
+  .compact-form { display: flex; flex-direction: column; gap: 0.65rem; }
+  .compact-form .btn { align-self: flex-start; }
+  .two-col { display: grid; gap: 0.65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-list, .msg-list { display: flex; flex-direction: column; gap: 0.5rem; }
+  .queue-row { align-items: center; background: var(--etaf-paper); border: 1px solid var(--etaf-rule); border-radius: 3px; display: flex; gap: 1rem; justify-content: space-between; padding: 0.7rem 0.9rem; }
+  .queue-title { color: var(--etaf-ink); font-size: 0.92rem; font-weight: 500; }
+  .queue-acts { align-items: center; display: flex; flex: none; gap: 0.75rem; }
+  .msg-row { background: var(--etaf-paper); border: 1px solid var(--etaf-rule); border-radius: 3px; padding: 0.65rem 0.85rem; }
+  .msg-row p { color: var(--etaf-ink-2); font-size: 0.9rem; margin: 0.2rem 0 0; }
+  .mono-note { color: var(--etaf-ink-3); font-size: 0.76rem; margin: 0; overflow-wrap: anywhere; }
+  .muted-note { color: var(--etaf-ink-3); font-size: 0.88rem; margin: 0; }
+  .form-error { color: #d47878; font-size: 0.84rem; margin: 0; }
+  :root[data-theme='light'] .form-error { color: #a62929; }
+  @media (max-width: 900px) {
+    .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .console-grid { grid-template-columns: 1fr; }
+  }
+</style>
