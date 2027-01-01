@@ -1012,3 +1012,221 @@ test("GitHub avatar & website favicon auto-fetch, dynamic sponsors.svg board, an
   );
   assert.equal(lockedOut.status, 429);
 });
+
+test("Admin CRUD: overview lists all sponsors with seat_no, update edits profile/survey/avatar/status, delete removes record and invite", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    SPONSOR_ADMIN_TOKEN: "adm-crud-tok",
+  };
+  const ctx = { waitUntil: () => {} };
+  const authHeaders = {
+    authorization: "Bearer adm-crud-tok",
+    "content-type": "application/json",
+    "cf-connecting-ip": "198.51.100.77",
+  };
+  const fakeJpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    0x01, 0x00, 0x00, 0x01, 0xff, 0xd9,
+  ]);
+  const iconFetch = async (rawUrl) => {
+    if (String(rawUrl) === "https://github.com/bob-emacs.png?size=160") {
+      return new Response(fakeJpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  // 1. Add two sponsors via admin/manual-add
+  const r1 = await (
+    await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/manual-add", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: "OldName",
+          amount_cny: 50,
+          is_public: true,
+          url: "https://example.org/",
+          email: "old@example.org",
+          tagline: "Initial note",
+          created_at: 1798800000,
+          using_apps: ["etaf-md"],
+          message: "Nice work",
+          message_public: true,
+        }),
+      }),
+      env,
+      ctx,
+      { sponsorStub, iconFetch },
+    )
+  ).json();
+  assert.equal(r1.ok, true);
+
+  const r2 = await (
+    await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/manual-add", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: "SecondSupporter",
+          amount_cny: 200,
+          is_public: true,
+          created_at: 1798810000,
+        }),
+      }),
+      env,
+      ctx,
+      { sponsorStub, iconFetch },
+    )
+  ).json();
+  assert.equal(r2.ok, true);
+
+  // 2. Overview returns all_sponsors with seat_no, email, using_apps, message, sponsored_at_label
+  const ov1 = await (
+    await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/overview", { method: "POST", headers: authHeaders }),
+      env,
+      ctx,
+      { sponsorStub },
+    )
+  ).json();
+  assert.equal(ov1.ok, true);
+  assert.equal(ov1.all_sponsors.length, 2);
+  const rec1 = ov1.all_sponsors.find((x) => x.id === r1.id);
+  const rec2 = ov1.all_sponsors.find((x) => x.id === r2.id);
+  assert.equal(rec1.seat_no, 1);
+  assert.equal(rec2.seat_no, 2);
+  assert.equal(rec1.email, "old@example.org");
+  assert.deepEqual(rec1.using_apps, ["etaf-md"]);
+  assert.equal(rec1.message, "Nice work");
+  assert.equal(rec1.message_public, true);
+  assert.match(rec1.sponsored_at_label, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+  // 3. Edit sponsor #1: rename, increase amount -> patron tier, change URL + refresh_avatar, update survey & built_project
+  const updResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/update", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        id: r1.id,
+        name: "Bob Emacs",
+        amount_cny: 150,
+        url: "https://github.com/bob-emacs",
+        refresh_avatar: true,
+        tagline: "Updated tagline",
+        using_apps: ["etaf-md", "etaf-desktop", "etaf-reader"],
+        built_name: "etaf-notes",
+        built_url: "https://github.com/bob-emacs/etaf-notes",
+        allow_showcase: true,
+        message: "Keep shipping!",
+        message_public: true,
+        created_at: 1798801234,
+      }),
+    }),
+    env,
+    ctx,
+    { sponsorStub, iconFetch },
+  );
+  assert.equal(updResp.status, 200);
+  const upd = await updResp.json();
+  assert.equal(upd.tier, "patron");
+  assert.match(upd.avatar_url, /\.jpg\?v=/);
+
+  const feedAfterUpd = await (
+    await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })
+  ).json();
+  const bob = feedAfterUpd.sponsors.find((s) => s.name === "Bob Emacs");
+  assert.ok(bob);
+  assert.equal(bob.url, "https://github.com/bob-emacs");
+  assert.equal(bob.tagline, "Updated tagline");
+  assert.equal(bob.quote, "Keep shipping!");
+  assert.deepEqual(bob.using_apps, ["etaf-md", "etaf-desktop", "etaf-reader"]);
+  assert.equal(bob.built_project.name, "etaf-notes");
+
+  // 4. Clear avatar + set status='past' hides from active count while keeping in overview
+  const clearResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/update", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ id: r1.id, clear_avatar: true, status: "past" }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(clearResp.status, 200);
+  assert.equal((await clearResp.json()).avatar_url, "");
+  const avGone = await handleRequest(
+    new Request(`https://etaf.top/api/sponsor/avatar/${r1.id}.jpg`),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(avGone.status, 404);
+
+  // 5. Reject invalid update input
+  const badUpd = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/update", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ id: r1.id, url: "http://insecure.local" }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(badUpd.status, 400);
+
+  // 6. Permanently delete sponsor #2 and verify public feed & overview drop it
+  const delResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/delete", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ id: r2.id }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(delResp.status, 200);
+  assert.equal((await delResp.json()).deleted, true);
+
+  const ovAfterDel = await (
+    await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/overview", { method: "POST", headers: authHeaders }),
+      env,
+      ctx,
+      { sponsorStub },
+    )
+  ).json();
+  assert.equal(ovAfterDel.all_sponsors.length, 1);
+  assert.equal(ovAfterDel.all_sponsors[0].id, r1.id);
+
+  // 7. Create & delete an unredeemed invite
+  const invRes = await (
+    await handleRequest(
+      new Request("https://etaf.top/api/sponsor/admin/invite", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ amount_cny: 100, preset_name: "TempInvite" }),
+      }),
+      env,
+      ctx,
+      { sponsorStub },
+    )
+  ).json();
+  assert.equal(invRes.ok, true);
+  const delInv = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/admin/delete-invite", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ code: invRes.code }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(delInv.status, 200);
+});

@@ -151,6 +151,18 @@ export class SponsorStoreDO extends DurableObject {
     return this.store.manualAddSponsor(body);
   }
 
+  async adminUpdateSponsor(idOrCode, patch) {
+    return this.store.adminUpdateSponsor(idOrCode, patch);
+  }
+
+  async adminDeleteSponsor(idOrCode) {
+    return this.store.adminDeleteSponsor(idOrCode);
+  }
+
+  async adminDeleteInvite(code) {
+    return this.store.adminDeleteInvite(code);
+  }
+
   async listPending(limit) {
     return this.store.listPending(limit);
   }

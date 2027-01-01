@@ -43,6 +43,7 @@ const ALLOWED_CHANNELS = new Set(["direct", "wechat", "alipay", "card", "invite"
 const ALLOWED_CADENCES = new Set(["once", "monthly"]);
 const ALLOWED_KINDS = new Set(["individual", "brand", "project"]);
 const ALLOWED_REVIEW_STATUSES = new Set(["approved", "rejected"]);
+const ALLOWED_ADMIN_STATUSES = new Set(["pending", "paid_claimed", "approved", "past", "rejected"]);
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const DISALLOWED_SHORTENERS = new Set([
   "bit.ly",
@@ -1657,27 +1658,285 @@ export class SponsorStore {
     if (!validated.value.avatar && body?._resolved_avatar) {
       validated.value.avatar = body._resolved_avatar;
     }
+    const createdAt =
+      Number.isFinite(Number(body?.created_at)) && Number(body.created_at) > 946684800
+        ? Math.floor(Number(body.created_at))
+        : nowSec;
+    const rawStatus = trimStr(body?.status || "approved", 24).toLowerCase();
+    const initialStatus = ALLOWED_ADMIN_STATUSES.has(rawStatus) ? rawStatus : "approved";
     const created = await this.createSubmission(validated.value, {
       ipHash: "admin",
-      initialStatus: body?.status === "past" ? "past" : "approved",
-      nowSec,
+      initialStatus,
+      nowSec: createdAt,
     });
-    if (body?.quote || Array.isArray(body?.using_apps) || body?.built_url) {
+    if (body?.review_note) {
+      this.sql.exec(
+        "UPDATE submissions SET review_note = ?, updated_at = ? WHERE id = ?",
+        trimStr(body.review_note, 240),
+        nowSec,
+        created.id,
+      );
+    }
+    const rawMessage = body?.message !== undefined ? body.message : body?.quote || "";
+    const msgPublic = body?.message_public !== undefined ? Boolean(body.message_public) : Boolean(body?.quote);
+    if (rawMessage || Array.isArray(body?.using_apps) || body?.other_app || body?.built_url || body?.built_name) {
+      const hasBuilt = Boolean(body.built_name || body.built_url);
       const surveyCheck = validateSurveyInput({
         using_apps: body.using_apps || [],
-        has_built: Boolean(body.built_name && body.built_url),
+        other_app: body.other_app || "",
+        has_built: hasBuilt,
         built_name: body.built_name || "",
         built_url: body.built_url || "",
         built_summary: body.built_summary || "",
-        allow_showcase: Boolean(body.built_name && body.built_url),
-        message: body.quote || "",
-        message_public: Boolean(body.quote),
+        allow_showcase: body.allow_showcase !== undefined ? Boolean(body.allow_showcase) : Boolean(body.built_name && body.built_url),
+        message: rawMessage,
+        message_public: msgPublic,
       });
-      if (surveyCheck.ok) {
-        this._upsertSurveyRow(created.id, surveyCheck.value, nowSec);
+      if (!surveyCheck.ok) {
+        this.adminDeleteSponsor(created.id);
+        return { ok: false, error: surveyCheck.error, statusCode: 400 };
       }
+      this._upsertSurveyRow(created.id, surveyCheck.value, nowSec);
     }
     return { ok: true, data: created };
+  }
+
+  adminUpdateSponsor(idOrCode, patch = {}, nowSec = Math.floor(Date.now() / 1000)) {
+    const target = trimStr(idOrCode, 64);
+    if (!target) return { ok: false, error: "id or code is required", statusCode: 400 };
+    const rows = this.sql
+      .exec("SELECT * FROM submissions WHERE id = ? OR code = ? LIMIT 1", target, target.toUpperCase())
+      .toArray();
+    if (rows.length === 0) return { ok: false, error: "submission not found", statusCode: 404 };
+    const row = rows[0];
+
+    const nextAmount =
+      patch.amount_cny !== undefined && patch.amount_cny !== null && patch.amount_cny !== ""
+        ? Math.round(Number(patch.amount_cny))
+        : Number(row.amount_cny);
+    if (!Number.isFinite(nextAmount) || nextAmount < MIN_AMOUNT_CNY || nextAmount > MAX_AMOUNT_CNY) {
+      return { ok: false, error: `amount_cny must be between ${MIN_AMOUNT_CNY} and ${MAX_AMOUNT_CNY}`, statusCode: 400 };
+    }
+
+    const nextCadence =
+      patch.cadence !== undefined ? trimStr(patch.cadence, 20).toLowerCase() : row.cadence;
+    if (!ALLOWED_CADENCES.has(nextCadence)) {
+      return { ok: false, error: "cadence must be once or monthly", statusCode: 400 };
+    }
+
+    const nextChannel =
+      patch.channel !== undefined ? trimStr(patch.channel, 20).toLowerCase() : row.channel;
+    if (!ALLOWED_CHANNELS.has(nextChannel)) {
+      return { ok: false, error: "channel must be direct, wechat, alipay, card or invite", statusCode: 400 };
+    }
+
+    const nextKind =
+      patch.kind !== undefined ? trimStr(patch.kind, 20).toLowerCase() : row.kind;
+    if (!ALLOWED_KINDS.has(nextKind)) {
+      return { ok: false, error: "kind must be individual, brand or project", statusCode: 400 };
+    }
+
+    const nextStatus =
+      patch.status !== undefined ? trimStr(patch.status, 24).toLowerCase() : row.status;
+    if (!ALLOWED_ADMIN_STATUSES.has(nextStatus)) {
+      return { ok: false, error: "status must be pending, paid_claimed, approved, past, or rejected", statusCode: 400 };
+    }
+
+    const nextIsPublic = patch.is_public === undefined ? Boolean(row.is_public) : Boolean(patch.is_public);
+    const nextName = patch.name !== undefined ? trimStr(patch.name, 80) : row.name;
+    if (nextIsPublic && !nextName) {
+      return { ok: false, error: "name is required when public display is enabled", statusCode: 400 };
+    }
+
+    const urlCheck = patch.url !== undefined ? validateHttpsUrl(patch.url, "url") : { ok: true, value: row.url };
+    if (!urlCheck.ok) return { ok: false, error: urlCheck.error, statusCode: 400 };
+
+    const ghCheck = patch.github !== undefined ? validateHttpsUrl(patch.github, "github") : { ok: true, value: row.github };
+    if (!ghCheck.ok) return { ok: false, error: ghCheck.error, statusCode: 400 };
+
+    const emailCheck = patch.email !== undefined ? validateEmail(patch.email) : { ok: true, value: row.email };
+    if (!emailCheck.ok) return { ok: false, error: emailCheck.error, statusCode: 400 };
+
+    const nextTagline = patch.tagline !== undefined ? trimStr(patch.tagline, 140) : row.tagline;
+    const nextReviewNote = patch.review_note !== undefined ? trimStr(patch.review_note, 240) : row.review_note;
+
+    let nextCreatedAt = Number(row.created_at) || nowSec;
+    if (patch.created_at !== undefined && patch.created_at !== null && patch.created_at !== "") {
+      const tsNum = Math.floor(Number(patch.created_at));
+      if (!Number.isFinite(tsNum) || tsNum < 946684800 || tsNum > 4102444800) {
+        return { ok: false, error: "created_at must be a valid unix timestamp", statusCode: 400 };
+      }
+      nextCreatedAt = tsNum;
+    }
+
+    const avatarCheck = patch.avatar_data ? parseAndValidateAvatarData(patch.avatar_data) : { ok: true, value: null };
+    if (!avatarCheck.ok) return { ok: false, error: avatarCheck.error, statusCode: 400 };
+
+    let nextAvatarUrl = row.avatar_url;
+    if (patch.clear_avatar === true) {
+      this.sql.exec("DELETE FROM avatars WHERE sponsor_id = ?", row.id);
+      nextAvatarUrl = "";
+    } else if (avatarCheck.value) {
+      nextAvatarUrl = this.saveAvatar(row.id, avatarCheck.value, nowSec);
+    } else if (patch._resolved_avatar) {
+      nextAvatarUrl = this.saveAvatar(row.id, patch._resolved_avatar, nowSec);
+    } else if (patch.avatar_url !== undefined) {
+      const rawAv = trimStr(patch.avatar_url, 300);
+      if (!rawAv) {
+        this.sql.exec("DELETE FROM avatars WHERE sponsor_id = ?", row.id);
+        nextAvatarUrl = "";
+      } else if (rawAv.startsWith("/api/")) {
+        nextAvatarUrl = rawAv;
+      } else {
+        const avUrlCheck = validateHttpsUrl(rawAv, "avatar_url");
+        if (!avUrlCheck.ok) return { ok: false, error: avUrlCheck.error, statusCode: 400 };
+        nextAvatarUrl = avUrlCheck.value;
+      }
+    }
+
+    const surveyKeys = [
+      "using_apps",
+      "other_app",
+      "has_built",
+      "built_name",
+      "built_url",
+      "built_summary",
+      "allow_showcase",
+      "message",
+      "message_public",
+      "quote",
+    ];
+    const hasSurveyPatch = surveyKeys.some((k) => patch[k] !== undefined);
+    let validatedSurvey = null;
+    if (hasSurveyPatch) {
+      const existingSurveyRows = this.sql
+        .exec("SELECT * FROM survey_responses WHERE submission_id = ? LIMIT 1", row.id)
+        .toArray();
+      const prev = existingSurveyRows[0] || null;
+      const mergedBuiltName = patch.built_name !== undefined ? patch.built_name : (prev?.built_name || "");
+      const mergedBuiltUrl = patch.built_url !== undefined ? patch.built_url : (prev?.built_url || "");
+      const mergedBuiltSummary = patch.built_summary !== undefined ? patch.built_summary : (prev?.built_summary || "");
+      const mergedHasBuilt =
+        patch.has_built !== undefined
+          ? Boolean(patch.has_built)
+          : Boolean(trimStr(String(mergedBuiltName), 80) || trimStr(String(mergedBuiltUrl), 300));
+      const mergedMessage =
+        patch.message !== undefined
+          ? patch.message
+          : patch.quote !== undefined
+            ? patch.quote
+            : (prev?.message || "");
+      const mergedMsgPublic =
+        patch.message_public !== undefined
+          ? Boolean(patch.message_public)
+          : patch.quote !== undefined
+            ? Boolean(patch.quote)
+            : Boolean(prev?.message_public);
+
+      const sCheck = validateSurveyInput({
+        using_apps:
+          patch.using_apps !== undefined
+            ? patch.using_apps
+            : prev?.using_apps_json
+              ? JSON.parse(prev.using_apps_json)
+              : [],
+        other_app: patch.other_app !== undefined ? patch.other_app : (prev?.other_app || ""),
+        has_built: mergedHasBuilt,
+        built_name: mergedBuiltName,
+        built_url: mergedBuiltUrl,
+        built_summary: mergedBuiltSummary,
+        allow_showcase:
+          patch.allow_showcase !== undefined
+            ? Boolean(patch.allow_showcase)
+            : prev
+              ? Boolean(prev.allow_showcase)
+              : Boolean(mergedBuiltName && mergedBuiltUrl),
+        message: mergedMessage,
+        message_public: mergedMsgPublic,
+      });
+      if (!sCheck.ok) return { ok: false, error: sCheck.error, statusCode: 400 };
+      validatedSurvey = sCheck.value;
+    }
+
+    const nextPendingJson = patch.clear_pending_revision ? "" : row.pending_profile_json;
+    this.sql.exec(
+      `UPDATE submissions
+       SET amount_cny = ?, cadence = ?, tier = ?, channel = ?, is_public = ?, kind = ?,
+           name = ?, url = ?, github = ?, avatar_url = ?, tagline = ?, email = ?,
+           status = ?, review_note = ?, pending_profile_json = ?, created_at = ?, updated_at = ?
+       WHERE id = ?`,
+      nextAmount,
+      nextCadence,
+      resolveTier(nextAmount),
+      nextChannel,
+      nextIsPublic ? 1 : 0,
+      nextKind,
+      nextName,
+      urlCheck.value,
+      ghCheck.value,
+      nextAvatarUrl,
+      nextTagline,
+      emailCheck.value,
+      nextStatus,
+      nextReviewNote,
+      nextPendingJson,
+      nextCreatedAt,
+      nowSec,
+      row.id,
+    );
+
+    if (validatedSurvey) {
+      const surveyIsEmpty =
+        validatedSurvey.using_apps.length === 0 &&
+        !validatedSurvey.other_app &&
+        !validatedSurvey.has_built &&
+        !validatedSurvey.message;
+      if (surveyIsEmpty) {
+        this.sql.exec("DELETE FROM survey_responses WHERE submission_id = ?", row.id);
+      } else {
+        this._upsertSurveyRow(row.id, validatedSurvey, nowSec);
+      }
+    }
+
+    return {
+      ok: true,
+      id: row.id,
+      code: row.code,
+      status: nextStatus,
+      tier: resolveTier(nextAmount),
+      avatar_url: nextAvatarUrl,
+    };
+  }
+
+  adminDeleteSponsor(idOrCode) {
+    const target = trimStr(idOrCode, 64);
+    if (!target) return { ok: false, error: "id or code is required", statusCode: 400 };
+    const rows = this.sql
+      .exec("SELECT id, code, name FROM submissions WHERE id = ? OR code = ? LIMIT 1", target, target.toUpperCase())
+      .toArray();
+    if (rows.length === 0) return { ok: false, error: "submission not found", statusCode: 404 };
+    const row = rows[0];
+    this.sql.exec("DELETE FROM submissions WHERE id = ?", row.id);
+    this.sql.exec("DELETE FROM survey_responses WHERE submission_id = ?", row.id);
+    this.sql.exec("DELETE FROM avatars WHERE sponsor_id IN (?, ?)", row.id, `rev_${row.id}`);
+    this.sql.exec(
+      "UPDATE invites SET redeemed_submission_id = ? WHERE redeemed_submission_id = ?",
+      `deleted:${row.id}`,
+      row.id,
+    );
+    return { ok: true, deleted: true, id: row.id, code: row.code, name: row.name };
+  }
+
+  adminDeleteInvite(code) {
+    const clean = trimStr(code, 64);
+    if (!clean) return { ok: false, error: "invite code is required", statusCode: 400 };
+    const rows = this.sql.exec("SELECT code, redeemed_submission_id FROM invites WHERE code = ? LIMIT 1", clean).toArray();
+    if (rows.length === 0) return { ok: false, error: "invite not found", statusCode: 404 };
+    if (rows[0].redeemed_submission_id) {
+      return { ok: false, error: "cannot delete an already redeemed invite", statusCode: 409 };
+    }
+    this.sql.exec("DELETE FROM invites WHERE code = ?", clean);
+    return { ok: true, deleted: true, code: clean };
   }
 
   listPending(limit = 50) {
@@ -1812,10 +2071,12 @@ export class SponsorStore {
         `SELECT
            COALESCE(SUM(CASE WHEN status = 'approved' AND cadence = 'monthly' THEN amount_cny ELSE 0 END), 0) AS mrr_cny,
            COALESCE(SUM(CASE WHEN status = 'approved' AND cadence != 'monthly' THEN amount_cny ELSE 0 END), 0) AS onetime_cny,
-           COUNT(CASE WHEN status = 'approved' THEN 1 END) AS active_count
+           COUNT(CASE WHEN status = 'approved' THEN 1 END) AS active_count,
+           COUNT(CASE WHEN status = 'approved' AND is_public = 1 THEN 1 END) AS public_count,
+           COUNT(CASE WHEN status = 'approved' AND is_public = 0 THEN 1 END) AS anon_count
          FROM submissions`,
       )
-      .toArray()[0] || { mrr_cny: 0, onetime_cny: 0, active_count: 0 };
+      .toArray()[0] || { mrr_cny: 0, onetime_cny: 0, active_count: 0, public_count: 0, anon_count: 0 };
 
     const pendingRevisions = this.sql
       .exec(
@@ -1834,7 +2095,7 @@ export class SponsorStore {
       }));
 
     const invites = this.sql
-      .exec("SELECT * FROM invites ORDER BY created_at DESC LIMIT 30")
+      .exec("SELECT * FROM invites ORDER BY created_at DESC LIMIT 50")
       .toArray()
       .map((r) => ({
         code: r.code,
@@ -1848,23 +2109,47 @@ export class SponsorStore {
         created_at: r.created_at,
       }));
 
-    const approved = this.sql
+    // Map public identity keys to permanent #seat_no (same order as getPublicFeed)
+    const seatByIdentity = new Map();
+    const publicAscRows = this.sql
+      .exec(
+        `SELECT id, name, url, github, email
+         FROM submissions
+         WHERE status IN ('approved', 'past') AND is_public = 1
+         ORDER BY created_at ASC, rowid ASC`,
+      )
+      .toArray();
+    for (const pr of publicAscRows) {
+      const key = resolvePublicIdentityKey(pr);
+      if (!seatByIdentity.has(key)) {
+        seatByIdentity.set(key, seatByIdentity.size + 1);
+      }
+    }
+
+    const allRows = this.sql
       .exec(
         `SELECT s.id, s.code, s.amount_cny, s.cadence, s.tier, s.channel, s.is_public, s.kind,
-                s.name, s.url, s.github, s.avatar_url, s.tagline, s.status, s.created_at,
-                r.using_apps_json, r.has_built, r.built_name, r.built_url, r.built_summary,
-                r.allow_showcase, r.message, r.message_public
+                s.name, s.url, s.github, s.avatar_url, s.tagline, s.email, s.status,
+                s.review_note, s.pending_profile_json, s.created_at, s.updated_at,
+                r.using_apps_json, r.other_app, r.has_built, r.built_name, r.built_url,
+                r.built_summary, r.allow_showcase, r.message, r.message_public
          FROM submissions s
          LEFT JOIN survey_responses r ON r.submission_id = s.id
-         WHERE s.status IN ('approved', 'past')
-         ORDER BY s.amount_cny DESC, s.created_at DESC
-         LIMIT 200`,
+         ORDER BY s.created_at DESC, s.rowid DESC
+         LIMIT 500`,
       )
-      .toArray()
-      .map((r) => ({
+      .toArray();
+
+    const allSponsors = allRows.map((r) => {
+      const ts = formatSponsorTimestamp(r.created_at);
+      const seatKey = r.is_public && (r.status === "approved" || r.status === "past")
+        ? resolvePublicIdentityKey(r)
+        : "";
+      return {
         id: r.id,
         code: r.code,
-        amount_cny: r.amount_cny,
+        seat_no: seatKey ? (seatByIdentity.get(seatKey) || 0) : 0,
+        amount_cny: Number(r.amount_cny) || 0,
         cadence: r.cadence,
         tier: r.tier,
         channel: r.channel,
@@ -1875,16 +2160,32 @@ export class SponsorStore {
         github: r.github,
         avatar_url: r.avatar_url,
         tagline: r.tagline,
+        email: r.email || "",
         status: r.status,
+        review_note: r.review_note || "",
+        has_pending_revision: Boolean(r.pending_profile_json),
         using_apps: r.using_apps_json ? JSON.parse(r.using_apps_json) : [],
+        other_app: r.other_app || "",
+        has_built: Boolean(r.has_built),
+        built_name: r.built_name || "",
+        built_url: r.built_url || "",
+        built_summary: r.built_summary || "",
+        allow_showcase: Boolean(r.allow_showcase),
+        message: r.message || "",
+        message_public: Boolean(r.message_public),
         quote: r.message_public ? (r.message || "") : "",
         built_project:
           r.has_built && r.allow_showcase && r.built_name && r.built_url
             ? { name: r.built_name, url: r.built_url, summary: r.built_summary || "" }
             : null,
-        created_at: r.created_at,
-      }));
+        created_at: Number(r.created_at) || 0,
+        updated_at: Number(r.updated_at) || 0,
+        since: ts.since,
+        sponsored_at_label: ts.sponsored_at_label,
+      };
+    });
 
+    const approved = allSponsors.filter((r) => r.status === "approved" || r.status === "past");
     const pending = this.listPending(50);
     const surveyStats = this.getSurveyStats();
 
@@ -1893,13 +2194,17 @@ export class SponsorStore {
         active_mrr_cny: Number(fin.mrr_cny || 0),
         onetime_approved_cny: Number(fin.onetime_cny || 0),
         active_sponsors_count: Number(fin.active_count || 0),
+        public_sponsors_count: Number(fin.public_count || 0),
+        anonymous_sponsors_count: Number(fin.anon_count || 0),
         pending_count: pending.length,
         revision_count: pendingRevisions.length,
+        total_records_count: allSponsors.length,
       },
       pending,
       pending_revisions: pendingRevisions,
       invites,
       approved,
+      all_sponsors: allSponsors,
       survey: surveyStats,
     };
   }
@@ -1978,6 +2283,15 @@ export function createSponsorStub(store) {
     },
     async manualAddSponsor(body) {
       return store.manualAddSponsor(body);
+    },
+    async adminUpdateSponsor(idOrCode, patch) {
+      return store.adminUpdateSponsor(idOrCode, patch);
+    },
+    async adminDeleteSponsor(idOrCode) {
+      return store.adminDeleteSponsor(idOrCode);
+    },
+    async adminDeleteInvite(code) {
+      return store.adminDeleteInvite(code);
     },
     async listPending(limit) {
       return store.listPending(limit);
@@ -2668,7 +2982,46 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
 
   if (path === "/api/sponsor/admin/overview" && method === "POST") {
     const overview = await stub.getAdminOverview();
-    return jsonResponse({ ok: true, ...overview });
+    return jsonResponse({ ok: true, card_enabled: isCardGatewayEnabled(env), ...overview });
+  }
+
+  if (path === "/api/sponsor/admin/update" && method === "POST") {
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+    let patchBody = parsed.value;
+    if (
+      patchBody &&
+      patchBody.clear_avatar !== true &&
+      !patchBody.avatar_data &&
+      patchBody.refresh_avatar === true &&
+      (patchBody.url || patchBody.github) &&
+      iconFetchFn
+    ) {
+      const target = trimStr(patchBody.url || patchBody.github || "", 300);
+      const refreshed = await resolveExternalIcon(target, iconFetchFn, { useCache: false });
+      if (refreshed) {
+        patchBody = { ...patchBody, _resolved_avatar: refreshed };
+      }
+    }
+    const res = await stub.adminUpdateSponsor(patchBody.id || patchBody.code, patchBody);
+    if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
+    return jsonResponse(res);
+  }
+
+  if (path === "/api/sponsor/admin/delete" && method === "POST") {
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+    const res = await stub.adminDeleteSponsor(parsed.value.id || parsed.value.code);
+    if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
+    return jsonResponse(res);
+  }
+
+  if (path === "/api/sponsor/admin/delete-invite" && method === "POST") {
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+    const res = await stub.adminDeleteInvite(parsed.value.code);
+    if (!res.ok) return jsonResponse({ ok: false, error: res.error }, res.statusCode || 400);
+    return jsonResponse(res);
   }
 
   if (path === "/api/sponsor/admin/invite" && method === "POST") {
