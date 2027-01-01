@@ -121,8 +121,8 @@ const copy = {
       sponsor: {
         title: 'Sponsor ETAF',
         heading: 'Support ETAF',
-        lead: 'Support package maintenance, new package development, and archive hosting via WeChat Pay or Alipay (0% fee).',
-        leadWithCard: 'One-time via WeChat Pay or Alipay (0% fee), or monthly by card.',
+        lead: 'Support package maintenance, new package development, and archive hosting via WeChat Pay or Alipay.',
+        leadWithCard: 'One-time via WeChat Pay or Alipay, or monthly by card.',
         switchLabel: 'View sponsors',
       },
       sponsors: {
@@ -326,8 +326,8 @@ const copy = {
       sponsor: {
         title: '支持 ETAF 长期维护',
         heading: '支持 ETAF 长期维护',
-        lead: '通过微信或支付宝扫码支持（0 手续费），可署名展示网站与 GitHub 项目，也可留空匿名。',
-        leadWithCard: '微信或支付宝单次扫码（0 手续费），或银行卡按月自动续费。',
+        lead: '通过微信或支付宝扫码支持，可署名展示网站与 GitHub 项目，也可留空匿名。',
+        leadWithCard: '微信或支付宝单次扫码，或银行卡按月自动续费。',
         switchLabel: '查看赞助者名单',
       },
       sponsors: {
