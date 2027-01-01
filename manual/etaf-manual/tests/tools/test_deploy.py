@@ -561,6 +561,62 @@ class DeploymentTests(unittest.TestCase):
             with mock.patch("urllib.request.urlopen", side_effect=OSError("network down")):
                 self.assertFalse(pub.purge_cloudflare_cache("site"))
 
+    def test_publish_aliyun_esa_purge_hook(self):
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("etaf_publish_esa", ROOT / "site/scripts/publish.py")
+        pub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pub)
+
+        missing_cfg = str(self.base / "nonexistent-esa.json")
+        with mock.patch.dict(os.environ, {"ALIYUN_ESA_CONFIG_FILE": missing_cfg}, clear=False):
+            os.environ.pop("ALIYUN_ESA_ACCESS_KEY_ID", None)
+            os.environ.pop("ALIYUN_ESA_ACCESS_KEY_SECRET", None)
+            os.environ.pop("ALIYUN_ESA_SITE_ID", None)
+            self.assertFalse(pub.purge_aliyun_esa_cache("site"))
+
+        calls = []
+
+        class FakeOpener:
+            def open(self, req, timeout=30):
+                action = req.get_header("X-acs-action")
+                auth = req.get_header("Authorization")
+                calls.append((req.full_url, req.get_method(), action, auth))
+                if action == "ListSites":
+                    body = b'{"Sites":[{"SiteId":987654,"SiteName":"etaf.top"}]}'
+                else:
+                    body = b'{"RequestId":"REQ-1","TaskId":"TASK-42"}'
+
+                class Resp:
+                    def __enter__(self_inner):
+                        return self_inner
+
+                    def __exit__(self_inner, *exc):
+                        return False
+
+                    def read(self_inner):
+                        return body
+
+                return Resp()
+
+        cfg_file = self.base / "esa.json"
+        cfg_file.write_text('{"accessKeyId":"LTAI_TEST","accessKeySecret":"SEC_TEST"}', encoding="utf-8")
+        with mock.patch.dict(os.environ, {"ALIYUN_ESA_CONFIG_FILE": str(cfg_file)}, clear=False):
+            os.environ.pop("ALIYUN_ESA_SITE_ID", None)
+            with mock.patch("urllib.request.build_opener", return_value=FakeOpener()):
+                self.assertTrue(pub.purge_aliyun_esa_cache("site"))
+                self.assertTrue(pub.purge_aliyun_esa_cache("media"))
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0][2], "ListSites")
+        self.assertIn("ACS3-HMAC-SHA256 Credential=LTAI_TEST,", calls[0][3])
+        self.assertEqual(calls[1][2], "PurgeCaches")
+        self.assertIn("SiteId=987654", calls[1][0])
+        self.assertIn("Type=purgeall", calls[1][0])
+        self.assertEqual(calls[3][2], "PurgeCaches")
+        self.assertIn("Type=directory", calls[3][0])
+
 
 if __name__ == "__main__":
     unittest.main()

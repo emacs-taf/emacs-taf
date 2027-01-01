@@ -174,6 +174,126 @@ def load_native_release():
     return module
 
 
+def _load_aliyun_esa_credentials():
+    """Load Alibaba Cloud ESA credentials from env or local 0600 JSON config."""
+    ak = os.environ.get("ALIYUN_ESA_ACCESS_KEY_ID", "").strip()
+    sk = os.environ.get("ALIYUN_ESA_ACCESS_KEY_SECRET", "").strip()
+    site_id = os.environ.get("ALIYUN_ESA_SITE_ID", "").strip()
+    site_name = os.environ.get("ALIYUN_ESA_SITE_NAME", "").strip() or "etaf.top"
+    endpoint = os.environ.get("ALIYUN_ESA_ENDPOINT", "").strip() or "esa.cn-hangzhou.aliyuncs.com"
+    cfg_path = Path(
+        os.environ.get(
+            "ALIYUN_ESA_CONFIG_FILE",
+            str(Path.home() / ".pi/agent/local/skills/etaf-sponsor/aliyun-esa.json"),
+        )
+    )
+    if (not ak or not sk) and cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            ak = ak or str(cfg.get("accessKeyId") or cfg.get("access_key_id") or "").strip()
+            sk = sk or str(cfg.get("accessKeySecret") or cfg.get("access_key_secret") or "").strip()
+            site_id = site_id or str(cfg.get("siteId") or cfg.get("site_id") or "").strip()
+            site_name = str(cfg.get("siteName") or cfg.get("site_name") or site_name).strip() or "etaf.top"
+            endpoint = str(cfg.get("endpoint") or endpoint).strip() or "esa.cn-hangzhou.aliyuncs.com"
+        except Exception:
+            pass
+    return ak, sk, site_id, site_name, endpoint
+
+
+def _acs3_request(endpoint, action, method, query_params, ak, sk, timeout=30):
+    """Execute a signed Alibaba Cloud OpenAPI V3 (ACS3-HMAC-SHA256) request."""
+    import hmac
+    from urllib.parse import quote
+    from urllib.request import ProxyHandler, Request, build_opener
+
+    canonical_qs = "&".join(
+        f"{quote(str(k), safe='-_.~')}={quote(str(v), safe='-_.~')}"
+        for k, v in sorted(query_params.items())
+    )
+    body = b""
+    body_hash = hashlib.sha256(body).hexdigest()
+    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    nonce = uuid.uuid4().hex
+    signed_headers = {
+        "host": endpoint,
+        "x-acs-action": action,
+        "x-acs-content-sha256": body_hash,
+        "x-acs-date": date_str,
+        "x-acs-signature-nonce": nonce,
+        "x-acs-version": "2024-09-10",
+    }
+    keys = sorted(signed_headers.keys())
+    canonical_hdrs = "".join(f"{k}:{signed_headers[k]}\n" for k in keys)
+    signed_hdrs_str = ";".join(keys)
+    canonical_req = f"{method}\n/\n{canonical_qs}\n{canonical_hdrs}\n{signed_hdrs_str}\n{body_hash}"
+    str_to_sign = "ACS3-HMAC-SHA256\n" + hashlib.sha256(canonical_req.encode("utf-8")).hexdigest()
+    sig = hmac.new(sk.encode("utf-8"), str_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    headers = {
+        **signed_headers,
+        "Authorization": f"ACS3-HMAC-SHA256 Credential={ak},SignedHeaders={signed_hdrs_str},Signature={sig}",
+        "User-Agent": "etaf-site-publish/1.0",
+    }
+    url = f"https://{endpoint}/" + (f"?{canonical_qs}" if canonical_qs else "")
+    req = Request(url, data=body if method == "POST" else None, headers=headers, method=method)
+    opener = build_opener(ProxyHandler({}))
+    with opener.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def purge_aliyun_esa_cache(mode, timeout=30):
+    """Purge Alibaba Cloud ESA edge cache via OpenAPI 2024-09-10 PurgeCaches."""
+    ak, sk, site_id, site_name, endpoint = _load_aliyun_esa_credentials()
+    if not ak or not sk:
+        return False
+    try:
+        if not site_id:
+            listed = _acs3_request(
+                endpoint,
+                "ListSites",
+                "GET",
+                {"SiteName": site_name, "SiteSearchType": "exact"},
+                ak,
+                sk,
+                timeout=timeout,
+            )
+            sites = listed.get("Sites") or []
+            matched = next((s for s in sites if s.get("SiteName") == site_name), sites[0] if sites else None)
+            if not matched or not matched.get("SiteId"):
+                print(f"Warning: Alibaba Cloud ESA site {site_name!r} not found in ListSites", file=sys.stderr)
+                return False
+            site_id = str(matched["SiteId"])
+
+        if mode in ("packages", "native", "media"):
+            purge_type = "directory"
+            content = {"Directories": [f"https://{site_name}/{mode}/"]}
+        else:
+            purge_type = "purgeall"
+            content = {"PurgeAll": True}
+
+        res = _acs3_request(
+            endpoint,
+            "PurgeCaches",
+            "POST",
+            {
+                "SiteId": site_id,
+                "Type": purge_type,
+                "Content": json.dumps(content, separators=(",", ":")),
+            },
+            ak,
+            sk,
+            timeout=timeout,
+        )
+        task_id = res.get("TaskId")
+        if task_id:
+            print(f"Purged Alibaba Cloud ESA cache for {site_name} (site_id={site_id}, mode={mode}, task_id={task_id})")
+            return True
+        print(f"Warning: Alibaba Cloud ESA PurgeCaches unexpected response: {res}", file=sys.stderr)
+        return False
+    except Exception as error:
+        print(f"Warning: Alibaba Cloud ESA cache purge failed ({error}); edge PoPs will refresh on TTL expiry", file=sys.stderr)
+        return False
+
+
 def purge_cloudflare_cache(mode, timeout=30):
     """Purge Cloudflare edge cache after switching current when credentials are configured.
 
@@ -184,7 +304,6 @@ def purge_cloudflare_cache(mode, timeout=30):
     token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     zone_id = os.environ.get("CLOUDFLARE_ZONE_ID", "").strip()
     if not token or not zone_id:
-        print("Cloudflare cache purge skipped (set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID to purge on publish)")
         return False
     from urllib.request import Request, urlopen
     url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/purge_cache"
@@ -209,6 +328,18 @@ def purge_cloudflare_cache(mode, timeout=30):
     except Exception as error:
         print(f"Warning: Cloudflare cache purge failed ({error}); edge PoPs will refresh on TTL expiry", file=sys.stderr)
         return False
+
+
+def purge_edge_cache(mode, timeout=30):
+    """Purge configured edge CDN cache (Alibaba Cloud ESA and/or Cloudflare)."""
+    esa_ok = purge_aliyun_esa_cache(mode, timeout=timeout)
+    cf_ok = purge_cloudflare_cache(mode, timeout=timeout)
+    if not esa_ok and not cf_ok:
+        print(
+            "Edge cache purge skipped (configure ~/.pi/agent/local/skills/etaf-sponsor/aliyun-esa.json "
+            "or ALIYUN_ESA_ACCESS_KEY_ID / ALIYUN_ESA_ACCESS_KEY_SECRET to auto-purge ESA on publish)"
+        )
+    return esa_ok or cf_ok
 
 
 def publish(args):
@@ -397,7 +528,7 @@ def publish(args):
             current = remote("readlink /srv/etaf.top/current", capture_output=True, text=True).stdout.strip()
             if current != "/srv/etaf.top/releases/" + stamp:
                 raise ValueError(f"A different release is current after deployment: {current}")
-            purge_cloudflare_cache(mode)
+            purge_edge_cache(mode)
             if archive_input:
                 # The deployer proves served bytes; this proves the pages say
                 # what the manifest means, so a grouping mistake cannot ship.
@@ -437,6 +568,8 @@ def main():
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--build-only", action="store_true")
     build.add_argument("--no-build", action="store_true")
+    build.add_argument("--purge-only", action="store_true",
+                       help="Purge edge CDN cache (Alibaba Cloud ESA / Cloudflare) without building or uploading")
     packages = parser.add_mutually_exclusive_group()
     packages.add_argument("--packages", type=Path, help="Publish site and validated package archive together")
     packages.add_argument("--packages-only", type=Path, help="Publish packages without rebuilding/changing site pages")
@@ -455,6 +588,10 @@ def main():
                             or args.native_only or args.native_pages_only
                             or args.media_only or args.media_pages_only):
         parser.error("--build-only cannot publish packages, archive pages, native artifacts or media")
+    if args.purge_only:
+        if not purge_edge_cache("site"):
+            raise ValueError("Edge cache purge failed or credentials not configured")
+        return
     publish(args)
 
 
