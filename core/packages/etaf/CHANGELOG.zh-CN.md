@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- 修复 `etaf-quick-jump` 提示徽标破坏布局并统一位置：每个徽标固定贴在目标文字左侧、放进同一背景的空白内边距里，并精确重绘它遮住的像素，显示提示时卡片背景、侧栏行、顶栏与右对齐控件的尺寸和位置都不再变化。
 - 作用域按键命令改用带名字的符号，不再把匿名闭包放进 `this-command`。打印命令的 post-command 钩子不会再展开整个已挂载 Runtime 的对象图；两个 box 的视图按一次键曾因此生成 4 MB 的字符串。
 - `etaf-runtime-window-viewport` 在文本 frame 上返回字符格视口而不是 nil，显示面在终端上也能像图形 frame 一样按窗口居中并限制尺寸。
 - 在同一个 Emacs 里安装、原生编译或重载包之后重新打开已挂载的应用，不再报 `excessive-lisp-nesting`。响应式层可以在 Runtime 装好环境钩子之后再次求值，watcher、effect 与 computed 仍保留自己的组件环境。

@@ -105,6 +105,7 @@
 
 ### Fixed
 
+- Quick-jump hint badges (`etaf-quick-jump`) no longer corrupt the layout and line up consistently: every badge sits right before its target's label, in the blank padding of the same background, and redraws exactly the pixels it hides, so card backgrounds, sidebar rows, the top bar and right-aligned controls keep their size and position while hints are shown.
 - Directional arrow fallback scrolling moves one line per keypress instead of three, keeping mouse wheel scrolling at `ebox-scroll-step`.
 - `etaf-runtime-set-key-layer` validates all entries atomically before mutating the keymap, and `etaf-runtime-clear-key-layer` / layer updates prune stale key sequences and empty prefix submaps so rebinding shorter keys on a previously used prefix succeeds cleanly.
 - The help panel and a keyboard drag step measure in the cells the canvas draws.  `ch` and `lh` resolve against the canvas's own face, while both numbers came from the frame's character width, which is the same number only while no text scale and no canvas font set them apart: a smaller canvas cell left the panel off the centre it had computed and made a drag step travel the wrong distance.

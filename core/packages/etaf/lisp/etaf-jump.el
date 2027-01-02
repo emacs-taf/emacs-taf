@@ -131,7 +131,7 @@
                ((/= xa xb) (< xa xb))
                (t (< (plist-get a :doc) (plist-get b :doc)))))))))
 
-;;;; On-demand zero-occlusion hint overlay placement
+;;;; On-demand hint overlay placement
 
 (defun etaf--jump-delete-overlays (runtime)
   "Remove all active quick-jump buffer overlays on RUNTIME."
@@ -143,74 +143,44 @@
             (when (overlay-get ov 'etaf-jump-overlay)
               (delete-overlay ov))))))))
 
-(defun etaf--jump-spacer-cols (pos cw)
-  "Return blank column count if POS is a pure blank spacer, else nil."
+;; Every badge hugs the left edge of its target's label.  It takes the blank
+;; padding right before the label, stopping where the background changes so it
+;; never bleeds into a neighbouring box.  When that padding is too narrow it
+;; takes the first wide enough blank run after the label inside the target, and
+;; covers label glyphs only when the target has no such blank at all.  The hidden text collapses to nothing and a
+;; `before-string' (where nested pixel spacers are honoured, unlike a `display'
+;; string) redraws exactly the pixels it hid, so showing hints moves nothing.
+
+(defconst etaf--jump-badge-pad 2
+  "Pixels of badge background on each side of a hint label, when room allows.")
+
+(defconst etaf--jump-badge-gap 3
+  "Pixels of blank kept between a badge and its target label, when room allows.")
+
+(defun etaf--jump-blank-p (pos)
+  "Return non-nil when POS is a blank space or pixel spacer."
   (let ((disp (get-text-property pos 'display)))
+    (if disp
+        (and (consp disp) (eq (car disp) 'space))
+      (eq (char-after pos) ?\s))))
+
+(defun etaf--jump-char-px (pos cw)
+  "Return the pixel width of the character at POS on a CW-pixel column grid."
+  (let* ((disp (get-text-property pos 'display))
+         (w (and (consp disp) (eq (car disp) 'space)
+                 (plist-get (cdr disp) :width))))
     (cond
-     ((and (consp disp) (eq (car disp) 'space))
-      (let ((w (plist-get (cdr disp) :width)))
-        (cond
-         ((and (consp w) (numberp (car w)) (> (car w) 0))
-          (max 1 (/ (round (car w)) (max 1 cw))))
-         ((and (numberp w) (> w 0)) (round w)))))
-     ((and (null disp) (eq (char-after pos) ?\s))
-      (let ((prev-sp (and (> pos (point-min))
-                          (null (get-text-property (1- pos) 'display))
-                          (eq (char-after (1- pos)) ?\s)))
-            (next-sp (and (< (1+ pos) (point-max))
-                          (null (get-text-property (1+ pos) 'display))
-                          (eq (char-after (1+ pos)) ?\s))))
-        (when (or prev-sp next-sp) 1))))))
+     ((and (consp w) (numberp (car w))) (max 0 (round (car w))))
+     ((numberp w) (round (* w cw)))
+     (t (* cw (max 1 (char-width (char-after pos))))))))
 
-(defun etaf--jump-find-blank-run (beg end min-cols cw)
-  "Find the widest blank spacer run `(:start :stop :cols :face)' in [BEG, END)."
-  (let ((pos beg)
-        (limit (min end (point-max)))
-        (best nil))
-    (while (< pos limit)
-      (let ((sc (etaf--jump-spacer-cols pos cw)))
-        (if (not sc)
-            (setq pos (1+ pos))
-          (let ((p0 pos)
-                (cols sc)
-                (face (get-text-property pos 'face)))
-            (setq pos (1+ pos))
-            (while (and (< pos limit)
-                        (let ((nc (etaf--jump-spacer-cols pos cw)))
-                          (when nc
-                            (setq cols (+ cols nc)
-                                  pos (1+ pos))
-                            t))))
-            (when (and (>= cols min-cols)
-                       (or (null best) (> cols (plist-get best :cols))))
-              (setq best (list :start p0 :stop pos :cols cols :face face)))))))
-    best))
-
-(defun etaf--jump-display-free-span (spans min-cols)
-  "Find earliest display-free subspan `(START STOP COLS)' across Ebox SPANS."
-  (let ((best nil)
-        (fallback nil))
-    (dolist (span spans (or best fallback))
-      (unless best
-        (let ((pos (cadr span))
-              (limit (min (cddr span) (point-max))))
-          (while (and (< pos limit) (null best))
-            (while (and (< pos limit)
-                        (or (get-text-property pos 'display)
-                            (eq (char-after pos) ?\n)))
-              (setq pos (1+ pos)))
-            (let ((st pos) (cols 0))
-              (while (and (< pos limit)
-                          (< cols min-cols)
-                          (not (get-text-property pos 'display))
-                          (not (eq (char-after pos) ?\n)))
-                (setq cols (+ cols (max 1 (char-width (char-after pos))))
-                      pos (1+ pos)))
-              (when (> pos st)
-                (let ((cand (list st pos cols)))
-                  (if (>= cols min-cols)
-                      (setq best cand)
-                    (unless fallback (setq fallback cand))))))))))))
+(defun etaf--jump-face-bg (pos)
+  "Return the background colour the face at POS paints, or nil."
+  (let ((face (get-text-property pos 'face)))
+    (cl-some (lambda (f)
+               (cond ((and (consp f) (keywordp (car f))) (plist-get f :background))
+                     ((facep f) (face-background f nil t))))
+             (if (and (consp face) (not (keywordp (car face)))) face (list face)))))
 
 (defun etaf--jump-primary-span (spans)
   "Return the earliest row span `(ROW BEG . END)' containing visible text."
@@ -234,92 +204,100 @@
         (fg (or (etaf-theme-value :ui-accent-fg) "#FFFFFF")))
     (list :background accent :foreground fg :weight 'bold :extend nil)))
 
-(defun etaf--jump-pad-badge (label cols badge-face bg-face)
-  "Format hint LABEL inside COLS columns using BADGE-FACE and BG-FACE."
-  (let* ((lw (string-width label))
-         (cap-cols (min cols (max lw (if (<= lw 1) (min cols 2) lw))))
-         (pad-l (max 0 (/ (- cap-cols lw) 2)))
-         (pad-r (max 0 (- cap-cols lw pad-l)))
-         (badge (propertize (concat (make-string pad-l ?\s)
-                                    label
-                                    (make-string pad-r ?\s))
-                            'face badge-face))
-         (rem (- cols cap-cols)))
-    (if (<= rem 0)
-        badge
-      (let* ((left (max 0 (- rem 1)))
-             (right (- rem left)))
-        (concat (if (> left 0) (propertize (make-string left ?\s) 'face bg-face) "")
-                badge
-                (if (> right 0) (propertize (make-string right ?\s) 'face bg-face) ""))))))
+(defun etaf--jump-filler (px face)
+  "Return a blank string exactly PX pixels wide painted in FACE."
+  (if (<= px 0)
+      ""
+    (propertize " " 'display (list 'space :width (list px)) 'face face)))
 
-(defun etaf--jump-line-blank-at (line-idx col-x min-cols cw)
-  "Find blank/spacer run on LINE-IDX overlapping COL-X with >= MIN-COLS width.
-Returns `(:start POS :stop POS :span-col C :cols N :offset OFF :face FACE)'."
-  (save-excursion
-    (goto-char (point-min))
-    (forward-line line-idx)
-    (let ((pos (line-beginning-position))
-          (eol (line-end-position))
-          (col 0)
-          (found nil))
-      (while (and (< pos eol) (null found))
-        (let* ((disp (get-text-property pos 'display))
-               (sc (or (etaf--jump-spacer-cols pos cw)
-                       (and (null disp) (eq (char-after pos) ?\s) 1))))
-          (if (not sc)
-              (setq col (+ col (max 1 (char-width (char-after pos))))
-                    pos (1+ pos))
-            (let ((p0 pos)
-                  (c0 col)
-                  (cols sc)
-                  (face (get-text-property pos 'face)))
-              (setq pos (1+ pos)
-                    col (+ col sc))
-              (while (and (< pos eol)
-                          (let* ((d2 (get-text-property pos 'display))
-                                 (nc (or (etaf--jump-spacer-cols pos cw)
-                                         (and (null d2) (eq (char-after pos) ?\s) 1))))
-                            (when nc
-                              (setq cols (+ cols nc)
-                                    pos (1+ pos)
-                                    col (+ col nc))
-                              t))))
-              (when (and (>= cols min-cols)
-                         (<= c0 (+ col-x min-cols))
-                         (>= (+ c0 cols) col-x))
-                (let ((off (max 0 (min (- cols min-cols) (- col-x c0)))))
-                  (setq found (list :start p0 :stop pos :span-col c0
-                                    :cols cols :offset off :face face))))))))
-      found)))
+(defun etaf--jump-label-start (span used)
+  "Return the first label position in row SPAN `(ROW BEG . END)' not in USED."
+  (let ((pos (cadr span))
+        (end (min (cddr span) (point-max))))
+    (while (and (< pos end)
+                (or (etaf--jump-blank-p pos)
+                    (memq (char-after pos) '(?\n ?│ ?▎ ?▏ ?┃ ?║))))
+      (setq pos (1+ pos)))
+    (when (>= pos end) (setq pos (cadr span)))
+    (let ((hit nil))
+      (while (setq hit (cl-find-if (lambda (r) (and (>= pos (car r)) (< pos (cdr r))))
+                                   used))
+        (setq pos (cdr hit))))
+    pos))
 
-(defun etaf--jump-render-spacer-group (buf start stop cols face placements bface)
-  "Paint multiple quick-jump PLACEMENTS `((OFF MIN-COLS REST) ...)' in one run."
-  (let* ((sorted (sort (copy-sequence placements)
-                       (lambda (a b) (< (nth 0 a) (nth 0 b)))))
-         (cursor 0)
-         (chunks nil)
-         (labels nil))
-    (dolist (pl sorted)
-      (let* ((want (nth 0 pl))
-             (mcols (nth 1 pl))
-             (rest (nth 2 pl))
-             (pos (max cursor want)))
-        (when (<= (+ pos mcols) cols)
-          (when (> pos cursor)
-            (push (propertize (make-string (- pos cursor) ?\s) 'face face) chunks))
-          (push (etaf--jump-pad-badge rest mcols bface face) chunks)
-          (push rest labels)
-          (setq cursor (+ pos mcols)))))
-    (when (< cursor cols)
-      (push (propertize (make-string (- cols cursor) ?\s) 'face face) chunks))
-    (when labels
-      (let ((ov (make-overlay start stop buf t nil)))
-        (overlay-put ov 'etaf-jump-overlay t)
-        (overlay-put ov 'etaf-cue-labels (nreverse labels))
-        (overlay-put ov 'priority 210)
-        (overlay-put ov 'evaporate t)
-        (overlay-put ov 'display (apply #'concat (nreverse chunks)))))))
+(defun etaf--jump-used-p (pos used)
+  "Return non-nil when POS lies in one of the USED `(BEG . END)' regions."
+  (cl-find-if (lambda (r) (and (>= pos (car r)) (< pos (cdr r)))) used))
+
+(defun etaf--jump-badge-region (start limit want room cw used)
+  "Return `(BEG END PX SIDE)' for a badge of WANT..ROOM pixels near START.
+SIDE is `before' when the badge fills the blank padding left of START (the
+label start) and `after' when it fills a blank run between START and LIMIT.
+Only blanks sharing one background are taken, never positions in USED.  With
+no wide enough blank, label glyphs from START are covered.  CW is the column
+width in pixels."
+  (let* ((bol (save-excursion (goto-char start) (line-beginning-position)))
+         (eol (min limit (save-excursion (goto-char start) (line-end-position))))
+         (bg (and (> start bol) (etaf--jump-face-bg (1- start))))
+         (beg start)
+         (px 0))
+    (while (and (< px room) (> beg bol)
+                (etaf--jump-blank-p (1- beg))
+                (equal (etaf--jump-face-bg (1- beg)) bg)
+                (not (etaf--jump-used-p (1- beg) used)))
+      (setq beg (1- beg)
+            px (+ px (etaf--jump-char-px beg cw))))
+    (if (>= px want)
+        (list beg start px 'before)
+      (or (let ((pos start) (found nil))
+            (while (and (< pos eol) (not found))
+              (if (or (not (etaf--jump-blank-p pos)) (etaf--jump-used-p pos used))
+                  (setq pos (1+ pos))
+                (let ((rbeg pos) (rpx 0) (rbg (etaf--jump-face-bg pos)))
+                  (while (and (< pos eol) (< rpx room)
+                              (etaf--jump-blank-p pos)
+                              (equal (etaf--jump-face-bg pos) rbg)
+                              (not (etaf--jump-used-p pos used)))
+                    (setq rpx (+ rpx (etaf--jump-char-px pos cw))
+                          pos (1+ pos)))
+                  (when (>= rpx want)
+                    (setq found (list rbeg pos rpx 'after))))))
+            found)
+          (let ((end start))
+            (while (and (< px want) (< end eol))
+              (setq px (+ px (etaf--jump-char-px end cw))
+                    end (1+ end)))
+            (list beg end px 'before))))))
+
+(defun etaf--jump-badge-string (label bpx want gap rest after bface gface)
+  "Return LABEL centred in a BPX-pixel badge in BFACE, with blank pixels.
+WANT is the pixel width of LABEL.  GAP blank pixels in GFACE separate the
+badge from its target label and REST blank pixels fill the far side: the
+string reads REST, badge, GAP, or with AFTER non-nil GAP, badge, REST."
+  (let* ((pad-l (/ (- bpx want) 2))
+         (badge (concat (etaf--jump-filler pad-l bface)
+                        (propertize label 'face bface)
+                        (etaf--jump-filler (- bpx want pad-l) bface))))
+    (if after
+        (concat (etaf--jump-filler gap gface) badge (etaf--jump-filler rest gface))
+      (concat (etaf--jump-filler rest gface) badge (etaf--jump-filler gap gface)))))
+
+(defun etaf--jump-merge-face (top under)
+  "Return face plist TOP plus the line rules of face value UNDER.
+UNDER is the face of the covered padding; its `:underline' and `:overline'
+rules (such as a bar's bottom border) continue under the badge, while its font
+is ignored so the label keeps the default column width."
+  (let ((faces (if (and (consp under) (not (keywordp (car under))))
+                   under
+                 (list under)))
+        (extra nil))
+    (dolist (f faces)
+      (dolist (attr '(:underline :overline))
+        (let ((v (cond ((and (consp f) (keywordp (car f))) (plist-get f attr))
+                       ((facep f) (face-attribute f attr nil t)))))
+          (when (and v (not (eq v 'unspecified)) (not (plist-member extra attr)))
+            (setq extra (plist-put extra attr v))))))
+    (append top extra)))
 
 (defun etaf--jump-render-overlay (runtime state)
   "Render quick-jump hint badges for STATE on RUNTIME."
@@ -327,88 +305,46 @@ Returns `(:start POS :stop POS :span-col C :cols N :offset OFF :face FACE)'."
   (when (and runtime (etaf-runtime-mounted-p runtime))
     (let* ((buf (etaf-runtime-buffer runtime))
            (prefix (or (plist-get state :prefix) ""))
-           (items (plist-get state :items))
            (matched (cl-remove-if-not
                      (lambda (it) (string-prefix-p prefix (plist-get it :code)))
-                     items)))
+                     (plist-get state :items))))
       (when (and matched (buffer-live-p buf))
         (with-current-buffer buf
-          (let* ((metrics (ebox-display-metrics buf))
-                 (cw (max 1 (or (plist-get metrics :char-width) 1)))
+          (let* ((cw (max 1 (or (plist-get (ebox-display-metrics buf) :char-width) 1)))
                  (bface (etaf--jump-badge-face))
-                 (total-lines (count-lines (point-min) (point-max)))
-                 (spacer-groups (make-hash-table :test #'equal)))
+                 (used nil))
             (dolist (it matched)
-              (let* ((ref (plist-get it :ref))
-                     (code (plist-get it :code))
-                     (rest (upcase (substring code (length prefix))))
-                     (min-cols (max 2 (string-width rest))))
-                (when (not (string-empty-p rest))
-                  (when-let* ((node (etaf-runtime-host-node runtime ref))
-                              (spans (ebox-node-row-spans node))
-                              (geo (ebox-node-geometry node))
-                              (prim (etaf--jump-primary-span spans)))
-                    (let* ((blank (etaf--jump-find-blank-run
-                                   (cadr prim) (cddr prim) min-cols cw))
-                           (adj-blank
-                            (when (null blank)
-                              (let* ((y (or (car-safe prim) (plist-get geo :y) 0))
-                                     (col-x (/ (max 0 (or (plist-get geo :x) 0)) cw)))
-                                (or (and (< (1+ y) total-lines)
-                                         (etaf--jump-line-blank-at (1+ y) col-x min-cols cw))
-                                    (and (> y 0)
-                                         (etaf--jump-line-blank-at (1- y) col-x min-cols cw)))))))
-                      (cond
-                       (blank
-                        (let* ((st (plist-get blank :start))
-                               (sp (plist-get blank :stop))
-                               (cols (plist-get blank :cols))
-                               (ov (make-overlay st sp buf t nil)))
-                          (overlay-put ov 'etaf-jump-overlay t)
-                          (overlay-put ov 'etaf-cue-labels (list rest))
-                          (overlay-put ov 'priority 210)
-                          (overlay-put ov 'evaporate t)
-                          (overlay-put ov 'display
-                                       (etaf--jump-pad-badge
-                                        rest cols bface (plist-get blank :face)))))
-                       (adj-blank
-                        (let* ((st (plist-get adj-blank :start))
-                               (sp (plist-get adj-blank :stop))
-                               (key (cons st sp))
-                               (entry (or (gethash key spacer-groups)
-                                          (puthash key
-                                                   (list :start st :stop sp
-                                                         :cols (plist-get adj-blank :cols)
-                                                         :face (plist-get adj-blank :face)
-                                                         :placements nil)
-                                                   spacer-groups))))
-                          (plist-put entry :placements
-                                     (cons (list (plist-get adj-blank :offset) min-cols rest)
-                                           (plist-get entry :placements)))))
-                       (t
-                        (when-let* ((fspan (etaf--jump-display-free-span spans min-cols)))
-                          (let* ((st (nth 0 fspan))
-                                 (sp (nth 1 fspan))
-                                 (cols (nth 2 fspan))
-                                 (ov (make-overlay st sp buf t nil)))
-                            (overlay-put ov 'etaf-jump-overlay t)
-                            (overlay-put ov 'etaf-cue-labels (list rest))
-                            (overlay-put ov 'priority 210)
-                            (overlay-put ov 'evaporate t)
-                            (overlay-put ov 'display
-                                         (etaf--jump-pad-badge
-                                          rest cols bface
-                                          (get-text-property st 'face))))))))))))
-            (maphash (lambda (_k entry)
-                       (etaf--jump-render-spacer-group
-                        buf
-                        (plist-get entry :start)
-                        (plist-get entry :stop)
-                        (plist-get entry :cols)
-                        (plist-get entry :face)
-                        (plist-get entry :placements)
-                        bface))
-                     spacer-groups)))))))
+              (let* ((label (upcase (substring (plist-get it :code) (length prefix))))
+                     (node (etaf-runtime-host-node runtime (plist-get it :ref)))
+                     (spans (and node (ebox-node-row-spans node))))
+                (when (and spans (not (string-empty-p label)))
+                  (let* ((want (* cw (string-width label)))
+                         (ideal (+ want (* 2 etaf--jump-badge-pad)))
+                         (room (+ ideal etaf--jump-badge-gap))
+                         (span (etaf--jump-primary-span spans))
+                         (start (etaf--jump-label-start span used))
+                         (region (etaf--jump-badge-region
+                                  start (cddr span) want room cw used))
+                         (beg (nth 0 region))
+                         (end (nth 1 region))
+                         (px (nth 2 region))
+                         (after (eq (nth 3 region) 'after)))
+                    (when (and (< beg end) (>= px want))
+                      (let* ((ov (make-overlay beg end buf t nil))
+                             (gap (min etaf--jump-badge-gap (- px want)))
+                             (bpx (min ideal (- px gap)))
+                             (gface (get-text-property beg 'face)))
+                        (overlay-put ov 'etaf-jump-overlay t)
+                        (overlay-put ov 'etaf-cue-labels (list label))
+                        (overlay-put ov 'priority 210)
+                        (overlay-put ov 'evaporate t)
+                        (overlay-put ov 'display '(space :width (0)))
+                        (overlay-put ov 'before-string
+                                     (etaf--jump-badge-string
+                                      label bpx want gap (- px bpx gap) after
+                                      (etaf--jump-merge-face bface gface)
+                                      gface))
+                        (push (cons beg end) used)))))))))))))
 
 (defun etaf--jump-stop (runtime &optional restore-focus)
   "Tear down any active quick-jump overlay and transient map on RUNTIME."

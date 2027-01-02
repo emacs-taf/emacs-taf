@@ -133,6 +133,60 @@
       (etaf-caret-toggle runtime)
       (should-not (etaf-caret-active-p runtime)))))
 
+(defconst etaf-shell-keys-test-char-px 7
+  "Pixel width of one column in the quick-jump badge layout test.")
+
+(defun etaf-shell-keys-test-px (string-or-beg &optional end)
+  "Return the pixel width of a string, or of buffer text from BEG to END."
+  (let ((width 0))
+    (cl-flet ((add (char disp)
+                (setq width
+                      (+ width
+                         (if (and (consp disp) (eq (car disp) 'space))
+                             (car (plist-get (cdr disp) :width))
+                           (* etaf-shell-keys-test-char-px (char-width char)))))))
+      (if (stringp string-or-beg)
+          (dotimes (i (length string-or-beg))
+            (add (aref string-or-beg i)
+                 (get-text-property i 'display string-or-beg)))
+        (dolist (pos (number-sequence string-or-beg (1- end)))
+          (add (char-after pos) (get-text-property pos 'display)))))
+    width))
+
+(ert-deftest etaf-shell-keys-quick-jump-badges-keep-layout ()
+  "Quick-jump badges hug their label, never overlap, and never move a line.
+Each badge redraws exactly the pixels it hides, including pixel spacers that
+are not whole columns in a real frame."
+  (cl-letf (((symbol-function 'ebox-display-metrics)
+             (lambda (&rest _)
+               (list :char-width etaf-shell-keys-test-char-px
+                     :line-height 16 :ascent 82))))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 48) :height '(lh 8)
+                   :pane '(:id main :label "Main")
+             (flex :ref 'row1 :justify-content 'space-between :width 'stretch
+                   :on-press #'ignore
+               (text "Alpha note")
+               (text "12-22"))
+             (flex :ref 'row2 :padding '((lh 0) (ch 20)) :width 'stretch
+                   :on-press #'ignore
+               (text "Beta"))))
+         '(:viewport-width 400 :viewport-height 16))
+      (should (= (length (etaf-quick-jump t runtime)) 2))
+      (let ((ovs (sort (seq-filter (lambda (ov) (overlay-get ov 'etaf-jump-overlay))
+                                   (overlays-in (point-min) (point-max)))
+                       (lambda (a b) (< (overlay-start a) (overlay-start b))))))
+        (should (= (length ovs) 2))
+        (dolist (ov ovs)
+          (should (equal (overlay-get ov 'display) '(space :width (0))))
+          (should (= (etaf-shell-keys-test-px (overlay-get ov 'before-string))
+                     (etaf-shell-keys-test-px (overlay-start ov) (overlay-end ov)))))
+        (should (<= (overlay-end (car ovs)) (overlay-start (cadr ovs))))
+        ;; A padded label keeps all its glyphs: the badge ends right before it.
+        (should (eq (char-after (overlay-end (cadr ovs))) ?B))))))
+
 (ert-deftest etaf-shell-key-scope-help-palette-and-pane-memory ()
   "Local focus-scope confines help, palette, and pane entry restoration."
   (let ((offered nil)
