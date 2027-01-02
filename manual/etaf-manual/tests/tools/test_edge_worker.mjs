@@ -984,11 +984,25 @@ test("GitHub avatar & website favicon auto-fetch, dynamic sponsors.svg board, an
   );
   assert.equal(boardResp.status, 200);
   const boardSvg = await boardResp.text();
+  assert.match(boardSvg, /<clipPath id="avc0"><circle /);
   assert.match(boardSvg, /Alice Dev/);
   assert.match(boardSvg, /Love ETAF!/);
   assert.match(boardSvg, /Studio Org/);
   assert.match(boardSvg, /data:image\/jpeg;base64,/);
   assert.match(boardSvg, /data:image\/svg\+xml;base64,/);
+  assert.match(boardSvg, /height="74"/);
+
+  // Verify 3-row cap (+N overflow badge) when sponsor count exceeds 30
+  const manyItems = Array.from({ length: 40 }, (_, i) => ({
+    name: `Sponsor${i + 1}`,
+    tagline: "",
+    url: `https://s${i + 1}.example.com`,
+  }));
+  const { renderSponsorsBoardSvg } = await import("../../site/worker/sponsor.js");
+  const cappedSvg = renderSponsorsBoardSvg({ brand: "ETAF", siteOrigin: "https://etaf.top", items: manyItems });
+  assert.match(cappedSvg, /height="222"/);
+  assert.match(cappedSvg, />\+11</);
+  assert.doesNotMatch(cappedSvg, /Sponsor30/);
 
   // Reverse-chronological public ledger puts newest (#2 Studio) first while preserving permanent #1 seat for Alice
   const ledgerFeed = await (

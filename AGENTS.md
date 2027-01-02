@@ -8,6 +8,7 @@ Five-layer colocated Git + `jj` monorepo (`core/packages/`, `devtools/`, `manual
 - Edit directly in `default@` aligned with `main`; never commit, push, or publish unless explicitly requested, and never touch unrelated unfinished files.
 - Validate edited packages with `make -C <layer>/<pkg> check` and `make structure-check` (plus `make check-affected JOBS=4` when editing shared providers like `ebox`, `etaf`, `etaf-ui`, `etaf-doc`; `make structure-check` and `make check-affected` automatically run impacted `tests/tools/` tests when `scripts/` or workspace manifests change, and `make tool-check` runs the full `tests/tools/` suite).
 - Consumers and tests require only root `<pkg>.el` public APIs—never internal `lisp/` libraries or private `--` helpers. Write public-behavior-only ERT tests.
+- Reserve the `etaf-*` prefix for framework modules and direct clients or wrappers of external services/modes (`etaf-bili`, `etaf-telega`, `etaf-weread`, `etaf-org`); give original standalone product applications an independent product name without the `etaf-` prefix (such as `tabella`, `zettel`, `maillist`).
 - Fix warnings, lint errors, and test failures at the source; never silence them with `ignore-errors`, wider `condition-case`, or weakened checks.
 - Keep package `docs/` and `<pkg>.el` Commentaries present-tense and aligned with implemented behavior (no process narration or stage codenames).
 

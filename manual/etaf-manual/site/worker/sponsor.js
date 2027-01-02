@@ -649,7 +649,7 @@ const IDENTICON_PALETTE = [
   "#8c7a4b",
 ];
 
-function renderIdenticonNodes(rawName, { x = 0, y = 0, size = 32, rx = 4 } = {}) {
+function renderIdenticonNodes(rawName, { x = 0, y = 0, size = 32, rx = 4, insetRatio = 5.5 / 36 } = {}) {
   const clean = String(rawName || "supporter").trim().toLowerCase() || "supporter";
   let h = 2166136261;
   for (let i = 0; i < clean.length; i++) {
@@ -659,7 +659,7 @@ function renderIdenticonNodes(rawName, { x = 0, y = 0, size = 32, rx = 4 } = {})
   const color = IDENTICON_PALETTE[h % IDENTICON_PALETTE.length];
   let bits = ((h >>> 4) ^ Math.imul(h, 2654435761)) >>> 0;
   if ((bits & 0x7fff) === 0) bits = 0x52a5;
-  const pad = size * (5.5 / 36);
+  const pad = size * insetRatio;
   const step = (size - pad * 2) / 5;
   const cell = step * 0.9;
   const cellRx = (cell * 0.2).toFixed(2);
@@ -691,76 +691,105 @@ export function renderSponsorsBoardSvg({ brand = "ETAF", siteOrigin = "https://e
   const width = 840;
 
   if (!Array.isArray(items) || items.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="52" viewBox="0 0 ${width} 52" role="img" aria-label="${cleanBrand} Sponsors">
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="44" viewBox="0 0 ${width} 44" role="img" aria-label="${cleanBrand} Sponsors">
   <title>${cleanBrand} Sponsors</title>
   <style>
-    .box { fill: #f6f4ee; stroke: #dcd7ca; }
-    .ink { fill: #1c1a16; }
-    .muted { fill: #6e685d; }
+    .pill { fill: #f6f8fa; stroke: #d0d7de; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
     @media (prefers-color-scheme: dark) {
-      .box { fill: #1d1e21; stroke: #34373c; }
-      .ink { fill: #e3e1db; }
-      .muted { fill: #9b988f; }
+      .pill { fill: #161b22; stroke: #30363d; }
+      .ink { fill: #e6edf3; }
+      .muted { fill: #9198a1; }
     }
   </style>
-  <rect class="box" x="1" y="1" width="${width - 2}" height="50" rx="4" stroke-width="1"/>
-  <text class="ink" x="20" y="31" font-family="Georgia,'Noto Serif SC','PingFang SC',serif" font-size="14" font-weight="600">${cleanBrand} Sponsors</text>
-  <text class="muted" x="148" y="31" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="13">Public supporters appear here with their avatar &amp; link once confirmed.</text>
-  <text class="ink" x="${width - 20}" y="31" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">${siteHost}/sponsor →</text>
+  <rect class="pill" x="1" y="1" width="${width - 2}" height="42" rx="6" stroke-width="1"/>
+  <text class="muted" x="16" y="26" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif" font-size="13">Be the first public supporter of ${cleanBrand} — your avatar and link will appear here.</text>
+  <text class="ink" x="${width - 16}" y="26" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">${siteHost}/sponsor →</text>
 </svg>\n`;
   }
 
-  const cols = 3;
-  const gap = 12;
-  const pad = 4;
-  const cardW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols);
-  const cardH = 64;
-  const rows = Math.ceil(items.length / cols);
-  const height = pad * 2 + rows * cardH + (rows - 1) * gap;
+  // Compact circular avatar grid: 10 avatars per row, capped at 3 rows (30 slots)
+  // so GitHub org/repo READMEs stay concise even as the sponsor list grows.
+  const cols = 10;
+  const maxRows = 3;
+  const maxSlots = cols * maxRows;
+  const overflowCount = items.length > maxSlots ? items.length - (maxSlots - 1) : 0;
+  const visibleItems = overflowCount > 0 ? items.slice(0, maxSlots - 1) : items;
+  const slotCount = visibleItems.length + (overflowCount > 0 ? 1 : 0);
+
+  const avSize = 44;
+  const radius = avSize / 2;
+  const cellW = 84;
+  const firstCx = 42;
+  const padTop = 6;
+  const padBottom = 6;
+  const itemH = 62;
+  const rowGap = 12;
+  const rows = Math.ceil(slotCount / cols);
+  const height = padTop + rows * itemH + (rows - 1) * rowGap + padBottom;
 
   const clips = [];
-  const cards = [];
-  items.forEach((s, idx) => {
+  const nodes = [];
+  visibleItems.forEach((s, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const x = pad + col * (cardW + gap);
-    const y = pad + row * (cardH + gap);
-    const avX = x + 13;
-    const avY = y + 16;
-    const nameStr = escapeXml(truncateVisual(s.name || "Supporter", 19));
-    const rawSub = s.tagline || s.quote || hostnameOf(s.url || s.github || "") || "Supporter";
-    const subStr = escapeXml(truncateVisual(rawSub, 26));
-    clips.push(`<clipPath id="avc${idx}"><rect x="${avX}" y="${avY}" width="32" height="32" rx="4"/></clipPath>`);
-    const avatarNode =
-      s.avatar_b64 && s.avatar_mime
-        ? `<rect class="avbg" x="${avX}" y="${avY}" width="32" height="32" rx="4"/>
-    <image x="${avX}" y="${avY}" width="32" height="32" preserveAspectRatio="xMidYMid slice" clip-path="url(#avc${idx})" href="data:${escapeXml(s.avatar_mime)};base64,${s.avatar_b64}"/>`
-        : renderIdenticonNodes(s.name, { x: avX, y: avY, size: 32, rx: 4 });
+    const cx = firstCx + col * cellW;
+    const cy = padTop + row * (itemH + rowGap) + radius;
+    const avX = cx - radius;
+    const avY = cy - radius;
+    const fullName = escapeXml(String(s.name || "Supporter").trim() || "Supporter");
+    const labelStr = escapeXml(truncateVisual(s.name || "Supporter", 10));
+    const rawSub = s.tagline || s.quote || hostnameOf(s.url || s.github || "") || "";
+    const titleText = rawSub ? `${fullName} — ${escapeXml(truncateVisual(rawSub, 60))}` : fullName;
 
-    cards.push(`  <g>
-    <rect class="box" x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="4" stroke-width="1"/>
-    ${avatarNode}
-    <text class="ink" x="${x + 56}" y="${y + 28}" font-family="Georgia,'Noto Serif SC','PingFang SC',serif" font-size="13.5" font-weight="600">${nameStr}</text>
-    <text class="muted" x="${x + 56}" y="${y + 46}" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif" font-size="11.5">${subStr}</text>
+    clips.push(`<clipPath id="avc${idx}"><circle cx="${cx}" cy="${cy}" r="${radius}"/></clipPath>`);
+    const avatarInner =
+      s.avatar_b64 && s.avatar_mime
+        ? `<circle class="avbg" cx="${cx}" cy="${cy}" r="${radius}"/>
+    <image x="${avX}" y="${avY}" width="${avSize}" height="${avSize}" preserveAspectRatio="xMidYMid slice" clip-path="url(#avc${idx})" href="data:${escapeXml(s.avatar_mime)};base64,${s.avatar_b64}"/>`
+        : `<g clip-path="url(#avc${idx})">${renderIdenticonNodes(s.name, { x: avX, y: avY, size: avSize, rx: 0, insetRatio: 0.21 })}</g>`;
+
+    nodes.push(`  <g>
+    <title>${titleText}</title>
+    ${avatarInner}
+    <circle class="ring" cx="${cx}" cy="${cy}" r="${radius - 0.5}" fill="none" stroke-width="1"/>
+    <text class="name" x="${cx}" y="${cy + radius + 14}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif" font-size="11">${labelStr}</text>
   </g>`);
   });
+
+  if (overflowCount > 0) {
+    const idx = visibleItems.length;
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cx = firstCx + col * cellW;
+    const cy = padTop + row * (itemH + rowGap) + radius;
+    nodes.push(`  <g>
+    <title>+${overflowCount} more sponsors on ${siteHost}/sponsors</title>
+    <circle class="more-bg" cx="${cx}" cy="${cy}" r="${radius - 0.5}" stroke-width="1" stroke-dasharray="3 2"/>
+    <text class="more-ink" x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600">+${overflowCount}</text>
+    <text class="name" x="${cx}" y="${cy + radius + 14}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif" font-size="11">more</text>
+  </g>`);
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${cleanBrand} Sponsors">
   <title>${cleanBrand} Sponsors</title>
   <defs>${clips.join("")}</defs>
   <style>
-    .box { fill: #f6f4ee; stroke: #dcd7ca; }
-    .avbg { fill: #eae5d9; }
-    .ink { fill: #1c1a16; }
-    .muted { fill: #6e685d; }
+    .avbg { fill: #f6f8fa; }
+    .ring { stroke: #d0d7de; }
+    .name { fill: #59636e; }
+    .more-bg { fill: #f6f8fa; stroke: #afb8c1; }
+    .more-ink { fill: #1f2328; }
     @media (prefers-color-scheme: dark) {
-      .box { fill: #1d1e21; stroke: #34373c; }
-      .avbg { fill: #282a2e; }
-      .ink { fill: #e3e1db; }
-      .muted { fill: #9b988f; }
+      .avbg { fill: #161b22; }
+      .ring { stroke: #30363d; }
+      .name { fill: #9198a1; }
+      .more-bg { fill: #161b22; stroke: #484f58; }
+      .more-ink { fill: #e6edf3; }
     }
   </style>
-${cards.join("\n")}
+${nodes.join("\n")}
 </svg>\n`;
 }
 
