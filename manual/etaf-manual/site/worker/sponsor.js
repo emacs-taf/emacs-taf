@@ -2438,34 +2438,37 @@ async function verifyTurnstile(token, ip, env, fetchFn) {
   return data.success ? { ok: true } : { ok: false, error: "Human verification failed" };
 }
 
-export function formatTelegramNotification(eventKind, payload) {
+export function formatTelegramNotification(eventKind, payload, opts = {}) {
+  const brand = opts.brand || "ETAF";
+  const siteOrigin = (opts.siteOrigin || "https://etaf.top").replace(/\/+$/, "");
   if (eventKind === "confirm") {
     const s = payload.submission;
     const who = s.is_public ? `${s.name} (${s.kind})` : "匿名支持者";
     const lines = [
-      `[ETAF 赞助待确认] ${s.code}`,
+      `[${brand} 赞助待确认] ${s.code}`,
       `金额: ¥${s.amount_cny} (${s.cadence === "monthly" ? "按月" : "单次"} · ${s.tier})`,
       `赞助人: ${who}`,
     ];
     if (s.url) lines.push(`网站: ${s.url}`);
     if (s.tagline) lines.push(`简介: ${s.tagline}`);
     if (s.email) lines.push(`邮箱: ${s.email}`);
-    lines.push(`确认命令: python3 manual/etaf-manual/site/scripts/sponsors.py approve ${s.code}`);
+    lines.push(`后台审批: ${siteOrigin}/zh-cn/sponsor/admin/`);
     return lines.join("\n");
   }
   if (eventKind === "revision") {
     const lines = [
-      `[ETAF 赞助名片修改待确认] ${payload.code}`,
+      `[${brand} 赞助名片修改待确认] ${payload.code}`,
       `新称呼: ${payload.pending_revision.name}`,
     ];
     if (payload.pending_revision.url) lines.push(`新链接: ${payload.pending_revision.url}`);
     if (payload.pending_revision.tagline) lines.push(`新简介: ${payload.pending_revision.tagline}`);
+    lines.push(`后台审批: ${siteOrigin}/zh-cn/sponsor/admin/`);
     return lines.join("\n");
   }
   const s = payload.submission;
   const q = payload.survey;
   const lines = [
-    `[ETAF 反馈] ${s.code} (${s.is_public ? s.name : "匿名"})`,
+    `[${brand} 反馈] ${s.code} (${s.is_public ? s.name : "匿名"})`,
   ];
   if (q.using_apps.length > 0) lines.push(`在用: ${q.using_apps.join(", ")}`);
   if (q.other_app) lines.push(`其他: ${q.other_app}`);
@@ -2489,7 +2492,7 @@ async function sendTelegramNotification(text, env, fetchFn, inlineButtons = null
       text,
       disable_web_page_preview: true,
     };
-    if (Array.isArray(inlineButtons) && inlineButtons.length > 0) {
+    if (env.TELEGRAM_WEBHOOK_SECRET && Array.isArray(inlineButtons) && inlineButtons.length > 0) {
       payload.reply_markup = { inline_keyboard: [inlineButtons] };
     }
     const resp = await fetchFn(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -2951,7 +2954,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
         { text: "✓ 确认到账上墙", callback_data: `approve:${result.submission.id}` },
         { text: "✕ 驳回", callback_data: `reject:${result.submission.id}` },
       ];
-      schedule(sendTelegramNotification(formatTelegramNotification("confirm", result), env, fetchFn, buttons));
+      schedule(sendTelegramNotification(formatTelegramNotification("confirm", result, { brand, siteOrigin }), env, fetchFn, buttons));
     }
     return jsonResponse({
       ok: true,
@@ -2972,7 +2975,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     if (!result.ok) {
       return jsonResponse({ ok: false, error: result.error }, result.statusCode || 400);
     }
-    schedule(sendTelegramNotification(formatTelegramNotification("survey", result), env, fetchFn));
+    schedule(sendTelegramNotification(formatTelegramNotification("survey", result, { brand, siteOrigin }), env, fetchFn));
     return jsonResponse({ ok: true, id: result.submission.id, code: result.submission.code });
   }
 
@@ -2984,7 +2987,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     const ipHash = await hashClientIp(ip);
     const result = await stub.saveStandaloneFeedback(validated.value, ipHash);
-    schedule(sendTelegramNotification(formatTelegramNotification("survey", result), env, fetchFn));
+    schedule(sendTelegramNotification(formatTelegramNotification("survey", result, { brand, siteOrigin }), env, fetchFn));
     return jsonResponse({ ok: true, id: result.submission.id });
   }
 
@@ -3102,7 +3105,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
         { text: "✓ 通过修改", callback_data: `rev_ok:${res.id}` },
         { text: "✕ 驳回修改", callback_data: `rev_no:${res.id}` },
       ];
-      schedule(sendTelegramNotification(formatTelegramNotification("revision", res), env, fetchFn, buttons));
+      schedule(sendTelegramNotification(formatTelegramNotification("revision", res, { brand, siteOrigin }), env, fetchFn, buttons));
     }
     return jsonResponse(res);
   }
