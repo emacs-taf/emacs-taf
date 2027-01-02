@@ -332,7 +332,7 @@ const copy = {
       sponsor: {
         title: '支持 ETAF 长期维护',
         heading: '支持 ETAF 长期维护',
-        lead: '通过微信或支付宝扫码支持，可署名展示网站与 GitHub 项目，也可留空匿名。',
+        lead: '通过微信或支付宝扫码支持，可以公开署名并附上主页链接，也可以匿名。',
         leadWithCard: '微信或支付宝单次扫码，或银行卡按月自动续费。',
         switchLabel: '查看赞助者名单',
       },
