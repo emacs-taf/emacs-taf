@@ -187,7 +187,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 <button type="button" class="amt-btn" data-amount="50">¥50</button>
                 <button type="button" class="amt-btn" data-amount="100">¥100</button>
                 <button type="button" class="amt-btn" data-amount="200">¥200</button>
-                <label class="custom-amt-wrap" for="sp-amount">
+                <label class="custom-amt-wrap" for="sp-amount" data-custom-amt-wrap>
                   <span class="yen" aria-hidden="true">¥</span>
                   <input
                     id="sp-amount"
@@ -202,6 +202,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                     data-field="amount"
                   />
                 </label>
+                <span class="usd-approx" data-usd-approx hidden></span>
               </div>
 
             </div>
@@ -243,13 +244,13 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
               </div>
             </div>
 
-            <p class="card-methods-hint" data-card-methods-hint hidden>{w.cardMethodsHint}</p>
             <p class="form-error" data-form-error role="alert" hidden></p>
 
             <div class="wizard-actions">
               <button type="submit" class="btn" data-submit-btn>
                 <span data-submit-label>{w.nextOnceBtn}</span><span class="arrow" aria-hidden="true">→</span>
               </button>
+              <p class="card-methods-hint" data-card-methods-hint hidden>{w.cardMethodsHint}</p>
             </div>
           </form>
 
@@ -421,6 +422,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
                 <span class="sp-avatar-box"><img class="sp-table-avatar" alt="" width="36" height="36" data-preview-avatar-img /></span>
                 <div class="pv-text">
                   <div class="pv-name is-placeholder" data-preview-name>{w.previewNamePlaceholder}</div>
+                  <div class="pv-sub" data-preview-sub hidden></div>
                   <div class="pv-link" data-preview-links hidden></div>
                   <p class="pv-tag" data-preview-tagline hidden></p>
                 </div>
@@ -739,6 +741,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
       const cfgEl = document.getElementById('sponsor-config');
       if (!cfgEl) return;
       const cfg = JSON.parse(cfgEl.textContent || '{}');
+      const initParams = new URLSearchParams(location.search);
       const w = cfg.wizard;
 
       function applyCardAvailability(enabled) {
@@ -755,7 +758,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         });
       }
 
-      if (location.hostname === '127.0.0.1') {
+      if (initParams.get('preview_card') === '1') {
         applyCardAvailability(true);
       }
 
@@ -1122,7 +1125,6 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         savedEl.hidden = false;
       });
 
-      const initParams = new URLSearchParams(location.search);
       const magicTokenParam = initParams.get('manage');
       if (magicTokenParam && dialog) {
         dialog.showModal();
@@ -1146,6 +1148,15 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           cadence: 'once',
           presetAmount: 30,
           amount: 30,
+          monthlyPlans: Array.isArray(cfg.monthlyPlans) && cfg.monthlyPlans.length
+            ? cfg.monthlyPlans.slice()
+            : [
+                { id: 'supporter-5', usd: 5, cny: 36 },
+                { id: 'supporter-10', usd: 10, cny: 72 },
+                { id: 'patron-20', usd: 20, cny: 145 },
+                { id: 'patron-50', usd: 50, cny: 360 },
+              ],
+          planId: '',
           name: '',
           url: '',
           tagline: '',
@@ -1166,12 +1177,20 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         const qAll = (sel) => [...wizard.querySelectorAll(sel)];
         const apiRoot = cfg.apiBase.startsWith('http') ? cfg.apiBase : `${location.origin}${cfg.apiBase}`;
 
+        function currentMonthlyPlan() {
+          return (
+            state.monthlyPlans.find((p) => p.id === state.planId) ||
+            state.monthlyPlans[0] ||
+            { id: 'supporter-5', usd: 5, cny: 36 }
+          );
+        }
+
         function readLiveFormDom() {
           state.name = (q('[data-field="name"]')?.value || '');
           state.url = (q('[data-field="url"]')?.value || '');
           state.tagline = (q('[data-field="tagline"]')?.value || '');
           state.email = (q('[data-field="email"]')?.value || '');
-          if (!state.inviteCode) {
+          if (!state.inviteCode && state.cadence !== 'monthly') {
             const rawStr = (q('[data-field="amount"]')?.value || '').trim();
             if (rawStr === '') {
               state.amount = state.presetAmount;
@@ -1182,10 +1201,11 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
         }
 
         function formatAmount() {
-          const base = `¥${state.amount}`;
-          return state.cadence === 'monthly'
-            ? `${base}${cfg.lang === 'zh' ? ' / 月' : ' / mo'}`
-            : base;
+          if (state.cadence === 'monthly') {
+            const plan = currentMonthlyPlan();
+            return `$${plan.usd}${cfg.lang === 'zh' ? ' / 月' : ' / mo'}`;
+          }
+          return `¥${state.amount}`;
         }
 
         function updateDoneBadge() {
@@ -1261,6 +1281,11 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
             const saved = JSON.parse(sessionStorage.getItem('etaf_sponsor_ctx') || '{}');
             state.submissionId = initParams.get('id') || saved.id || '';
             state.editToken = saved.edit_token || '';
+            if (typeof saved.cadence === 'string' && saved.cadence) state.cadence = saved.cadence;
+            if (typeof saved.isPublic === 'boolean') state.isPublic = saved.isPublic;
+            if (saved.name && q('[data-field="name"]')) q('[data-field="name"]').value = saved.name;
+            if (saved.url && q('[data-field="url"]')) q('[data-field="url"]').value = saved.url;
+            if (saved.tagline && q('[data-field="tagline"]')) q('[data-field="tagline"]').value = saved.tagline;
           } catch {}
           setStep('thanks');
         }
@@ -1299,10 +1324,32 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
           });
-          qAll('.amt-btn').forEach((btn) => {
-            const val = btn.dataset.amount;
-            btn.textContent = isMonthly ? `¥${val}${cfg.lang === 'zh' ? '/月' : '/mo'}` : `¥${val}`;
-          });
+          const customWrap = q('[data-custom-amt-wrap]');
+          const approxEl = q('[data-usd-approx]');
+          if (customWrap) customWrap.hidden = isMonthly;
+          if (approxEl) approxEl.hidden = !isMonthly;
+
+          if (isMonthly) {
+            const plan = currentMonthlyPlan();
+            state.planId = plan.id;
+            qAll('.amt-btn').forEach((btn, idx) => {
+              const p = state.monthlyPlans[idx];
+              if (!p) {
+                btn.hidden = true;
+                return;
+              }
+              btn.hidden = false;
+              btn.dataset.planId = p.id;
+              btn.textContent = `$${p.usd}${cfg.lang === 'zh' ? '/月' : '/mo'}`;
+            });
+          } else {
+            qAll('.amt-btn').forEach((btn) => {
+              btn.hidden = false;
+              delete btn.dataset.planId;
+              btn.textContent = `¥${btn.dataset.amount}`;
+            });
+          }
+
           if (!state.inviteCode) {
             q('[data-submit-label]').textContent = isMonthly ? w.nextMonthlyBtn : w.nextOnceBtn;
           }
@@ -1317,14 +1364,28 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
             emailLabel.textContent = isMonthly ? w.emailLabelMonthly : w.emailLabelOnce;
           }
           q('[data-form-error]').hidden = true;
-          syncPreview();
+          syncAmount();
         }
 
         function syncAmount() {
-          const customRaw = (q('[data-field="amount"]')?.value || '').trim();
-          qAll('.amt-btn').forEach((btn) => {
-            btn.classList.toggle('is-active', customRaw === '' && Number(btn.dataset.amount) === state.amount);
-          });
+          if (state.cadence === 'monthly') {
+            const plan = currentMonthlyPlan();
+            state.planId = plan.id;
+            qAll('.amt-btn').forEach((btn) => {
+              btn.classList.toggle('is-active', !btn.hidden && btn.dataset.planId === plan.id);
+            });
+            const approxEl = q('[data-usd-approx]');
+            if (approxEl) {
+              approxEl.textContent = (w.usdApprox || '')
+                .replace('{cny}', String(plan.cny))
+                .replace('{usd}', String(plan.usd));
+            }
+          } else {
+            const customRaw = (q('[data-field="amount"]')?.value || '').trim();
+            qAll('.amt-btn').forEach((btn) => {
+              btn.classList.toggle('is-active', customRaw === '' && Number(btn.dataset.amount) === state.amount);
+            });
+          }
           syncPreview();
         }
 
@@ -1454,6 +1515,11 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           const nameEl = q('[data-preview-name]');
           nameEl.textContent = cleanName || w.previewNamePlaceholder;
           nameEl.classList.toggle('is-placeholder', !cleanName);
+          const subEl = q('[data-preview-sub]');
+          if (subEl) {
+            subEl.textContent = cfg.wall.monthlyTag || '';
+            subEl.hidden = state.cadence !== 'monthly';
+          }
           const seatEl = q('[data-pv-seat]');
           if (seatEl) seatEl.textContent = state.nextSeat ? `#${String(state.nextSeat).padStart(3, '0')}` : '#—';
 
@@ -1535,6 +1601,12 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
         qAll('.amt-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
+            if (state.cadence === 'monthly') {
+              state.planId = btn.dataset.planId || '';
+              q('[data-form-error]').hidden = true;
+              syncAmount();
+              return;
+            }
             state.presetAmount = Number(btn.dataset.amount);
             state.amount = state.presetAmount;
             q('[data-field="amount"]').value = '';
@@ -1574,10 +1646,12 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           const errEl = q('[data-form-error]');
           errEl.hidden = true;
 
-          const amount = state.inviteCode ? state.amount : state.amount;
+          const isMonthly = !state.inviteCode && state.cadence === 'monthly';
+          const selectedPlan = isMonthly ? currentMonthlyPlan() : null;
+          const amount = selectedPlan ? selectedPlan.cny : state.amount;
           const normalizedUrl = normalizeOptionalUrl(state.url);
           const cleanEmail = state.email.trim();
-          if (!Number.isFinite(amount) || amount < 1 || amount > 100000) {
+          if (!isMonthly && (!Number.isFinite(amount) || amount < 1 || amount > 100000)) {
             errEl.textContent = w.errorInvalidAmount;
             errEl.hidden = false;
             return;
@@ -1612,11 +1686,12 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
 
           const submitBtn = q('[data-submit-btn]');
           submitBtn.disabled = true;
-          const kind = state.amount >= 100 && (state.tagline.trim() || state.avatarData) ? 'brand' : 'individual';
+          const kind = amount >= 100 && (state.tagline.trim() || state.avatarData) ? 'brand' : 'individual';
           const payload = {
             lang: cfg.lang,
             invite_code: state.inviteCode || undefined,
-            amount_cny: state.amount,
+            plan_id: selectedPlan ? selectedPlan.id : undefined,
+            amount_cny: amount,
             cadence: state.cadence,
             channel: state.inviteCode ? 'invite' : (state.cadence === 'monthly' ? 'card' : 'direct'),
             is_public: isPublic,
@@ -1651,7 +1726,15 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
               state.editToken = data.edit_token || '';
               state.offlineMode = false;
               try {
-                sessionStorage.setItem('etaf_sponsor_ctx', JSON.stringify({ id: state.submissionId, edit_token: state.editToken }));
+                sessionStorage.setItem('etaf_sponsor_ctx', JSON.stringify({
+                  id: state.submissionId,
+                  edit_token: state.editToken,
+                  name: cleanName,
+                  url: isPublic ? normalizedUrl : '',
+                  tagline: isPublic ? state.tagline.trim() : '',
+                  cadence: state.cadence,
+                  isPublic,
+                }));
               } catch {}
               if (state.inviteCode) {
                 setStep('thanks');
@@ -1888,13 +1971,16 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
           const cachedFeed = JSON.parse(localStorage.getItem(previewCacheKey) || 'null');
           if (cachedFeed) renderPreviewContext(cachedFeed);
         } catch {}
-        const cardGateLive = location.hostname !== '127.0.0.1';
         fetch(`${cfg.apiBase}/public.json`, { method: 'POST' })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (!data) return;
-            if (cardGateLive && typeof data.card_enabled === 'boolean') {
+            if (typeof data.card_enabled === 'boolean') {
               applyCardAvailability(data.card_enabled);
+            }
+            if (Array.isArray(data.monthly_plans) && data.monthly_plans.length > 0) {
+              state.monthlyPlans = data.monthly_plans;
+              syncCadence();
             }
             if (Array.isArray(data.sponsors)) {
               try { localStorage.setItem(previewCacheKey, JSON.stringify(data)); } catch {}
@@ -2354,7 +2440,9 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     padding-top: clamp(1rem, 2.2vh, 1.75rem);
   }
   .stage.is-sponsor-view {
-    gap: clamp(1rem, 2.2vh, 1.75rem);
+    gap: clamp(0.85rem, 1.8vh, 1.45rem);
+    padding-bottom: clamp(0.85rem, 1.8vh, 1.45rem);
+    padding-top: clamp(0.85rem, 1.8vh, 1.45rem);
   }
 
   /* Self-contained 3-column editorial overview (Landing.astro .features grammar) */
@@ -2364,7 +2452,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     display: grid;
     gap: 1.25rem 2.25rem;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding-block: clamp(1rem, 2.2vh, 1.45rem);
+    padding-block: clamp(0.85rem, 1.8vh, 1.25rem);
   }
   .story-col { display: flex; flex-direction: column; min-width: 0; }
   .story-idx {
@@ -2477,12 +2565,12 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     border-radius: 3px;
     min-width: 0;
   }
-  .sheet { padding: 1.35rem 1.5rem; }
-  .side-sheet { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.25rem 1.35rem; }
+  .sheet { padding: 1.2rem 1.45rem; }
+  .side-sheet { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.2rem 1.35rem; }
 
-  .wizard-panel { display: flex; flex-direction: column; gap: 1.1rem; }
+  .wizard-panel { display: flex; flex-direction: column; gap: 0.95rem; }
   .thanks-panel { gap: 0.72rem; }
-  .controls-bar { display: flex; flex-direction: column; gap: 0.75rem; }
+  .controls-bar { display: flex; flex-direction: column; gap: 0.6rem; }
 
   /* Exact archive_pages.py .view-switch: compact inline-flex, 3px radius, invariant geometry, earned hover */
   .view-switch {
@@ -2556,6 +2644,13 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   }
   .custom-amt-wrap:focus-within { border-color: var(--etaf-rule-strong); }
   .custom-amt-wrap .yen { color: var(--etaf-ink-3); font-size: 0.78rem; }
+  .usd-approx {
+    color: var(--etaf-ink-3);
+    font-family: var(--etaf-font-mono);
+    font-size: 0.74rem;
+    margin-left: 0.25rem;
+    white-space: nowrap;
+  }
   .amount-input {
     background: transparent;
     border: 0;
@@ -2611,8 +2706,9 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
   .mono-field { letter-spacing: 0.04em; }
   .textarea { height: auto; min-height: 50px; padding: 0.45rem 0.7rem; resize: vertical; }
 
-  .card-methods-hint, .card-brands-line { color: var(--etaf-ink-3); font-size: 0.73rem; margin: -0.2rem 0; }
-  .wizard-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 0.75rem 1.4rem; }
+  .card-methods-hint { color: var(--etaf-ink-3); font-size: 0.73rem; margin: 0; }
+  .card-brands-line { color: var(--etaf-ink-3); font-size: 0.73rem; margin: -0.2rem 0; }
+  .wizard-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 0.55rem 1.1rem; }
 
   /* Step 2A & 2B */
   .pay-header { display: flex; flex-direction: column; gap: 0.2rem; }
@@ -2730,6 +2826,7 @@ const configJson = JSON.stringify(t.clientConfig).replace(/</g, '\\u003c');
     white-space: nowrap;
   }
   .pv-name.is-placeholder { color: var(--etaf-ink-3); font-weight: 500; }
+  .pv-sub { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.71rem; line-height: 1.3; }
   .pv-link { color: var(--etaf-ink-3); font-family: var(--etaf-font-mono); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pv-tag {
     -webkit-box-orient: vertical;

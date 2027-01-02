@@ -560,7 +560,7 @@ test("Monthly bank-card subscription checkout, HMAC webhook activation, public f
   const sponsorStub = makeSponsorStub(store);
   const env = {
     ORIGIN_HOST: "cn.etaf.top",
-    CREEM_API_KEY: "creem_test_key",
+    CREEM_API_KEY: "creem_live_unit_key",
     CREEM_PRODUCT_PATRON: "prod_patron_100",
     CREEM_WEBHOOK_SECRET: "whsec_unit_test",
   };
@@ -1246,4 +1246,137 @@ test("Admin CRUD: overview lists all sponsors with seat_no, update edits profile
     { sponsorStub },
   );
   assert.equal(delInv.status, 200);
+});
+
+test("Creem USD monthly plans: CREEM_ENABLED gate, brand webhook isolation, test-api auto-select, and on-demand billing portal", async () => {
+  const store = new SponsorStore(makeSqlAdapter());
+  store.initSchema();
+  const sponsorStub = makeSponsorStub(store);
+  const plans = [
+    { id: "supporter-5", usd: 5, cny: 36, product_id: "prod_test_5" },
+    { id: "patron-20", usd: 20, cny: 145, product_id: "prod_test_20" },
+  ];
+  const env = {
+    ORIGIN_HOST: "cn.etaf.top",
+    SPONSOR_BRAND_LABEL: "ETAF",
+    CREEM_ENABLED: "false",
+    CREEM_API_KEY: "creem_test_unit_key",
+    CREEM_WEBHOOK_SECRET: "whsec_unit_test",
+    CREEM_MONTHLY_PLANS: JSON.stringify(plans),
+  };
+  const ctx = { waitUntil: () => {} };
+
+  // 1. When CREEM_ENABLED=false, public.json hides card billing and checkout returns 503
+  const pubOff = await (await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })).json();
+  assert.equal(pubOff.card_enabled, false);
+  assert.deepEqual(pubOff.monthly_plans, []);
+  const ckOff = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.88" },
+      body: JSON.stringify({ plan_id: "supporter-5", amount_cny: 36, name: "Carol", email: "carol@example.org", is_public: true }),
+    }),
+    env,
+    ctx,
+    { sponsorStub },
+  );
+  assert.equal(ckOff.status, 503);
+
+  // 2. Enable Creem: public.json exposes USD/CNY plans WITHOUT leaking product_id
+  env.CREEM_ENABLED = "true";
+  const pubOn = await (await handleRequest(new Request("https://etaf.top/api/sponsor/public.json"), env, ctx, { sponsorStub })).json();
+  assert.equal(pubOn.card_enabled, true);
+  assert.deepEqual(pubOn.monthly_plans, [
+    { id: "supporter-5", usd: 5, cny: 36 },
+    { id: "patron-20", usd: 20, cny: 145 },
+  ]);
+  assert.equal("product_id" in pubOn.monthly_plans[0], false);
+
+  // 3. Checkout auto-selects https://test-api.creem.io for creem_test_ keys and sends brand metadata
+  const creemCalls = [];
+  const fakeFetch = async (url, init) => {
+    creemCalls.push({ url: String(url), body: JSON.parse(init?.body || "{}") });
+    if (String(url) === "https://test-api.creem.io/v1/checkouts") {
+      return new Response(JSON.stringify({ checkout_url: "https://creem.io/test/checkout/ch_123" }), { status: 200 });
+    }
+    if (String(url) === "https://test-api.creem.io/v1/customers/billing") {
+      return new Response(JSON.stringify({ customer_portal_link: "https://portal.creem.io/live_sess_xyz" }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  const ckOn = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.89" },
+      body: JSON.stringify({ plan_id: "patron-20", amount_cny: 1, name: "Carol", email: "carol@example.org", is_public: true }),
+    }),
+    env,
+    ctx,
+    { sponsorStub, fetch: fakeFetch },
+  );
+  assert.equal(ckOn.status, 201);
+  const ckData = await ckOn.json();
+  assert.equal(ckData.amount_cny, 145);
+  assert.equal(ckData.checkout_url, "https://creem.io/test/checkout/ch_123");
+  assert.equal(creemCalls[0].url, "https://test-api.creem.io/v1/checkouts");
+  assert.equal(creemCalls[0].body.product_id, "prod_test_20");
+  assert.equal(creemCalls[0].body.metadata.brand, "ETAF");
+  assert.equal(creemCalls[0].body.metadata.plan_id, "patron-20");
+
+  // 4. Webhook ignores foreign brand events cleanly with 200
+  const otherBody = JSON.stringify({ event: "checkout.completed", data: { metadata: { brand: "EGFX", submission_id: "other" } } });
+  const otherSig = await hmacSha256Hex("whsec_unit_test", otherBody);
+  const otherResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/webhook/creem", {
+      method: "POST",
+      headers: { "content-type": "application/json", "creem-signature": otherSig },
+      body: otherBody,
+    }),
+    env,
+    ctx,
+    { sponsorStub, fetch: fakeFetch },
+  );
+  assert.equal(otherResp.status, 200);
+  assert.equal((await otherResp.json()).ignored, "other_brand");
+
+  // 5. Real-format webhook activates subscription & stores customer_id; manage/verify generates fresh portal link
+  const okBody = JSON.stringify({
+    event: "checkout.completed",
+    data: {
+      id: "ch_123",
+      customer: { id: "cust_carol_1", email: "carol@example.org" },
+      subscription: { id: "sub_carol_1" },
+      metadata: { brand: "ETAF", submission_id: ckData.id, plan_id: "patron-20" },
+    },
+  });
+  const okSig = await hmacSha256Hex("whsec_unit_test", okBody);
+  const okResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/webhook/creem", {
+      method: "POST",
+      headers: { "content-type": "application/json", "creem-signature": okSig },
+      body: okBody,
+    }),
+    env,
+    ctx,
+    { sponsorStub, fetch: fakeFetch },
+  );
+  assert.equal(okResp.status, 200);
+
+  const challenge = await store.createMagicChallenge("carol@example.org");
+  const verResp = await handleRequest(
+    new Request("https://etaf.top/api/sponsor/manage/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "carol@example.org", code: challenge.code }),
+    }),
+    env,
+    ctx,
+    { sponsorStub, fetch: fakeFetch },
+  );
+  assert.equal(verResp.status, 200);
+  const verData = await verResp.json();
+  assert.equal(verData.records[0].portal_url, "https://portal.creem.io/live_sess_xyz");
+  assert.equal(creemCalls[1].url, "https://test-api.creem.io/v1/customers/billing");
+  assert.equal(creemCalls[1].body.customer_id, "cust_carol_1");
 });

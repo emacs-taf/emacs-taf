@@ -791,6 +791,7 @@ export class SponsorStore {
         email TEXT NOT NULL,
         status TEXT NOT NULL,
         subscription_id TEXT NOT NULL DEFAULT '',
+        customer_id TEXT NOT NULL DEFAULT '',
         customer_portal_url TEXT NOT NULL DEFAULT '',
         pending_profile_json TEXT NOT NULL DEFAULT '',
         invite_code TEXT NOT NULL DEFAULT '',
@@ -865,6 +866,9 @@ export class SponsorStore {
     }
     if (!cols.has("invite_code")) {
       this.sql.exec("ALTER TABLE submissions ADD COLUMN invite_code TEXT NOT NULL DEFAULT ''");
+    }
+    if (!cols.has("customer_id")) {
+      this.sql.exec("ALTER TABLE submissions ADD COLUMN customer_id TEXT NOT NULL DEFAULT ''");
     }
   }
 
@@ -1095,19 +1099,33 @@ export class SponsorStore {
     };
   }
 
-  activateSubscription({ submissionId, subscriptionId, portalUrl = "", nowSec = Math.floor(Date.now() / 1000) }) {
+  activateSubscription({ submissionId, subscriptionId = "", customerId = "", portalUrl = "", nowSec = Math.floor(Date.now() / 1000) }) {
     const rows = this.sql.exec("SELECT * FROM submissions WHERE id = ?", submissionId).toArray();
     if (rows.length === 0) return { ok: false, error: "submission not found", statusCode: 404 };
+    const row = rows[0];
+    const newlyActivated = row.status !== "approved";
+    const nextSubId = trimStr(subscriptionId, 120) || row.subscription_id || "";
+    const nextCustId = trimStr(customerId, 120) || row.customer_id || "";
+    const nextPortal = trimStr(portalUrl, 400) || row.customer_portal_url || "";
     this.sql.exec(
       `UPDATE submissions
-       SET status = 'approved', subscription_id = ?, customer_portal_url = ?, updated_at = ?
+       SET status = 'approved', subscription_id = ?, customer_id = ?, customer_portal_url = ?, updated_at = ?
        WHERE id = ?`,
-      trimStr(subscriptionId, 120),
-      trimStr(portalUrl, 400),
+      nextSubId,
+      nextCustId,
+      nextPortal,
       nowSec,
       submissionId,
     );
-    return { ok: true, id: submissionId, status: "approved" };
+    return {
+      ok: true,
+      id: submissionId,
+      code: row.code,
+      name: row.name,
+      amount_cny: row.amount_cny,
+      newlyActivated,
+      status: "approved",
+    };
   }
 
   cancelSubscription({ subscriptionId, submissionId = "", nowSec = Math.floor(Date.now() / 1000) }) {
@@ -1330,7 +1348,7 @@ export class SponsorStore {
     return this.sql
       .exec(
         `SELECT id, code, amount_cny, cadence, tier, is_public, kind, name, url,
-                avatar_url, tagline, status, subscription_id, customer_portal_url,
+                avatar_url, tagline, status, subscription_id, customer_id, customer_portal_url,
                 pending_profile_json, created_at
          FROM submissions
          WHERE LOWER(email) = ?
@@ -1440,6 +1458,7 @@ export class SponsorStore {
         avatar_url: r.avatar_url,
         tagline: r.tagline,
         status: r.status,
+        customer_id: r.customer_id || "",
         portal_url: r.customer_portal_url || "",
         has_pending_revision: Boolean(r.pending_profile_json),
         pending_revision: r.pending_profile_json ? JSON.parse(r.pending_profile_json) : null,
@@ -2339,11 +2358,48 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
+export function parseCreemMonthlyPlans(env = {}) {
+  const raw = env.CREEM_MONTHLY_PLANS;
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const id = trimStr(String(item.id || ""), 48);
+      const product_id = trimStr(String(item.product_id || ""), 96);
+      const usd = Math.round(Number(item.usd));
+      const cny = Math.round(Number(item.cny));
+      if (!id || !product_id || !Number.isFinite(usd) || usd < 1 || !Number.isFinite(cny) || cny < 1) continue;
+      out.push({ id, usd, cny, product_id });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function publicMonthlyPlans(env = {}) {
+  return parseCreemMonthlyPlans(env).map(({ id, usd, cny }) => ({ id, usd, cny }));
+}
+
+export function resolveCreemApiBase(env = {}) {
+  if (env.CREEM_API_BASE && String(env.CREEM_API_BASE).trim()) {
+    return String(env.CREEM_API_BASE).trim().replace(/\/+$/, "");
+  }
+  const key = String(env.CREEM_API_KEY || "").trim();
+  return key.startsWith("creem_test_") ? "https://test-api.creem.io" : "https://api.creem.io";
+}
+
 export function isCardGatewayEnabled(env = {}) {
+  if (String(env.CREEM_ENABLED || "").toLowerCase() === "false") return false;
   if (String(env.SPONSOR_SANDBOX || "").toLowerCase() === "true") return true;
   const hasKey = Boolean(env.CREEM_API_KEY && String(env.CREEM_API_KEY).trim());
+  const hasPlans = parseCreemMonthlyPlans(env).length > 0;
   const hasProduct = Boolean(
-    env.CREEM_PRODUCT_DEFAULT ||
+    hasPlans ||
+      env.CREEM_PRODUCT_DEFAULT ||
       env.CREEM_PRODUCT_SUPPORTER ||
       env.CREEM_PRODUCT_PATRON ||
       env.CREEM_PRODUCT_COFFEE,
@@ -2535,7 +2591,13 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
 
   if (path === "/api/sponsor/public.json" && (isReadMethod || method === "POST")) {
     const feed = await stub.getPublicFeed();
-    return jsonResponse({ ok: true, card_enabled: isCardGatewayEnabled(env), ...feed });
+    const cardEnabled = isCardGatewayEnabled(env);
+    return jsonResponse({
+      ok: true,
+      card_enabled: cardEnabled,
+      monthly_plans: cardEnabled ? publicMonthlyPlans(env) : [],
+      ...feed,
+    });
   }
 
   if (path === "/api/sponsor/sponsors.svg" && isReadMethod) {
@@ -2691,7 +2753,30 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
 
-    const validated = validateSubmissionInput({ ...parsed.value, cadence: "monthly", channel: "card" });
+    if (String(env.CREEM_ENABLED || "").toLowerCase() === "false") {
+      return jsonResponse(
+        { ok: false, code: "GATEWAY_NOT_CONFIGURED", error: "Card subscription gateway is not enabled yet" },
+        503,
+      );
+    }
+
+    const configuredPlans = parseCreemMonthlyPlans(env);
+    const reqPlanId = trimStr(String(parsed.value.plan_id || ""), 48);
+    let selectedPlan = null;
+    if (configuredPlans.length > 0) {
+      selectedPlan =
+        configuredPlans.find((p) => p.id === reqPlanId) ||
+        configuredPlans.find((p) => p.cny === Math.round(Number(parsed.value.amount_cny))) ||
+        configuredPlans[0];
+    }
+
+    const checkoutInput = {
+      ...parsed.value,
+      amount_cny: selectedPlan ? selectedPlan.cny : parsed.value.amount_cny,
+      cadence: "monthly",
+      channel: "card",
+    };
+    const validated = validateSubmissionInput(checkoutInput);
     if (!validated.ok) return jsonResponse({ ok: false, error: validated.error }, 400);
     if (validated.value.is_public && !validated.value.avatar && !validated.value.avatar_url) {
       const autoAvatar = await maybeAutoResolveAvatar(parsed.value);
@@ -2711,7 +2796,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
     }
 
     const creemKey = env.CREEM_API_KEY;
-    const productId = resolveCreemProductId(validated.value.tier, env);
+    const productId = selectedPlan ? selectedPlan.product_id : resolveCreemProductId(validated.value.tier, env);
     if (!creemKey || !productId) {
       return jsonResponse(
         {
@@ -2723,7 +2808,7 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
       );
     }
 
-    const baseApi = env.CREEM_API_BASE || "https://api.creem.io";
+    const baseApi = resolveCreemApiBase(env);
     const returnPath = bodyLangIsEn(parsed.value) ? "/sponsor/" : "/zh-cn/sponsor/";
     const successUrl = `${siteOrigin}${returnPath}?paid=1&id=${encodeURIComponent(created.data.id)}`;
     const creemResp = await fetchFn(`${baseApi}/v1/checkouts`, {
@@ -2740,6 +2825,8 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
           submission_id: created.data.id,
           code: created.data.code,
           tier: validated.value.tier,
+          brand,
+          ...(selectedPlan ? { plan_id: selectedPlan.id, usd: String(selectedPlan.usd) } : {}),
         },
       }),
     });
@@ -2761,11 +2848,22 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
       return jsonResponse({ ok: false, error: "Invalid webhook signature" }, 401);
     }
 
-    const eventType = String(parsed.value.eventType || parsed.value.type || "");
+    const eventType = String(parsed.value.eventType || parsed.value.event || parsed.value.type || "");
     const obj = parsed.value.object || parsed.value.data || {};
-    const meta = obj.metadata || {};
-    const submissionId = trimStr(meta.submission_id || "", 64);
-    const subscriptionId = trimStr(obj.subscription?.id || obj.id || "", 120);
+    const meta = obj.metadata || obj.subscription?.metadata || obj.order?.metadata || {};
+    const metaBrand = trimStr(String(meta.brand || ""), 24);
+    if (metaBrand && metaBrand.toUpperCase() !== brand.toUpperCase()) {
+      return jsonResponse({ ok: true, ignored: "other_brand" });
+    }
+    const submissionId = trimStr(String(meta.submission_id || ""), 64);
+    const subscriptionId = trimStr(
+      typeof obj.subscription === "string" ? obj.subscription : (obj.subscription?.id || obj.id || ""),
+      120,
+    );
+    const customerId = trimStr(
+      typeof obj.customer === "string" ? obj.customer : (obj.customer?.id || ""),
+      120,
+    );
     const portalUrl = trimStr(obj.customer_portal_url || "", 400);
 
     if (
@@ -2774,11 +2872,24 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
         eventType === "subscription.paid") &&
       submissionId
     ) {
-      const res = await stub.activateSubscription({ submissionId, subscriptionId, portalUrl });
+      const res = await stub.activateSubscription({ submissionId, subscriptionId, customerId, portalUrl });
+      if (res.ok && res.newlyActivated) {
+        schedule(
+          sendTelegramNotification(
+            `[${brand} 按月赞助已开通] ${res.code || submissionId}\n赞助人: ${res.name || "匿名"} (¥${res.amount_cny || 0}/月 · Creem)`,
+            env,
+            fetchFn,
+          ),
+        );
+      }
       return jsonResponse(res, res.ok ? 200 : res.statusCode || 400);
     }
 
-    if (eventType === "subscription.canceled" || eventType === "subscription.expired") {
+    if (
+      eventType === "subscription.canceled" ||
+      eventType === "subscription.expired" ||
+      eventType === "subscription.unpaid"
+    ) {
       const res = await stub.cancelSubscription({ subscriptionId, submissionId });
       return jsonResponse(res, res.ok ? 200 : res.statusCode || 400);
     }
@@ -2917,18 +3028,47 @@ export async function handleSponsorApi(request, env, ctx, deps = {}) {
       return jsonResponse({ ok: false, error: verified.error }, verified.statusCode || 401);
     }
     const isSandbox = String(env.SPONSOR_SANDBOX || "").toLowerCase() === "true";
-    const enrichedRecords = verified.records.map((r) => {
-      const badgeUrl = `${apiPublicBase}/badge/${r.id}.svg`;
-      const sponsorsUrl = `${siteOrigin}/sponsors/`;
-      return {
-        ...r,
-        portal_url:
-          r.portal_url ||
-          (isSandbox && r.cadence === "monthly" ? `/__local_test/card-portal?id=${encodeURIComponent(r.id)}` : ""),
-        badge_url: badgeUrl,
-        badge_markdown: `[![Sponsor of ${brand}](${badgeUrl})](${sponsorsUrl})`,
-      };
-    });
+    const creemKey = String(env.CREEM_API_KEY || "").trim();
+    const creemBase = resolveCreemApiBase(env);
+    const portalCache = new Map();
+    const fetchLivePortalLink = async (custId) => {
+      if (!custId || !creemKey || isSandbox) return "";
+      if (portalCache.has(custId)) return portalCache.get(custId);
+      let link = "";
+      try {
+        const resp = await fetchFn(`${creemBase}/v1/customers/billing`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": creemKey,
+          },
+          body: JSON.stringify({ customer_id: custId }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          link = trimStr(String(data?.customer_portal_link || data?.url || ""), 500);
+        }
+      } catch {}
+      portalCache.set(custId, link);
+      return link;
+    };
+
+    const enrichedRecords = await Promise.all(
+      verified.records.map(async (r) => {
+        const badgeUrl = `${apiPublicBase}/badge/${r.id}.svg`;
+        const sponsorsUrl = `${siteOrigin}/sponsors/`;
+        const livePortal = r.cadence === "monthly" && r.customer_id ? await fetchLivePortalLink(r.customer_id) : "";
+        return {
+          ...r,
+          portal_url:
+            livePortal ||
+            r.portal_url ||
+            (isSandbox && r.cadence === "monthly" ? `/__local_test/card-portal?id=${encodeURIComponent(r.id)}` : ""),
+          badge_url: badgeUrl,
+          badge_markdown: `[![Sponsor of ${brand}](${badgeUrl})](${sponsorsUrl})`,
+        };
+      }),
+    );
     return jsonResponse({
       ok: true,
       email: verified.email,
